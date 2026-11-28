@@ -619,10 +619,10 @@ function watchReloadRequests() {
             log('probe: ' + JSON.stringify(result).slice(0, 4000))
           } catch (error) {
             log('probe failed: ' + error.message)
-            // The request was already unlinked; keep the snippet so a failed probe
-            // can be inspected (and re-run) instead of vanishing.
+            // The request was already unlinked; keep the first failed snippet so
+            // it can be inspected (and re-run). Never overwrite one already kept.
             try {
-              fs.writeFileSync(probe + '.failed', code, 'utf8')
+              fs.writeFileSync(probe + '.failed', code, { encoding: 'utf8', flag: 'wx' })
             } catch (_keepFailed) {}
           }
         }
