@@ -21,6 +21,7 @@
     "@aurafolio/cardea": "link:../cardea",
     "@aurafolio/context": "link:../context",
     "@aurafolio/core": "link:../core",
+    "@aurafolio/organizer": "link:../organizer",
     "@aurafolio/rail": "link:../rail",
     "@aurafolio/settings": "link:../settings",
     "@aurafolio/tools": "link:../tools",

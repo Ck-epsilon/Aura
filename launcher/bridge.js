@@ -11,7 +11,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const ALLOWED_OPS = new Set(['read', 'write', 'stat'])
+const ALLOWED_OPS = new Set(['read', 'write', 'stat', 'organize-scan', 'organize-apply', 'organize-undo'])
 
 // Memory is project-scoped. The page may write a *registered* workspace's
 // `.aurafolio/` sidecar (dossier, journal, skills, ledger, assets) — nothing else.
@@ -111,6 +111,495 @@ function memoryTarget(target, roots) {
   return resolved
 }
 
+// ── workspace file organizer ────────────────────────────────────────────────
+// Moving a user's files is the one bridge operation that can lose something, so
+// the rules are deliberately narrow and enforced here, not in the page:
+//   * only ordinary files directly under a *registered* workspace root;
+//   * skip .git, .aurafolio, node_modules, hidden entries and symlinks;
+//   * never delete and never overwrite — a taken name gets " (1)";
+//   * at most 200 entries per scan / apply;
+//   * every successful run writes .aurafolio/organize/<ts>.json for undo.
+const ORGANIZE_SIDECAR = '.aurafolio'
+const ORGANIZE_MANIFEST_DIR = 'organize'
+const ORGANIZE_RESERVED = new Set(['.git', '.aurafolio', 'node_modules'])
+const ORGANIZE_LIMIT = 200
+const ORGANIZE_SKIPPED_LIMIT = 200
+// Order is the panel's order; the label doubles as the destination folder name.
+const ORGANIZE_GROUPS = [
+  {
+    key: 'documents',
+    label: '文档',
+    extensions: ['.md', '.txt', '.pdf', '.doc', '.docx', '.rtf', '.odt', '.epub', '.pages'],
+  },
+  { key: 'sheets', label: '表格', extensions: ['.csv', '.tsv', '.xls', '.xlsx', '.ods'] },
+  { key: 'slides', label: '演示', extensions: ['.ppt', '.pptx', '.key', '.odp'] },
+  {
+    key: 'images',
+    label: '图片',
+    extensions: ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.ico', '.avif', '.heic', '.tif', '.tiff'],
+  },
+  { key: 'audio', label: '音频', extensions: ['.mp3', '.wav', '.flac', '.aac', '.ogg', '.m4a', '.wma'] },
+  { key: 'video', label: '视频', extensions: ['.mp4', '.mov', '.mkv', '.avi', '.webm', '.wmv', '.m4v'] },
+  {
+    key: 'archives',
+    label: '压缩包',
+    extensions: ['.zip', '.rar', '.7z', '.tar', '.gz', '.tgz', '.bz2', '.xz', '.zst'],
+  },
+  {
+    key: 'code',
+    label: '代码与配置',
+    extensions: [
+      '.js', '.cjs', '.mjs', '.ts', '.tsx', '.jsx', '.json', '.yml', '.yaml', '.toml', '.ini',
+      '.py', '.rs', '.go', '.java', '.c', '.h', '.cpp', '.hpp', '.cs', '.sh', '.ps1', '.bat',
+      '.cmd', '.html', '.htm', '.css', '.scss', '.less', '.sql', '.xml',
+    ],
+  },
+  {
+    key: 'installers',
+    label: '安装包',
+    extensions: ['.exe', '.msi', '.msix', '.appx', '.dmg', '.pkg', '.deb', '.rpm', '.apk'],
+  },
+  { key: 'other', label: '其他', extensions: [] },
+]
+const ORGANIZE_GROUP_BY_EXT = new Map()
+for (const group of ORGANIZE_GROUPS) {
+  for (const extension of group.extensions) ORGANIZE_GROUP_BY_EXT.set(extension, group)
+}
+const ORGANIZE_OTHER_GROUP = ORGANIZE_GROUPS[ORGANIZE_GROUPS.length - 1]
+
+/** Compare paths the way the platform's filesystem does. */
+function comparablePath(value) {
+  return process.platform === 'win32' ? String(value).toLowerCase() : String(value)
+}
+
+/** Why a top-level entry is invisible to the organizer, or '' when it is not. */
+function organizeSkipReason(name) {
+  if (ORGANIZE_RESERVED.has(String(name).toLowerCase())) return '保留名称'
+  if (String(name).startsWith('.')) return '隐藏项'
+  return ''
+}
+
+/**
+ * `target` relative to `root`, or null when it escapes. Unlike `withinRoot` this
+ * is used for validation messages that must never treat the root itself as a file.
+ */
+function relativeInside(root, target) {
+  const relative = path.relative(root, target)
+  if (relative === '') return ''
+  if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) return null
+  return relative
+}
+
+/** Reject a destination whose existing ancestors are symlinks or non-directories. */
+function checkSafeDirectory(root, directory) {
+  const relative = relativeInside(root, directory)
+  if (relative === null) return 'destination escapes the workspace root'
+  if (relative === '') return ''
+  let current = root
+  for (const part of relative.split(path.sep)) {
+    current = path.join(current, part)
+    let stat = null
+    try {
+      stat = fs.lstatSync(current)
+    } catch (_missing) {
+      // A missing ancestor means no deeper component exists either.
+      break
+    }
+    if (stat.isSymbolicLink()) return 'destination crosses a symbolic link: ' + current
+    if (!stat.isDirectory()) return 'destination path is not a directory: ' + current
+  }
+  return ''
+}
+
+/** Create the destination folders, refusing to walk through a symlink. */
+function ensureSafeDirectory(root, directory) {
+  const relative = relativeInside(root, directory)
+  if (relative === null) throw new Error('destination escapes the workspace root')
+  if (relative === '') return
+  let current = root
+  for (const part of relative.split(path.sep)) {
+    current = path.join(current, part)
+    let stat = null
+    try {
+      stat = fs.lstatSync(current)
+    } catch (_missing) {
+      stat = null
+    }
+    if (!stat) {
+      fs.mkdirSync(current)
+      continue
+    }
+    if (stat.isSymbolicLink()) throw new Error('destination crosses a symbolic link: ' + current)
+    if (!stat.isDirectory()) throw new Error('destination path is not a directory: ' + current)
+  }
+}
+
+/**
+ * Structural half of a source check: a direct child of the root that is not a
+ * reserved or hidden name. Existence is checked only when applying, so the same
+ * shape can validate an undo manifest entry whose source is currently gone.
+ */
+function sourcePath(root, input) {
+  if (typeof input !== 'string' || input === '') return { error: 'from is required' }
+  const resolved = path.resolve(input)
+  const relative = relativeInside(root, resolved)
+  if (relative === null || relative === '') return { error: 'from must be a file inside the workspace root' }
+  const parts = relative.split(path.sep)
+  if (parts.length !== 1) return { error: 'from must be a file directly under the workspace root: ' + resolved }
+  const reason = organizeSkipReason(parts[0])
+  if (reason) return { error: 'from is a skipped entry (' + reason + '): ' + parts[0] }
+  return { path: resolved }
+}
+
+/** Structural check for a destination: inside a category folder, no skipped segment. */
+function destinationPath(root, input) {
+  if (typeof input !== 'string' || input === '') return { error: 'to is required' }
+  const resolved = path.resolve(input)
+  const relative = relativeInside(root, resolved)
+  if (relative === null || relative === '') return { error: 'to must be inside the workspace root' }
+  const parts = relative.split(path.sep)
+  if (parts.length < 2) return { error: 'to must live inside a category folder: ' + resolved }
+  for (const part of parts) {
+    if (part === '' || part === '.' || part === '..') return { error: 'to is not a normal path: ' + resolved }
+  }
+  for (const part of parts.slice(0, -1)) {
+    const reason = organizeSkipReason(part)
+    if (reason) return { error: 'to enters a skipped folder (' + reason + '): ' + part }
+  }
+  const name = parts[parts.length - 1]
+  const reason = organizeSkipReason(name)
+  if (reason) return { error: 'to ends in a skipped name (' + reason + '): ' + name }
+  return { path: resolved, directory: path.dirname(resolved) }
+}
+
+function destinationTaken(candidate, reserved) {
+  if (reserved.has(comparablePath(candidate))) return true
+  try {
+    fs.lstatSync(candidate)
+    return true
+  } catch (_missing) {
+    return false
+  }
+}
+
+/** Never overwrite: a taken name becomes "name (1).ext", "name (2).ext", … */
+function unusedDestination(target, reserved) {
+  if (!destinationTaken(target, reserved)) return target
+  const extension = path.extname(target)
+  const stem = extension === '' ? target : target.slice(0, -extension.length)
+  for (let index = 1; index <= 999; index += 1) {
+    const candidate = stem + ' (' + index + ')' + extension
+    if (!destinationTaken(candidate, reserved)) return candidate
+  }
+  throw new Error('no free destination name for ' + path.basename(target))
+}
+
+/** Require `root` to be exactly one of the registry's cached roots (fail-closed). */
+function requireRegisteredRoot(input, roots) {
+  if (!Array.isArray(roots) || roots.length === 0) {
+    throw new Error('organize refused: no registered workspace roots (fail-closed)')
+  }
+  if (typeof input !== 'string' || input === '' || !fullyQualified(input)) {
+    throw new Error('organize refused: root must be an absolute workspace path')
+  }
+  const resolved = path.resolve(input)
+  const registered = roots.some((root) => comparablePath(root) === comparablePath(resolved))
+  if (!registered) throw new Error('organize refused: root is not a registered workspace')
+  let stat = null
+  try {
+    stat = fs.lstatSync(resolved)
+  } catch (_missing) {}
+  if (!stat) throw new Error('organize refused: workspace root is missing')
+  if (stat.isSymbolicLink()) throw new Error('organize refused: workspace root is a symbolic link')
+  if (!stat.isDirectory()) throw new Error('organize refused: workspace root is not a directory')
+  return resolved
+}
+
+function organizeManifestDirectory(root) {
+  return path.join(root, ORGANIZE_SIDECAR, ORGANIZE_MANIFEST_DIR)
+}
+
+/**
+ * Write `[{from,to}]` under `<root>/.aurafolio/organize/`. The timestamp spelling
+ * avoids ':' (illegal in Windows names); a same-millisecond second run gets a
+ * numeric suffix instead of overwriting the first manifest.
+ */
+function writeOrganizeManifest(root, entries) {
+  const directory = organizeManifestDirectory(root)
+  ensureSafeDirectory(root, directory)
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  const base = path.join(directory, stamp)
+  let file = base + '.json'
+  for (let index = 1; fs.existsSync(file); index += 1) {
+    file = base + '-' + index + '.json'
+  }
+  const payload = entries.map((entry) => ({ from: entry.from, to: entry.to }))
+  // Write-then-rename: a crash must not leave a truncated manifest, because the
+  // manifest is the only record of where a file went.
+  const temporary = file + '.' + process.pid + '.tmp'
+  fs.writeFileSync(temporary, JSON.stringify(payload, null, 2) + '\n', 'utf8')
+  fs.renameSync(temporary, file)
+  return file
+}
+
+/**
+ * Read an undo manifest from a path (the normal case) or accept an array (for a
+ * caller that kept the entries in memory). Both are validated against the root
+ * before a single file is touched.
+ */
+function readOrganizeManifest(root, manifest) {
+  let entries = null
+  let source = null
+  if (Array.isArray(manifest)) {
+    entries = manifest
+  } else if (typeof manifest === 'string' && manifest !== '') {
+    const resolved = path.resolve(manifest)
+    const directory = organizeManifestDirectory(root)
+    const relative = relativeInside(directory, resolved)
+    if (relative === null || relative === '' || relative.includes(path.sep)) {
+      throw new Error('manifest must be a file directly under <root>/.aurafolio/organize')
+    }
+    if (path.extname(resolved).toLowerCase() !== '.json') throw new Error('manifest must be a .json file')
+    const directoryError = checkSafeDirectory(root, directory)
+    if (directoryError) throw new Error(directoryError)
+    let stat = null
+    try {
+      stat = fs.lstatSync(resolved)
+    } catch (_missing) {}
+    if (!stat) throw new Error('manifest not found: ' + resolved)
+    if (stat.isSymbolicLink()) throw new Error('manifest must not be a symbolic link')
+    if (!stat.isFile()) throw new Error('manifest is not a regular file: ' + resolved)
+    if (stat.size > 4 * 1024 * 1024) throw new Error('manifest is too large')
+    try {
+      entries = JSON.parse(fs.readFileSync(resolved, 'utf8'))
+    } catch (error) {
+      throw new Error('manifest is not valid JSON: ' + ((error && error.message) || error))
+    }
+    source = resolved
+  } else {
+    throw new Error('manifest must be a path or an array')
+  }
+  if (!Array.isArray(entries)) throw new Error('manifest must be an array of {from,to}')
+  if (entries.length > ORGANIZE_LIMIT) throw new Error('manifest has too many entries (max ' + ORGANIZE_LIMIT + ')')
+  const normalized = []
+  for (const entry of entries) {
+    if (!entry || typeof entry.from !== 'string' || typeof entry.to !== 'string') {
+      throw new Error('manifest entries need string from/to')
+    }
+    const from = sourcePath(root, entry.from)
+    if (from.error) throw new Error('manifest entry from invalid: ' + from.error)
+    const to = destinationPath(root, entry.to)
+    if (to.error) throw new Error('manifest entry to invalid: ' + to.error)
+    normalized.push({ from: from.path, to: to.path })
+  }
+  return { entries: normalized, source }
+}
+
+/**
+ * Scan: group the root's ordinary files by extension. `skipped` says what the
+ * safety rules ignored, so the panel can explain why a file is not offered.
+ */
+function organizeScan(item, roots) {
+  const root = requireRegisteredRoot(item && item.root, roots)
+  let dirents = []
+  try {
+    dirents = fs.readdirSync(root, { withFileTypes: true })
+  } catch (error) {
+    throw new Error('could not read workspace root: ' + ((error && error.message) || error))
+  }
+  dirents.sort((left, right) => String(left.name).localeCompare(String(right.name)))
+  const groups = new Map(ORGANIZE_GROUPS.map((group) => [group.key, { key: group.key, label: group.label, files: [] }]))
+  const skipped = []
+  let skippedCapped = false
+  let capped = false
+  let count = 0
+  const skip = (name, reason) => {
+    if (skipped.length < ORGANIZE_SKIPPED_LIMIT) skipped.push({ name, reason })
+    else skippedCapped = true
+  }
+  for (const dirent of dirents) {
+    const name = String(dirent.name)
+    const reason = organizeSkipReason(name)
+    if (reason) {
+      skip(name, reason)
+      continue
+    }
+    if (dirent.isSymbolicLink()) {
+      skip(name, '符号链接')
+      continue
+    }
+    if (dirent.isDirectory()) {
+      skip(name, '目录（不递归）')
+      continue
+    }
+    if (!dirent.isFile()) {
+      skip(name, '不是普通文件')
+      continue
+    }
+    if (count >= ORGANIZE_LIMIT) {
+      capped = true
+      continue
+    }
+    let stat = null
+    try {
+      stat = fs.statSync(path.join(root, name))
+    } catch (_unreadable) {
+      skip(name, '读取失败')
+      continue
+    }
+    const extension = path.extname(name).toLowerCase()
+    const group = ORGANIZE_GROUP_BY_EXT.get(extension) || ORGANIZE_OTHER_GROUP
+    groups.get(group.key).files.push({ name, size: stat.size, ext: extension })
+    count += 1
+  }
+  return {
+    groups: ORGANIZE_GROUPS.map((group) => groups.get(group.key)).filter((group) => group.files.length > 0),
+    skipped,
+    capped,
+    skippedCapped,
+  }
+}
+
+/**
+ * Apply: validate every move before touching anything, then rename one by one.
+ * A failure mid-run rolls back what this run already moved, so a failed apply
+ * does not leave a half-sorted root. Success writes one manifest per run.
+ */
+function organizeApply(item, roots) {
+  const root = requireRegisteredRoot(item && item.root, roots)
+  const moves = item && item.moves
+  if (!Array.isArray(moves)) throw new Error('moves must be an array')
+  if (moves.length > ORGANIZE_LIMIT) throw new Error('too many moves (max ' + ORGANIZE_LIMIT + ' per run)')
+  if (moves.length === 0) return { moved: [], manifest: null }
+
+  const planned = []
+  const seen = new Set()
+  for (const move of moves) {
+    const source = sourcePath(root, move && move.from)
+    if (source.error) throw new Error(source.error)
+    const key = comparablePath(source.path)
+    if (seen.has(key)) throw new Error('duplicate from: ' + source.path)
+    seen.add(key)
+    const target = destinationPath(root, move && move.to)
+    if (target.error) throw new Error(target.error)
+    const directoryError = checkSafeDirectory(root, target.directory)
+    if (directoryError) throw new Error(directoryError)
+    let stat = null
+    try {
+      stat = fs.lstatSync(source.path)
+    } catch (_missing) {}
+    if (!stat) throw new Error('from does not exist: ' + source.path)
+    if (stat.isSymbolicLink()) throw new Error('from is a symbolic link: ' + source.path)
+    if (!stat.isFile()) throw new Error('from is not a regular file: ' + source.path)
+    planned.push({ from: source.path, to: target.path, directory: target.directory })
+  }
+
+  const moved = []
+  const reserved = new Set()
+  try {
+    for (const move of planned) {
+      ensureSafeDirectory(root, move.directory)
+      const target = unusedDestination(move.to, reserved)
+      reserved.add(comparablePath(target))
+      fs.renameSync(move.from, target)
+      moved.push({ from: move.from, to: target })
+    }
+    return { moved, manifest: writeOrganizeManifest(root, moved) }
+  } catch (error) {
+    const message = String((error && error.message) || error)
+    // Roll back this run's moves, newest first. A clean rollback means nothing
+    // changed; an unclean one keeps the moved files undoable via a manifest.
+    const stuck = []
+    for (let index = moved.length - 1; index >= 0; index -= 1) {
+      const entry = moved[index]
+      try {
+        fs.renameSync(entry.to, entry.from)
+      } catch (_rollbackFailed) {
+        stuck.push(entry)
+      }
+    }
+    if (stuck.length === 0) throw new Error('organize failed, nothing moved: ' + message)
+    let manifest = null
+    try {
+      manifest = writeOrganizeManifest(root, stuck)
+    } catch (_manifestFailed) {}
+    throw new Error(
+      'organize failed after ' + moved.length + ' move(s); ' + stuck.length + ' could not be rolled back' +
+        (manifest ? '; manifest: ' + manifest : '') + ': ' + message,
+    )
+  }
+}
+
+/**
+ * Undo: walk the manifest backwards. Stop at the first conflict and report it;
+ * the entries not yet restored are written to a remainder manifest so retrying
+ * after the conflict is resolved does not ask the user to remember anything.
+ */
+function organizeUndo(item, roots) {
+  const root = requireRegisteredRoot(item && item.root, roots)
+  const loaded = readOrganizeManifest(root, item && item.manifest)
+  const entries = loaded.entries
+  const restored = []
+  let conflict = null
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const entry = entries[index]
+    const directoryError = checkSafeDirectory(root, path.dirname(entry.to))
+    if (directoryError) {
+      conflict = { from: entry.from, to: entry.to, reason: directoryError }
+      break
+    }
+    let toStat = null
+    try {
+      toStat = fs.lstatSync(entry.to)
+    } catch (_missing) {}
+    if (!toStat) {
+      conflict = { from: entry.from, to: entry.to, reason: '待移回的文件已不在' }
+      break
+    }
+    if (toStat.isSymbolicLink()) {
+      conflict = { from: entry.from, to: entry.to, reason: '待移回的是符号链接' }
+      break
+    }
+    if (!toStat.isFile()) {
+      conflict = { from: entry.from, to: entry.to, reason: '待移回的不是普通文件' }
+      break
+    }
+    let fromStat = null
+    try {
+      fromStat = fs.lstatSync(entry.from)
+    } catch (_missing) {}
+    if (fromStat) {
+      conflict = { from: entry.from, to: entry.to, reason: '原位置已有同名文件' }
+      break
+    }
+    try {
+      fs.renameSync(entry.to, entry.from)
+      restored.push({ from: entry.from, to: entry.to })
+    } catch (error) {
+      conflict = { from: entry.from, to: entry.to, reason: String((error && error.message) || error) }
+      break
+    }
+  }
+  if (!conflict) {
+    return { ok: true, restored, remaining: 0, remainingManifest: null, manifest: loaded.source }
+  }
+  const remainingEntries = entries.slice(0, entries.length - restored.length)
+  let remainingManifest = null
+  if (remainingEntries.length > 0) {
+    try {
+      remainingManifest = writeOrganizeManifest(root, remainingEntries)
+    } catch (_writeFailed) {}
+  }
+  return {
+    ok: false,
+    conflicts: [conflict],
+    restored,
+    remaining: remainingEntries.length,
+    remainingManifest,
+    manifest: loaded.source,
+  }
+}
+
 const WORKSPACE_UNIT = 'workspace'
 
 /**
@@ -183,6 +672,18 @@ function drain(ops, options) {
       const op = String((item && item.op) || '')
       if (!ALLOWED_OPS.has(op)) {
         out.push({ id, ok: false, error: 'unsupported op: ' + op })
+        continue
+      }
+      // Organizer operations name a `root`, not a single `path`: validate the
+      // whole batch before touching anything, then answer with structured data.
+      if (op === 'organize-scan' || op === 'organize-apply' || op === 'organize-undo') {
+        const data =
+          op === 'organize-scan'
+            ? organizeScan(item, roots)
+            : op === 'organize-apply'
+              ? organizeApply(item, roots)
+              : organizeUndo(item, roots)
+        out.push({ id, ok: true, data })
         continue
       }
       const target = String((item && item.path) || '')

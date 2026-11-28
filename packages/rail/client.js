@@ -95,7 +95,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 247
+    const RAIL_BUILD = 248
 
     // The feature registry the settings page renders. The rail owns the list
     // because it is the package that behaves differently per switch; labels and
@@ -106,6 +106,7 @@ const titleStyle = {
       { id: 'skillLibrary', label: '技能库', hint: '列出 .aurafolio/skills.md 里的流程，一键带进新会话', default: true },
       { id: 'planFirst', label: '计划先行', hint: '新会话先给改动清单（文件+理由+风险），确认后再动手', default: false },
       { id: 'remotePanel', label: '手机远程', hint: '显示手机访问入口（二维码 / 状态）；关闭后不展示该面板', default: true },
+      { id: 'organizer', label: '文件整理', hint: '扫描工作区根目录文件，移入分类子目录；只移动、可撤销；默认关闭', default: false },
     ]
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
@@ -3655,6 +3656,10 @@ const titleStyle = {
           window.__aurafBridge = {
             take: () => bridge.take(),
             settle: (id, ok, data) => bridge.settle(id, ok, data),
+            // Another client package (文件整理) has no queue of its own; the shell
+            // already drains this one, so sharing `enqueue` keeps one file-access
+            // channel instead of teaching the launcher a second protocol.
+            enqueue: (op, timeoutMs) => bridge.enqueue(op, timeoutMs),
           }
           // Verification hooks: trigger the window-level attention ops on demand so a
           // desktop capture can prove the taskbar mark actually appears.

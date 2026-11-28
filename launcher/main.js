@@ -56,7 +56,7 @@ const PACKAGES =
   (fs.existsSync(path.join(__dirname, '..', 'packages'))
     ? path.join(__dirname, '..', 'packages')
     : path.join(process.resourcesPath || __dirname, 'packages'))
-const PACKAGE_NAMES = ['core', 'cardea', 'rail', 'tools', 'theme', 'settings', 'context', 'bundle']
+const PACKAGE_NAMES = ['core', 'cardea', 'rail', 'tools', 'theme', 'settings', 'context', 'bundle', 'organizer']
 
 // A fixed port keeps the page origin stable, which is what makes browser-local
 // preferences (theme, rail layers) survive a restart. Fall back to an ephemeral
@@ -348,7 +348,7 @@ async function bootstrap() {
       return false
     }
   }
-  // AuraFolio's own seven packages plus any extra plugin a machine declares in
+  // AuraFolio's own packages plus any extra plugin a machine declares in
   // extra-plugins.json (AuraCardea, aura-basetools-dsh, …): those are part of the
   // product experience here, but they live outside this repo.
   // Extras may be declared next to the app (a development checkout) or in userData
@@ -745,9 +745,12 @@ function watchReloadRequests() {
               fsOps.push(item)
             }
           }
-          // Refreshing on a write batch is what lets a workspace created after
-          // launch become writable without a restart; a read-only batch needs none.
-          if (fsOps.some((item) => item && item.op === 'write')) ensureWorkspaceRoots(false)
+          // Refreshing on a write or an organizer batch is what lets a workspace
+          // created after launch become writable/organizable without a restart; a
+          // read-only batch needs none.
+          if (fsOps.some((item) => item && (item.op === 'write' || String(item.op).startsWith('organize-')))) {
+            ensureWorkspaceRoots(false)
+          }
           for (const result of loadBridge().drain(fsOps, { roots: workspaceRoots || [] })) {
             await win.webContents.executeJavaScript(
               'window.__aurafBridge.settle(' + JSON.stringify(result.id) + ', ' + (result.ok ? 'true' : 'false') + ', ' + JSON.stringify(result.ok ? result.data : result.error) + ')',

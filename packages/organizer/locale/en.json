@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "AuraFolio File Organizer",
+    "description": "Scans the top level of a registered workspace and moves ordinary files into category folders. Move-only, never overwrite, with a manifest-backed undo.",
+    "detail": "docs/DETAIL.md"
+  }
+}

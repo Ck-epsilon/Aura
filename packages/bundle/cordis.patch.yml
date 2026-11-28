@@ -20,3 +20,6 @@
 
     - id: aurafolio-context
       name: '@aurafolio/context'
+
+    - id: aurafolio-organizer
+      name: '@aurafolio/organizer'
