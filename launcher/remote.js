@@ -314,12 +314,14 @@ function createRemote({ userData, log }) {
             })
           return
         }
-        const headers = answer.statusCode >= 300 && answer.statusCode < 400 ? rewriteUpstreamHeaders(answer.headers, upstreamPort) : answer.headers
+        // Renamed: `headers` is the outer request-header object, and the 401 retry
+        // above needs it; shadowing it here made that retry a TDZ ReferenceError.
+        const responseHeaders = answer.statusCode >= 300 && answer.statusCode < 400 ? rewriteUpstreamHeaders(answer.headers, upstreamPort) : answer.headers
         if (answer.statusCode >= 300) {
           const clean = String(req.url).replace(/([?&])(token|p)=[^&]*/g, '$1$2=***')
-          log('remote: ' + answer.statusCode + ' ' + clean + ' -> ' + String(headers.location || '').slice(0, 120))
+          log('remote: ' + answer.statusCode + ' ' + clean + ' -> ' + String(responseHeaders.location || '').slice(0, 120))
         }
-        res.writeHead(answer.statusCode || 502, headers)
+        res.writeHead(answer.statusCode || 502, responseHeaders)
         answer.pipe(res)
       },
     )
@@ -386,7 +388,10 @@ function createRemote({ userData, log }) {
     await assertContract(port)
     pairing = crypto.randomBytes(18).toString('hex')
     lastError = ''
-    const bin = await ensureCloudflared()
+    // Test hook: a fake tunnel that only prints a URL lets the proxy be exercised
+    // without cloudflared (Cloudflare rate-limits quick tunnels from time to time).
+    const override = process.env.AURAFOLIO_TUNNEL_CMD || ''
+    const bin = override !== '' ? override : await ensureCloudflared()
     proxy = http.createServer((req, res) => {
       const cookie = cookieOf(req.headers.cookie)
       const requestUrl = new URL(req.url, 'http://local')
@@ -440,7 +445,13 @@ function createRemote({ userData, log }) {
     tunnel = await new Promise((resolve, reject) => {
       let attempt = 0
       const launch = () => {
-        const proc = spawn(bin, ['tunnel', '--url', 'http://127.0.0.1:' + proxyPort, '--no-autoupdate'], {
+        const args =
+          override !== ''
+            ? process.env.AURAFOLIO_TUNNEL_ARGS
+              ? JSON.parse(process.env.AURAFOLIO_TUNNEL_ARGS)
+              : []
+            : ['tunnel', '--url', 'http://127.0.0.1:' + proxyPort, '--no-autoupdate']
+        const proc = spawn(bin, args, {
           stdio: ['ignore', 'pipe', 'pipe'],
           windowsHide: true,
         })

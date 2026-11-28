@@ -70,7 +70,10 @@ function killStaleHost(pid, profile) {
   return new Promise((resolve) => {
     const script =
       '$p = Get-CimInstance Win32_Process -Filter "ProcessId=' + pid + '" -ErrorAction SilentlyContinue; ' +
-      "if ($p -and $p.CommandLine -like '*--profile " + profile + "*') { Stop-Process -Id " + pid + ' -Force -ErrorAction SilentlyContinue; exit 0 }; exit 3'
+      // The recorded pid is the `cmd /C dsh` shim; the dsh host is its node child.
+      // Killing only the shim leaves node holding port 1830, so the next launch hits
+      // the busy page with no recovery path. taskkill /T kills the tree.
+      "if ($p -and $p.CommandLine -like '*--profile " + profile + "*') { taskkill /PID " + pid + ' /T /F | Out-Null; exit 0 }; exit 3'
     const proc = spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], {
       windowsHide: true,
       stdio: 'ignore',

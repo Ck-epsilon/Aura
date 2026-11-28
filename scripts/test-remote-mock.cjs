@@ -9,6 +9,7 @@
  *
  * Usage: node scripts/test-remote-mock.cjs
  */
+const fs = require('node:fs')
 const http = require('node:http')
 const os = require('node:os')
 const path = require('node:path')
@@ -67,6 +68,16 @@ function cookieHeader(all) {
 }
 
 async function main() {
+  // A fake tunnel keeps this test hermetic; the real quick tunnel is rate-limited
+  // often enough that a red run told us nothing about the code.
+  const fakeTunnel = path.join(os.tmpdir(), 'auraf-fake-tunnel-' + process.pid + '.cjs')
+  fs.writeFileSync(
+    fakeTunnel,
+    "process.stdout.write('https://mock.trycloudflare.com\\n'); setInterval(() => {}, 1000)\n",
+    'utf8',
+  )
+  process.env.AURAFOLIO_TUNNEL_CMD = process.execPath
+  process.env.AURAFOLIO_TUNNEL_ARGS = JSON.stringify([fakeTunnel])
   await new Promise((resolve) => mock.listen(0, '127.0.0.1', resolve))
   const port = mock.address().port
   const remote = createRemote({ userData: path.join(os.tmpdir(), 'auraf-mock-test'), log: () => {} })
@@ -82,11 +93,22 @@ async function main() {
     checks.push({ name: 'loopback cookie domain stripped', ok: !String(first.headers['set-cookie']).includes('Domain=') })
     const paired = await get(base + '/', { cookie: cookies })
     checks.push({ name: 'paired request is 200', ok: paired.status === 200, detail: String(paired.status) })
+    // The 401 path: pairing cookie intact, dsh session cookie gone. The proxy must
+    // re-handshake and retry in place; before the fix this threw a TDZ and 502'd.
+    const withoutSess = cookies
+      .split('; ')
+      .filter((item) => !item.startsWith('sess='))
+      .join('; ')
+    const reauth = await get(base + '/', { cookie: withoutSess })
+    checks.push({ name: 'paired request re-auths when the dsh cookie is gone', ok: reauth.status === 200, detail: String(reauth.status) })
     const unpaired = await get(base + '/')
     checks.push({ name: 'unpaired request is refused', ok: unpaired.status === 403, detail: String(unpaired.status) })
   } finally {
     remote.stop('test done')
     mock.close()
+    try {
+      fs.unlinkSync(fakeTunnel)
+    } catch (_cleanupFailed) {}
   }
   const failed = checks.filter((item) => !item.ok)
   console.log(JSON.stringify({ pass: failed.length === 0, checks }, null, 2))
