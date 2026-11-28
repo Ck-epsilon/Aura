@@ -459,6 +459,20 @@ const titleStyle = {
     }
 
     /**
+     * How fresh a project's newest session is. Shared by the stack panel chip and
+     * the header capsule so both read the same seen baseline.
+     */
+    function freshnessStatus(latest, seen, now) {
+      if (latest === 0) return { kind: 'idle', label: '' }
+      // "New" needs a baseline. Without one every project would claim it on first run,
+      // which is noise, not a signal.
+      if (seen > 0 && latest > seen + 60 * 1000) return { kind: 'new', label: '有新会话' }
+      const days = Math.floor((now - latest) / 86400000)
+      if (days >= 7) return { kind: 'stale', label: '静默 ' + days + ' 天' }
+      return { kind: 'idle', label: '' }
+    }
+
+    /**
      * L0 state — one line per project, answering "does this need me?" instead of
      * "what changed most recently". Derived only from the session list plus a local
      * seen timestamp: no extra Host call, no state file required.
@@ -470,14 +484,85 @@ const titleStyle = {
       }
       let latest = 0
       for (const session of list) latest = Math.max(latest, updatedAtMs(session))
-      if (latest === 0) return { kind: 'idle', label: '' }
-      const seen = seenAtOf(workspaceId)
-      // "New" needs a baseline. Without one every project would claim it on first run,
-      // which is noise, not a signal.
-      if (seen > 0 && latest > seen + 60 * 1000) return { kind: 'new', label: '有新会话' }
-      const days = Math.floor((Date.now() - latest) / 86400000)
-      if (days >= 7) return { kind: 'stale', label: '静默 ' + days + ' 天' }
-      return { kind: 'idle', label: '' }
+      return freshnessStatus(latest, seenAtOf(workspaceId), Date.now())
+    }
+
+    // ── P20: the header capsule's three-state indicator ────────────────────────
+    // Priority is ask (yellow) > running (pulse) > unread result (green), and the
+    // states must never overwrite each other. Ask is read from the Session UI's
+    // own status map (the `useSessionStatus` standard prop of the header slot):
+    // the `question` / `plan-review` pending interaction published by
+    // `@deepseek-ai/dsh-client-ui-user-questions`. That map is global and keyed
+    // by session id — every session this client knows, not only the open one — so
+    // a waiting workspace can light up while a different workspace is on screen.
+    // Known boundary: a *live blocking* ask is only published for a session this
+    // client has a context for; continued (timed) asks come from the session
+    // projection for every bound session. The map is therefore wider than "current
+    // session", but not a guaranteed mirror of every Host-side wait.
+    const ASK_KINDS = { question: true, 'plan-review': true }
+
+    /** The ask card's text and at most three options; absent data is never invented. */
+    function askDataOf(interaction) {
+      const questions = interaction && Array.isArray(interaction.questions) ? interaction.questions : []
+      const first = questions[0] || null
+      const text = first && typeof first.question === 'string' ? first.question.trim() : ''
+      const header = first && typeof first.header === 'string' ? first.header.trim() : ''
+      const options = first && Array.isArray(first.options)
+        ? first.options
+            .map((option) => (option && typeof option.label === 'string' ? option.label.trim() : ''))
+            .filter((label) => label !== '')
+            .slice(0, 3)
+        : []
+      return { text, header, options, hasData: text !== '' }
+    }
+
+    /**
+     * One indicator per workspace, from pure inputs so it can be tested without a
+     * browser: the workspace, the session summaries, the Session UI status map,
+     * and a `{workspaceId: seenAt}` map. `now` is injectable for the stale boundary.
+     */
+    function indicatorFor(workspace, sessionsById, statusMap, seenMap, now) {
+      const ids = workspace && Array.isArray(workspace.sessionIds) ? workspace.sessionIds : []
+      const byId = sessionsById || {}
+      const at = Number.isFinite(now) ? now : Date.now()
+      let ask = null
+      let running = false
+      let latest = 0
+      for (const sessionId of ids) {
+        const session = byId[sessionId]
+        const status = statusMap && typeof statusMap.get === 'function' ? statusMap.get(sessionId) : undefined
+        const pending = status && status.pendingInteraction
+        if (ask === null && pending && ASK_KINDS[pending.kind] === true) {
+          ask = { sessionId, interaction: pending }
+        }
+        if ((session && session.running === true) || (status && status.running === true)) running = true
+        if (session) latest = Math.max(latest, updatedAtMs(session))
+      }
+      if (ask !== null) {
+        return {
+          kind: 'ask',
+          label: '待决策',
+          sessionId: ask.sessionId,
+          ask: askDataOf(ask.interaction),
+          interaction: ask.interaction,
+        }
+      }
+      if (running) return { kind: 'running', label: '运行中' }
+      const seen = Number(seenMap && workspace && seenMap[workspace.workspaceId]) || 0
+      const fresh = freshnessStatus(latest, seen, at)
+      // The pill's green state means "there is a result you have not looked at",
+      // not necessarily a brand-new session: say what the dot means.
+      if (fresh.kind === 'new') return { kind: 'new', label: '待查看' }
+      return fresh
+    }
+
+    try {
+      // Assertion hooks: the indicator is a pure function, so the launcher can
+      // exercise it on a fixture and read the three states back as data.
+      window.__aurafIndicatorFor = indicatorFor
+      window.__aurafAskOf = askDataOf
+    } catch (_noWindow) {
+      /* non-browser harness */
     }
 
     // ── Dossier writes ─────────────────────────────────────────────────────────
@@ -3778,6 +3863,21 @@ const titleStyle = {
             '.auraf-minis[data-open="true"] .auraf-mini:first-child { margin-left:0 }',
             '.auraf-minis[data-open="true"] .auraf-mini-label { max-width:132px }',
             '.auraf-mini-label { display:inline-block; max-width:96px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; letter-spacing:.2px }',
+            // P20 — one dot, three meanings. Green must never mean "running" again:
+            // running pulses (or degrades to a hollow ring), green is a result nobody
+            // has looked at, yellow is a pending decision.
+            '@keyframes auraf-ind-pulse { 0%,100% { opacity:.55; transform:scale(.82) } 50% { opacity:1; transform:scale(1.14) } }',
+            '.auraf-ind { display:inline-block; flex:none; width:6px; height:6px; margin-right:4px; border-radius:999px; box-sizing:border-box; vertical-align:middle; background: currentColor }',
+            '.auraf-ind[data-kind="running"] { color: var(--auraf-accent, #e0703c); animation: auraf-ind-pulse 1.8s ease-in-out infinite }',
+            '.auraf-ind[data-kind="new"] { color: #34c759 }',
+            '.auraf-ind[data-kind="ask"] { color: #f2c94c }',
+            // The shape, not the motion, has to carry the state for these users.
+            '@media (prefers-reduced-motion: reduce) { .auraf-ind[data-kind="running"] { animation:none; background:transparent; box-shadow: inset 0 0 0 1.5px currentColor } }',
+            '.auraf-ind[data-kind="running"][data-motion="off"] { animation:none; background:transparent; box-shadow: inset 0 0 0 1.5px currentColor }',
+            // Only rows that carry an indicator lose 16px of label width; idle rows
+            // keep the old footprint so the deck does not visibly shift per state.
+            '.auraf-mini .auraf-ind + .auraf-mini-label { max-width: 80px }',
+            '.auraf-minis[data-open="true"] .auraf-mini .auraf-ind + .auraf-mini-label { max-width: 124px }',
           ].join('\n')
           document.head.appendChild(style)
           ctx.effect(() => () => style.remove())
@@ -4524,15 +4624,56 @@ const titleStyle = {
           const [open, setOpen] = React.useState(false)
           const deckRef = React.useRef(null)
           const closeTimer = React.useRef(null)
+          // The ask card is a body-level fixed overlay (the header clips in-flow
+          // children), so its lifetime is managed by hand.
+          const askCardRef = React.useRef(null)
+          const askCloseTimer = React.useRef(null)
+          const askOpenTimer = React.useRef(null)
+          // While a yellow pill owns the pointer, the deck must not drop its menu
+          // over the decision card. Cleared as soon as another pill is hovered.
+          const hoverAsk = React.useRef(false)
           const useWorkspaces = props && props.useWorkspaces
           const useSessions = props && props.useSessions
+          const useSessionStatus = props && props.useSessionStatus
           const items =
             typeof useWorkspaces === 'function' ? useWorkspaces((state) => state.items) || [] : []
           const byId = typeof useSessions === 'function' ? useSessions((state) => state.byId) || {} : []
+          // Pending decisions: the Session UI status map is the only Client signal
+          // for "a Session is waiting on the user". It is global and keyed by
+          // session id, so it is not tied to the open Session (see indicatorFor).
+          const statusMap =
+            typeof useSessionStatus === 'function' ? useSessionStatus((snapshot) => snapshot || null) : null
+          // Motion is a display preference, not a feature switch: with it off the
+          // running dot keeps its shape (a hollow ring) and loses the animation.
+          const prefs = ctx.aurafolio && ctx.aurafolio.prefs
+          const [, bumpPrefs] = React.useState(0)
+          React.useEffect(() => {
+            const unsubscribe =
+              prefs && typeof prefs.subscribe === 'function'
+                ? prefs.subscribe(() => bumpPrefs((value) => value + 1))
+                : undefined
+            // The ask card lives in <body>, outside this component's tree, so an
+            // unmount has to take it (and its timers) down explicitly.
+            return () => {
+              if (typeof unsubscribe === 'function') unsubscribe()
+              if (askOpenTimer.current) clearTimeout(askOpenTimer.current)
+              if (askCloseTimer.current) clearTimeout(askCloseTimer.current)
+              const node = askCardRef.current
+              askCardRef.current = null
+              if (node && node.parentNode) node.parentNode.removeChild(node)
+            }
+          }, [prefs])
+          const motionOn = !prefs || typeof prefs.get !== 'function' || prefs.get().motion !== false
           let current = ''
           try {
             current = (props && props.sessionId) || window.__aurafLastSession || ''
           } catch (_noWindow) {}
+          // One seen baseline per project feeds the green state (a finished result
+          // nobody has looked at). Read here, not inside indicatorFor, so the pure
+          // function can be tested with a plain object.
+          const seenMap = {}
+          for (const workspace of items) seenMap[workspace.workspaceId] = seenAtOf(workspace.workspaceId)
+          const seenNow = Date.now()
           const rows = items
             .map((workspace) => {
               let latest = null
@@ -4546,7 +4687,7 @@ const titleStyle = {
                 const at = updatedAtMs(session)
                 if (latest === null || at > latest.at) latest = { id: sessionId, at, session, title }
               }
-              return { workspace, latest }
+              return { workspace, latest, indicator: indicatorFor(workspace, byId, statusMap, seenMap, seenNow) }
             })
             .filter((row) => row.latest !== null)
             .sort((a, b) => b.latest.at - a.latest.at)
@@ -4569,7 +4710,191 @@ const titleStyle = {
           // that hides half the workspaces is not a switcher.
           const deck = allRows.slice(0, 3)
           if (deck.length === 0) return null
-          const signature = allRows.map((row) => row.workspace.workspaceId + ':' + row.latest.id).join('|')
+          // Probe channel: acceptance is data, not a screenshot. The launcher's
+          // eval.request channel reads this object, so each state is a field.
+          try {
+            // Only the sessions these capsules speak for: the global status map
+            // also carries every session the Host has ever listed (1.7k here), and
+            // copying all of it per render is waste, not information.
+            const statuses = []
+            const watched = new Set()
+            for (const row of allRows) {
+              for (const sessionId of row.workspace.sessionIds || []) {
+                if (watched.has(sessionId)) continue
+                watched.add(sessionId)
+                const status =
+                  statusMap && typeof statusMap.get === 'function' ? statusMap.get(sessionId) : undefined
+                if (!status) continue
+                statuses.push({
+                  sessionId,
+                  running: status.running === true,
+                  pending: status.pendingInteraction ? status.pendingInteraction.kind : null,
+                  unread: status.completionUnread === true,
+                })
+              }
+            }
+            window.__aurafIndicator = {
+              at: Date.now(),
+              hasStatusHook: typeof useSessionStatus === 'function',
+              statusCount: statusMap && typeof statusMap.size === 'number' ? statusMap.size : statuses.length,
+              statuses,
+              reduce: (() => {
+                try {
+                  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+                } catch (_noMedia) {
+                  return null
+                }
+              })(),
+              motionOn,
+              rows: allRows.map((row) => ({
+                workspaceId: row.workspace.workspaceId,
+                label: projectLabel(row.workspace),
+                kind: (row.indicator && row.indicator.kind) || 'idle',
+                askSessionId: (row.indicator && row.indicator.sessionId) || null,
+                ask: row.indicator && row.indicator.ask
+                  ? { text: row.indicator.ask.text, options: row.indicator.ask.options }
+                  : null,
+                current: !!(row.latest && row.latest.id === current),
+              })),
+            }
+          } catch (_noWindow) {}
+          const signature = allRows
+            .map(
+              (row) =>
+                row.workspace.workspaceId + ':' + row.latest.id + ':' +
+                ((row.indicator && row.indicator.kind) || 'idle'),
+            )
+            .join('|') + (motionOn ? '|m' : '|s')
+          // ── P20 hover card: yellow state only ─────────────────────────────────
+          // Fixed positioning, like the deck menu: the header clips in-flow
+          // children, so the card is portaled to <body> and positioned by hand.
+          const closeAskCard = () => {
+            if (askCloseTimer.current) {
+              clearTimeout(askCloseTimer.current)
+              askCloseTimer.current = null
+            }
+            const node = askCardRef.current
+            askCardRef.current = null
+            if (node && node.parentNode) node.parentNode.removeChild(node)
+            hoverAsk.current = false
+          }
+          const scheduleAskClose = () => {
+            if (askCloseTimer.current) clearTimeout(askCloseTimer.current)
+            askCloseTimer.current = setTimeout(() => {
+              askCloseTimer.current = null
+              closeAskCard()
+            }, 180)
+          }
+          const showAskCard = (indicator, anchor) => {
+            const rect = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : null
+            if (!rect) return
+            closeAskCard()
+            const ask = (indicator && indicator.ask) || { text: '', header: '', options: [], hasData: false }
+            const card = document.createElement('div')
+            card.setAttribute('data-auraf-ask-card', 'true')
+            const width = 280
+            let left = Math.round(rect.left)
+            try {
+              left = Math.max(8, Math.min(left, window.innerWidth - width - 8))
+            } catch (_noWindow) {}
+            card.style.cssText =
+              'position:fixed;left:' + left + 'px;top:' + Math.round(rect.bottom + 6) + 'px;' +
+              'z-index:920;width:' + width + 'px;box-sizing:border-box;padding:10px 12px;border-radius:10px;' +
+              'border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);' +
+              'box-shadow:0 18px 32px -22px rgba(0,0,0,.7);color:var(--dsw-alias-label-primary);' +
+              'font:12px/1.5 ui-sans-serif,system-ui,"Segoe UI",sans-serif;text-align:left'
+            const head = document.createElement('div')
+            head.style.cssText =
+              'display:flex;align-items:center;gap:6px;margin-bottom:6px;font-weight:600;color:#f2c94c'
+            const headDot = document.createElement('span')
+            headDot.className = 'auraf-ind'
+            headDot.dataset.kind = 'ask'
+            headDot.style.marginRight = '0'
+            const headText = document.createElement('span')
+            headText.textContent = '待决策'
+            head.append(headDot, headText)
+            card.appendChild(head)
+            if (ask.hasData) {
+              if (ask.header) {
+                const eyebrow = document.createElement('div')
+                eyebrow.textContent = ask.header
+                eyebrow.style.cssText =
+                  'font-size:11px;color:var(--dsw-alias-label-secondary);margin-bottom:2px'
+                card.appendChild(eyebrow)
+              }
+              const question = document.createElement('div')
+              question.textContent = ask.text
+              question.setAttribute('data-auraf-ask-question', 'true')
+              // Four lines, then ellipsis: the card is a reminder, not the answer UI.
+              question.style.cssText =
+                'display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;' +
+                'white-space:pre-wrap;word-break:break-word'
+              card.appendChild(question)
+              if (ask.options.length > 0) {
+                const list = document.createElement('div')
+                list.style.cssText =
+                  'margin-top:6px;display:flex;flex-direction:column;gap:2px;color:var(--dsw-alias-label-secondary)'
+                for (const label of ask.options) {
+                  const option = document.createElement('div')
+                  option.textContent = '· ' + label
+                  option.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap'
+                  list.appendChild(option)
+                }
+                card.appendChild(list)
+              }
+            } else {
+              // No question data: say only what is known, never invent a prompt.
+              const fallback = document.createElement('div')
+              fallback.textContent = '这个会话在等你的回答'
+              fallback.style.cssText = 'color:var(--dsw-alias-label-secondary)'
+              card.appendChild(fallback)
+            }
+            const go = document.createElement('button')
+            go.type = 'button'
+            go.textContent = ask.hasData ? '去回答 →' : '去查看 →'
+            go.style.cssText =
+              'margin-top:8px;padding:3px 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);' +
+              'background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:11px;cursor:pointer'
+            go.addEventListener('click', () => {
+              const target = indicator && indicator.sessionId
+              closeAskCard()
+              if (target) flyIntoView(openSession, rect, target)
+            })
+            card.appendChild(go)
+            card.addEventListener('mouseenter', () => {
+              if (askCloseTimer.current) {
+                clearTimeout(askCloseTimer.current)
+                askCloseTimer.current = null
+              }
+            })
+            card.addEventListener('mouseleave', scheduleAskClose)
+            document.body.appendChild(card)
+            askCardRef.current = card
+            hoverAsk.current = true
+          }
+          const openAsk = (indicator, anchor) => {
+            if (!indicator || indicator.kind !== 'ask') return
+            if (closeTimer.current) {
+              clearTimeout(closeTimer.current)
+              closeTimer.current = null
+            }
+            setOpen(false)
+            if (askOpenTimer.current) clearTimeout(askOpenTimer.current)
+            if (askCardRef.current) closeAskCard()
+            hoverAsk.current = true
+            // A short intent delay: passing over a pill must not flash a card.
+            askOpenTimer.current = setTimeout(() => {
+              askOpenTimer.current = null
+              showAskCard(indicator, anchor)
+            }, 120)
+          }
+          const leaveAsk = () => {
+            if (askOpenTimer.current) {
+              clearTimeout(askOpenTimer.current)
+              askOpenTimer.current = null
+            }
+            scheduleAskClose()
+          }
           // The menu is rendered into <body> with fixed coordinates: the header clips
           // its overflow, so an in-flow dropdown is cut in half (that is exactly what
           // the first attempt did).
@@ -4589,28 +4914,39 @@ const titleStyle = {
               'border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);' +
               'box-shadow:0 18px 32px -22px rgba(0,0,0,.7);color:var(--dsw-alias-label-primary)'
             for (const row of allRows) {
+              const indicator = row.indicator || { kind: 'idle', label: '' }
               const item = document.createElement('button')
               item.type = 'button'
+              item.title =
+                projectLabel(row.workspace) + (indicator.label ? ' · ' + indicator.label : '')
               item.style.cssText =
                 'display:flex;gap:10px;align-items:center;width:100%;height:30px;box-sizing:border-box;' +
                 'padding:0 8px;border:none;border-radius:6px;background:transparent;' +
                 'color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;text-align:left;cursor:pointer'
+              // The switcher carries the same three states as the capsule: a list
+              // that cannot say "this one is working / waiting / new" makes the
+              // user open each session to find out.
+              const dot = document.createElement('span')
+              dot.className = 'auraf-ind'
+              dot.setAttribute('aria-hidden', 'true')
+              dot.dataset.kind = indicator.kind
+              dot.dataset.motion = motionOn ? 'on' : 'off'
+              dot.title = indicator.label || ''
+              // Idle/stale rows keep the dot's width (invisible) so the list does
+              // not shift when a state changes while the menu is open.
+              if (indicator.kind !== 'ask' && indicator.kind !== 'running' && indicator.kind !== 'new') {
+                dot.style.visibility = 'hidden'
+              }
+              item.appendChild(dot)
               const name = document.createElement('span')
               name.textContent = projectLabel(row.workspace)
-              // Running state belongs in the switcher too: a list that cannot say
-              // "this one is working" makes the user open each session to find out.
-              if (row.latest && row.latest.session && row.latest.session.running === true) {
-                const dot = document.createElement('span')
-                dot.textContent = '●'
-                dot.title = '运行中'
-                dot.style.cssText = 'flex:none;font-size:10px;line-height:1;color:#34c759'
-                item.appendChild(dot)
-              }
               name.style.cssText =
                 'flex:none;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;' +
                 'color:var(--dsw-alias-label-secondary);font-size:11px'
               const title = document.createElement('span')
-              title.textContent = row.latest.title || shortTitle(row.latest.session)
+              title.textContent =
+                (indicator.kind === 'ask' ? '待决策 · ' : '') +
+                (row.latest.title || shortTitle(row.latest.session))
               title.style.cssText =
                 'flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'
               item.append(name, title)
@@ -4622,7 +4958,11 @@ const titleStyle = {
               })
               item.addEventListener('click', () => {
                 setOpen(false)
-                flyIntoView(openSession, anchor.getBoundingClientRect(), row.latest.id)
+                // A yellow row means "answer this", so it opens the waiting
+                // session; every other row still opens the newest session.
+                const target =
+                  indicator.kind === 'ask' && indicator.sessionId ? indicator.sessionId : row.latest.id
+                flyIntoView(openSession, anchor.getBoundingClientRect(), target)
               })
               menu.appendChild(item)
             }
@@ -4660,22 +5000,33 @@ const titleStyle = {
                   clearTimeout(closeTimer.current)
                   closeTimer.current = null
                 }
+                // A yellow pill owns the pointer until it is left; do not drop the
+                // deck menu over the decision card.
+                if (hoverAsk.current) return
                 setOpen(true)
               },
               onMouseLeave: () => {
                 if (closeTimer.current) clearTimeout(closeTimer.current)
                 closeTimer.current = setTimeout(() => setOpen(false), 220)
               },
-              onFocus: () => setOpen(true),
-              onBlur: () => setOpen(false),
+              onFocus: () => {
+                if (!hoverAsk.current) setOpen(true)
+              },
+              onBlur: () => {
+                setOpen(false)
+                closeAskCard()
+              },
               style: { position: 'relative' },
             },
             deck.map((row, index) => {
-              // A capsule is the only thing visible before opening the deck, and several
-              // workspaces can be running at once — each pill carries its own state.
-              const runningCount = (row.workspace.sessionIds || []).filter(
-                (id) => byId[id] && byId[id].running === true,
-              ).length
+              // A capsule is the only thing visible before opening the deck, and
+              // each pill carries its own workspace state.
+              const indicator = row.indicator || { kind: 'idle', label: '' }
+              const stateText = indicator.label || ''
+              const title =
+                projectLabel(row.workspace) + ' · ' + (row.latest.title || shortTitle(row.latest.session)) +
+                (stateText ? ' · ' + stateText : '')
+              const visible = indicator.kind === 'ask' || indicator.kind === 'running' || indicator.kind === 'new'
               return h(
                 'button',
                 {
@@ -4683,33 +5034,49 @@ const titleStyle = {
                   type: 'button',
                   className: 'auraf-mini',
                   'data-current': row.latest.id === current ? 'true' : undefined,
+                  'data-state': indicator.kind,
                   style: { zIndex: String(40 - index) },
-                  title:
-                    projectLabel(row.workspace) + ' · ' + (row.latest.title || shortTitle(row.latest.session)) +
-                    (runningCount > 0 ? ' · 运行中' : ''),
+                  title,
                   'aria-label':
                     projectLabel(row.workspace) + '：' + (row.latest.title || shortTitle(row.latest.session)) +
-                    (runningCount > 0 ? '，运行中' : ''),
+                    (stateText ? '，' + stateText : ''),
+                  onMouseEnter: (event) => {
+                    if (indicator.kind === 'ask') openAsk(indicator, event.currentTarget)
+                    else {
+                      hoverAsk.current = false
+                      setOpen(true)
+                    }
+                  },
+                  onMouseLeave: () => {
+                    if (indicator.kind === 'ask') leaveAsk()
+                  },
+                  onFocus: (event) => {
+                    if (indicator.kind === 'ask') openAsk(indicator, event.currentTarget)
+                  },
+                  onBlur: () => {
+                    if (indicator.kind === 'ask') leaveAsk()
+                  },
                   onClick: (event) => {
                     const node = event.currentTarget
                     const rect = node && node.getBoundingClientRect ? node.getBoundingClientRect() : null
+                    closeAskCard()
                     flyIntoView(openSession, rect, row.latest.id)
                   },
                 },
+                // Status first, then the name: the state is readable without
+                // hovering. Idle/stale rows have no dot at all.
+                visible
+                  ? h('span', {
+                      className: 'auraf-ind',
+                      'data-kind': indicator.kind,
+                      'data-motion': motionOn ? 'on' : 'off',
+                      'aria-hidden': 'true',
+                      title: indicator.label,
+                    })
+                  : null,
                 // Every slab names its project: three overlapping pills still have room,
                 // and a switcher you cannot read is a switcher you do not use.
                 h('span', { className: 'auraf-mini-label' }, projectLabel(row.workspace)),
-                runningCount > 0
-                  ? h(
-                      'span',
-                      {
-                        className: 'auraf-mini-run',
-                        'aria-hidden': 'true',
-                        style: { marginLeft: '4px', fontSize: '9px', lineHeight: 1, color: '#34c759' },
-                      },
-                      '●',
-                    )
-                  : null,
               )
             }),
           )
