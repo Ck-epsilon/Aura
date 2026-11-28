@@ -303,16 +303,33 @@ async function bootstrap() {
   // AuraFolio's own seven packages plus any extra plugin a machine declares in
   // extra-plugins.json (AuraCardea, aura-basetools-dsh, …): those are part of the
   // product experience here, but they live outside this repo.
-  const extrasFile = path.join(__dirname, 'extra-plugins.json')
-  let extras = []
-  try {
-    const parsed = JSON.parse(fs.readFileSync(extrasFile, 'utf8'))
-    if (Array.isArray(parsed)) extras = parsed.filter((dir) => typeof dir === 'string')
-  } catch (_missing) {
-    extras = []
+  // Extras may be declared next to the app (a development checkout) or in userData
+  // (a packaged install, where the app directory is replaced on every update).
+  // Both are read; the union is de-duplicated. Missing entries are logged instead
+  // of silently disappearing, which is what made the old file look machine-bound.
+  const extrasFiles = [
+    path.join(__dirname, 'extra-plugins.json'),
+    path.join(app.getPath('userData'), 'extra-plugins.json'),
+  ]
+  const extras = []
+  for (const file of extrasFiles) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
+      if (!Array.isArray(parsed)) continue
+      for (const dir of parsed) {
+        if (typeof dir === 'string' && dir !== '' && !extras.includes(dir)) extras.push(dir)
+      }
+    } catch (_missing) {
+      /* absent is normal: neither file is required */
+    }
   }
+  const present = extras.filter((dir) => {
+    if (fs.existsSync(path.join(dir, 'package.json'))) return true
+    log('extra plugin skipped (no package.json): ' + dir)
+    return false
+  })
   const dirs = PACKAGE_NAMES.map((name) => path.join(PACKAGES, name))
-    .concat(extras)
+    .concat(present)
     .filter((dir) => fs.existsSync(path.join(dir, 'package.json')))
   if (dirs.length === 0) {
     log('no packages found under ' + PACKAGES)
@@ -322,7 +339,7 @@ async function bootstrap() {
   // manager on every launch rewrites the profile lockfile for no reason and
   // adds seconds to startup.
   const expected = PACKAGE_NAMES.map((name) => '@aurafolio/' + name).concat(
-    extras.map((dir) => {
+    present.map((dir) => {
       try {
         return JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).name
       } catch (_unreadable) {
