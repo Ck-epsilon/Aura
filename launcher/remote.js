@@ -56,8 +56,11 @@ function qrSvg(url) {
 // Pairing secrets are compared in constant time: a network attacker must not be
 // able to learn the secret one byte at a time from response timing.
 function sameSecret(a, b) {
-  const left = Buffer.from(String(a || ''))
-  const right = Buffer.from(String(b || ''))
+  // Empty secrets must never match: after stop() pairing is null, and
+  // timingSafeEqual(empty, empty) is true — that would accept a blank cookie.
+  if (!a || !b) return false
+  const left = Buffer.from(String(a))
+  const right = Buffer.from(String(b))
   if (left.length !== right.length) return false
   return crypto.timingSafeEqual(left, right)
 }
@@ -268,16 +271,42 @@ function createRemote({ userData, log }) {
             .split(';')
             .map((part) => part.split('=')[0].trim())
             .filter((name) => name !== '' && name !== 'auraf_pair')
-          if (carried.length > 0) {
+          const method = String(req.method || 'GET').toUpperCase()
+          if (carried.length > 0 || (method !== 'GET' && method !== 'HEAD')) {
             res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' })
             res.end('配对已失效：dsh 重启后需要重新扫码。')
             return
           }
+          // Retry in place with fresh cookies instead of 303-to-self: a redirect
+          // whose client still has no dsh cookie loops forever, and echoing
+          // `req.url` into Location is an open redirect (`//evil.example/x`).
           fetchWithToken(upstreamPort, withToken('/', token), 0)
             .then((page) => {
-              const fresh = page.cookies.map((item) => String(item).replace(/;\s*Domain=[^;]+/gi, ''))
-              res.writeHead(303, { location: req.url, 'set-cookie': fresh })
-              res.end()
+              const fresh = page.cookies.map((item) => String(item).split(';')[0]).join('; ')
+              const retry = http.request(
+                {
+                  host: '127.0.0.1',
+                  port: upstreamPort,
+                  method,
+                  path: withToken(req.url, ''),
+                  headers: { ...headers, cookie: fresh },
+                },
+                (again) => {
+                  if (again.statusCode === 401) {
+                    again.resume()
+                    res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' })
+                    res.end('配对已失效：dsh 重启后需要重新扫码。')
+                    return
+                  }
+                  res.writeHead(again.statusCode || 502, rewriteUpstreamHeaders(again.headers, upstreamPort))
+                  again.pipe(res)
+                },
+              )
+              retry.on('error', () => {
+                if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' })
+                res.end('上游认证失败：请重新扫码。')
+              })
+              retry.end()
             })
             .catch(() => {
               res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' })
