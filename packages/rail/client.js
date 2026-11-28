@@ -88,7 +88,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 205
+    const RAIL_BUILD = 207
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
     // menu item does nothing). Keep the live ones here as the fallback.
@@ -2364,6 +2364,22 @@ const titleStyle = {
                   : null,
                 status.label,
               ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'auraf-ghost',
+              title: '新建会话（带档案与续接）',
+              'aria-label': '新建会话（带档案与续接）',
+              style: { padding: '0 7px', lineHeight: '18px' },
+              onClick: (event) => {
+                event.preventDefault()
+                event.stopPropagation()
+                startBriefedSession()
+              },
+            },
+            '＋',
+          ),
           total > 1 && !expanded
             ? h(
                 'span',
@@ -2401,6 +2417,41 @@ const titleStyle = {
             : null,
         ),
       )
+
+      /**
+       * One entry point for "new session with this project's memory": the visible
+       * button and the ⋯ menu must compose the same payload, or they drift.
+       */
+      function startBriefedSession() {
+        const deliver = (text) => {
+          rememberInjection(workspace.workspaceId, {
+            chars: text.length,
+            text,
+            at: Date.now(),
+            title: projectLabel(workspace),
+          })
+          const start =
+            typeof onNewSessionWithBrief === 'function'
+              ? onNewSessionWithBrief
+              : runtime.startSessionWithBrief
+          if (typeof start === 'function') start(workspace.workspaceId, text)
+        }
+        // Always compose from a fresh disk read: the panel's state can be old (a
+        // stale localStorage override once made a new session carry an outdated
+        // dossier). Disk is the authority; the state is a fallback.
+        void sidecarRead(workspace.path, '.aurafolio/dossier.md').then((fresh) => {
+          const source = typeof fresh === 'string' && fresh.trim() !== '' ? fresh : dossier
+          const brief = composeBrief(workspace, sessions, source)
+          if (!featureOn('resumeCard')) {
+            deliver(brief.text)
+            return
+          }
+          void sidecarRead(workspace.path, '.aurafolio/journal.md').then((journalText) => {
+            const resume = composeResume(source, String(journalText || ''))
+            deliver(resume === '' ? brief.text : brief.text + '\n\n' + resume)
+          })
+        })
+      }
 
       // Per-slot lifecycle: ⋯ appears with the pointer, the destructive item needs a
       // second click, and both actions come from the services the shell already owns.
@@ -2570,34 +2621,7 @@ const titleStyle = {
                 onClick: (event) => {
                   event.stopPropagation()
                   setMenu(null)
-                  const deliver = (text) => {
-                    rememberInjection(workspace.workspaceId, {
-                      chars: text.length,
-                      text,
-                      at: Date.now(),
-                      title: projectLabel(workspace),
-                    })
-                    const start =
-                      typeof onNewSessionWithBrief === 'function'
-                        ? onNewSessionWithBrief
-                        : runtime.startSessionWithBrief
-                    if (typeof start === 'function') start(workspace.workspaceId, text)
-                  }
-                  // Always compose from a fresh disk read: the panel's state can be old
-                  // (a stale localStorage override once made a new session carry an
-                  // outdated dossier). Disk is the authority; the state is a fallback.
-                  void sidecarRead(workspace.path, '.aurafolio/dossier.md').then((fresh) => {
-                    const source = typeof fresh === 'string' && fresh.trim() !== '' ? fresh : dossier
-                    const brief = composeBrief(workspace, sessions, source)
-                    if (!featureOn('resumeCard')) {
-                      deliver(brief.text)
-                      return
-                    }
-                    void sidecarRead(workspace.path, '.aurafolio/journal.md').then((journalText) => {
-                      const resume = composeResume(source, String(journalText || ''))
-                      deliver(resume === '' ? brief.text : brief.text + '\n\n' + resume)
-                    })
-                  })
+                  startBriefedSession()
                 },
               },
               // Say what will actually arrive: the toggle decides whether the resume
