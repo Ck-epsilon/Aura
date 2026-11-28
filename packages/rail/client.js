@@ -3149,7 +3149,7 @@ const titleStyle = {
                     fontSize: '12px',
                   },
                 },
-                '二维码准备中…',
+                modal.failed ? '未生成二维码' : '二维码准备中…',
               ),
           h(
             'p',
@@ -3273,8 +3273,16 @@ const titleStyle = {
           qr: (info && info.qr) || '',
           note: REMOTE_NOTES[mode],
           pending: !(info && info.qr),
+          failed: false,
         })
       }
+
+      // A retry can finish while the modal is open: replace the placeholder with
+      // the QR as soon as the live state has one, without closing the modal.
+      React.useEffect(() => {
+        if (!modal || modal.qr || !live.qr || modal.mode !== live.mode) return
+        setModal((prev) => (prev && !prev.qr ? { ...prev, qr: live.qr, pending: false, failed: false } : prev))
+      }, [live.qr, live.mode, modal])
 
       const chooseMode = (mode) => {
         if (busy) return
@@ -3301,18 +3309,18 @@ const titleStyle = {
             .then((info) => {
               setBusy('')
               if (!info) {
-                setModal(null)
+                setModal((prev) => (prev ? { ...prev, failed: true } : prev))
                 setLine('启动失败：没有返回结果')
                 return
               }
               if (info.error) {
-                setModal(null)
+                setModal((prev) => (prev ? { ...prev, failed: true } : prev))
                 setLine('启动失败：' + info.error)
                 return
               }
               if (info.phase === 'reconnecting') {
                 setLive(info)
-                setModal(null)
+                setModal((prev) => (prev ? { ...prev, failed: true } : prev))
                 setLine('重连中：' + (info.lastError || 'cloudflared 未就绪'))
                 refresh()
                 return
@@ -3320,7 +3328,10 @@ const titleStyle = {
               const failure = info.failure
               const remoteInfo = info.remote || info
               if (info.ok === false || info.phase === 'failed' || !remoteInfo.qr) {
-                setModal(null)
+                // Keep the modal open with the reason on the line below it; the
+                // close button is the only way out, and closing never stops a
+                // connection.
+                setModal((prev) => (prev ? { ...prev, failed: true } : prev))
                 setLine('失败：' + (failure ? failure.message || failure.code : '没有拿到二维码'))
                 refresh()
                 return
@@ -3352,12 +3363,12 @@ const titleStyle = {
             })
             .catch((error) => {
               setBusy('')
-              setModal(null)
+              setModal((prev) => (prev ? { ...prev, failed: true } : prev))
               setLine('启动失败：' + String((error && error.message) || error))
             })
         } catch (error) {
           setBusy('')
-          setModal(null)
+          setModal((prev) => (prev ? { ...prev, failed: true } : prev))
           setLine('启动失败：' + String((error && error.message) || error))
         }
       }
