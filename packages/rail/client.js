@@ -95,7 +95,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 250
+    const RAIL_BUILD = 251
 
     // The feature registry the settings page renders. The rail owns the list
     // because it is the package that behaves differently per switch; labels and
@@ -646,12 +646,27 @@ const titleStyle = {
       return rows
     }
 
+    /**
+     * The collapsed deck's one label: a count, the expand hint, and only when a
+     * decision is pending, that fact. Built from the same active rows the deck
+     * renders, so the tooltip and the number can never disagree.
+     */
+    function activityDeckLabel(count, pendingCount) {
+      const total = Number(count) > 0 ? Math.trunc(Number(count)) : 0
+      return (
+        total +
+        ' 个会话运行中，点击展开' +
+        (Number(pendingCount) > 0 ? ' · 含待决策' : '')
+      )
+    }
+
     try {
       // Assertion hooks: the indicator is a pure function, so the launcher can
       // exercise it on a fixture and read the three states back as data.
       window.__aurafIndicatorFor = indicatorFor
       window.__aurafAskOf = askDataOf
       window.__aurafActiveSessionsFor = activeSessionsFor
+      window.__aurafDeckLabel = activityDeckLabel
       window.__aurafWorkspaceStatus = workspaceStatus
     } catch (_noWindow) {
       /* non-browser harness */
@@ -3959,18 +3974,31 @@ const titleStyle = {
             '.auraf-prev-ws { flex:none; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); max-width:96px; overflow:hidden; text-overflow:ellipsis }',
             '.auraf-prev-ws::after { content:"·"; margin-left:6px; opacity:.6 }',
             '.auraf-prev-title { min-width:0; overflow:hidden; text-overflow:ellipsis }',
-            // The header's activity stack: one still bar per active session. At most
-            // three bars fit; with a fourth the third turns into "+N". There is no
-            // :hover geometry, transition, scale or margin rule anywhere in this
-            // block on purpose: the old capsules fanned out under the pointer, and
-            // that movement is exactly what the user complained about.
-            '.auraf-minis { display:inline-flex; flex-direction:column; align-items:stretch; gap:1px; width:28px; padding:0; white-space:nowrap; vertical-align:middle }',
-            '.auraf-mini { display:flex; align-items:center; justify-content:center; width:100%; height:8px; box-sizing:border-box; padding:0; border:none; border-radius:4px; background: var(--dsw-alias-border-l1); color: var(--dsw-alias-label-secondary); font: 8px/8px ui-monospace, Consolas, monospace; cursor:pointer }',
-            '.auraf-mini[data-kind="running"] { background: color-mix(in srgb, var(--auraf-accent, #e0703c) 72%, transparent) }',
-            '.auraf-mini[data-kind="ask"] { background: color-mix(in srgb, #f2c94c 82%, transparent) }',
-            '.auraf-mini[data-more] { background: var(--dsw-alias-bg-layer-2); box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l1) }',
-            '.auraf-mini[data-current="true"] { box-shadow: inset 0 0 0 1px var(--dsw-alias-label-primary) }',
-            '.auraf-mini:focus-visible { outline: 1px solid var(--auraf-accent, #e0703c); outline-offset: 1px }',
+            // The header's activity deck: a still stack of thin slabs with the
+            // active session count and a ▾ beside it. Three slabs overlap with a
+            // 2px diagonal step and a slight shadow each, so the piece reads as
+            // one object (a stack seen from the side), not as a row of bars.
+            // No :hover geometry, transition, scale or margin rule anywhere in
+            // this block on purpose: the pointer may change color only.
+            '.auraf-minis { display:inline-flex; align-items:center; gap:5px; height:24px; min-height:24px; min-width:44px; box-sizing:border-box; padding:0 6px 0 5px; border:none; border-radius:7px; background:transparent; color:var(--dsw-alias-label-secondary); font:11px/24px ui-monospace, Consolas, monospace; white-space:nowrap; vertical-align:middle; cursor:pointer; transition: background-color 120ms linear, color 120ms linear }',
+            '.auraf-minis:hover, .auraf-minis[data-open="true"] { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary) }',
+            '.auraf-minis:focus-visible { outline: 1px solid var(--auraf-accent, #e0703c); outline-offset: 1px }',
+            '.auraf-deck { position:relative; flex:none; display:inline-block; width:26px; height:11px }',
+            // A light top edge and a dark underside on every slab: adjacent layers
+            // must not blend into one blob, or the stack reads as a single icon
+            // again (the very complaint this redesign answers).
+            '.auraf-slab { position:absolute; display:block; width:22px; height:7px; box-sizing:border-box; border-radius:3.5px; background-image: linear-gradient(180deg, rgba(255,255,255,.30), rgba(255,255,255,0) 45%, rgba(0,0,0,.28)); box-shadow: 0 1px 1px rgba(0,0,0,.5) }',
+            '.auraf-slab:nth-child(1) { left:4px; top:0 }',
+            '.auraf-slab:nth-child(2) { left:2px; top:2px }',
+            '.auraf-slab:nth-child(3) { left:0; top:4px }',
+            '.auraf-minis[data-kind="running"] .auraf-slab:nth-child(1) { background-color: color-mix(in srgb, var(--auraf-accent, #e0703c) 86%, var(--dsw-alias-bg-layer-1)) }',
+            '.auraf-minis[data-kind="running"] .auraf-slab:nth-child(2) { background-color: color-mix(in srgb, var(--auraf-accent, #e0703c) 64%, var(--dsw-alias-bg-layer-1)) }',
+            '.auraf-minis[data-kind="running"] .auraf-slab:nth-child(3) { background-color: color-mix(in srgb, var(--auraf-accent, #e0703c) 44%, var(--dsw-alias-bg-layer-1)) }',
+            '.auraf-minis[data-kind="ask"] .auraf-slab:nth-child(1) { background-color: color-mix(in srgb, #f2c94c 94%, var(--dsw-alias-bg-layer-1)) }',
+            '.auraf-minis[data-kind="ask"] .auraf-slab:nth-child(2) { background-color: color-mix(in srgb, #f2c94c 72%, var(--dsw-alias-bg-layer-1)) }',
+            '.auraf-minis[data-kind="ask"] .auraf-slab:nth-child(3) { background-color: color-mix(in srgb, #f2c94c 52%, var(--dsw-alias-bg-layer-1)) }',
+            '.auraf-minis-count { flex:none; font:inherit; line-height:inherit; font-variant-numeric: tabular-nums }',
+            '.auraf-minis-caret { flex:none; font:9px/1 ui-sans-serif, system-ui, sans-serif; opacity:.7; margin-left:-1px }',
             // P20 — one dot, three meanings. Green must never mean "running" again:
             // running pulses (or degrades to a hollow ring), green is a result nobody
             // has looked at, yellow is a pending decision.
@@ -3982,8 +4010,8 @@ const titleStyle = {
             // The shape, not the motion, has to carry the state for these users.
             '@media (prefers-reduced-motion: reduce) { .auraf-ind[data-kind="running"] { animation:none; background:transparent; box-shadow: inset 0 0 0 1.5px currentColor } }',
             '.auraf-ind[data-kind="running"][data-motion="off"] { animation:none; background:transparent; box-shadow: inset 0 0 0 1.5px currentColor }',
-            // The menu rows below use the same one-dot rules; the stack itself has
-            // no label, so the old per-state label-width overrides are gone.
+            // The menu rows below use the same one-dot rules; the deck's count is
+            // a plain number, so no per-state label-width overrides are needed.
           ].join('\n')
           document.head.appendChild(style)
           ctx.effect(() => () => style.remove())
@@ -4723,11 +4751,12 @@ const titleStyle = {
           }
         })
 
-        // The header's activity stack: one still bar per session that is working
-        // or waiting for an answer. It replaces the three overlapping project
-        // capsules: those listed projects (running or not) and fanned out under the
-        // pointer. Nothing here opens, moves or scales on hover; a click opens the
-        // session list, a second click / click outside / Esc closes it.
+        // The header's activity deck: a still stack of thin slabs with the active
+        // session count and a ▾ beside it — one click target, one object. It
+        // replaces the three overlapping project capsules (they listed projects,
+        // running or not, and fanned out under the pointer). Nothing here opens,
+        // moves or scales on hover; a click opens the session list, a second
+        // click / click outside / Esc closes it.
         const MiniWorkspaceSwitch = (props) => {
           const [open, setOpen] = React.useState(false)
           // Probe-only render trigger for `__aurafMiniFixture` (see the seam below).
@@ -4831,11 +4860,11 @@ const titleStyle = {
           } else {
             active = activeSessionsFor(items, byId, statusMap, projections)
           }
-          // Three bars fit the header. With a fourth active session the third bar
-          // becomes "+N", N being the sessions the two visible bars do not stand
-          // for (the third and everything after it).
-          const bars = active.slice(0, 3)
-          const overflow = active.length > 3 ? active.length - 2 : 0
+          // The deck is one object: three slabs, one visible count, one ▾. The
+          // count is the truth; the slabs are material, not a second count. A
+          // pending decision tints the deck yellow and is named in the tooltip.
+          const pendingCount = active.filter((entry) => entry.kind === 'ask').length
+          const stackTitle = activityDeckLabel(active.length, pendingCount)
           // Observability only: a stale "running" bar would be a lie, so this is
           // never read back as state.
           try {
@@ -5134,8 +5163,9 @@ const titleStyle = {
               fixture: !!fixture,
               open,
               activeCount: active.length,
-              barCount: bars.length,
-              overflow,
+              pendingCount,
+              slabCount: 3,
+              stackTitle,
               currentSessionId: current,
               rows: active.map((entry) => ({
                 workspaceId: entry.workspaceId,
@@ -5154,59 +5184,38 @@ const titleStyle = {
           // header would be another thing that shifts the header around.
           if (active.length === 0) return null
           return h(
-            'div',
+            'button',
             {
+              type: 'button',
               className: 'auraf-minis',
               'data-open': open ? 'true' : 'false',
               'data-count': String(active.length),
-              'aria-label': '活动会话：' + active.length + ' 个',
+              'data-kind': pendingCount > 0 ? 'ask' : 'running',
+              'aria-expanded': open ? 'true' : 'false',
+              'aria-label': stackTitle,
+              title: stackTitle,
               ref: deckRef,
-              // Deliberately no onMouseEnter/onMouseLeave: the stack is still.
-              // Only a click opens or closes the session list below it.
+              // Deliberately no hover handlers: the deck is still. Only a click
+              // opens or closes the session list below it; the P20 decision card
+              // stays on the list rows, where a decision has a name.
+              onClick: () => {
+                closeAskCard()
+                setOpen((value) => !value)
+              },
             },
-            bars.map((entry, index) => {
-              const more = overflow > 0 && index === 2
-              const stateLabel = entry.kind === 'ask' ? '待决策' : '运行中'
-              const subagentText =
-                !more && entry.kind === 'running' && entry.runningSubagents > 0
-                  ? ' · ' + entry.runningSubagents + ' 个子智能体运行中'
-                  : ''
-              const label = entry.workspaceLabel + ' · ' + entry.title + ' · ' + stateLabel + subagentText
-              return h(
-                'button',
-                {
-                  key: entry.sessionId + ':' + index,
-                  type: 'button',
-                  className: 'auraf-mini',
-                  'data-kind': entry.kind,
-                  'data-subagents': more ? undefined : String(entry.runningSubagents || 0),
-                  'data-more': more ? String(overflow) : undefined,
-                  'data-current': !more && entry.sessionId === current ? 'true' : undefined,
-                  'aria-expanded': open ? 'true' : 'false',
-                  'aria-label': more ? '还有 ' + overflow + ' 个活动会话，展开列表' : label,
-                  title: more ? '还有 ' + overflow + ' 个活动会话 · 点击展开' : label,
-                  // The only hover behaviour left on a bar is the P20 decision
-                  // card on the yellow one; it never opens the list.
-                  onMouseEnter: (event) => {
-                    if (!more && entry.kind === 'ask') openAsk(entry, event.currentTarget)
-                  },
-                  onMouseLeave: () => {
-                    if (!more && entry.kind === 'ask') leaveAsk()
-                  },
-                  onFocus: (event) => {
-                    if (!more && entry.kind === 'ask') openAsk(entry, event.currentTarget)
-                  },
-                  onBlur: () => {
-                    if (!more && entry.kind === 'ask') leaveAsk()
-                  },
-                  onClick: () => {
-                    closeAskCard()
-                    setOpen((value) => !value)
-                  },
-                },
-                more ? '+' + overflow : null,
-              )
-            }),
+            h(
+              'span',
+              { className: 'auraf-deck', 'aria-hidden': 'true', key: 'deck' },
+              h('span', { className: 'auraf-slab', key: 'slab-1' }),
+              h('span', { className: 'auraf-slab', key: 'slab-2' }),
+              h('span', { className: 'auraf-slab', key: 'slab-3' }),
+            ),
+            h('span', { className: 'auraf-minis-count', key: 'count' }, String(active.length)),
+            h(
+              'span',
+              { className: 'auraf-minis-caret', 'aria-hidden': 'true', key: 'caret' },
+              '▾',
+            ),
           )
         }
 

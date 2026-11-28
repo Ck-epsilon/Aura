@@ -13,7 +13,7 @@ window.__ModuleLoader__.load({
     const NS = 'aurafolio.settings'
     // Visible build marker: bump on every change so a verification run can prove
     // the page is executing the current bundle (see evidence/M4-persistence-defect.md).
-    const BUILD = 250
+    const BUILD = 251
     // Slot order: after the shipped sections, before diagnostics-only plugins.
     const SECTION_ORDER = 40
 

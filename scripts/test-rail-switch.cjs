@@ -166,6 +166,17 @@ push('card body: no running subagent falls back to green', workspaceStatus([fres
 push('card body: finished subagent falls back to idle', workspaceStatus([oldSession], 'w1').kind, 'idle')
 push('card body: own turn still counts as running', workspaceStatus([{ ...oldSession, running: true }], 'w1').kind, 'running')
 
+// The collapsed deck's tooltip: the count is always there, and a pending
+// decision is named only when one exists.
+const deckLabel = sandbox.window.__aurafDeckLabel
+if (typeof deckLabel !== 'function') throw new Error('deckLabel not exposed')
+push('deck tooltip counts active sessions', deckLabel(2, 0), '2 个会话运行中，点击展开')
+push(
+  'deck tooltip names a pending decision',
+  deckLabel(3, 1),
+  '3 个会话运行中，点击展开 · 含待决策',
+)
+
 for (const item of cases) {
   console.log((item.same ? 'PASS' : 'FAIL') + '  ' + item.name + '  actual=' + item.actual + ' expected=' + item.expected)
 }
