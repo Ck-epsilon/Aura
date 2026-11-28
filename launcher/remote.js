@@ -144,6 +144,24 @@ function createRemote({ userData, log }) {
     return bin
   }
 
+  /**
+   * dsh thinks it is serving 127.0.0.1, so its redirects and cookie domains point
+   * there. Left alone, the phone would loop: every request re-authenticates, the
+   * cookie is rejected for the tunnel host, and the same redirect comes again.
+   */
+  function rewriteUpstreamHeaders(headers, port) {
+    const out = { ...headers }
+    if (out.location) {
+      out.location = String(out.location).replace(new RegExp('^https?://127\\.0\\.0\\.1:' + port, 'i'), '')
+      if (out.location === '') out.location = '/'
+    }
+    if (out['set-cookie']) {
+      const list = Array.isArray(out['set-cookie']) ? out['set-cookie'] : [out['set-cookie']]
+      out['set-cookie'] = list.map((cookie) => String(cookie).replace(/;\s*Domain=[^;]+/gi, ''))
+    }
+    return out
+  }
+
   function forward(req, res, upstreamPort, token) {
     const headers = { ...req.headers }
     headers.host = '127.0.0.1:' + upstreamPort
@@ -157,7 +175,12 @@ function createRemote({ userData, log }) {
         headers,
       },
       (answer) => {
-        res.writeHead(answer.statusCode || 502, answer.headers)
+        const headers = answer.statusCode >= 300 && answer.statusCode < 400 ? rewriteUpstreamHeaders(answer.headers, upstreamPort) : answer.headers
+        if (answer.statusCode >= 300) {
+          const clean = String(req.url).replace(/([?&])(token|p)=[^&]*/g, '$1$2=***')
+          log('remote: ' + answer.statusCode + ' ' + clean + ' -> ' + String(headers.location || '').slice(0, 120))
+        }
+        res.writeHead(answer.statusCode || 502, headers)
         answer.pipe(res)
       },
     )
