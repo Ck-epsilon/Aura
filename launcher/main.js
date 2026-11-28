@@ -706,11 +706,11 @@ function openRemoteWindow() {
       const html =
         '<!doctype html><meta charset="utf-8"><title>手机远程</title>' +
         '<style>body{margin:0;background:#141416;color:#e8e6e0;font:14px/1.6 -apple-system,"Segoe UI",sans-serif;padding:22px;text-align:center}' +
-        'img{width:340px;height:340px;image-rendering:pixelated;background:#fff;border-radius:12px;padding:10px}' +
+        'svg{width:320px;height:320px;background:#fff;border-radius:12px;padding:10px}' +
         'code{display:block;margin:14px 0 6px;font:12px/1.5 Consolas,monospace;color:#9ad;word-break:break-all}' +
         '.warn{color:#e0703c;font-size:12px;margin-top:14px}' +
         '.hint{color:#9a9890;font-size:12px}</style>' +
-        '<img src="' + info.qr + '" alt="pairing QR">' +
+        (info.qr ? info.qr : '<div class="hint">（二维码组件未打包，请手动打开下面的链接）</div>') +
         '<code>' + info.url + '</code>' +
         '<div class="hint">手机扫码打开；' +
         Math.round((info.expiresAt - Date.now()) / 60000) +

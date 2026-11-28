@@ -32,6 +32,12 @@ foreach ($folder in 'app', 'packages') {
 Copy-Item (Join-Path $Root 'launcher\main.js') (Join-Path $Dist 'app') -Force
 Copy-Item (Join-Path $Root 'launcher\bridge.js') (Join-Path $Dist 'app') -Force
 Copy-Item (Join-Path $Root 'launcher\platform') (Join-Path $Dist 'app\platform') -Recurse -Force
+Copy-Item (Join-Path $Root 'launcher\remote.js') (Join-Path $Dist 'app') -Force
+# The one runtime dependency (dependency-free QR generator); the rest of the
+# launcher runs on Electron built-ins only.
+$vendor = Join-Path $Dist 'app\node_modules'
+New-Item -ItemType Directory -Force -Path $vendor | Out-Null
+Copy-Item (Join-Path $Root 'launcher\node_modules\qrcode-svg') (Join-Path $vendor 'qrcode-svg') -Recurse -Force
 Copy-Item (Join-Path $Root 'launcher\package.json') (Join-Path $Dist 'app') -Force
 Copy-Item (Join-Path $Root 'launcher\known-good.json') (Join-Path $Dist 'app') -Force
 if (Test-Path (Join-Path $Root 'launcher\extra-plugins.json')) {

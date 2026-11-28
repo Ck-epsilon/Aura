@@ -16,7 +16,6 @@ const http = require('node:http')
 const https = require('node:https')
 const net = require('node:net')
 const path = require('node:path')
-const QRCode = require('qrcode')
 
 const TUNNEL_PATTERN = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i
 const PAIR_TTL_MS = 30 * 60 * 1000
@@ -24,6 +23,19 @@ const TUNNEL_TIMEOUT_MS = 45000
 const DOWNLOAD_URLS = {
   win32: 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe',
   darwin: 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-amd64.tgz',
+}
+
+/**
+ * QR as an inline SVG. qrcode-svg has no dependencies, so the packaged app needs no
+ * node_modules beside it; a missing module degrades to the URL as text.
+ */
+function qrSvg(url) {
+  try {
+    const QRCode = require('qrcode-svg')
+    return new QRCode({ content: url, width: 300, height: 300, padding: 2, color: '#141416', background: '#ffffff' }).svg()
+  } catch (_noQr) {
+    return ''
+  }
 }
 
 function cookieOf(header) {
@@ -145,7 +157,7 @@ function createRemote({ userData, log }) {
   /** Start proxy + tunnel; resolves once the public URL and the QR are ready. */
   async function start({ port, token }) {
     if (publicUrl && Date.now() < expiresAt) {
-      return { url: publicUrl + '/?p=' + pairing, qr: await QRCode.toDataURL(publicUrl + '/?p=' + pairing), expiresAt }
+      return { url: publicUrl + '/?p=' + pairing, qr: qrSvg(publicUrl + '/?p=' + pairing), expiresAt }
     }
     pairing = crypto.randomBytes(18).toString('hex')
     const bin = await ensureCloudflared()
@@ -208,7 +220,7 @@ function createRemote({ userData, log }) {
     const url = publicUrl + '/?p=' + pairing
     // localPort is what tests (and diagnostics) use: it proves the proxy without
     // depending on the tunnel's DNS being resolvable from this machine.
-    return { url, localPort: proxyPort, qr: await QRCode.toDataURL(url, { width: 340, margin: 1 }), expiresAt }
+    return { url, localPort: proxyPort, qr: qrSvg(url), expiresAt }
   }
 
   function stop(reason) {

@@ -37,7 +37,7 @@ async function main() {
   const checks = []
   try {
     checks.push({ name: 'pairing url carries a secret', ok: /\?p=[0-9a-f]{16,}/.test(info.url) })
-    checks.push({ name: 'qr data url', ok: typeof info.qr === 'string' && info.qr.startsWith('data:image/png;base64,') })
+    checks.push({ name: 'qr svg', ok: typeof info.qr === 'string' && info.qr.startsWith('<svg') })
 
     const localBase = 'http://127.0.0.1:' + info.localPort
     const first = await get(localBase + '/?p=' + /\?p=([0-9a-f]+)/.exec(info.url)[1])
