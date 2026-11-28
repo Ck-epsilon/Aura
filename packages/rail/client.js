@@ -41,6 +41,9 @@ window.__ModuleLoader__.load({
     const SIDECAR_READ_RETRIES = 10
     const SIDECAR_RETRY_MS = 300
     const SKILL_ACTION_LIMIT = 6
+    // Budget for the new-session brief. It is a measured number, not a hope: the
+    // card header shows brief/budget and turns accent when the budget is exceeded.
+    const BRIEF_BUDGET = 1600
     const COMMAND_HISTORY_LIMIT = 40
     const COMMAND_TRIM_CHARS = 90
     const SHORT_ID_CHARS = 6
@@ -92,7 +95,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 229
+    const RAIL_BUILD = 230
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
     // menu item does nothing). Keep the live ones here as the fallback.
@@ -2452,12 +2455,15 @@ const titleStyle = {
                 const newest = sorted.length ? updatedAtMs(sorted[0]) : 0
                 const stale = newest > 0 && health.journalAt > 0 && newest - health.journalAt > 60 * 60 * 1000
                 const label = days <= 0 ? '今天' : days + ' 天前'
+                const overBudget = health.brief > BRIEF_BUDGET
                 const common = {
-                  className: 'auraf-status ' + (stale ? 'auraf-status-running' : 'auraf-status-stale'),
+                  className:
+                    'auraf-status ' + (stale || overBudget ? 'auraf-status-running' : 'auraf-status-stale'),
                   title:
                     '档案更新：' + label +
                     ' · 未决 ' + health.undecided + ' 条' +
-                    ' · 下次 brief 约 ' + health.brief + ' 字' +
+                    ' · 下次 brief ' + health.brief + '/' + BRIEF_BUDGET + ' 字' +
+                    (overBudget ? '（超出预算）' : '') +
                     (stale ? ' · 点一下用「收尾」补写回' : ''),
                 }
                 // A stale memory is not just a badge: clicking it starts the close-out
