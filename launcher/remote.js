@@ -162,6 +162,60 @@ function createRemote({ userData, log }) {
     return out
   }
 
+  /**
+   * Token handshake, done inside the proxy.
+   *
+   * dsh answers `GET /?token=...` with `303 ./` (set the cookie, strip the token).
+   * Appending the token to every proxied request therefore loops forever: the
+   * browser gets 303 to `./`, the proxy adds the token again, dsh redirects again.
+   * So the token is used exactly once, here, and only the resulting cookies travel
+   * to the phone.
+   */
+  function fetchWithToken(port, pathWithToken, hops, jar) {
+    return new Promise((resolve, reject) => {
+      const cookies = jar || []
+      const headers = { host: '127.0.0.1:' + port, 'accept-encoding': 'identity' }
+      // Cookies from earlier hops must travel: the token redirect is exactly the
+      // step that sets the session cookie the next request needs.
+      if (cookies.length > 0) headers.cookie = cookies.map((item) => String(item).split(';')[0]).join('; ')
+      const request = http.request(
+        {
+          host: '127.0.0.1',
+          port,
+          method: 'GET',
+          path: pathWithToken,
+          headers,
+        },
+        (answer) => {
+          const setCookies = answer.headers['set-cookie'] || []
+          const redirect = answer.statusCode >= 300 && answer.statusCode < 400 && hops < 5
+          if (redirect) {
+            answer.resume()
+            let next = './'
+            try {
+              const parsed = new URL(answer.headers.location || './', 'http://127.0.0.1:' + port)
+              next = parsed.pathname + (parsed.search || '')
+            } catch (_badLocation) {
+              next = './'
+            }
+            fetchWithToken(port, next, hops + 1, (jar || []).concat(setCookies))
+              .then((result) => resolve({ ...result, cookies: result.cookies.concat(setCookies) }))
+              .catch(reject)
+            return
+          }
+          let body = ''
+          answer.setEncoding('utf8')
+          answer.on('data', (chunk) => (body += chunk))
+          answer.on('end', () =>
+            resolve({ status: answer.statusCode || 502, headers: answer.headers, body, cookies: (jar || []).concat(setCookies) }),
+          )
+        },
+      )
+      request.on('error', reject)
+      request.end()
+    })
+  }
+
   function forward(req, res, upstreamPort, token) {
     const headers = { ...req.headers }
     headers.host = '127.0.0.1:' + upstreamPort
@@ -171,7 +225,7 @@ function createRemote({ userData, log }) {
         host: '127.0.0.1',
         port: upstreamPort,
         method: req.method,
-        path: withToken(req.url, token),
+        path: withToken(req.url, ''),
         headers,
       },
       (answer) => {
@@ -222,12 +276,32 @@ function createRemote({ userData, log }) {
         return
       }
       if (requestUrl.searchParams.get('p') === pairing) {
-        res.writeHead(302, {
-          'set-cookie':
-            'auraf_pair=' + pairing + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + Math.floor(PAIR_TTL_MS / 1000),
-          location: requestUrl.pathname === '/' ? '/' : requestUrl.pathname,
-        })
-        res.end()
+        // Pair and authenticate in one response: no redirect the browser must win.
+        fetchWithToken(port, withToken('/', token), 0)
+          .then((page) => {
+            const headers = { ...page.headers }
+            delete headers['content-length']
+            delete headers['content-encoding']
+            delete headers['transfer-encoding']
+            // Last value per cookie name wins, and Domain goes (it names loopback).
+            const byName = new Map()
+            for (const item of page.cookies) {
+              const name = String(item).split('=')[0].trim()
+              byName.set(name, String(item).replace(/;\s*Domain=[^;]+/gi, ''))
+            }
+            const cookies = [...byName.values()]
+            cookies.push(
+              'auraf_pair=' + pairing + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + Math.floor(PAIR_TTL_MS / 1000),
+            )
+            headers['set-cookie'] = cookies
+            res.writeHead(page.status, headers)
+            res.end(page.body)
+          })
+          .catch((error) => {
+            log('remote: handshake failed: ' + error.message)
+            res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' })
+            res.end('上游认证失败：' + error.message)
+          })
         return
       }
       res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' })
@@ -239,7 +313,7 @@ function createRemote({ userData, log }) {
         socket.end('HTTP/1.1 403 Forbidden\r\n\r\n')
         return
       }
-      upgrade(req, socket, head, port, token)
+      upgrade(req, socket, head, port, '')
     })
     await new Promise((resolve) => proxy.listen(0, '127.0.0.1', resolve))
     const proxyPort = proxy.address().port

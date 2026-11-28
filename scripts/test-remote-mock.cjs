@@ -1,0 +1,82 @@
+'use strict'
+/**
+ * Regression test for the pairing handshake.
+ *
+ * A mock dsh reproduces the exact loop observed on a phone: `GET /?token=...`
+ * answers `303 ./` and sets a cookie; the same URL without that cookie keeps
+ * redirecting. The proxy must follow that once, carry the cookie, and hand the
+ * phone a 200 page — otherwise the browser reports ERR_TOO_MANY_REDIRECTS.
+ *
+ * Usage: node scripts/test-remote-mock.cjs
+ */
+const http = require('node:http')
+const os = require('node:os')
+const path = require('node:path')
+const { createRemote } = require('../launcher/remote.js')
+
+const mock = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://local')
+  const cookie = String(req.headers.cookie || '')
+  if (url.searchParams.get('token') === 'T' && !cookie.includes('sess=1')) {
+    res.writeHead(303, { location: './', 'set-cookie': 'sess=1; Domain=127.0.0.1; Path=/' })
+    res.end()
+    return
+  }
+  if (cookie.includes('sess=1')) {
+    res.writeHead(200, { 'content-type': 'text/html' })
+    res.end('<html>app ok</html>')
+    return
+  }
+  res.writeHead(303, { location: './' })
+  res.end()
+})
+
+function get(url, headers) {
+  return new Promise((resolve, reject) => {
+    const req = http.get(url, { headers: headers || {} }, (res) => {
+      let body = ''
+      res.setEncoding('utf8')
+      res.on('data', (chunk) => (body += chunk))
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }))
+    })
+    req.on('error', reject)
+    req.setTimeout(10000, () => req.destroy(new Error('timeout')))
+  })
+}
+
+function cookieHeader(all) {
+  const list = Array.isArray(all) ? all : [all]
+  return list.filter(Boolean).map((item) => String(item).split(';')[0]).join('; ')
+}
+
+async function main() {
+  await new Promise((resolve) => mock.listen(0, '127.0.0.1', resolve))
+  const port = mock.address().port
+  const remote = createRemote({ userData: path.join(os.tmpdir(), 'auraf-mock-test'), log: () => {} })
+  const info = await remote.start({ port, token: 'T' })
+  const secret = /\?p=([0-9a-f]+)/.exec(info.url)[1]
+  const base = 'http://127.0.0.1:' + info.localPort
+  const checks = []
+  try {
+    const first = await get(base + '/?p=' + secret)
+    const cookies = cookieHeader(first.headers['set-cookie'])
+    checks.push({ name: 'handshake ends on 200', ok: first.status === 200 && first.body.includes('app ok'), detail: String(first.status) })
+    checks.push({ name: 'pair + session cookies', ok: cookies.includes('auraf_pair=') && cookies.includes('sess=1') })
+    checks.push({ name: 'loopback cookie domain stripped', ok: !String(first.headers['set-cookie']).includes('Domain=') })
+    const paired = await get(base + '/', { cookie: cookies })
+    checks.push({ name: 'paired request is 200', ok: paired.status === 200, detail: String(paired.status) })
+    const unpaired = await get(base + '/')
+    checks.push({ name: 'unpaired request is refused', ok: unpaired.status === 403, detail: String(unpaired.status) })
+  } finally {
+    remote.stop('test done')
+    mock.close()
+  }
+  const failed = checks.filter((item) => !item.ok)
+  console.log(JSON.stringify({ pass: failed.length === 0, checks }, null, 2))
+  process.exit(failed.length === 0 ? 0 : 1)
+}
+
+main().catch((error) => {
+  console.log(JSON.stringify({ pass: false, error: String((error && error.message) || error) }))
+  process.exit(1)
+})
