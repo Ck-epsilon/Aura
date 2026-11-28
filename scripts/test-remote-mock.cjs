@@ -21,6 +21,14 @@ const { createRemote } = require('../launcher/remote.js')
 const mock = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://local')
   const cookie = String(req.headers.cookie || '')
+  // The original bug was the proxy re-appending the token on every request; the
+  // mock must make that shape fail, or the regression test is self-consistent but
+  // blind. A paired request carrying `?token=` is exactly that bug.
+  if (url.searchParams.get('token') && cookie.includes('sess=1')) {
+    res.writeHead(400, { 'content-type': 'text/plain' })
+    res.end('token must not be re-appended after the handshake')
+    return
+  }
   if (!String(req.headers.host || '').startsWith('127.0.0.1')) {
     res.writeHead(403, { 'content-type': 'text/plain' })
     res.end('foreign host')
