@@ -44,10 +44,19 @@ jobs:
 
       - name: Package
         working-directory: launcher
-        run: npx electron-builder --${{ matrix.target }} --publish never
+        # A mac receiver may be on Apple Silicon or Intel; both zips come from one
+        # runner because Electron cross-packs the other arch.
+        run: |
+          if [ "${{ matrix.target }}" = "mac" ]; then
+            npx electron-builder --mac --arm64 --x64 --publish never
+          else
+            npx electron-builder --win --publish never
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
           name: aurafolio-${{ matrix.target }}
-          path: dist/installers
+          # Only the distributable zip: win-unpacked/ and mac-*/ are intermediate
+          # and would multiply the artifact size.
+          path: dist/installers/*.zip
           if-no-files-found: error
