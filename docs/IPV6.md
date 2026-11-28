@@ -91,6 +91,18 @@ IPv6 直连不经过任何账号或隧道：代理直接监听 `::`，二维码�
 两者共用代理的安全边界：配对码 + Cookie，请求才转发给 dsh；dsh 的 token 不会
 出现在二维码里。
 
+## DDNS（可选）
+
+在启动器状态文件 `window-state.json` 里加：
+
+```json
+{ "remote6": { "hostname": "phone.example.com" } }
+```
+
+IPv6 直连的二维码与 `state().url` 会改用 `http://<hostname>:<port>`，不再内嵌 IPv6
+字面量。AuraFolio **不内置、也不调用任何 DDNS 提供方**；hostname 需要用户自己维护。
+该字段在启动器启动时读取，改完需重启启动器。
+
 ## 必须在用户机器上实测的部分
 
 自动化测试（`scripts/test-ipv6.cjs`）只断言检测解析、URL 格式、放行命令与失败原因，

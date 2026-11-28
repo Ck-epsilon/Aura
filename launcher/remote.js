@@ -877,7 +877,7 @@ function createRemote({
       if (!choice || !choice.address) {
         throw new Error(probed.reason || '没有稳定的 IPv6 地址（no-stable-address）')
       }
-      if (!proxy) {
+      if (!proxy || !proxy.listening) {
         const old = lastSession.address || directAddress
         const next = await start({
           ...lastSession,
@@ -910,7 +910,7 @@ function createRemote({
       log('remote: IPv6 rebound ' + old + ' -> ' + directAddress)
       return
     }
-    if (!proxy) {
+    if (!proxy || !proxy.listening) {
       // The listener itself died: rebuild proxy + tunnel as one unit.
       await start(lastSession)
       return
@@ -1173,6 +1173,15 @@ function createRemote({
       // a closed server.
       proxy = null
       scheduleReconnect('本机代理已退出')
+    })
+    server.on('error', (error) => {
+      // Listen errors are handled by listen()'s own once listener. After the
+      // proxy is up, an error event would otherwise be unhandled and kill the
+      // launcher; treat it as a lost connection instead.
+      if (stopping || proxy !== server || phase !== 'connected') return
+      log('remote: proxy error: ' + String((error && error.message) || error))
+      proxy = null
+      scheduleReconnect('本机代理错误：' + String((error && error.message) || error))
     })
     let proxyPort = 0
     if (wantedMode === 'direct6') {
