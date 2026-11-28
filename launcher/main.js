@@ -572,6 +572,16 @@ function watchReloadRequests() {
                 'window.__aurafBridge.settle(' + JSON.stringify(String(item.id)) + ', true, "flashed")',
                 true,
               )
+            } else if (op === 'remote-open') {
+              try {
+                openRemoteWindow()
+              } catch (remoteError) {
+                log('remote open failed: ' + remoteError.message)
+              }
+              await win.webContents.executeJavaScript(
+                'window.__aurafBridge.settle(' + JSON.stringify(String(item.id)) + ', true, "opened")',
+                true,
+              )
             } else if (op === 'clear') {
               try {
                 alerting = false
@@ -943,6 +953,9 @@ async function startAgent() {
             splashStep('host', 'done')
             splashStep('window', 'active')
             hostUrl = url
+            // The menu was built before the host existed, so it still has the item
+            // disabled; rebuilding here is what enables 手机远程.
+            refreshTrayMenu()
             log('dsh ready; opening window')
             showWindow(url)
           }

@@ -19,6 +19,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const PANEL_ID = 'aurafolio'
+    const REMOTE_PANEL_ID = 'auraf-remote'
     // Host file reads, captured when the optional Remote namespace activates.
     let filesRemote = null
     let openSessionById = null
@@ -88,7 +89,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 208
+    const RAIL_BUILD = 209
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
     // menu item does nothing). Keep the live ones here as the fallback.
@@ -1663,6 +1664,42 @@ const titleStyle = {
       return parts.length ? parts[parts.length - 1] : String(path)
     }
 
+    /** Sidebar entry icon for 手机远程: a phone outline. */
+    function PhoneIcon(props) {
+      const size = props && typeof props.size === 'number' && props.size > 0 ? props.size : 16
+      const active = Boolean(props && props.active)
+      return h(
+        'svg',
+        {
+          viewBox: '0 0 24 24',
+          width: size,
+          height: size,
+          'aria-hidden': true,
+          focusable: 'false',
+          style: { display: 'block', opacity: active ? 1 : 0.85 },
+        },
+        h('rect', {
+          x: 7,
+          y: 2.5,
+          width: 10,
+          height: 19,
+          rx: 2.2,
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 1.3,
+        }),
+        h('line', {
+          x1: 10.5,
+          y1: 19,
+          x2: 13.5,
+          y2: 19,
+          stroke: 'currentColor',
+          strokeWidth: 1.3,
+          strokeLinecap: 'round',
+        }),
+      )
+    }
+
     /**
      * Sidebar entry icon: two stacked paper sheets.
      *
@@ -2924,6 +2961,37 @@ const titleStyle = {
               style: { width: String(CARD_W) + 'px', height: String(CARD_H) + 'px' },
             })
           : null,
+      )
+    }
+
+    /** Panel behind the 手机远程 entry: it opens the QR window and says what it is. */
+    function RemotePanel(props) {
+      React.useEffect(() => {
+        try {
+          bridge.enqueue({ op: 'remote-open' }).catch(() => {})
+        } catch (_noBridge) {}
+      }, [])
+      const back = props && typeof props.openStack === 'function' ? props.openStack : () => {}
+      return h(
+        'div',
+        { style: { padding: '28px 32px', maxWidth: '760px', color: 'var(--dsw-alias-label-primary)' } },
+        h('h2', { style: { margin: '0 0 12px', fontSize: '18px', fontWeight: 600 } }, '手机远程'),
+        h(
+          'p',
+          { style: { margin: '0 0 8px', color: 'var(--dsw-alias-label-secondary)' } },
+          '二维码在单独的小窗口里；手机扫码即可在浏览器里操作这台机器。',
+        ),
+        h(
+          'p',
+          { style: { margin: '0 0 8px', color: 'var(--dsw-alias-label-secondary)' } },
+          '关掉二维码窗口即断开；30 分钟后自动断开。',
+        ),
+        h(
+          'p',
+          { style: { margin: '0 0 18px', color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' } },
+          '任何拿到链接的人都能操作这台机器，请不要转发。',
+        ),
+        h('button', { type: 'button', className: 'auraf-ghost', onClick: back }, '返回项目栈'),
       )
     }
 
@@ -4330,6 +4398,35 @@ const titleStyle = {
             )
           } catch (err) {
             console.error('[aurafolio] stack panel sidebar entry failed', err)
+            return () => {}
+          }
+        })
+
+        // Phone access lives where features are looked for: the left rail, right
+        // under 项目栈 — not in a tray menu.
+        ctx.slots.inject('main', () => {
+          try {
+            return ctx.slots.register(
+              {
+                name: 'main',
+                key: REMOTE_PANEL_ID,
+                inject: () => ({ openStack: () => ctx.layout.selectPanel(PANEL_ID) }),
+              },
+              RemotePanel,
+            )
+          } catch (err) {
+            console.error('[aurafolio] remote panel registration failed', err)
+            return () => {}
+          }
+        })
+        ctx.slots.inject('sidebar.panellist', () => {
+          try {
+            return ctx.slots.register(
+              { name: 'sidebar.panellist', id: REMOTE_PANEL_ID, order: 31, label: () => '手机远程' },
+              PhoneIcon,
+            )
+          } catch (err) {
+            console.error('[aurafolio] remote sidebar entry failed', err)
             return () => {}
           }
         })
