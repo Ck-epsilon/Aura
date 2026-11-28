@@ -18,7 +18,10 @@ const net = require('node:net')
 const path = require('node:path')
 
 const TUNNEL_PATTERN = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i
-const PAIR_TTL_MS = 30 * 60 * 1000
+// 0 = no automatic expiry: the tunnel lives until the user stops it or the app
+// quits. A hard 30-minute cap raced the user; set AURAFOLIO_REMOTE_TTL_MS to cap it.
+const AUTO_STOP_MS = Math.max(0, Number(process.env.AURAFOLIO_REMOTE_TTL_MS || 0) || 0)
+const MAX_COOKIE_AGE = 30 * 24 * 60 * 60
 const TUNNEL_TIMEOUT_MS = 45000
 // cloudflared is ~35 MB; anything much smaller is a partial download that Windows
 // would let us keep (and then fail to spawn with EBUSY).
@@ -106,6 +109,8 @@ function createRemote({ userData, log }) {
   let timer = null
   let publicUrl = ''
   let qrData = ''
+  let startedAt = 0
+
 
 
   function cloudflaredPath() {
@@ -274,9 +279,9 @@ function createRemote({ userData, log }) {
 
   /** Start proxy + tunnel; resolves once the public URL and the QR are ready. */
   async function start({ port, token }) {
-    if (publicUrl && Date.now() < expiresAt) {
+    if (publicUrl && (expiresAt === 0 || Date.now() < expiresAt)) {
       qrData = qrSvg(publicUrl + '/?p=' + pairing)
-      return { url: publicUrl + '/?p=' + pairing, qr: qrData, expiresAt }
+      return { url: publicUrl + '/?p=' + pairing, qr: qrData, expiresAt, startedAt }
     }
     pairing = crypto.randomBytes(18).toString('hex')
     const bin = await ensureCloudflared()
@@ -302,9 +307,8 @@ function createRemote({ userData, log }) {
               byName.set(name, String(item).replace(/;\s*Domain=[^;]+/gi, ''))
             }
             const cookies = [...byName.values()]
-            cookies.push(
-              'auraf_pair=' + pairing + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + Math.floor(PAIR_TTL_MS / 1000),
-            )
+            const age = expiresAt > 0 ? Math.max(60, Math.floor((expiresAt - Date.now()) / 1000)) : MAX_COOKIE_AGE
+            cookies.push('auraf_pair=' + pairing + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + age)
             headers['set-cookie'] = cookies
             res.writeHead(page.status, headers)
             res.end(page.body)
@@ -370,13 +374,14 @@ function createRemote({ userData, log }) {
       })
     })
     log('remote: tunnel up ' + publicUrl)
-    expiresAt = Date.now() + PAIR_TTL_MS
-    timer = setTimeout(() => stop('expired'), PAIR_TTL_MS)
+    startedAt = Date.now()
+    expiresAt = AUTO_STOP_MS > 0 ? startedAt + AUTO_STOP_MS : 0
+    if (AUTO_STOP_MS > 0) timer = setTimeout(() => stop('expired'), AUTO_STOP_MS)
     const url = publicUrl + '/?p=' + pairing
     // localPort is what tests (and diagnostics) use: it proves the proxy without
     // depending on the tunnel's DNS being resolvable from this machine.
     qrData = qrSvg(url)
-    return { url, localPort: proxyPort, qr: qrData, expiresAt }
+    return { url, localPort: proxyPort, qr: qrData, expiresAt, startedAt }
   }
 
   function stop(reason) {
@@ -407,10 +412,11 @@ function createRemote({ userData, log }) {
     start,
     stop,
     state: () => ({
-      active: Boolean(publicUrl) && Date.now() < expiresAt,
-      url: publicUrl && Date.now() < expiresAt ? publicUrl + '/?p=' + pairing : '',
-      qr: publicUrl && Date.now() < expiresAt ? qrData : '',
+      active: Boolean(publicUrl),
+      url: publicUrl ? publicUrl + '/?p=' + pairing : '',
+      qr: publicUrl ? qrData : '',
       expiresAt,
+      startedAt,
     }),
   }
 }

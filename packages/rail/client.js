@@ -3036,13 +3036,13 @@ const titleStyle = {
         setState({ phase: 'idle' })
       }
       const back = props && typeof props.openStack === 'function' ? props.openStack : () => {}
-      const remaining = state.expiresAt ? Math.max(0, Math.round((state.expiresAt - Date.now()) / 60000)) : 0
+      const minutesOn = state.startedAt ? Math.max(0, Math.round((Date.now() - state.startedAt) / 60000)) : 0
       const body = []
       if (state.phase === 'loading') body.push(h('p', { key: 'l', style: { color: 'var(--dsw-alias-label-secondary)' } }, '正在读取状态…'))
       if (state.phase === 'idle')
         body.push(
           h('div', { key: 'i' },
-            h('p', { style: { color: 'var(--dsw-alias-label-secondary)', margin: '0 0 14px' } }, '开启后会出现二维码，手机扫码即可在浏览器里操作这台机器；30 分钟后自动断开。'),
+            h('p', { style: { color: 'var(--dsw-alias-label-secondary)', margin: '0 0 14px' } }, '开启后会出现二维码，手机扫码即可在浏览器里操作这台机器。连接会一直保持，直到你点「断开手机访问」或退出应用。'),
             h('button', { type: 'button', className: 'auraf-ghost', onClick: start }, '开启手机访问'),
           ),
         )
@@ -3064,7 +3064,7 @@ const titleStyle = {
                 })
               : null,
             h('code', { style: { display: 'block', margin: '12px 0 6px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', wordBreak: 'break-all' } }, state.url),
-            h('p', { style: { color: 'var(--dsw-alias-label-secondary)', margin: '0 0 12px' } }, '剩余 ' + remaining + ' 分钟；离开本页不会断开。'),
+            h('p', { style: { color: 'var(--dsw-alias-label-secondary)', margin: '0 0 12px' } }, '已开启 ' + minutesOn + ' 分钟；离开本页不会断开，点「断开」或退出应用才结束。'),
             h('button', { type: 'button', className: 'auraf-ghost', onClick: stop }, '断开手机访问'),
           ),
         )
