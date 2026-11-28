@@ -480,9 +480,21 @@ function watchReloadRequests() {
   try {
     lastMtime = fs.statSync(marker).mtimeMs
   } catch (_noMarker) {}
+  // Idle back-off: with no control file touched for 15 s, look every fifth tick
+  // instead of every tick. Reload/probe latency grows to ~1.5 s worst case, and
+  // the idle filesystem work drops 5x.
+  let lastControlSeen = Date.now()
+  let skipTick = 0
   setInterval(async () => {
+    if (Date.now() - lastControlSeen > 15000) {
+      skipTick += 1
+      if (skipTick % 5 !== 0) return
+    } else {
+      skipTick = 0
+    }
     try {
       if (fs.existsSync(probe)) {
+        lastControlSeen = Date.now()
         const code = fs.readFileSync(probe, 'utf8')
         try {
           fs.unlinkSync(probe)
