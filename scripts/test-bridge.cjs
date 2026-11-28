@@ -32,6 +32,16 @@ try {
   const refused = drain([{ id: 'x1', op: 'exec', path: dossier }])
   assert.strictEqual(refused[0].ok, false, 'unknown op must be refused')
 
+  // Memory is workspace-scoped: only `<workspace>/.aurafolio/**` is writable.
+  const outside = drain([{ id: 'w2', op: 'write', path: path.join(dir, 'evil.cmd'), data: 'x' }])
+  assert.strictEqual(outside[0].ok, false, 'writing outside .aurafolio must be refused')
+
+  const traversal = drain([{ id: 'w3', op: 'write', path: path.join(dir, '.aurafolio', '..', '..', 'evil.md'), data: 'x' }])
+  assert.strictEqual(traversal[0].ok, false, 'a traversal that resolves outside the workspace must be refused')
+
+  const asset = drain([{ id: 'w4', op: 'write', path: path.join(dir, '.aurafolio', 'assets', 'logo.png'), data: 'png' }])
+  assert.strictEqual(asset[0].ok, true, 'assets under .aurafolio are allowed')
+
   console.log(
     JSON.stringify({
       pass: true,
@@ -40,6 +50,9 @@ try {
       statBytes: statResults[0].data.bytes,
       missingRefused: missing[0].ok === false,
       unknownOpRefused: refused[0].ok === false,
+      outsideRefused: outside[0].ok === false,
+      traversalRefused: traversal[0].ok === false,
+      assetAllowed: asset[0].ok === true,
     }),
   )
 } finally {
