@@ -95,7 +95,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 231
+    const RAIL_BUILD = 233
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
     // menu item does nothing). Keep the live ones here as the fallback.
@@ -3734,6 +3734,13 @@ const titleStyle = {
             // a hover-only entry point was not found (user report).
             '.auraf-new-btn { position:absolute; top:8px; right:32px; width:20px; height:20px; padding:0; border:none; border-radius:6px; background:transparent; color: var(--dsw-alias-label-secondary); font-size:14px; line-height:18px; cursor:pointer; opacity:.65; transition: opacity 120ms }',
             '.auraf-new-btn:hover, .auraf-new-btn:focus-visible { opacity:1; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary) }',
+            // Touch has no hover: on a phone every affordance must be visible and
+            // finger-sized. Measured at 418px, the corner button was 20x20 and the
+            // management menu was reachable only by hovering.
+            '@media (max-width: 720px) { .auraf-menu-btn { opacity: .8; width: 30px; height: 30px } }',
+            '@media (max-width: 720px) { .auraf-new-btn { width: 34px; height: 34px; right: 42px; font-size: 17px; line-height: 30px } }',
+            // Built before the base .auraf-status rule, so it needs !important to win.
+            '@media (max-width: 720px) { .auraf-status { padding: 5px 9px !important; line-height: 20px !important } }',
             '.auraf-menu { position:absolute; top:30px; right:8px; z-index:6; min-width:136px; padding:4px; border-radius:10px; border:1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-overlay); box-shadow: 0 14px 28px -18px rgba(0,0,0,.55) }',
             '.auraf-menu-item { display:block; width:100%; text-align:left; padding:5px 8px; border:none; border-radius:6px; background:transparent; color: var(--dsw-alias-label-primary); font-size:12px; line-height:18px; cursor:pointer }',
             '.auraf-menu-item:hover { background: var(--dsw-alias-bg-layer-2) }',
