@@ -57,6 +57,9 @@ window.__ModuleLoader__.load({
 // Matching the numbers, not eyeballing them, is what makes two panels line up.
 const panelStyle = {
   overflowY: 'auto',
+  // A narrow window must never produce a horizontal page scroll; the grid and the
+  // header both fold instead (phone access reports showed exactly that failure).
+  overflowX: 'hidden',
   overscrollBehavior: 'contain',
   height: '100%',
   boxSizing: 'border-box',
@@ -89,7 +92,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 209
+    const RAIL_BUILD = 210
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
     // menu item does nothing). Keep the live ones here as the fallback.
@@ -109,6 +112,29 @@ const titleStyle = {
     // inner shadow at the back, a hairline outline and one long ambient shadow. The
     // earlier wooden tray read as period furniture, which is not what "physical"
     // has to mean.
+    /** True when the panel is phone-sized; drives every fold below. */
+    function useNarrow(maxWidth) {
+      const query = '(max-width: ' + (maxWidth || 720) + 'px)'
+      const [narrow, setNarrow] = React.useState(() => {
+        try {
+          return window.matchMedia(query).matches
+        } catch (_noWindow) {
+          return false
+        }
+      })
+      React.useEffect(() => {
+        try {
+          const media = window.matchMedia(query)
+          const onChange = (event) => setNarrow(event.matches)
+          media.addEventListener('change', onChange)
+          return () => media.removeEventListener('change', onChange)
+        } catch (_noWindow) {
+          return () => {}
+        }
+      }, [query])
+      return narrow
+    }
+
     const groupStyle = {
       // A slot is as wide as the slab it holds, not as wide as the panel: a
       // full-width tray around one 176px card read as a huge empty box.
@@ -2844,7 +2870,7 @@ const titleStyle = {
       return h(
         'div',
         // The drawer grows upward for a fat stack, so the paper block never covers
-        { style: groupStyle },
+        { style: narrow ? { ...groupStyle, width: '100%' } : groupStyle },
         head,
         newSessionButton,
         menuButton,
@@ -3004,6 +3030,7 @@ const titleStyle = {
       // Card material. `film` is a preview-only alternative the harness can select
       // with `?style=film`; the shipped default stays the slab.
       const variant = props.variant === 'film' ? 'film' : 'slab'
+      const narrow = useNarrow(720)
       // One search box over every project: the sidebar's global search was the last
       // thing the stack could not do, and hunting a session across slots by eye is
       // exactly the case where flipping does not work.
@@ -3245,7 +3272,7 @@ const titleStyle = {
         return h(
           'div',
           { style: panelStyle, 'data-auraf-panel': 'stack' },
-          h('div', { style: contentStyle },
+          h('div', { style: narrow ? { ...contentStyle, padding: '0 16px 40px' } : contentStyle },
           h('h2', { style: titleStyle }, '项目栈'),
           h(
             'div',
@@ -3259,10 +3286,17 @@ const titleStyle = {
       return h(
         'div',
         { style: panelStyle, 'data-auraf-panel': 'stack' },
-        h('div', { style: contentStyle },
+        h('div', { style: narrow ? { ...contentStyle, padding: '0 16px 40px' } : contentStyle },
         h(
           'div',
-          { style: { display: 'flex', alignItems: 'baseline', gap: '12px' } },
+          {
+            style: {
+              display: 'flex',
+              flexDirection: narrow ? 'column' : 'row',
+              alignItems: narrow ? 'stretch' : 'baseline',
+              gap: narrow ? '10px' : '12px',
+            },
+          },
           h('h2', { style: { ...titleStyle, marginBottom: '0' } }, '项目栈'),
           h('input', {
             type: 'search',
@@ -3271,8 +3305,8 @@ const titleStyle = {
             'aria-label': '搜索所有项目的会话',
             onChange: (event) => setGlobalQuery(event.target.value),
             style: {
-              marginLeft: 'auto',
-              width: '240px',
+              marginLeft: narrow ? '0' : 'auto',
+              width: narrow ? '100%' : '240px',
               padding: '5px 10px',
               fontSize: '12px',
               borderRadius: '8px',
@@ -3290,6 +3324,7 @@ const titleStyle = {
                   className: 'auraf-ghost',
                   onClick: () => props.createWorkspace(),
                   title: '添加工作区',
+                  style: narrow ? { alignSelf: 'flex-start' } : undefined,
                 },
                 '＋ 工作区',
               )
@@ -3360,7 +3395,16 @@ const titleStyle = {
             )
           : h(
           'div',
-          { style: { display: 'flex', flexWrap: 'wrap', gap: '14px', alignItems: 'flex-start' } },
+        {
+          style: {
+            display: 'flex',
+            flexDirection: narrow ? 'column' : 'row',
+            flexWrap: 'wrap',
+            gap: narrow ? '12px' : '14px',
+            alignItems: 'flex-start',
+            width: '100%',
+          },
+        },
           groups.map((group) =>
             h(StackGroup, {
               key: group.workspace.workspaceId,

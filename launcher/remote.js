@@ -23,9 +23,18 @@ const TUNNEL_TIMEOUT_MS = 45000
 // cloudflared is ~35 MB; anything much smaller is a partial download that Windows
 // would let us keep (and then fail to spawn with EBUSY).
 const MIN_CLOUDFLARED_BYTES = 20 * 1024 * 1024
+// One binary per platform *and* architecture: an Intel build on Apple Silicon is a
+// wasted download at best, a refusal to start at worst.
 const DOWNLOAD_URLS = {
-  win32: 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe',
-  darwin: 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-amd64.tgz',
+  'win32-x64': 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe',
+  'win32-arm64': 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-arm64.exe',
+  'darwin-arm64': 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-arm64.tgz',
+  'darwin-x64': 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-amd64.tgz',
+}
+
+function downloadKey() {
+  const arch = process.arch === 'arm64' ? 'arm64' : 'x64'
+  return process.platform + '-' + arch
 }
 
 /**
@@ -107,8 +116,8 @@ function createRemote({ userData, log }) {
     const bin = cloudflaredPath()
     const complete = (file) => fs.existsSync(file) && fs.statSync(file).size >= MIN_CLOUDFLARED_BYTES
     if (complete(bin)) return bin
-    const url = DOWNLOAD_URLS[process.platform]
-    if (!url) throw new Error('no cloudflared build for ' + process.platform)
+    const url = DOWNLOAD_URLS[downloadKey()]
+    if (!url) throw new Error('no cloudflared build for ' + downloadKey())
     if (fs.existsSync(bin)) {
       try {
         fs.unlinkSync(bin)

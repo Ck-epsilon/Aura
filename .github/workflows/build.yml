@@ -42,6 +42,12 @@ jobs:
           node scripts/test-bridge.cjs
           node scripts/test-platform.cjs
 
+      - name: Phone remote on this platform
+        # Exercises the proxy + token handshake + cloudflared download for the
+        # runner's own OS/arch — the macOS half cannot be checked on Windows.
+        if: matrix.target == 'mac'
+        run: node scripts/test-remote-mock.cjs
+
       - name: Package
         working-directory: launcher
         # A mac receiver may be on Apple Silicon or Intel; both zips come from one
