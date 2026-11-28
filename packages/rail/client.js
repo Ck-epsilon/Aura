@@ -92,7 +92,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 212
+    const RAIL_BUILD = 213
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
     // menu item does nothing). Keep the live ones here as the fallback.
@@ -2231,6 +2231,36 @@ const titleStyle = {
       // and which session is on top, so archiving and eviction need no trip to the
       // sidebar. Nothing is touched without a second click for the destructive one.
       const [menu, setMenu] = React.useState(null)
+      // Memory health: age of the dossier, whether the last session was written
+      // back, and how much the next brief will carry. Without this the state can
+      // rot silently — the failure mode the philosophy calls out.
+      const [health, setHealth] = React.useState(null)
+      React.useEffect(() => {
+        let alive = true
+        const statOne = (relative) =>
+          bridge.enqueue({ op: 'stat', path: joinPath(workspace.path, relative) }).catch(() => null)
+        Promise.all([statOne('.aurafolio/dossier.md'), statOne('.aurafolio/journal.md')]).then(([dossierStat, journalStat]) => {
+          if (!alive) return
+          const source = typeof dossier === 'string' ? dossier : ''
+          let brief = 0
+          try {
+            brief = composeBrief(workspace, sessions, source).text.length
+          } catch (_noBrief) {}
+          let undecided = 0
+          try {
+            undecided = sectionBullets(source, '未决').length
+          } catch (_noSection) {}
+          setHealth({
+            dossierAt: dossierStat && dossierStat.exists ? dossierStat.mtimeMs || 0 : 0,
+            journalAt: journalStat && journalStat.exists ? journalStat.mtimeMs || 0 : 0,
+            brief,
+            undecided,
+          })
+        })
+        return () => {
+          alive = false
+        }
+      }, [workspace.path, dossier, sessions])
       const [exiting, setExiting] = React.useState(false)
       const status = workspaceStatus(sessions, workspace.workspaceId)
       // Edits can wait for a shell that can write. Saying so is part of the receipt:
@@ -2388,6 +2418,28 @@ const titleStyle = {
                 },
                 '档案',
               )
+            : null,
+          // Health is a projection of the files, not a stored flag: age comes from
+          // mtime, "not written back" from comparing that to the newest session.
+          health && health.dossierAt > 0
+            ? (() => {
+                const days = Math.max(0, Math.floor((Date.now() - health.dossierAt) / 86400000))
+                const newest = sorted.length ? updatedAtMs(sorted[0]) : 0
+                const stale = newest > 0 && health.journalAt > 0 && newest - health.journalAt > 60 * 60 * 1000
+                const label = days <= 0 ? '今天' : days + ' 天前'
+                return h(
+                  'span',
+                  {
+                    className: 'auraf-status ' + (stale ? 'auraf-status-running' : 'auraf-status-stale'),
+                    title:
+                      '档案更新：' + label +
+                      ' · 未决 ' + health.undecided + ' 条' +
+                      ' · 下次 brief 约 ' + health.brief + ' 字' +
+                      (stale ? ' · 上次会话后没有写回' : ''),
+                  },
+                  '档案 ' + label + (stale ? ' · 未写回' : ''),
+                )
+              })()
             : null,
           pendingWrites > 0
             ? h(

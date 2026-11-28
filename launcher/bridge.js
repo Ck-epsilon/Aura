@@ -43,7 +43,13 @@ function drain(ops) {
         out.push({
           id,
           ok: true,
-          data: { exists, bytes: exists ? fs.statSync(target).size : 0 },
+          data: {
+            exists,
+            bytes: exists ? fs.statSync(target).size : 0,
+            // The age of a memory file is what tells the panel whether the project
+            // state is still being written back; bytes alone cannot.
+            mtimeMs: exists ? fs.statSync(target).mtimeMs : 0,
+          },
         })
       }
     } catch (error) {
