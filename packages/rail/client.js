@@ -95,7 +95,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 244
+    const RAIL_BUILD = 245
 
     // The feature registry the settings page renders. The rail owns the list
     // because it is the package that behaves differently per switch; labels and
@@ -4592,6 +4592,15 @@ const titleStyle = {
                 'color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;text-align:left;cursor:pointer'
               const name = document.createElement('span')
               name.textContent = projectLabel(row.workspace)
+              // Running state belongs in the switcher too: a list that cannot say
+              // "this one is working" makes the user open each session to find out.
+              if (row.latest && row.latest.session && row.latest.session.running === true) {
+                const dot = document.createElement('span')
+                dot.textContent = '●'
+                dot.title = '运行中'
+                dot.style.cssText = 'flex:none;font-size:10px;line-height:1;color:#e0703c'
+                item.appendChild(dot)
+              }
               name.style.cssText =
                 'flex:none;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;' +
                 'color:var(--dsw-alias-label-secondary);font-size:11px'
