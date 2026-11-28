@@ -102,13 +102,14 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 257
+    const RAIL_BUILD = 262
 
     // The feature registry the settings page renders. The rail owns the list
     // because it is the package that behaves differently per switch; labels and
     // hints are plain Chinese strings in the settings page's voice.
     const FEATURE_DEFS = [
       { id: 'remotePanel', label: '手机远程', hint: '显示手机访问入口（Cloudflare 隧道 / IPv6 直连）；关闭后不展示该面板', default: true },
+      { id: 'bunny', label: '会话小兔', hint: '会话区右下角半藏的小白兔，随运行 / 待处理状态变化；关闭后完全移除，不留空位。系统开启「减少动态效果」时保持静态', default: true },
       { id: 'organizer', label: '文件整理', hint: '扫描工作区根目录文件，移入分类子目录；只移动、可撤销；默认关闭', default: false },
     ]
 
@@ -426,6 +427,508 @@ const titleStyle = {
         window.addEventListener('focus', settleAttention)
         return () => window.removeEventListener('focus', settleAttention)
       }, [])
+      return null
+    }
+
+    // ── P24: the conversation bunny ───────────────────────────────────────────
+    // A small white rabbit half-hidden behind the conversation's bottom edge,
+    // only its head, ears and two paws showing. It is a portal rather than a slot
+    // child: every seat inside the conversation area is a replacement surface, and
+    // the frame-wide `shell.overlay` is the one additive layer that exists. The
+    // host is a fixed box in <body>, anchored to the composer's own scroll
+    // container, so it can never land on the input, the send button or the
+    // scrollbar (the layout guard below refuses to render when the free corner is
+    // too narrow). It reads the *current* session from the same `retainedBy.mainView`
+    // fact the app's own document title uses, and its state from the standard
+    // session-status map: running/pending/unread, nothing else.
+    const BUNNY_HOST_ID = 'auraf-bunny-host'
+    const BUNNY_STYLE_ID = 'auraf-bunny-style'
+    const BUNNY_ATTR = 'data-bunny'
+    const BUNNY_FULL_WIDTH = 64
+    const BUNNY_SMALL_WIDTH = 52
+    const BUNNY_RIGHT_INSET = 22
+    const BUNNY_BOTTOM_INSET = 0
+    // Height/width of the visible sliver: the SVG is taller, so the body below the
+    // edge is genuinely clipped (that is the "half hidden" illusion, not a mask).
+    const BUNNY_VISIBLE_RATIO = 76 / 64
+    const BUNNY_BLINK_MIN_MS = 4000
+    const BUNNY_BLINK_MAX_MS = 6000
+    const BUNNY_BLINK_MS = 150
+    const BUNNY_TICK_MS = 800
+
+    /**
+     * Where the bunny would sit, pure so a probe can exercise the narrow-window
+     * branch without resizing the app. The composer card is centred; the free
+     * corner right of it is the only safe place. Shrink once, then disappear —
+     * never below legibility.
+     */
+    function bunnyLayoutFor(scrollerRect, cardRect) {
+      const right = scrollerRect ? Number(scrollerRect.right) : NaN
+      const top = scrollerRect ? Number(scrollerRect.top) : NaN
+      const height = scrollerRect ? Number(scrollerRect.height) : NaN
+      if (!Number.isFinite(right) || !Number.isFinite(top) || !Number.isFinite(height)) {
+        return { hidden: true, reason: 'no-anchor', gap: 0 }
+      }
+      if (window.innerWidth < 560 || window.innerHeight < 420 || height < 260) {
+        return { hidden: true, reason: 'narrow-window', gap: 0 }
+      }
+      // Peek out of the conversation's right edge: the host's right side sits on the
+      // edge and the SVG is wider than the host, so the rabbit's body is clipped by
+      // the edge instead of floating in the middle of the messages.
+      const width = 62
+      const visibleHeight = 74
+      const anchor = Math.round(top + Math.max(80, height - 76))
+      return {
+        hidden: false,
+        left: Math.round(right - 50),
+        top: anchor,
+        width,
+        visibleHeight,
+        gap: Math.round(right - (cardRect ? Number(cardRect.right) : right)),
+      }
+    }
+
+    function bunnyReducedMotion() {
+      try {
+        return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      } catch (_noMotionQuery) {
+        return false
+      }
+    }
+
+    /**
+     * Theme from the rendered surface, not from a preference: the app's theme
+     * presenter writes `color-scheme` and the resolved background, so the same
+     * evidence the rest of the shell follows decides here too. Preference order is
+     * explicit scheme, then background luminance, then the media query.
+     */
+    function bunnyThemeNow() {
+      try {
+        const scheme = String(window.getComputedStyle(document.documentElement).colorScheme || '')
+        if (scheme === 'dark') return 'dark'
+        if (scheme === 'light') return 'light'
+      } catch (_noScheme) {
+        /* fall through to the measured background */
+      }
+      try {
+        const match = String(window.getComputedStyle(document.body).backgroundColor).match(/rgba?\(([^)]+)\)/)
+        if (match) {
+          const parts = match[1].split(',').map(Number)
+          const luminance = (0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]) / 255
+          return luminance < 0.5 ? 'dark' : 'light'
+        }
+      } catch (_noBg) {
+        /* fall through to the media query */
+      }
+      try {
+        return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+      } catch (_noSchemeQuery) {
+        return 'light'
+      }
+    }
+
+    function bunnyInput() {
+      return document.querySelector('[contenteditable="true"]') || document.querySelector('textarea')
+    }
+
+    /** The message viewport: same scrollable-ancestor rule the type layer uses. */
+    function bunnyScrollAncestor(input) {
+      let node = input
+      for (let depth = 0; depth < 12 && node; depth += 1) {
+        node = node.parentElement
+        if (!node || node === document.body) break
+        const style = window.getComputedStyle(node)
+        const scrollable = /(auto|scroll)/.test(style.overflowY) || node.scrollHeight > node.clientHeight + 80
+        if (scrollable && node.clientHeight > 240) return node
+      }
+      return null
+    }
+
+    /**
+     * The composer card, found by material (rounded + opaque) rather than by a
+     * hashed class name. Its right edge is the boundary the bunny must stay right
+     * of: everything the user may click — input, send button, toolbar — is inside.
+     */
+    function bunnyCardAncestor(input) {
+      let node = input
+      for (let depth = 0; depth < 8 && node; depth += 1) {
+        node = node.parentElement
+        if (!node || node === document.body) break
+        const style = window.getComputedStyle(node)
+        const radius = parseFloat(style.borderTopLeftRadius || '0')
+        const match = String(style.backgroundColor).match(/rgba?\(([^)]+)\)/)
+        const parts = match ? match[1].split(',') : []
+        // rgb() has no alpha component; only an explicit rgba() may be translucent.
+        const alpha = parts.length > 3 ? parseFloat(parts[3]) : match ? 1 : 0
+        if (radius >= 8 && alpha > 0.05 && node.getBoundingClientRect().height >= 40) return node
+      }
+      return null
+    }
+
+    function bunnyOverlaps(a, b) {
+      if (!a || !b) return false
+      return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+    }
+
+    // The rabbit itself: a plush, round-headed white bunny with one upright ear and
+    // one floppy ear, big eyes low on the face, blush and two paws gripping the
+    // edge. Every colour is a custom property, so light/dark is a data-attribute
+    // change and the two palettes stay tuned together.
+    const BUNNY_SVG = [
+      '<img class="auraf-bunny-photo" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABfCAYAAAAXtMJAAAA1wElEQVR4nO19WY9k6XHduXtutXRV7z09HFIkPVosSIItwTRIyw8GbP8FQ/aD/onfDP0Mw4AA+8V6txbDMA0YsADBkimZImdferq71tzuapwTX9z8KrurRgYISA/MYbKrsjLz3vtFfLGcOBEX+Pnjb/WR7P2cAhjCz/78+eNn++jDk+uMPPrDBMBDAJcA7gMo/w4IIAn/Zn8HzuVn8eCibwB8CGAdC6AA8HR1cfZvZkf3/uTi9Yt/hjR9lCRJttsbCVKkSJLEfpf87KHXuHfe9qCs9x8pMHThC8J3dcOAoev4ZUjS1H7WUVEN7fCsG/oJ+h76b+jRd/wpXFXfo+ujAw0D2q7D0A/gf3xvUzfohu7GUvDvOoVsJ9skyJmfeduD39Hx3AaenF10/L38vL4ujRbErgXIshZd9+Pf+M3v/VsAfw2gubEDmqZ5BqA+Onn4PwDMg0n623xkAN6pl1e/3vXdO0Pfp03Xou07ZFmKYRjQc5HTBNlgv1MZuED8mf81bYOua4Fk4P/QB0Hp74MJIO2T8Lv+slOqaNPZe02YvX9/6ufQj59J01TKlPadju9/p7CTJGkGDEmwNnrEAkiQDNwJjy5ef/mvkCTvdV2XUxvTLDXN1EnZgfzkdQFp2Blvefj79j8rLYL/Hr1XGyxB3+oi+cfq+vr6add3FTWdi0+N41vji/efXQCtPs8FN41tWypf93YBRAvpr+f5bmn8ff43P/f4Nf8s1ynTE+ijvzVNo2eapjfMaSwAnUiQzjcxDN9N0jQfF/eWBf6bPPh5f8YX5A97eScg/9cEMAYH8Tma5geNjxffH/ydzywzK1rXtRbubYqyf27xM34tfr8Lkv/ye/2pc9LV7M7NhcZnLNg3BWA2LRmGIUOS5EmSFH5yN5fs//8RX+TbHkN0kV/7vrC19z8Tfy6lz0p3l0dBjFr6lu+Mjysz4mYm2mXjAgcB8Gdqte8s+1uKoW/lh1xZ/Bhc/KKgkblFAO54+OY01npu97eIIL7g/YWIpR9rqO+o+O/22Jm1WKt5CTSBcqZmd2RaYo2Nd01sj/k+XzTXfj+PfYH55+Lf44WPv4fmLBZEfEwXvpn6mzvaz/f2HUBbH7RFFxBdkOKRO7RzXLA01ed9cd92Ai6IftQaW6y37xJ7ze10Kr9sFxFrdPxZe7+Znn1f5d+z//Tz4eLyGQuBv2+32/G69neSf680PkmQp7kUOH4fP+vm8FYBxJG2Dh5pBoPQ26S5v4Xf9nr82r72D/r3TW3URXExQ3CohR1S9NwNkTN17byp3W86Wj5oMuLriLWYf6Ov4ILHr8eC4iK6Hfdr4e98+meKPJMjbtr2xjnFJuntArBVyCwW2T0sOttJPNbseJHfFg3tmxx3WvHFJdEO4EPmYoiiEz/G+H1vmr/Y4cqGU3ObKO4Pr7sviI/vGs5nfG2+o/ksy1L22xc7Pq5f4340FL/u798Xwk0f0PaMgJ4NfT/xRVO8bbHhGw/3C/sa7z97WCnnHmLwt4WE9jBN8gWh1ivcY7LE9/F8eMJlMV6cPuU/h020Uwzoe5bXQN1YBMQX3aQwMRtfB4+5c7Bugt1v+ILzdVeKWKvjnWZmqlciqO/hrgs76utMUNG33dP68uzXl6vVU6RJYVlpyA3NBoymoucWtxWQtvLnjsmHpJzJdGhLtj26wWwqL6hpuC27MQUelN8MQWObnSnRV6fIgtaaYwuZKiMNqgV9Fs2u2Uo9k87CQJ1U3mMxL1DXA9o6wXq1xrZuQm7QY2DQQQFTw4tCyubnTZ1xBfCF1/EiB87X2j0zw93atczWmfh5th8+J6VJ7jBBAybpgGcZkipRDhTS9XSwD4eN0AUBWO5Gh+8JfDBPu+/TBfhJyl5T+5pmPGSizyYW6bjtH81LCDm18rbYsvcUYJpgoOKHXTYQomhrDHWLtOvRokEzNDIbRZ7j3vEcZZ7i6uoam00rZcmZQZcVkrREJ1iiR56myHNz9ENqTtdNVxt8j2v7fgZsCkdlC0HGGOAFwQRh3i4ArUXCfcP1Hz/sKyqtpCbeEgnxBMqs0Huozdx6XdOOSZALKI6bMzm1DEiiUwnZML+PwqvrrXZDXuTSWgmZnysyCU6mCwNqIl3bDerVCm27RQ+agRyT6VTPw8UMVVFoYeq2w3azxUamqEdR8rsKOy64A1NBHFxrXXKWIO1N2d6WqPn1j7slioJumub+Tic8mhp9wSiEEIZ69BB2uD9SX1jZRtsitKnNth4ji1gArj3DeOKmwW978LN8cgdy8YR7Db3MQVEWEkpSlYo60POYa5xdnGG7XiIZegl3vjgUtEFT07QdJpOJhJEcHaDpOrw+u9L5MrvmmVDYpt28Zjsz/z3OIbjYHoG5AGInuy+EMVS9VQCyMsGJxTvgpprfMGP+o2wnE5/Gtvd6vUGz3Y5OT7Y9JDTCl0KIOdApM0sMYFqc2Him2TS1FgXUfu6qttF3ZAz38gybIpcNp/kog1A2qwHb5VLH3CzXOpdqNtN1cXcUZYXJbIq8nOD05AjbTYPVeoXNdou2s8jGHD9NSdityU3Ndie9b1b2Q+44pL1TAEpeiCKNDteyuqAXo8P0ZR/iLwxZqjR+u8VmvdbPWmBpl4d91MocPR1sFswP/QS1PABYnt7LjDVNcHIptpsV3RGGzgSa5TkmVYWWvmBSIZ/PkZc5jo4P0G3XWL0+w9XVFdLsCsvlNYqqQjWb4ujeMfIsxeqqQZKtUFZTzCYTLBYnuLy+xuvXZ7bp80K7grkHz8evNdZ6XkucVMahaByW+3v2HzcEYFFFOjpVRUBxLC540YQhyXtIFpDJ7WqD5XqF9WolIRDakEUKmu8nwhDQdk2KrsiDBnXI8nDCxNzbBm2AksdEq+uRWTwrAVNii/kMRZGhbyp0dMI0GUOPTb3R+eZ0nn2H87PX8hM0P5vVFRaLhQSYMGstSpmpg8NDnBweYFLkWK03ipjWdYM0t3OMna7b+jiX8b+NWfu+tgdh3SqAG9sobATVzvTlRLJpZmwhzJ4lIXoY0DUdlqslri4vZbOlIYqidkmPa0/82NZbfX46K9F2FnPL4XKXRBpjsTRweXGBy7MzvPrqKy3u4eEBDg4WWBzMMV3MUc0nIBK/4Q5Yr/Hy1UtcXV0o9KyqSijlV19k+sy942NFQdX8EH3dYHN9hSdP38GsqjArK1zRmdeNRWdpjk7x387k7DvYUZHfgofx4fnF7QIIGJLbf35MqYRHJXxNxQ/6O8b0FuYxmlhdX0sr1+u1TljvHmjRaP8Gx/fDzrqJEg5Dh3ZrkebQNtJMRcy88I5JGZ0Lk6prfPXiS/zln/85Pv7oI5wcH+HBgwd4cP8UB8eHuPfgFLN2gT4FlpsNzi4v8OrVS5k9mqp0GFDJX+TYXF7i5fIaWVHh4PQh+rrWcWfVBAeHxyiqCY5mB+jbAdfLFVjA41V5kB1r/v6i7u8Uv05/7W+0A4I8rASofCUkTwlkely6XUuHu8b19TW2m43ZSiTKMpu6xqSsbmS92rbBKfMhO5kmcrRFkaPm37ZbTKdTOVRqLoXBEPPly5f44Q9/iP/2x3+EzXKFZ08e4d3nz3H6vX+kmH61WmLdbpFPSjnn4/snmM4nio6uLi6xvroE2hrtGqi3GxwfHiDLC1y8+gqXF+dI0gwvv3qFR0+e4vHTd3BwdA8H8wWqcoLL6yU29Ed7EMXbdkFs92PTZIDcHSbIjElU7uWXU3v1r2V3dlAgD2gjtXJ9fa0ogwLQyYVaKd+/DbbYki0KjVFRM+I7eZZrl7VytEza6HQHVFWJsirlLKmZ6/UKr1+/wo9+9Ff44qtznB4fYXZ4gm+//8uo+wGffvkC77z7HNvrJRZZhlk1w+JkihT3pAiz2Qybw0Msry7x4vPPsWSElOaoWoa0mUypUFApyBZpQuWq8fDRY5k1+qVkbQAbrQADixCVKDFktGSxeaJr2ofvGWzQWtyZiGmhTVyjQNzeJ1k+YjRKSPoW9bbG5dk5Li8vx7onTc2mbwQtcMOGEo8WntuZUTVNjh+h7wk/uM2zjFlgWlujGQiwpSjyFPPZTFn0Tz/4GIf3HqDPUvRFhXe//V380R/9IT797GP89g++j9/4B7+m754UJWblbIzi7p3e1/ly4Q/vP8Kr16/lT84vLjGfVjg9PkSaVNhu17i+eIm//tElPv1ogWfvfhMPHz/BbHGI+STD1TLsXioLF158BJoir8gNisQUzOjv5ivzvBgz6lsF4Gsf26n9LSSZ9wO26zUur66w2WxGDD328BJI1zriEzJAgxWE6+yDdwgwALWx7bFarRSxzOcLJShHR0d4/OQxHjx4iBcvz5SZ/uQnP8W/+73fw2q5xMMH9/Hhhx/hO9/9Dp49e6IcIysKfYdHH4y+Do/v4fk33sPrs9f48IMP8eKLL9BvV7i4uJKQmX2WeS5hna9fo216XF8t8fy9b+Lk4WMsFhkuaMqEjBgmlXHBHXbXTg/ZcADxbsDrd6KhstU3MXxufxXDQ5FCmEhX4+r6EhcXFwHZbG5g6LaiZvdbJTFRFqxtaojhICdGnMlQV4ac2g16nVlmKwEfHBzKH/zqr/wqfumXfhmf/Jc/xHxxjPXqGk3TK+piBPby9Wt88NMP8eD+AxwcHCjuZ4xPf8ALz8tqrAfcf/AIk8kcp/dO8dO/+j/49OOPtaBFlmB1tZLQ5tOZlvjVixeoigpZNcXByT3M5zMpCJVgIFzAXSb3aGCbO2hC2F7ejGH52wWgcNHMgxyw1fR20UuAaMdEqW2kVYy7PV73bbbD1A3u1YIrLuXrhogOnuJpzSkUS/zy3E98UEZNXcvze3j85Cn++b/8F/iff/qnODs7Q54l2onTaYWDxQFevzrDZ59/gVevz/Dg4WNU1Qx5QX4ZkAcsf0J6CPMb4lbVVCZ2eXmFetNi6LaCL9q6U9R0fX6BajrH7PBAucPy6kIOfjabo+tbrDc10py237JmCEazIIV+kMfzAs5+McsfN/eDhTtGigrwLneFJzR5iGBWy5XS9paL3pvdphC0G/puTN3N3ocd4WaefxNsTWHzsya47ZamrI4EYlA1d+TlxaVMQl13+Ie/+Vv4nX/9Ozi+d4yLy0vkVYXjeydYb7Z48uQp3nn+Lk4ZVpLjRUUIiSUXiRFPNZ1iNl+gKEoBdA8ePcYvfPvv4f1f/BXMFkdYbxuZkbZpLdHsWlyfn+Py7DVW15c4e/UV6nqN6YRCn6GsCu0wFzAtBu29L/o+TvQ1PoAHJC5/055TY4jxSEZCEdfYbIg41lpw9wF8Hxd0q4swQWahOmRFd1t4hnvU9J5OOThamS6aMBKvkgRVObWwtG6VQC2XayRJgel8gd/93d/F8+fP8Qd/8J/xi++/j69efIXFYopfev99fOc738HpyYnC2Dz4AMfruRtG6GAgHdB2QZlPcHBwhKOjY/zF//5fWF+dCxOi0hWplTEvzl4j+fQjPMm+gesLmrYJ5geHKPIE6y3BQgo7Rx2gkywSwI53RGtwBy3FC+8ONGnB6Qc85iXcu9koJKxJ9duP7yMQzaXuTt1svmXEnQAd+93Ld9WkiLAmEzp/KvICZTmVVjV1h6TYos+BX/21v49vfes9PHz4EK9evlJcP5lMsZjNUE0mAtuomYIaUrI8mG/kaAToGYjGyI5mLiknKOcp7j/p8f7wK/jgx3+Jl19+HkIGKgiEml6+fo3DwyMcLQ4wJMSSrjCdLlCmmb43yxIUIQT1KlqczX9tJpwnFt8ze/UAhVpgzjXwIUeUz0yFmREupJZ+t6h0STqWI4NmpmiyhtarYb3bJePT6O98LYSjSY+ysCgmS61cud6sUQ8t5osF7t+/jzIvcXx0T/VcRT50ttTGgAF5sawFf7YKX9/RQRbKiNtuQF/myBYd0mzAg/4pVqtrXF6eo2s26IYeVVkiIaq6WePLTz5BPiR48OQJsrIV9D4/PEKRpcpHKAywssaEK2Bku7q3BRu374CggVYM2TkMh5ElDHl5/m6O1KBmxu5WRRpT9JCwGY5iC+5UIzpv++4+wL5EQImGGg6iunBHG1zqAwx7CYhpFxZAx2w8z5QUkaaiYrngaCpLGsqMlnUKyAvKQjhhaE3ozLj1U5IJDifPMylLlPMZnjx7ir5d4+WLL3B9daHP81lmGTbLa3zx2WfS5oPjE9SbRtFUNV2g3bAIZAAkhbDPCqEJ7sciy1sEQM2wUHRH8zNfYFEDL/ji4hKr63VgSnBtWUmyr2GiNNYHjGKnejDhXM+x3RyZxg/2pONPaCZ4sqwnZxIEzZ+EjBZl2iMvSwx5oiSN50oz1qeWM9B3ddr2dHYJ8qRQCLzjKtHE0S/R17BQ3wrtzItKpcuk7oUTVfMZuu4QByenODt/jS1h8hBkDKqBpoIt+F2nmxpZOWGaiwcPUkyqqTL6bdcg0ULHTL30650woQJzVI7Bc+FTwb1tS7yGIaEVhJsNo51Akk1DxEOny1VUVGY1VgH4YzREh4TRMXYhxKVtn1YTaaeYxSXDOMIDnWDlYgJsupVC3qwtsdnUaPNW31P361C4qTGZTuSbFLH1ZosT7MwRy5M8LZoz7ho5RiZSCdHbDk1PE5GjzydosxJ9kiNPCyQ968w10skc5XSBhoqa9ji/eIUkL5FPCWfPcTwtkBMOZ9JHKD4wKuLCfZbeJQCGSg6lulVyJlt4bXS8Spj2zFdgOXgJR3SF8Po+j+iNxKQPxf1gmliMEfzBlH+w4g4jDS5IpxouY5gedVAS1o25V5hMMTobtmam6MSHoRAbg1xRRUEybyR90GSF4nxRqBLGnZVlFRaLI1STuZztdtsa4yJt0KVb7cRyMtH5bBn1CK4x05wy6ePa7AUkpv30DXeYIDokbls5L/fetLeDaWPdcdsac8yJONR0O4jRUbjo7j/6YcfVj7divA2HYIZ4TKez0PG12xppEULT2igqPJeCSRqYJROnZw5hJoZg19Cm2DZ8s0HeKmemtRI7XWxuRSUuepfY8Xj+FcuYjF5IquUuVk2YGz1Fl+YC7ViwJ2C3Wa0xTzLMDwtMpnN0V0uFnIy6iJMRpFMqG5G7+LACztdEQWPjkrhAEatL7ACrjlHC/Je+IoCeESTLBYsx1R3n0hkQMaGKDzdFPHmZKtBx9uiYI3Q0DSwFGy3FnHCHsqzQDgwKjCUnRz+kVpNuWwmpLErUnZlS7iYvdhBnclxLLLc0Q79tYOAmycCsU7NyNsd73/ouHj14iKvLc5y/foW2t3ynLCqkeYmsKPHo8RFOHzzQjuQ6MU/qeS7hOvfJXvv1mz0oIpT/IjzIv2SEo6m9AfVzXr9VK/l30rJtB7gA9ovsvuCeECUjEYrJEY9De2kROG29CFRKZsx8bNhu1NLO5xZKltbKxu+1UNSyUmXR4bMMHjab7Y1SIj9HHzJhiAkza8po80yf4zkuDo8Ff9C8NPUGWUIT1YpZsaTjHxIlY8yodQ5MKnPmFpY/uQLHpna/drDnAyyMG6JFt6Wmg7YTp4aJqCG4wIA24Ucp8wjD1RkcG0hnWa4/4rrw2ypKbW+kLZ6D0xeptUVqYaZdAWHtRv6CiQ/NhQuWC8Noh/VoMiMyBEe+WslJ08Giz9DLn/XCkto0kZ9g8MBYnoJnPZosi4LCzXI0XAtGAqDZKlCVkDOmueF50bTQbMpK7PFm/fp4LV/Pjs4TJCyMi6VmoBUX0ZFQHUQZKjXEtjfxfKOaWITDv/Ffg5xpNmLk8yafso+IrVsV1AOjWIJKtJAU6LSaYsKrRoJtsxX5illvcZFhPj9Q+OfMCRV8mDHTmFBAjNcPFkabDKwMUchpvhCK/6y3yTnT0hm2z52gKIak3KyQjxrqjehfzKopTPoo7RZ+ry35yIV1xXBLsk/meqsAtG1DUUaawJCtYA0g0AtDd4oX5G3rB5Tfi+9DK63ftR3tkjO3g/wut8F96PtiiE0t5UJppzUGRWsXIUUjU2GMiYvz1+gPDoX5MOJpU7Ib6MB33Esxo7tegiL45qEqFYcmjObWCkHsOeOiQgkZi000NfyZfojfV7KezNCTyVwjPmQgKhgMPUY6IfQ3FsmuLnxbU8ibAgh9V263JbnwAS2WMO5JVAuNqHdiyLrpcW2n2TEIYednbgojETmrl6DX66VOnFuf5U0dlzF826rqRp395LOPsKm3WMznwn9m07nOo9nQdNFMsjkiE4uapoXYDC0ms286YwmAkRL5SVSUglkwNY2LxuqczlKAI5kQ/EymSKtANpnJV4n1IT/hi2y7mGVMAyQZDbyJ/XytABwnjyl2oxf3yCfSdo96PBS18DWU6QKxlRfMB08mdAkK3eS27QPlkMJthi44MC6Ulf0YWZREGOsGq8srad6HP/kAxaTEt977ptBSJjaiPiqE46JCiaNBGubcDTK38+L6st6sUmfB0iENkSmT6rxUoo7Q9wZ5OZPT5W7Mp9VYNEpSS0AV0qqdy8Je8YfVIcNo0ZKwWNG+NhPm9vdESx+wbWGNxzQNfauscOhr2UJLz/n+2hqjQ9+uqmZtpwWUHGXazHETx2EIybNt6DTV2Gy+pmtY6mRNAJgTTmaic7lEt9qgubo2Ath6YwLWgg/KTequR1FMkbKoQ4OV8LjBvHRbqwuH3WpJEwVHx2t1WgsfQ7MGc6EuQVJUSJicDR1KRXe83hQZaS28BrL+mtCzQOIATSATLQF+DNWjLhwKJ9Bx7hQAt3us9Xpy4UJzRVtv0WwYUZBMFSpd6MHmabHWMmojt3Etk8Gtzrzh8aNHmE5noj0uV8SRDH4GbS0FF+oMggmCxhAqaDa1iFtkXDTrjc7v9PAIaZFhSqbE9RJNshYQRuJKlpQowkIwpERKYvBm9DuM5KT1FDhNYdMg7zNUkyrAEpZzKJBjAhbexx3EnZlnlfk/sjWKAhVN9ggxmG9QM3iw/3GHjL7yBvX+LQKg1pblLn5Vdhqci0qQLEcyIvKkyuNaZoibjdETN1t8+eJL/PC//xA//vFPddjFYo7f/qe/jR/8k+8rNKSwNmtGFFY3FfRAu0r8nzE8qYebjbZy3Ta4ur4W54e/d02D46MDbFdLTGZzTGYzhaW0/+UkVVZLLI/BAJVHNpc7JgQGroFmEgyedj8mm+4stmA+9FQBKTLJgf/Pz3uE6J9zRiBxMvM1AU1QFsy/3wFHq8QYtapyUXjRiRoWLLQ0jqRxZvjNzAvEAdVrLS7Oz/HZJ5/ii88/x9mra9n7q8sN/sO//0+YVDP84+9/D5tmq+glCRff1Kx22XcRjBOYxoXqB3z88Sf4iz/7M4WI3/7mN5WAsRCyPL/Agjg8NXFqpq4sMhQVhWR0+KJILYKJGvRGUCzsBvqqsWdMuzFEeVQwZzcEc+K/e6BivQtcZCta6aGRBFTYRsmf4n/6OeYxfbXrmnmbAKiNvl0pOqGHwcG6fTctX2OzutQi8aSqPENHB9X0Irby94PZBM+fP8LQT1Wxavoav//7/xGvXr3CP/reb+H49FhkXEYnyrwHqPDBuJtlPWr9+uoaDx89wsn3f4DVxaUqUVnX4vLiDGevXmJ2wPCSEVrB7EMsiYHZas843/AYM5feqG2VMEsEuUgOh4ROSxpHaXYmcI7X5pmz9aGZOnsJVb1moa0q8TUSBTOAOp6E0YxtLROPaZlvCECZZ0GU0E5M2zUAc5bEDCqOkwN6fXGhbUUImIKjM+VuYTjCn995+pRjHvCjv/zEEq4sxcX5Jf7kj/8rfvCD76Mk7AvaV4OJC++fYvRTFDg+Osbp8T3MJxPlAR2LHcwNSM49X+A1C+UXV5jND0U7lMrwe6oKc5J15wukbTBpUWjtLOcRCm8MuHRNd/Oi4hOdqvcyjBm9Ve+0gwLUrOw9wrVEPCOupGTProl+oWZoq7rwLQIIQhu5LAwHmfhwCzE2Z9ZIzuc2NF8U05l+5sJoa3adbPDJ8bEwHYbyVcVDdBaeZQnu3z/RrlIfQE3HmY61VJ4ka6/GzmPUYGGiAijuMiZw5PGfnKJYHIrl9uFHH6v6dXhyKnIusR1XpoHhaAgUFGWFjkitSTAVBp97W1GI58OCjyYoxK96LfwuIRGuoF9UGGw7Qrss7IAd+y9Qe8IuvF0Aeuy8tLQzCGQkloY+AdrL9WopaghJUE8eP5azpmDmsykSnGBbD3j33Sd49fJzZYwM4zabpRzqvdMjdS8StWT6v6O0DEgLwrtsO2LYV9A5YbtppZGTowPMkmNcX12hTzJ88eI1FgczHMwWmE9mmE7noqrkpUHNjGDo20bqpMZghBAx+Fxqctztbt07Flq6I/ZW2LHGG6IcAnpUDFqFkZJPVJftUs3NGRM6GFHTuwQQ4xc8MYJUarsP+YFFBzQ3lmixD2yVLHF+dm5MAF1QgTkzVKzxC7/wHGnW48MPPsBXrzpMp6W4nqJ85IG6oYUI9QU5ekM+mW2qP0whIqmLGVBNkOUlpmI4JHj6/F0cheYKmp6MbDSZnfBZloi9sS/AAnFXu+UtJhzx7kc93MXxbsLMptufvWE8DjWVQxGgS+kLDLqOs35CG/tjT24IgFGB4TNmIoyG7rUXqzy5hjDbVC/A0CnW/uCDnwinN0p5j+lkIsba7HCBsspwfG+OTz79BN9QBpuNiOUQ6j6qXNHhh4YQpzo2m61a/1kqpT0vZ3OV+2aHR8L2SQuZlqV2IU3CummwXpI0xsIMBzXt+t4s5I07/YPjZCUs65D09AO7dlrN/vHOfjUGWrVvxH6Cv4j9gQl7hwPpKM4yF3pwhwBYlFb+EqZLqTAe4TrMDMvpxL6iB+rNVsULxuqr1RrL5SoQVAc8fvwYx8dH+ls/n2L2Hhlrpzg5OdX2VkaaEDII8yBohrrWiiTMQJmVt8xDMiQ0G3KC5G5a3y93Bxvs2IydMzGaktm8xeX1hRLDgaAgaYMRsdihkF0uYJCJahyMjMLkNR7L7b4iQm4O7W7Cz+aoFZSoFFqLxLUJfsDgA4qG5+0VscAvUnR1BzGLDAZWAQU9yO5Zqu42TU3P1CIVthmrF6rBsnDO3UGchM1w681GBKaDoyNd5GTCJo0Bk/sz8XnKrESZV3aiYQKJqmeCcnNkCQE8296kevuuY7hJtgGxHJYU++lMTi0vUnTJgHWzxbbZjM7T6rQ3xyfst8gqFyD07JiNoqHA9RS7j0SBwHkNjOg4mzVrwG78WuVMJoRCWtlvwJ2lWonVCVRqDdjY232Am5oQCxMNsqp+M2qF+nbZRhRsqIhSRAzzTFucEATp4jwBRU+TmSggTKBYmxXrgo0KOZ1RgLQFd7PdyWwzNZmPGDfxC+XuYcbONcil4YQdLC6nhjNyI4nKGv7saUlX4G4Gge/Dw04hdN/gjG7DkQLGpU2xm8ri5+fVPa4Nz4F0TFVNNJgwNDbSgugc72jUpgloW6tGMXRkKOksBXalM2zQdmN8yWSMOE0g4+YJkcxA+VMCZJFHkZrTpYBIGSQlhGwHK+ENo+RHckQI53wxYjRxXCwx3gK4pv4yXxR21lSsZEhrebFUCi6Q/+vHkEC5cCG+j6etmP9xIRkZwNuxuLSxE/fyJo/rPiYVAZksCn63HMdYOdxrlL8pgJoLGzTJPuUYCAst/AIrpPBA19cXgnGpWeM0KiZRWS6OD7cjGcgkbVWldZRzezKs1KLStLUhJtZFEBCzekK88KPme0usrYdVvHLOD0pEGRQ5S8RfCsNMhf4XzFccqfBfLaIy4kGaqa6FcZQNd0Pgd0bDAfk+7vz9/jDR3icTrRsFURBKCQNFuOhGxTdzpAmOt/uAHV9TB+hd81hbtbYj8uatDhocVagh6KR84FDw/gonJQS+N6T3oXo1zgcdnKFASNoE6vY5jsGtrtpGtesdv1RCKlk32CpR9GyaPsObJIRtBezGIZd4/MBuUcNahFKsRTKUpGWzDse49rvp4vHYh8YH14iIACk8VCqeN3Mo9rxp0MhtAnDpakuG2NmKyVbxVzGlLE0bAouBZos/KzIJrag6KUOkLDIQNbxCxRiehKiwA1KOAeitUY/hHymMY5IUWGUxerljUDhn1Rr+uAMaOTcD8syH7uy/Rz6urf6zg256j5MOGF1pbpEJSLwj8j177jbTaBqIeDiUsz5i5dE4n0C1ZMuTDRXhccrbBUBOPSMWA6oMtrDiijUrs/BAk0JYwMeGeVeLtDgMKBLXprGhSCS7utmxZr/g4MUpTayznXBtrAihXjwmN8E+73qsrA+BiKohnDbChorCkqk7TS+sOyvB6wz+mnUuVjdm4+2YzE48CzOTwk53ZYh3QUzRZwBBc+hNGgI11aBnhahkbyLvzUQsL1Gxj6oyFi8FYCEW2QlclFSd6dPZDJfqyLEWUpmcoLGsglEM220tuODwYIZJOhOzzHomrYnNmI1JMAXk3zNG3zm42KHvFswuyHrSbApLTbRTOL8xIhzzVzkyTF72RXOOJu20Yz/j1K8oTI0XP3w6/P+u+z1mOsTn6BGS+y1GbDxX221RD93bBMCLyWvbhqJdKKa1CMU0Z1DGOZ/NRRcXyZYhYchkyaHhxMA+I0SxFVg2JaAXT8vlQoaoI3FmAeHgvdGPTt5ykxFHKP4k1MyL04Uw0hpzCgvjTYh+7jsc38em2SIa0Oe7S7s6NFgo89ccUH6GpDTv9tlFUg5t2GJbIskdbiPQjIYvAE5VM0LTd+QBXB+W5ETfU2eIVXEYzgl8ErbNYnlAOAOEyx1g5Uz7mZUz1liJH5EzTzghm7Fey/AxVaZnZbp27CEw+J58zuBogz1OU+P7GNvai+eN9ZQFp0zt55ZnHsEL5+4zLXTowciz3ihtBSUitFzgQrgN8SMHnGk+WVs2iudgg6FCPUATsWgOfXdEAwUdqBTzombTX1CqwE/aH/XzhgCYPjP05AnyQpSmK5tkW88gL963CebzuQ3qGIw9UBHRTNgVbwV10xxgdbUEvnwhLGc2NTYx2QKigQidRHh/iOkDOhknS87r92FK6szsSALYtc3uFtacHp+WSJnwGIXY1NoysO1sN8gpknrCXURwMSE8YvALz1PfT+Iivy9EiVQq70H2kQ2qcllHoTAumka+h4V74mWaQTFlz5tTKW8RgPVw7YoXvr00GQqdMl5K8ejwWL27m/XWCg31FhMSVgMzjQdpUOPq6hKs9LJydXB8LDaB2G9Y62KKjMmRTUFkXZea45prM4asGG67086LAmcS5iZpv9Di6KOKPMqsd4nWOPMn1GXFjlAiFidoVgNWSdMTtR1X/6b63lg7AzB1Ls5aDoGNK5Tyq7tKkkZsMrvopUIilqp4aTwXHViJxeIQBYEwObEsHNjeyx5agnRtGDy3Wi/x2aefopxOce/BfaRFjclkZk6yIK3I6H3yI5znFjJhnfSYFO6GbxPh0q4UEcxgAN8B7rwNN9oVTna233aET2AcFyFEXNFCBLKZr4X5C3o775f2cH3/X/mOzPxPDPzx/B0uuVUAZBKwmUEwXqDZWTXHWkut/YocHA7S4JaqBM4NhB0UfloBZdgwMmEXorHeOMDp8vwM1YwTqyxZYfNdR14NG9v4mbCwFo3QlljyozCTA5hYeWMiOK1s1wSNjVnW7gjN+dIWU6hx+OhNKKH8uDeC0nidofoVFfLZ4qeOy3DcXY18NzUlJl55/uGBh5OSLVLD7QIgHZD22AvZKgcGjIj9slwYUsaJ6ZyePlBnepK8wvVqrbptOpkYjMxGh9SGOOlkuxbnZ2dqXKMpYnf5bLZAThOUmn3kbuCgDO4k7rjV+no0h9LY1AQVQxRjNu5d/TfmOtvnhiG/+X5NVXda/E0CrZnQMP1EfmQ3O8ZxIIUaEQ7kEVqMsLJE6Y2NI8lNEZPPS71FAKbxhln4sFTbuoxjvX+4Vd3g+PjETBE1ub9Q12EW0vwVmWM9EVCi+VZi5MRD2sa2qZGjNNyp5M4qsCJ8q/40w5V4TAJ+OwLvzXFfrlXxMCQvfNgEXicH78YreGZspUlzyl6QiYdyy9krEDDtrSqDNDTZK+yMHTxuy+dmJe6rY93A4Q//m08Hvn0HSPOddLqTsicx+sKmRbttkOcVprMFprO5doT8wDCoKH54fIhXL0hgtUa+6ZxDU9kg14lnqb5btYy26AMTQaN+BS9zIVqUpWvurm/Mtv7NaVux5mnT6v0GINp7domPd2fuMl1rq4rnSbv58MW08WvBT8Q7LpqBHWfGnmNYy+xu9qkrA6/zVgGIXiEYl1wXX4DdcDqzk4MSLGL8bNenAEg7bDZrO1BVYTqZyqarqM8tz0hpu0E1n2Ki5jqNRYVcTeCX8v1uJ2PHqMa2vYaOGIfxC/OF8DCPQvREz79jtNuMtkfg0RY55v5Yk0imgMOm6Jp1iLEjX/TYBHkAwXJmyzlIIaHj+whP7CvLGwKg1HgOY2gnLMXKaVYwIZxgLT+s9qgXq5zIGWuwBzNTxtwC33I0m4062Q8PD5GQ6UxzomYOjhxgYxy78s1c5JNqhBS8mS22nwae2Y7wXuBYAK6ZzMiNZLyrfvlieZ0ho38KTSDEj1yYDql7juCtWka5sV5mXtsN3xNBCy4ArWWxGzoYY0V33kGDzQwUeNMYDOB4hjc8eC04SXKrecpJhy7yMleXC+nc3KpciE2aargGdwmnX423juKWZo9XxUF61uTAsiBzg2AsojkUtP2GF9lC+liEnQONsXlbfFJcrD1KoScXLACHOzZEcKoj8BfghjQkdmTt0RLU3NQhOuuMPqlELMpDbOfaTmCy2tbuY2y2hnXpHARY5I5EjNUqOk5OD9EXCgcJCQpysQaMAbDBJR0nNbcg0znT1PKrixVSMZStaE4A7vD0AcCDMrFCKr6/GMzeRJfZdxL+YFOFmxtrELdEyhYuOFF1pxjBykmzms4eCLh1u5WJM02zrsgwVGyce833uJkjz50N6D6DWrG/4nYD0JAwAbWaNwtAIxn3LfdGMCqPjUwgSdlLq64gRvW8c2CTo4B20ep53XMa1CgW3dcbMiCgDvFXL1OslmvMZhySZyRWpt8np6c4PDoWEyBl1BNSeDpt1YiaGkXCnILo5A4pHKtfEcI4NnaQPRcy8v3ky4vqRgW04VBqtQpVMAtDdzfo0V4LZOBdWGuUc8OcrGnD69m7SMseKihFdt3D0g1HIK9XY7sVM27r4iSCe9fIMnWS+Fyfm2m+0fjs4m1yyiDnZTvCMliO8mKDtThORYGDo2PZwphpzPR+rKJl9rr5G4agBhd7WBgLgQ/rlje+pboRVR+2GaX8l4GBk6W4YMJqRoqgJVlaMK/XhkSJAnD7LTZDa1MbHdkU8znALM6TDaYhTBCwzkonb4lTxGY/SSn4UNZHAi3mVgFoYtVgY1l2zs5Cw53G2Hgyfi1Btr4qUU0rVFMy1jJcXVxhu6lxcngP9x8+VCu/U7L9pnA+t6EIcLPoiCGicLvqT7evu2zSbC2vn9vc6wSWQFltV5U2tVPtGA+ars4bOK5W+tfmkpY3slpFWDon9y+7XSbFUNVw2LVpwWy9wuhQ7jSlsTYpCtKOz+SUURFD7Ts6ZGj32LJJxyGbyB5ZhaRuGsLURFrzwMOhMMgBYph59vKl6gT0CQf3jjFhV0zC7NbGzctphxs2OHiVhFifQvEIwU2EM4/dvPhC2100DKPRa+qk34WlNg7ZRkWa9trxXNP9GK7x3KW7m7BZpcyVQSXKsBY2AGoH7r2ZxJnpss0VCFlRVDWbkS04vV0AYbMIEyKaQPKtTbW1qYhjjTQZZONUENGcnwH37h0bSzpJRZIl2LYM1EVtc7UGGVYjegoXAwM2aqA25tsuGdrNWhPhSRHaxEA6IpUkZYVMmIldWpjmMpXwuyBJWbpBfQtcPPaR1aFYr+8P3TAUkMYPBMDRhWWaHMC0UGWzcquZaGbyinqUddMMcyymjUVoVPewqM8LS47Q7vvUvZKkMdLGDJP4+9ivu5sNx0lWnBmnDkKfIZ3nePz0iRaBzma9rK2S1NaKbpxJIRqgihR2YX5ziHgMvO22XbWJx5C/YajKTDrUW1l40XtpAjjKJnyGS2UFe07c4hSUZqwbqINFTDUb3sT5Q0628n4i0ujdlPiMU/mhZOeHBPx1nRIsajUDBB5/w1Gb9VbnSpZEfF2mWHdEQVbi26qI4BNPOB+OB/GHtJROOoyjNGdqt41yWkdLR0bgbrtRV2VGwm6ww473WEiIG+DUPinL2oxssXlObLBmxbktgzMTvEszEsyB6C5+LbYLiEFJcWifI2iFAiH4yAiN50ewjedU5jb4gyHwLuLxmjA1usX6eqP+L5o4LrwSSm/SSxIhA4TlTems5KoJYIHEe6sAqOlNs9ZYRsNIzAF76OqaODa/OYub9dcwU45aR/bytiZPdIWqSEVfJPFKYZpGiAWTN1jnPSkf+t6w6LFAYuxdsXkOCYMHpnbT3vvFNVENlkkVaTAqjwZ/IiXwYR3swuRoSvoe0RxzJYWczpUkdjMJOmMH0bQjGDU1rSYo8sYQC9bH5/NwzwuDHTgQfGBVjuPuQ7Kne1qyOF9Tce/skmQtk1PPuc1uDmz1eqeFbtQ6JiSGlPJC2HRBaILJHEfZX12u1EvWrnssE2C24O2JbZPTJMnA9UEA0XjHOLGJ24mUC4T5ccpQQwhq3e9hkHbQbEHBYRg355sWwf6ykUi7ik0S83m4YZx1bSK3ab0CskOm7Kirut9FNwRWG7vNCc+fJViamsXBYrQE3IWtEYL0fT4zmspDy2Ge5BYBMDtVt6MuykLN+JZS9MwJHfTAViWLgGRLySFqBiPl8uY9mxr9eqUnZ2pqilQAyvQzt324V1fb2GLxNc8Pxo2vuqqBW8zKGdsXIZbnbt1EY/A9ZzB7O2DDMfZlIZrkclUbqznQw6k8nPesRg6WQVtqL8/PCvvMa1I3Lxz2RMGWlW4K8ckXn0soHJdJjIvXRB/AOdEbkpYz9VOh5aARZvprG4Ms/iip/XfSUji4KPQBSztZk1UJj3bdxhQrvVZt1+92ahUkNVjUHc4vLtSuo7Cuob1cijrOnVeQ9BXu/+VTReAsutDIpnrqDhIyOiI7ezjRKrTOdox0wt2VFEo6PMywlFEOr6Un1b5UdyJvrcKdyXsZsJMmI92G8+kSVroSVLqF1m6WKf8TfM5rD/RKRURFgYePH8m5Uut9oowGjQh/6vQvp8CTAxWDebvaOu7wASRghWRCXl43sLA8gB0njDrUCc9WUCZkrJVqShVpKLyYXNg/D3t1boO9ybnhtClGB8V8JtRTeJyPNoaTokj/M6zH94CGeHjbf6AV6i5KYZcQEiEd3u90Si3z+Jzaxh1xubzWaEneiMHyABviKt6/GtHJ14zDzhxFRqbzRO+jr+C4Y8tyB5yenAo6sRqxkce4izVih4QDhc3UeDv+PvZzJxrKSlfDAXeBdeZDulliJBuBjcfMPkkr8UWxWdMW4TD7o63XJCpONFxvcH15hWJ5bV2RZD6E+zjqtlOl3elCwzoCvGG3RbTv5TlQa7nc/FnorOysZaqamr5cyinzb7yLB580CTQPZ7yL0uWlQeLzAzUE8iGaiuBsspgz0TGrAKtrcLgXZBSEWJOHA22UA9kgjk3xWN6ByaBlV8CpbiRro5m/8yY+QTPjSo/dSG0rE7S7B5gVSvw+kk7DULYaJExb20ynODo+wvGDUzmubdtoEDc1SHfE602Q6owPoSpfV0MgOMezHBMu9py5L+CA1YFFobpWiMxFd1jZNYyvccDe5eUFDg+PQ75hYTLvGUakltU7IpdETLvMYOxE98QKDjTj7jA/pRkTQlktOuS1epP2jsdqgqJAuCtj+qKvz/4jFsCwbZqua5tmRxu0SEMzHdgkpxGQDkawaSNH35jkraeYEY4lc2WYn0aiUskijq7Epk2VpI2r3amwAR8MIxV7F6oJsJtQxSH2Dkf0DvUSiyVhEIQzINxkPnv2TGGhfAlSEQF43mpTHYjcHqCqpiooccqhMvNti636CFgBY7f+VK2uBAcVWI2F90LVQrZP6Z5mvGVizZDV+pyVV4RFH++zFt3KykL4bZOmWWhWflMAm6Ef/m+WZkOe57lJjrBBhawlvGyAlDHmzEyIgJVaOc+SkdDwJhZBZcAbQSrelOfqGusVbylitySkEHLG3oy1a5vJo10RJu4y0aMr06wKxd/MdG16F8+DCQ3h7+PjYzy4fx8npyd4/vzdMM/afMfl+f3QDpXh8bN38Oz5u3KgNKO8M9Lnn32uYXw0l1QIks3uP7iPspzZgnKBGcOL5Mu6h9l1X9DJxKANzy2Md7Qr43INrajlHNi+bZrmx1xrX/R4TxAl+gZhlze4Ez9//KweQ1j8DxlDYG+hbcre/k0dfv74WT/CqLG9huGfP/C38vh/V5b++ikFml0AAAAASUVORK5CYII=" alt="" draggable="false">',
+    ].join('')
+
+    const BUNNY_CSS = [
+      '.auraf-bunny-host{',
+      '--fur:#fffaf3;--fur-lo:#f8eee2;--line:#4a4038;--ear:#f8c9d5;--ear-in:#f3b2c6;',
+      '--blush:#f68fa9;--blush-op:.62;--eye:#332b25;--eye-hi:#fff;--eye-glow:rgba(255,214,150,0);',
+      '--nose:#e8809a;--mouth:#6b5a4e;--paw:#efd1c6;--bean:#eab0bd;--rim:rgba(214,196,178,0);',
+      '--spark:#ffcf78;--edge:rgba(66,52,40,.20);',
+      // The conversation's composer seat is a z-index 9 sticky surface carrying the
+      // bottom fade; a portal in <body> must clear it to be visible at all. 10 sits
+      // just above that seat and below the app's menus/overlays. The layout guard
+      // keeps the bunny's box outside the composer card, so the input, the send
+      // button and the scrollbar are never under it.
+      'position:fixed;left:0;top:0;z-index:10;width:var(--auraf-bunny-w,64px);height:var(--auraf-bunny-h,128px);',
+      'overflow:hidden;pointer-events:none;opacity:0;',
+      'transition:opacity .35s ease,left .22s ease,top .22s ease;',
+      '}',
+      '.auraf-bunny-host[data-bunny-visible="1"]{opacity:1}',
+      '.auraf-bunny-host[data-bunny-theme="dark"]{',
+      '--fur:#e9edf7;--fur-lo:#ccd5e8;--line:#151a26;--ear:#f0bfd2;--ear-in:#eaa8c2;',
+      '--blush:#f489a6;--blush-op:.7;--eye:#0a0f1c;--eye-hi:#eaf6ff;--eye-glow:rgba(150,206,255,.9);',
+      '--ink:#e9eef8;',
+      '--nose:#f2a0b6;--mouth:#3c3546;--paw:#ecc9d6;--bean:#f0b3c7;--rim:rgba(198,220,255,.6);',
+      '--spark:#d9edff;--edge:rgba(0,0,0,.55);',
+      '}',
+      '.auraf-bunny-peek{pointer-events:none;transform-origin:50% 100%;',
+      'animation:aurafBunnyPeekIn .7s cubic-bezier(.22,.95,.3,1.02) both}',
+      '@keyframes aurafBunnyPeekIn{0%{transform:translateX(112%)}70%{transform:translateX(-3%)}100%{transform:translateX(0)}}',
+      '.auraf-bunny-svg{display:block;width:76px;height:auto;overflow:visible;transform-origin:50% 100%}',
+      '.auraf-bunny-photo{display:block;width:84px;height:84px;object-fit:cover;object-position:52% 42%;',
+      '.auraf-bunny-photo{display:block;width:84px;height:84px;object-fit:contain;',
+      'animation:none!important;transition:none!important;',
+      'filter:drop-shadow(0 3px 8px rgba(0,0,0,.45)) saturate(.98)}',
+      '.auraf-bunny-line{fill:none;stroke:var(--ink,#3b332c);stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}',
+      // Dark fur on a dark panel needs a hair of moonlight around the silhouette;
+      // without it the paws and arms merge into the background.
+      '.auraf-bunny-host[data-bunny-theme="dark"] .auraf-bunny-svg{',
+      'filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.55)) drop-shadow(0 0 2px rgba(198,224,255,.22))}',
+      '.auraf-bunny-face,.auraf-bunny-ear,.auraf-bunny-arm,.auraf-bunny-paw{fill:url(#aurafBunnyFur);',
+      'stroke:var(--line);stroke-width:2.6;stroke-linejoin:round}',
+      '.auraf-bunny-torso{fill:var(--fur-lo);stroke:var(--line);stroke-width:2.6;stroke-linejoin:round}',
+      '.auraf-bunny-torso-shade{fill:var(--fur-lo);opacity:.55}',
+      '.auraf-bunny-ear-in{fill:var(--ear-in);stroke:var(--line);stroke-width:1.8;opacity:.95}',
+      '.auraf-bunny-tuft{fill:none;stroke:var(--line);stroke-width:2;stroke-linecap:round;opacity:.85}',
+      '.auraf-bunny-rim{fill:none;stroke:var(--rim);stroke-width:3.4;stroke-linecap:round}',
+      '.auraf-bunny-eye{fill:var(--eye)}',
+      '.auraf-bunny-eye-hi{fill:var(--eye-hi)}',
+      '.auraf-bunny-eye-glint{fill:var(--eye-hi);opacity:.72}',
+      '.auraf-bunny-eyes{transform-box:fill-box;transform-origin:50% 50%;transition:transform .09s ease}',
+      '.auraf-bunny-blush{fill:url(#aurafBunnyCheek);opacity:var(--blush-op)}',
+      '.auraf-bunny-nose{fill:var(--nose)}',
+      '.auraf-bunny-mouth{fill:none;stroke:var(--mouth);stroke-width:1.9;stroke-linecap:round}',
+      '.auraf-bunny-dot{fill:var(--line);opacity:.28}',
+      '.auraf-bunny-bean{fill:var(--bean);opacity:.85}',
+      '.auraf-bunny-spark{fill:var(--spark);opacity:0;transform-box:fill-box;transform-origin:50% 50%}',
+      '.auraf-bunny-edge{position:absolute;top:0;right:0;bottom:0;width:9px;pointer-events:none;',
+      'background:linear-gradient(to left,var(--edge),transparent)}',
+      '.auraf-bunny-head{transform-origin:60px 104px;transform:rotate(-5deg);',
+      'transition:transform .6s cubic-bezier(.3,.7,.3,1)}',
+      '.auraf-bunny-ear-l{transform-origin:46px 50px}',
+      '.auraf-bunny-ear-r{transform-origin:78px 50px}',
+      '.auraf-bunny-host[data-bunny-state="idle"] .auraf-bunny-svg{animation:aurafBunnyBreathe 4s ease-in-out infinite}',
+      '.auraf-bunny-host[data-bunny-state="idle"] .auraf-bunny-ear-l{animation:aurafBunnySwayL 3.6s ease-in-out infinite}',
+      '.auraf-bunny-host[data-bunny-state="idle"] .auraf-bunny-ear-r{animation:aurafBunnySwayR 4.2s ease-in-out infinite}',
+      '@keyframes aurafBunnyBreathe{0%,100%{transform:scale(.985)}50%{transform:scale(1.018)}}',
+      '@keyframes aurafBunnySwayL{0%,100%{transform:rotate(-1.6deg)}50%{transform:rotate(1.4deg)}}',
+      '@keyframes aurafBunnySwayR{0%,100%{transform:rotate(1.4deg)}50%{transform:rotate(-1.4deg)}}',
+      '.auraf-bunny-host[data-bunny-state="running"] .auraf-bunny-svg{animation:aurafBunnyBreathe 2.4s ease-in-out infinite}',
+      '.auraf-bunny-host[data-bunny-state="running"] .auraf-bunny-head{animation:aurafBunnyBob 1.05s ease-in-out infinite}',
+      '.auraf-bunny-host[data-bunny-state="running"] .auraf-bunny-ear-l{transform:rotate(-3deg);',
+      'animation:aurafBunnyShiverL .62s ease-in-out infinite}',
+      '.auraf-bunny-host[data-bunny-state="running"] .auraf-bunny-ear-r{transform:rotate(-2deg);',
+      'animation:aurafBunnyShiverR .74s ease-in-out infinite}',
+      '.auraf-bunny-host[data-bunny-state="running"] .auraf-bunny-eyes{filter:drop-shadow(0 0 2.6px var(--eye-glow))}',
+      '.auraf-bunny-host[data-bunny-state="running"] .auraf-bunny-spark{opacity:1;',
+      'animation:aurafBunnyTwinkle 1.7s ease-in-out infinite}',
+      '@keyframes aurafBunnyBob{0%,100%{transform:rotate(-4deg) translateY(0)}50%{transform:rotate(-2.4deg) translateY(2.4px)}}',
+      '@keyframes aurafBunnyShiverL{0%,100%{transform:rotate(-2deg)}50%{transform:rotate(-4.8deg)}}',
+      '@keyframes aurafBunnyShiverR{0%,100%{transform:rotate(-1deg)}50%{transform:rotate(-4deg)}}',
+      '@keyframes aurafBunnyTwinkle{0%,100%{opacity:.15;transform:scale(.7)}50%{opacity:1;transform:scale(1.15)}}',
+      '.auraf-bunny-host[data-bunny-state="attention"] .auraf-bunny-head{transform:rotate(6deg)}',
+      '.auraf-bunny-host[data-bunny-state="attention"] .auraf-bunny-ear-l{transform:rotate(-6deg)}',
+      '.auraf-bunny-host[data-bunny-state="attention"] .auraf-bunny-ear-r{transform:rotate(7deg)}',
+      '.auraf-bunny-host[data-bunny-state="attention"] .auraf-bunny-blush{opacity:.95}',
+      '.auraf-bunny-host[data-blink="1"] .auraf-bunny-eyes{transform:scaleY(.06)}',
+      '@media (prefers-reduced-motion: reduce){',
+      '.auraf-bunny-host .auraf-bunny-svg,.auraf-bunny-host .auraf-bunny-head,',
+      '.auraf-bunny-host .auraf-bunny-ear-l,.auraf-bunny-host .auraf-bunny-ear-r,',
+      '.auraf-bunny-host .auraf-bunny-eyes,.auraf-bunny-host .auraf-bunny-spark{',
+      'animation:none!important;transition:none!important}',
+      '.auraf-bunny-host .auraf-bunny-peek{animation:none!important}',
+      '.auraf-bunny-host[data-bunny-hover="1"] .auraf-bunny-peek{transform:none!important}',
+      '}',
+    ].join('')
+
+    /** Latest probeable facts; the component keeps them current, the hook reads them. */
+    const bunnyRuntime = {
+      enabled: false,
+      reason: 'init',
+      state: 'idle',
+      theme: 'light',
+      current: '',
+      running: false,
+      subagents: 0,
+      pending: false,
+      unread: false,
+      visible: false,
+      reducedMotion: false,
+      layout: null,
+    }
+
+    /**
+     * The bunny. Registered into `shell.overlay`, but rendered through a body
+     * portal because the conversation panel's content tree is not an insertion
+     * point. Hooked into the standard session sources:
+     *   useSessions        → the session the main view retains + subagent catalogs
+     *   useSessionStatus   → running / pendingInteraction / completionUnread
+     *   usePanelInfo       → only while the conversation panel is the selected one
+     */
+    function BunnyCompanion(props) {
+      const prefs = props && props.prefs
+      const useSessions = props && props.useSessions
+      const useSessionStatus = props && props.useSessionStatus
+      const usePanelInfo = props && props.usePanelInfo
+      const [prefSnap, setPrefSnap] = React.useState(() =>
+        prefs && typeof prefs.get === 'function' ? prefs.get() : {},
+      )
+      React.useEffect(() => {
+        if (!prefs || typeof prefs.subscribe !== 'function') return undefined
+        return prefs.subscribe(setPrefSnap)
+      }, [prefs])
+      const byId =
+        typeof useSessions === 'function' ? useSessions((state) => (state && state.byId) || null) : null
+      const projections =
+        typeof useSessions === 'function'
+          ? useSessions((state) => (state && state.projectionsBySession) || null)
+          : null
+      const statusMap =
+        typeof useSessionStatus === 'function' ? useSessionStatus((snapshot) => snapshot || null) : null
+      const activePanelId =
+        typeof usePanelInfo === 'function' ? usePanelInfo((info) => (info ? info.activePanelId : null)) : null
+      // The current session is the one retained by the main view — the same fact
+      // the app's own document title follows, so this cannot pick a background one.
+      const currentId = React.useMemo(() => {
+        const sessions = byId && typeof byId === 'object' ? byId : {}
+        for (const value of Object.values(sessions)) {
+          if (!value || !value.retainedBy) continue
+          if (Number(value.retainedBy.mainView) > 0) return String(value.sessionId || value.id || '')
+        }
+        return ''
+      }, [byId])
+      const summary = currentId && byId ? byId[currentId] : null
+      const status =
+        currentId && statusMap && typeof statusMap.get === 'function' ? statusMap.get(currentId) : null
+      const subagents = currentId ? runningSubagentCount(projections, byId, statusMap, currentId) : 0
+      const pending = !!(status && status.pendingInteraction)
+      const unread = !!(status && status.completionUnread === true)
+      const running =
+        !!(summary && summary.running === true) || !!(status && status.running === true) || subagents > 0
+      // Ask/waiting beats work in progress; a finished result still counts as an
+      // attention state, but never overrides an active turn.
+      const state = pending ? 'attention' : running ? 'running' : unread ? 'attention' : 'idle'
+      const [theme, setTheme] = React.useState(() => bunnyThemeNow())
+      React.useEffect(() => {
+        const sync = () => setTheme(bunnyThemeNow())
+        let observer = null
+        try {
+          observer = new MutationObserver(sync)
+          observer.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class', 'data-theme'] })
+        } catch (_noObserver) {
+          /* no observer: the tick below still follows the theme */
+        }
+        let media = null
+        try {
+          media = window.matchMedia('(prefers-color-scheme: dark)')
+          if (media && typeof media.addEventListener === 'function') media.addEventListener('change', sync)
+        } catch (_noMedia) {
+          /* no media query support: measured theme still works */
+        }
+        const timer = setInterval(sync, 1200)
+        return () => {
+          try {
+            if (observer) observer.disconnect()
+          } catch (_observerGone) {}
+          try {
+            if (media && typeof media.removeEventListener === 'function') media.removeEventListener('change', sync)
+          } catch (_mediaGone) {}
+          clearInterval(timer)
+        }
+      }, [])
+      // Panel and session gates: the bunny belongs to the conversation, not to a
+      // global panel, and to an open session, not to the hero screen.
+      const onConversation = activePanelId === null || activePanelId === undefined
+      const enabled = prefSnap.bunny !== false && onConversation && currentId !== ''
+      const reason =
+        prefSnap.bunny === false
+          ? 'prefs-off'
+          : !onConversation
+            ? 'panel-open'
+            : currentId === ''
+              ? 'no-session'
+              : 'on'
+      const hostRef = React.useRef(null)
+
+      React.useEffect(() => {
+        bunnyRuntime.enabled = enabled
+        bunnyRuntime.reason = reason
+        bunnyRuntime.state = state
+        bunnyRuntime.theme = theme
+        bunnyRuntime.current = currentId
+        bunnyRuntime.running = running
+        bunnyRuntime.subagents = subagents
+        bunnyRuntime.pending = pending
+        bunnyRuntime.unread = unread
+        bunnyRuntime.reducedMotion = bunnyReducedMotion()
+        const node = hostRef.current
+        if (node) {
+          node.setAttribute('data-bunny-state', state)
+          node.setAttribute('data-bunny-theme', theme)
+        }
+      }, [enabled, reason, state, theme, currentId, running, subagents, pending, unread])
+
+      React.useEffect(() => {
+        if (!enabled) return undefined
+        let host = document.getElementById(BUNNY_HOST_ID)
+        if (!host) {
+          host = document.createElement('div')
+          host.id = BUNNY_HOST_ID
+          host.className = 'auraf-bunny-host'
+          host.setAttribute(BUNNY_ATTR, '1')
+          host.setAttribute('aria-hidden', 'true')
+          host.setAttribute('data-bunny-visible', '0')
+          host.innerHTML =
+            '<div class="auraf-bunny-peek">' + BUNNY_SVG + '</div>' +
+            '<div class="auraf-bunny-edge" aria-hidden="true"></div>'
+          document.body.appendChild(host)
+        }
+        hostRef.current = host
+        // Creation happens before the state effect in this run, so seed the two
+        // attributes from the render that enabled the bunny (later changes are
+        // written by the effect above).
+        host.setAttribute('data-bunny-state', state)
+        host.setAttribute('data-bunny-theme', theme)
+        let style = document.getElementById(BUNNY_STYLE_ID)
+        if (!style) {
+          style = document.createElement('style')
+          style.id = BUNNY_STYLE_ID
+          style.textContent = BUNNY_CSS
+          document.head.appendChild(style)
+        }
+        const peek = host.querySelector('.auraf-bunny-peek')
+        const reduced = bunnyReducedMotion()
+        let blinkOff = null
+        let blinkTimer = null
+        let alive = true
+        const blink = () => {
+          if (!alive || !hostRef.current) return
+          hostRef.current.setAttribute('data-blink', '1')
+          if (blinkOff) clearTimeout(blinkOff)
+          blinkOff = setTimeout(() => {
+            if (alive && hostRef.current) hostRef.current.removeAttribute('data-blink')
+          }, BUNNY_BLINK_MS)
+        }
+        const scheduleBlink = () => {
+          if (!alive) return
+          const wait = BUNNY_BLINK_MIN_MS + Math.random() * (BUNNY_BLINK_MAX_MS - BUNNY_BLINK_MIN_MS)
+          blinkTimer = setTimeout(() => {
+            if (!alive) return
+            const node = hostRef.current
+            if (node && node.getAttribute('data-bunny-state') !== 'running') blink()
+            scheduleBlink()
+          }, wait)
+        }
+        if (!reduced) scheduleBlink()
+        const onEnter = () => {
+          if (!alive || !hostRef.current) return
+          hostRef.current.setAttribute('data-bunny-hover', '1')
+          if (!reduced) blink()
+        }
+        const onLeave = () => {
+          if (!alive || !hostRef.current) return
+          hostRef.current.setAttribute('data-bunny-hover', '0')
+        }
+        if (peek) {
+          peek.addEventListener('mouseenter', onEnter)
+          peek.addEventListener('mouseleave', onLeave)
+        }
+        const reposition = () => {
+          const node = hostRef.current
+          if (!node) return
+          const nextTheme = bunnyThemeNow()
+          if (node.getAttribute('data-bunny-theme') !== nextTheme) {
+            node.setAttribute('data-bunny-theme', nextTheme)
+            bunnyRuntime.theme = nextTheme
+          }
+          const input = bunnyInput()
+          const scroller = input ? bunnyScrollAncestor(input) : null
+          const card = input ? bunnyCardAncestor(input) : null
+          if (!input || !scroller || !card || document.hidden) {
+            node.setAttribute('data-bunny-visible', '0')
+            bunnyRuntime.visible = false
+            bunnyRuntime.layout = null
+            return
+          }
+          const layout = bunnyLayoutFor(scroller.getBoundingClientRect(), card.getBoundingClientRect())
+          bunnyRuntime.layout = layout
+          if (layout.hidden) {
+            node.setAttribute('data-bunny-visible', '0')
+            bunnyRuntime.visible = false
+            return
+          }
+          node.style.left = layout.left + 'px'
+          node.style.top = layout.top + 'px'
+          node.style.setProperty('--auraf-bunny-w', layout.width + 'px')
+          node.style.setProperty('--auraf-bunny-h', layout.visibleHeight + 'px')
+          const bunnyRect = {
+            left: layout.left,
+            right: layout.left + layout.width,
+            top: layout.top,
+            bottom: layout.top + layout.visibleHeight,
+          }
+          // Belt and braces: the anchor maths already keeps the bunny right of the
+          // card, but a future layout change must not silently cover the input.
+          if (bunnyOverlaps(bunnyRect, input.getBoundingClientRect())) {
+            node.setAttribute('data-bunny-visible', '0')
+            bunnyRuntime.visible = false
+            return
+          }
+          node.setAttribute('data-bunny-visible', '1')
+          bunnyRuntime.visible = true
+        }
+        reposition()
+        window.addEventListener('resize', reposition)
+        const tick = setInterval(reposition, BUNNY_TICK_MS)
+        return () => {
+          alive = false
+          if (blinkOff) clearTimeout(blinkOff)
+          if (blinkTimer) clearTimeout(blinkTimer)
+          if (peek) {
+            peek.removeEventListener('mouseenter', onEnter)
+            peek.removeEventListener('mouseleave', onLeave)
+          }
+          window.removeEventListener('resize', reposition)
+          clearInterval(tick)
+          if (host && host.parentNode) host.parentNode.removeChild(host)
+          const styleNode = document.getElementById(BUNNY_STYLE_ID)
+          if (styleNode && styleNode.parentNode) styleNode.parentNode.removeChild(styleNode)
+          hostRef.current = null
+          bunnyRuntime.visible = false
+          bunnyRuntime.layout = null
+        }
+      }, [enabled])
+
       return null
     }
 
@@ -5011,6 +5514,62 @@ const titleStyle = {
             return () => {}
           }
         })
+
+        // The bunny: frame-wide slot, but its host is portaled into <body> and
+        // anchored to the conversation area by measurement. It renders nothing
+        // (and keeps no node) when the feature is off, another panel is selected,
+        // or no session is open.
+        ctx.slots.inject('shell.overlay', () => {
+          try {
+            return ctx.slots.register(
+              {
+                name: 'shell.overlay',
+                id: 'aurafolio-bunny',
+                order: 1001,
+                inject: () => ({ prefs: ctx.aurafolio && ctx.aurafolio.prefs }),
+              },
+              BunnyCompanion,
+            )
+          } catch (err) {
+            console.error('[aurafolio] bunny registration failed', err)
+            return () => {}
+          }
+        })
+
+        // Assertion hooks: the layout rule is pure, and the live facts are read
+        // from the DOM, so a probe can verify "exists / state / theme / does not
+        // cover the composer" without clicking through the UI.
+        try {
+          window.__aurafBunny = () => {
+            const host = document.getElementById(BUNNY_HOST_ID)
+            const rect = host ? host.getBoundingClientRect() : null
+            return {
+              enabled: bunnyRuntime.enabled,
+              reason: bunnyRuntime.reason,
+              state: bunnyRuntime.state,
+              theme: bunnyRuntime.theme,
+              current: bunnyRuntime.current,
+              running: bunnyRuntime.running,
+              subagents: bunnyRuntime.subagents,
+              pending: bunnyRuntime.pending,
+              unread: bunnyRuntime.unread,
+              visible: bunnyRuntime.visible,
+              reducedMotion: bunnyRuntime.reducedMotion,
+              layout: bunnyRuntime.layout,
+              host: !!host,
+              style: !!document.getElementById(BUNNY_STYLE_ID),
+              nodes: document.querySelectorAll('[' + BUNNY_ATTR + ']').length,
+              rect: rect
+                ? { x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.width), h: Math.round(rect.height) }
+                : null,
+              hover: host ? host.getAttribute('data-bunny-hover') : null,
+            }
+          }
+          window.__aurafBunnyLayout = bunnyLayoutFor
+        } catch (_noWindow) {
+          /* non-browser harness */
+        }
+
         ctx.slots.inject('conversation.session.header.actions', () => {
           try {
             return ctx.slots.register(
