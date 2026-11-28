@@ -92,7 +92,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 224
+    const RAIL_BUILD = 225
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
     // menu item does nothing). Keep the live ones here as the fallback.
@@ -2465,6 +2465,30 @@ const titleStyle = {
                 )
               })()
             : null,
+          // Receipt for the last new-session injection: the panel is the trigger, so
+          // the result belongs here — "what did that ＋ actually send" without a log.
+          (() => {
+            const last = injectionOf(workspace.workspaceId)
+            if (!last || !last.at || Date.now() - last.at > 60 * 60 * 1000) return null
+            return h(
+              'button',
+              {
+                type: 'button',
+                className: 'auraf-status auraf-status-new',
+                title: '上次新会话注入的内容（点击查看）',
+                onClick: (event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  openDossierPanel(
+                    '上次注入',
+                    String(last.text || ''),
+                    '注入 ' + (last.chars || 0) + ' 字 · ' + (fmtTime(last.at, formatRelative) || '刚刚') + ' · 只在本机',
+                  )
+                },
+              },
+              '上次注入 ' + (last.chars || 0) + ' 字',
+            )
+          })(),
           pendingWrites > 0
             ? h(
                 'button',
