@@ -95,7 +95,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 233
+    const RAIL_BUILD = 235
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
     // menu item does nothing). Keep the live ones here as the fallback.
@@ -2428,6 +2428,11 @@ const titleStyle = {
               color: 'var(--dsw-alias-label-secondary)',
               fontSize: '11px',
               whiteSpace: 'nowrap',
+              // The card is ~170px wide: the counts give way with an ellipsis so the
+              // health chip keeps its full text instead of being clipped to "档案 今".
+              minWidth: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
               fontVariantNumeric: 'tabular-nums',
             },
           },
@@ -2435,17 +2440,7 @@ const titleStyle = {
           // The newest timestamp lives in the drawer label, so "which one is the
           // latest" is answerable even when an older file is on top.
           total
-            ? h('span', null, '· 最新 ' + (fmtTime(sorted[0].updatedAt, formatRelative) || '—'))
-            : null,
-          dossier
-            ? h(
-                'span',
-                {
-                  className: 'auraf-dossier-badge',
-                  title: '项目档案 · ' + (dossierHeadline(dossier) || '仅标题'),
-                },
-                '档案',
-              )
+            ? h('span', null, '· ' + (fmtTime(sorted[0].updatedAt, formatRelative) || '—'))
             : null,
           // Health is a projection of the files, not a stored flag: age comes from
           // mtime, "not written back" from comparing that to the newest session.
@@ -2460,6 +2455,7 @@ const titleStyle = {
                   className:
                     'auraf-status ' + (stale || overBudget ? 'auraf-status-running' : 'auraf-status-stale'),
                   title:
+                    (dossierHeadline(dossier) ? dossierHeadline(dossier) + ' · ' : '') +
                     '档案更新：' + label +
                     ' · 未决 ' + health.undecided + ' 条' +
                     ' · 下次 brief ' + health.brief + '/' + BRIEF_BUDGET + ' 字' +
@@ -3751,7 +3747,7 @@ const titleStyle = {
             '.auraf-chip:hover { color: var(--dsw-alias-label-primary) }',
             '.auraf-inject { padding: 1px 8px; border-radius: 999px; border: 1px solid var(--dsw-alias-border-l1); background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 11px; line-height: 18px; cursor: pointer }',
             '.auraf-inject:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-2) }',
-            '.auraf-status { margin-left: 2px; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: 999px; font-size: 10px; line-height: 16px; border: 1px solid transparent }',
+'.auraf-status { margin-left: 2px; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: 999px; font-size: 10px; line-height: 16px; border: 1px solid transparent; flex: 0 0 auto; white-space: nowrap }',
             '.auraf-status-dot { width: 5px; height: 5px; border-radius: 999px; background: currentColor }',
             '.auraf-status-running { color: var(--auraf-accent, #e0703c); border-color: color-mix(in srgb, var(--auraf-accent, #e0703c) 35%, transparent) }',
             '.auraf-status-new { color: var(--dsw-alias-brand-primary); border-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 30%, transparent) }',
