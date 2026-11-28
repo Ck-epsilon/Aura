@@ -4280,6 +4280,7 @@ const titleStyle = {
           style.id = STYLE_ID
           style.textContent = [
       '.dcg-cat-label{color:#9b6bd6!important}',
+      '[class*="_tabActive"]::after{background-color:#9b6bd6!important}',
             '@keyframes auraf-sheet-up {',
             '  from { transform: translateY(14px) rotate(-1.6deg); opacity: 0.25 }',
             '  60% { opacity: 1 }',
