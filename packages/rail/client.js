@@ -103,7 +103,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 254
+    const RAIL_BUILD = 255
 
     // The feature registry the settings page renders. The rail owns the list
     // because it is the package that behaves differently per switch; labels and
@@ -590,10 +590,6 @@ const titleStyle = {
       window.__aurafAskOf = askDataOf
       window.__aurafWorkspaceStatus = workspaceStatus
       window.__aurafRunningSubagentCount = runningSubagentCount
-      // P22: the memory digest is pure; a fixture proves the counts and the
-      // "newer mtime wins" rule without a browser.
-      window.__aurafMemoryDigest = memoryDigest
-      window.__aurafMemoryStamp = memoryStamp
     } catch (_noWindow) {
       /* non-browser harness */
     }
@@ -1626,68 +1622,6 @@ const titleStyle = {
       return { sections, lines: lines.length, bytes: dossier.length }
     }
 
-    /** Top-level `- ` items under one `## heading`, in file order. */
-    function sectionItems(markdown, title) {
-      const out = []
-      let inside = false
-      for (const line of String(markdown || '').split(/\r?\n/)) {
-        const heading = /^##\s+(.+)$/.exec(line)
-        if (heading) {
-          inside = heading[1].trim() === title
-          continue
-        }
-        if (!inside) continue
-        const item = /^-\s+(.+)$/.exec(line)
-        if (item && item[1].trim() !== '') out.push(item[1].trim())
-      }
-      return out
-    }
-
-    /** Number of `来源: session-… · 日期` lines in `## 历史（导入）`. */
-    function importCount(markdown) {
-      let inside = false
-      let count = 0
-      for (const line of String(markdown || '').split(/\r?\n/)) {
-        const heading = /^##\s+(.+)$/.exec(line)
-        if (heading) {
-          inside = heading[1].trim() === '历史（导入）'
-          continue
-        }
-        if (inside && /^\s*来源[:：]\s*session-/.test(line)) count += 1
-      }
-      return count
-    }
-
-    /**
-     * The read-only memory card's fields, derived from the files on every read.
-     * An absent file or section means 0 / an empty list — never an inference.
-     * `updatedAt` is the newer mtime of dossier.md and journal.md.
-     */
-    function memoryDigest(dossier, dossierAt, journalAt) {
-      const decisions = sectionItems(dossier, '决策')
-      return {
-        notes: sectionItems(dossier, '约定').length,
-        decisions: decisions.slice(-3),
-        open: sectionItems(dossier, '未决').length,
-        imports: importCount(dossier),
-        updatedAt: Math.max(Number(dossierAt) || 0, Number(journalAt) || 0),
-      }
-    }
-
-    /** Local `YYYY-MM-DD HH:mm`; a missing mtime is a dash, never "now". */
-    function memoryStamp(ms) {
-      const value = Number(ms)
-      if (!Number.isFinite(value) || value <= 0) return '—'
-      const date = new Date(value)
-      return (
-        date.getFullYear() + '-' +
-        String(date.getMonth() + 1).padStart(2, '0') + '-' +
-        String(date.getDate()).padStart(2, '0') + ' ' +
-        String(date.getHours()).padStart(2, '0') + ':' +
-        String(date.getMinutes()).padStart(2, '0')
-      )
-    }
-
     /** The dossier's headline: first non-empty line that is not a heading marker. */
     function dossierHeadline(markdown) {
       if (typeof markdown !== 'string') return ''
@@ -2611,8 +2545,7 @@ const titleStyle = {
                     className: 'auraf-status auraf-status-stale',
                     title:
                       (dossierHeadline(dossier) ? dossierHeadline(dossier) + ' · ' : '') +
-                      '档案更新：' + label +
-                      ' · 只读；记忆摘要见项目栈面板',
+                      '档案更新：' + label + ' · 只读',
                   },
                   '档案 ' + label,
                 )
@@ -3649,84 +3582,6 @@ const titleStyle = {
       )
     }
 
-    /**
-     * Read-only memory card: one per project in the stack panel. Counts and the
-     * last three decisions come from dossier.md; the stamp is the newer mtime of
-     * dossier.md and journal.md; imports are the `来源:` lines of the import
-     * section. No buttons, no chips, no editing — that stays in the dossier editor.
-     */
-    function MemoryCard(props) {
-      const { workspace } = props
-      const [digest, setDigest] = React.useState(null)
-      React.useEffect(() => {
-        let alive = true
-        const statOne = (relative) =>
-          bridge.enqueue({ op: 'stat', path: joinPath(workspace.path, relative) }).catch(() => null)
-        Promise.all([
-          sidecarRead(workspace.path, SIDECAR + '/dossier.md'),
-          sidecarRead(workspace.path, SIDECAR + '/journal.md'),
-          statOne(SIDECAR + '/dossier.md'),
-          statOne(SIDECAR + '/journal.md'),
-        ]).then(([dossierText, journalText, dossierStat, journalStat]) => {
-          if (!alive) return
-          setDigest(
-            memoryDigest(
-              typeof dossierText === 'string' ? dossierText : '',
-              dossierStat && dossierStat.exists ? dossierStat.mtimeMs || 0 : 0,
-              journalStat && journalStat.exists ? journalStat.mtimeMs || 0 : 0,
-            ),
-          )
-        })
-        // Opening the panel is also the retry point for the silent protocol.
-        ensureMemoryProtocol(workspace).catch(() => {})
-        return () => {
-          alive = false
-        }
-      }, [workspace.path])
-      const value = digest || { notes: 0, decisions: [], open: 0, imports: 0, updatedAt: 0 }
-      const muted = { color: 'var(--dsw-alias-label-secondary)', fontSize: '11px' }
-      return h(
-        'div',
-        {
-          'data-auraf-memory': String(workspace.workspaceId || ''),
-          'data-notes': String(value.notes),
-          'data-decisions': String(value.decisions.length),
-          'data-open': String(value.open),
-          'data-imports': String(value.imports),
-          'data-updated': memoryStamp(value.updatedAt),
-          style: {
-            flex: '1 1 260px',
-            minWidth: '240px',
-            maxWidth: '380px',
-            padding: '10px 12px',
-            borderRadius: '10px',
-            border: '1px solid var(--dsw-alias-border-l1)',
-            background: 'var(--dsw-alias-bg-layer-1)',
-            color: 'var(--dsw-alias-label-primary)',
-            fontSize: '12px',
-            lineHeight: '1.55',
-          },
-        },
-        h('div', { style: { fontWeight: 600, marginBottom: '3px' } }, '记忆 · ' + projectLabel(workspace)),
-        h(
-          'div',
-          { style: muted },
-          '约定 ' + value.notes + ' 条 · 未决 ' + value.open + ' 条 · 导入 ' + value.imports + ' 条',
-        ),
-        h('div', { style: muted }, '最后更新 ' + memoryStamp(value.updatedAt)),
-        h('div', { style: { marginTop: '6px', fontWeight: 600, fontSize: '11px' } }, '最近决策'),
-        value.decisions.length === 0
-          ? h('div', { style: muted }, '—')
-          : h(
-              'div',
-              { style: { display: 'flex', flexDirection: 'column', gap: '2px' } },
-              value.decisions.map((text, index) =>
-                h('div', { key: 'm' + index, style: muted, title: text }, '· ' + text),
-              ),
-            ),
-      )
-    }
-
     function StackPanel(props) {
       const { useWorkspaces, useSessions, openSession, formatRelative, prefs } = props
       const archive = props.archiveSession
@@ -4061,32 +3916,7 @@ const titleStyle = {
               )
             : null,
         ),
-        // Read-only memory: what each project already knows, in one glance. No
-        // controls; the dossier editor is still the only place to change it.
-        h(
-          'div',
-          { 'data-auraf-memory-section': '1', style: { marginBottom: '18px' } },
-          h(
-            'div',
-            {
-              style: {
-                fontSize: '11px',
-                fontWeight: 600,
-                color: 'var(--dsw-alias-label-secondary)',
-                marginBottom: '6px',
-              },
-            },
-            '记忆（只读）',
-          ),
-          h(
-            'div',
-            { style: { display: 'flex', flexWrap: 'wrap', gap: '10px' } },
-            groups.map((group) =>
-              h(MemoryCard, { key: 'mem-' + group.workspace.workspaceId, workspace: group.workspace }),
-            ),
-          ),
-        ),
-        h('div', { style: { height: '8px' } }),
+        h('div', { style: { height: '24px' } }),
         // A wall of cabinet drawers: each project block is as wide as its slab, so
         // the grid reads as furniture instead of a wide empty tray per row.
         globalNeedle

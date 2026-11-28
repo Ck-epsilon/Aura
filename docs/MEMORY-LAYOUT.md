@@ -13,7 +13,7 @@
 | `<root>/.aurafolio/backups/` | 面板 / 静默协议 | 覆盖或追加前的旧副本；`dossier.md` 的副本进撤销索引，`AGENTS.md` 的副本只留档 |
 | `<root>/.aurafolio/skills.md` | 旧版 | 保留文件；不再读写，也不再有任何入口 |
 | `<root>/AGENTS.md` | AuraFolio（只动标记段） | 工作区根的协议文件，见 §4；**不在 `.aurafolio/` 里** |
-| `state.json` / `ledger.jsonl` / `index.md` / `assets.md` / `plan.*` 等 | 各自工具 | 仍存在，但不属于本契约的只读摘要字段 |
+| `state.json` / `ledger.jsonl` / `index.md` / `assets.md` / `plan.*` 等 | 各自工具 | 仍存在，但不属于本契约的展示字段 |
 
 ## 2. dossier 的导入段
 
@@ -33,19 +33,9 @@
 - 只追加，不改旧条目；同一 session 不重复导入；
 - 阶段一导入脚本只写 `imports/` 与 `imports.jsonl`；阶段二的 `--apply` 写入本段（先备份、临时文件 + rename 原子替换），`--unapply` 按批次标记删除并校验哈希还原，见 [MEMORY-IMPORT.md](./MEMORY-IMPORT.md) §12。
 
-## 3. 只读摘要的派生字段
+## 3. 界面
 
-项目栈面板的「记忆」卡只显示下列字段；每次打开面板从磁盘重算，不缓存、不推断：
-
-| 字段 | 来源 | 算法 |
-|---|---|---|
-| 约定 N 条 | dossier `## 约定` | 顶层 `- ` 条目数 |
-| 最近 3 条决策 | dossier `## 决策` | 该节最后 3 个顶层 `- ` 条目，按文件顺序 |
-| 未决 N 条 | dossier `## 未决` | 顶层 `- ` 条目数 |
-| 最后更新 | `dossier.md` + `journal.md` | 两个文件 mtime 的较大值，本地 `YYYY-MM-DD HH:mm` |
-| 导入 N 条 | dossier `## 历史（导入）` | `来源:` 行的数量 |
-
-缺文件或缺节 = 0 / 空列表 / `—`。卡片无按钮、无 chip、不可编辑；编辑仍走原有档案编辑器（本轮范围外）。
+记忆只在文件中，界面不展示；需要时由 agent 按 AGENTS.md 协议读取。
 
 ## 4. AGENTS.md 静默协议
 

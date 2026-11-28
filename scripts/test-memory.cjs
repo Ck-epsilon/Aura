@@ -1,6 +1,11 @@
-// P22 memory test: load the rail client factory without a browser and exercise
-// the pure read-only digest. No Host, no DOM, no filesystem: the card's numbers
-// are data, so they can be asserted on a fixture.
+// P23 memory test: the project stack panel no longer renders a read-only memory
+// card. The rail client factory must still load in a browser-less sandbox (a
+// broken panel shows up there first), and the source must not carry the card's
+// render tree, data attributes, debug hooks or derived fields.
+//
+// Live DOM evidence lives in evidence/p23-no-memory-card.js: a probe asserts the
+// same absence in the running window and that cards / search / workspace columns
+// still render. This script is the fast regression guard.
 const fs = require('fs')
 const vm = require('vm')
 const code = fs.readFileSync('packages/rail/client.js', 'utf8')
@@ -30,60 +35,47 @@ spec.factory((name) => {
   throw new Error('unexpected require ' + name)
 })
 
-const digest = sandbox.window.__aurafMemoryDigest
-const stamp = sandbox.window.__aurafMemoryStamp
-if (typeof digest !== 'function') throw new Error('memoryDigest not exposed')
-if (typeof stamp !== 'function') throw new Error('memoryStamp not exposed')
-
-const dossier = [
-  '# 项目档案',
-  '',
-  '## 约定',
-  '- 证据优先',
-  '- 不谎报状态',
-  '',
-  '## 决策',
-  '- 决策一',
-  '- 决策二',
-  '- 决策三',
-  '- 决策四',
-  '',
-  '## 未决',
-  '- 未决一',
-  '',
-  '## 历史（导入）',
-  '',
-  '- 老结论一',
-  '  来源: session-aaa · 2026-11-28',
-  '- 老结论二',
-  '  来源: session-bbb · 2026-11-27',
-  '',
-].join('\n')
-
 const cases = []
 const push = (name, actual, expected) => {
   const pass = JSON.stringify(actual) === JSON.stringify(expected)
   cases.push({ name, actual, expected, pass })
 }
 
-const sample = digest(dossier, 1000, 2000)
-push('notes count', sample.notes, 2)
-push('open count', sample.open, 1)
-push('imports count', sample.imports, 2)
-push('newest mtime wins', sample.updatedAt, 2000)
-push('last three decisions in file order', sample.decisions, ['决策二', '决策三', '决策四'])
+// 1 · The card's whole pipeline is gone: renderer, attributes, copy, debug hooks
+// and the derived fields that fed it. A stale string here means a half-removal.
+const removed = [
+  'MemoryCard',
+  'data-auraf-memory',
+  '记忆（只读）',
+  '记忆 · ',
+  '条 · 未决',
+  '条 · 导入',
+  '最近决策',
+  '最后更新',
+  'sectionItems',
+  'importCount',
+  'memoryDigest',
+  'memoryStamp',
+  '__aurafMemoryDigest',
+  '__aurafMemoryStamp',
+]
+for (const token of removed) push('source has no ' + token, code.includes(token), false)
 
-const empty = digest('', 0, 0)
-push('empty notes', empty.notes, 0)
-push('empty open', empty.open, 0)
-push('empty imports', empty.imports, 0)
-push('empty decisions', empty.decisions, [])
-push('empty stamp is a dash', stamp(empty.updatedAt), '—')
-push('stamp shape', /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(stamp(2000)), true)
+// 2 · The panel itself still ships: cards, search and the workspace column.
+const kept = [
+  "'data-auraf-panel': 'stack'",
+  '搜索所有项目的会话',
+  'auraf-group',
+  '＋ 工作区',
+  'function StackGroup',
+]
+for (const token of kept) push('panel keeps ' + token, code.includes(token), true)
 
-// Headings are exact: a section called "约定（草案）" must not feed "约定".
-const nearMiss = digest('## 约定（草案）\n- x\n## 未决\n- y\n', 0, 0)
-push('section name is exact', [nearMiss.notes, nearMiss.open], [0, 1])
+// 3 · The factory still evaluates after the deletion, and the old hooks are not
+// silently re-exposed on window.
+push('factory exported', typeof spec.factory, 'function')
+push('no digest hook on window', sandbox.window.__aurafMemoryDigest, undefined)
+push('no stamp hook on window', sandbox.window.__aurafMemoryStamp, undefined)
 
 for (const c of cases) {
   console.log((c.pass ? 'PASS' : 'FAIL') + '  ' + c.name + '  actual=' + JSON.stringify(c.actual) + ' expected=' + JSON.stringify(c.expected))
