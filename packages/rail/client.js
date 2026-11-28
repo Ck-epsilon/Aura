@@ -95,7 +95,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 230
+    const RAIL_BUILD = 231
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
     // menu item does nothing). Keep the live ones here as the fallback.
@@ -4481,10 +4481,12 @@ const titleStyle = {
           )
         }
 
-        ctx.slots.inject('conversation.session.header.actions', () => {
+        // `utilities` is the list slot that actually renders in every header layout;
+        // `actions` stayed mounted at zero. Move the receipt where it is seen.
+        ctx.slots.inject('conversation.session.header.utilities', () => {
           try {
             return ctx.slots.register(
-              { name: 'conversation.session.header.actions', id: 'aurafolio-inject', order: -8 },
+              { name: 'conversation.session.header.utilities', id: 'aurafolio-inject', order: -8 },
               InjectionChip,
             )
           } catch (err) {
