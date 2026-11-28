@@ -469,7 +469,12 @@ function watchReloadRequests() {
   // automation is unavailable while a person is using the machine, so the app
   // photographs itself instead.
   const captureRequest = path.join(app.getPath('userData'), 'capture.request')
+  // Only a *new* write counts: a marker left over from an earlier session must
+  // not reload the page on every start (it did, and it re-ran a stale eval.js).
   let lastMtime = 0
+  try {
+    lastMtime = fs.statSync(marker).mtimeMs
+  } catch (_noMarker) {}
   setInterval(async () => {
     try {
       if (fs.existsSync(probe)) {
@@ -620,6 +625,14 @@ function watchReloadRequests() {
     } catch (error) {
       log('reload request failed: ' + error.message)
     }
+    // Consume the request: leaving it in place made start-up replay the last
+    // reload and eval every time the app was opened.
+    try {
+      fs.unlinkSync(marker)
+    } catch (_markerGone) {}
+    try {
+      fs.unlinkSync(evalFile)
+    } catch (_evalGone) {}
   }, WATCH_POLL_MS)
 }
 
@@ -941,6 +954,9 @@ if (process.argv.includes('--self-check')) {
   })
 
   app.whenReady().then(async () => {
+    // Which seam this build resolved: the one line that makes a mis-packaged
+    // platform module visible in the log instead of inferred from behaviour.
+    log('platform: ' + platform.name + ' · electron ' + process.versions.electron)
     log('dsh home: ' + HOME)
     // The client bundle URLs stay the same between builds, so Chromium's HTTP
     // cache happily serves yesterday's plugin code after a restart — the window
