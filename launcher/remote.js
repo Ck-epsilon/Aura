@@ -20,6 +20,9 @@ const path = require('node:path')
 const TUNNEL_PATTERN = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i
 const PAIR_TTL_MS = 30 * 60 * 1000
 const TUNNEL_TIMEOUT_MS = 45000
+// cloudflared is ~35 MB; anything much smaller is a partial download that Windows
+// would let us keep (and then fail to spawn with EBUSY).
+const MIN_CLOUDFLARED_BYTES = 20 * 1024 * 1024
 const DOWNLOAD_URLS = {
   win32: 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe',
   darwin: 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-amd64.tgz',
@@ -72,8 +75,14 @@ function download(url, dest) {
           return
         }
         const file = fs.createWriteStream(dest)
+        res.on('error', (error) => {
+          file.destroy()
+          reject(error)
+        })
         res.pipe(file)
-        file.on('finish', () => file.close(() => resolve(dest)))
+        // 'close' (not 'finish'): the handle must be released before anything tries
+        // to execute the file, or Windows answers EBUSY.
+        file.on('close', () => resolve(dest))
         file.on('error', reject)
       })
       .on('error', reject)
@@ -96,19 +105,40 @@ function createRemote({ userData, log }) {
 
   async function ensureCloudflared() {
     const bin = cloudflaredPath()
-    if (fs.existsSync(bin)) return bin
+    const complete = (file) => fs.existsSync(file) && fs.statSync(file).size >= MIN_CLOUDFLARED_BYTES
+    if (complete(bin)) return bin
     const url = DOWNLOAD_URLS[process.platform]
     if (!url) throw new Error('no cloudflared build for ' + process.platform)
+    if (fs.existsSync(bin)) {
+      try {
+        fs.unlinkSync(bin)
+      } catch (_locked) {
+        // A half-written binary from an interrupted launch may still be held; the
+        // fresh download goes to a new name so the rename can win once it is free.
+      }
+    }
     log('remote: downloading cloudflared')
-    const archive = bin + (process.platform === 'darwin' ? '.tgz' : '')
-    await download(url, archive)
+    const tmp = bin + '.' + Date.now() + '.download'
+    await download(url, tmp)
+    if (!complete(tmp)) {
+      const size = fs.existsSync(tmp) ? fs.statSync(tmp).size : 0
+      try {
+        fs.unlinkSync(tmp)
+      } catch (_cleanupFailed) {}
+      throw new Error('cloudflared download is incomplete (' + size + ' bytes)')
+    }
     if (process.platform === 'darwin') {
       await new Promise((resolve, reject) => {
-        const tar = spawn('tar', ['-xzf', archive, '-C', path.dirname(bin)], { stdio: 'ignore' })
+        const tar = spawn('tar', ['-xzf', tmp, '-C', path.dirname(bin)], { stdio: 'ignore' })
         tar.on('exit', (code) => (code === 0 ? resolve() : reject(new Error('tar failed'))))
         tar.on('error', reject)
       })
       fs.chmodSync(bin, 0o755)
+      try {
+        fs.unlinkSync(tmp)
+      } catch (_cleanupFailed) {}
+    } else {
+      fs.renameSync(tmp, bin)
     }
     log('remote: cloudflared ready')
     return bin
@@ -192,9 +222,25 @@ function createRemote({ userData, log }) {
     const proxyPort = proxy.address().port
     log('remote: proxy on 127.0.0.1:' + proxyPort)
 
-    tunnel = spawn(bin, ['tunnel', '--url', 'http://127.0.0.1:' + proxyPort, '--no-autoupdate'], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
+    tunnel = await new Promise((resolve, reject) => {
+      let attempt = 0
+      const launch = () => {
+        const proc = spawn(bin, ['tunnel', '--url', 'http://127.0.0.1:' + proxyPort, '--no-autoupdate'], {
+          stdio: ['ignore', 'pipe', 'pipe'],
+          windowsHide: true,
+        })
+        proc.once('spawn', () => resolve(proc))
+        proc.once('error', (error) => {
+          // Defender scanning a just-downloaded exe can hold it for a moment.
+          if ((error.code === 'EBUSY' || error.code === 'EPERM') && attempt < 5) {
+            attempt += 1
+            setTimeout(launch, 900)
+            return
+          }
+          reject(error)
+        })
+      }
+      launch()
     })
     publicUrl = await new Promise((resolve, reject) => {
       let buffer = ''

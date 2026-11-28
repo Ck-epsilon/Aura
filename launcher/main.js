@@ -738,7 +738,13 @@ function openRemoteWindow() {
       panel.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
       panel.on('closed', () => remote.stop('window closed'))
     })
-    .catch((error) => log('remote failed: ' + error.message))
+    .catch((error) => {
+      log('remote failed: ' + error.message)
+      // A silent failure left the user with a panel and no QR; say it out loud.
+      try {
+        dialog.showErrorBox('手机远程', '启动失败：' + error.message)
+      } catch (_noDialog) {}
+    })
 }
 
 function refreshTrayMenu() {
