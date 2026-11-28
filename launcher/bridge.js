@@ -35,20 +35,29 @@ function drain(ops) {
       if (op === 'read') {
         out.push({ id, ok: true, data: fs.readFileSync(target, 'utf8') })
       } else if (op === 'write') {
+        // Write-then-rename: dossier.md and journal.md are the project's memory, and
+        // a crash mid-write must not leave a truncated file behind.
         fs.mkdirSync(path.dirname(target), { recursive: true })
-        fs.writeFileSync(target, String(item.data === undefined ? '' : item.data), 'utf8')
+        const tmp = target + '.' + process.pid + '.' + Date.now() + '.tmp'
+        fs.writeFileSync(tmp, String(item.data === undefined ? '' : item.data), 'utf8')
+        fs.renameSync(tmp, target)
         out.push({ id, ok: true, data: true })
       } else {
-        const exists = fs.existsSync(target)
+        // One stat instead of existsSync + two statSync calls: the old form raced a
+        // concurrent unlink and could throw after the existence check passed.
+        let stat = null
+        try {
+          stat = fs.statSync(target)
+        } catch (_missing) {}
         out.push({
           id,
           ok: true,
           data: {
-            exists,
-            bytes: exists ? fs.statSync(target).size : 0,
+            exists: Boolean(stat),
+            bytes: stat ? stat.size : 0,
             // The age of a memory file is what tells the panel whether the project
             // state is still being written back; bytes alone cannot.
-            mtimeMs: exists ? fs.statSync(target).mtimeMs : 0,
+            mtimeMs: stat ? stat.mtimeMs : 0,
           },
         })
       }

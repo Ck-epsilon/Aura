@@ -14,9 +14,18 @@ const os = require('node:os')
 const path = require('node:path')
 const { createRemote } = require('../launcher/remote.js')
 
+// Mirrors the contract the real dsh exposes (verified against 0.2.2-rc.5 and
+// asserted by the proxy before every start): a foreign Host is fenced with 403,
+// an unauthenticated `/` answers 401, and `/?token=T` answers 303 + cookie.
+// Without the 401 the proxy's contract check fails and the test cannot start.
 const mock = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://local')
   const cookie = String(req.headers.cookie || '')
+  if (!String(req.headers.host || '').startsWith('127.0.0.1')) {
+    res.writeHead(403, { 'content-type': 'text/plain' })
+    res.end('foreign host')
+    return
+  }
   if (url.searchParams.get('token') === 'T' && !cookie.includes('sess=1')) {
     res.writeHead(303, { location: './', 'set-cookie': 'sess=1; Domain=127.0.0.1; Path=/' })
     res.end()
@@ -27,8 +36,8 @@ const mock = http.createServer((req, res) => {
     res.end('<html>app ok</html>')
     return
   }
-  res.writeHead(303, { location: './' })
-  res.end()
+  res.writeHead(401, { 'content-type': 'text/plain' })
+  res.end('auth required')
 })
 
 function get(url, headers) {

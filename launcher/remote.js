@@ -316,6 +316,9 @@ function createRemote({ userData, log }) {
       qrData = qrSvg(publicUrl + '/?p=' + pairing)
       return { url: publicUrl + '/?p=' + pairing, qr: qrData, expiresAt, startedAt }
     }
+    // A failed earlier attempt can leave a proxy listening (start() throws after
+    // binding, e.g. on tunnel timeout); a second start would leak it forever.
+    if (proxy || tunnel) stop('restart')
     await assertContract(port)
     pairing = crypto.randomBytes(18).toString('hex')
     lastError = ''
@@ -414,6 +417,9 @@ function createRemote({ userData, log }) {
         clearTimeout(timerId)
         reject(new Error('cloudflared exited with ' + code))
       })
+    }).catch((error) => {
+      stop('start failed')
+      throw error
     })
     log('remote: tunnel up ' + publicUrl)
     startedAt = Date.now()
