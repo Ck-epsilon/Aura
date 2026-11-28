@@ -95,7 +95,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 248
+    const RAIL_BUILD = 249
 
     // The feature registry the settings page renders. The rail owns the list
     // because it is the package that behaves differently per switch; labels and
