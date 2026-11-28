@@ -92,7 +92,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 210
+    const RAIL_BUILD = 211
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
     // menu item does nothing). Keep the live ones here as the fallback.
@@ -2990,34 +2990,91 @@ const titleStyle = {
       )
     }
 
-    /** Panel behind the 手机远程 entry: it opens the QR window and says what it is. */
+    /**
+     * Phone access panel: the QR lives here, not in a popup whose close would kill
+     * the session. Leaving this page does not disconnect; only the explicit stop
+     * button (or the 30-minute expiry) ends it.
+     */
     function RemotePanel(props) {
-      React.useEffect(() => {
+      const [state, setState] = React.useState({ phase: 'loading' })
+      const refresh = React.useCallback(() => {
         try {
-          bridge.enqueue({ op: 'remote-open' }).catch(() => {})
-        } catch (_noBridge) {}
+          bridge
+            .enqueue({ op: 'remote-status' })
+            .then((info) => {
+              if (info && info.active) setState({ phase: 'active', ...info })
+              else setState({ phase: 'idle' })
+            })
+            .catch(() => setState({ phase: 'idle' }))
+        } catch (_noBridge) {
+          setState({ phase: 'idle' })
+        }
       }, [])
+      React.useEffect(() => {
+        refresh()
+        const timer = setInterval(refresh, 30000)
+        return () => clearInterval(timer)
+      }, [refresh])
+      const start = () => {
+        setState({ phase: 'starting' })
+        try {
+          bridge
+            .enqueue({ op: 'remote-start' })
+            .then((info) => {
+              if (info && info.url) setState({ phase: 'active', ...info })
+              else setState({ phase: 'error', message: (info && info.error) || '启动失败' })
+            })
+            .catch((error) => setState({ phase: 'error', message: String((error && error.message) || error) }))
+        } catch (error) {
+          setState({ phase: 'error', message: String((error && error.message) || error) })
+        }
+      }
+      const stop = () => {
+        try {
+          bridge.enqueue({ op: 'remote-stop' }).catch(() => {})
+        } catch (_noBridge) {}
+        setState({ phase: 'idle' })
+      }
       const back = props && typeof props.openStack === 'function' ? props.openStack : () => {}
+      const remaining = state.expiresAt ? Math.max(0, Math.round((state.expiresAt - Date.now()) / 60000)) : 0
+      const body = []
+      if (state.phase === 'loading') body.push(h('p', { key: 'l', style: { color: 'var(--dsw-alias-label-secondary)' } }, '正在读取状态…'))
+      if (state.phase === 'idle')
+        body.push(
+          h('div', { key: 'i' },
+            h('p', { style: { color: 'var(--dsw-alias-label-secondary)', margin: '0 0 14px' } }, '开启后会出现二维码，手机扫码即可在浏览器里操作这台机器；30 分钟后自动断开。'),
+            h('button', { type: 'button', className: 'auraf-ghost', onClick: start }, '开启手机访问'),
+          ),
+        )
+      if (state.phase === 'starting')
+        body.push(h('p', { key: 's', style: { color: 'var(--dsw-alias-label-secondary)' } }, '正在建立隧道（首次会下载 cloudflared，约 20–30 秒）…'))
+      if (state.phase === 'error')
+        body.push(h('div', { key: 'e' },
+          h('p', { style: { color: '#e0703c', margin: '0 0 12px' } }, '启动失败：' + state.message),
+          h('button', { type: 'button', className: 'auraf-ghost', onClick: start }, '重试'),
+        ))
+      if (state.phase === 'active')
+        body.push(
+          h('div', { key: 'a' },
+            state.qr
+              ? h('img', {
+                  src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(state.qr),
+                  alt: '手机配对二维码',
+                  style: { width: '260px', height: '260px', background: '#fff', borderRadius: '12px', padding: '10px' },
+                })
+              : null,
+            h('code', { style: { display: 'block', margin: '12px 0 6px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', wordBreak: 'break-all' } }, state.url),
+            h('p', { style: { color: 'var(--dsw-alias-label-secondary)', margin: '0 0 12px' } }, '剩余 ' + remaining + ' 分钟；离开本页不会断开。'),
+            h('button', { type: 'button', className: 'auraf-ghost', onClick: stop }, '断开手机访问'),
+          ),
+        )
       return h(
         'div',
         { style: { padding: '28px 32px', maxWidth: '760px', color: 'var(--dsw-alias-label-primary)' } },
         h('h2', { style: { margin: '0 0 12px', fontSize: '18px', fontWeight: 600 } }, '手机远程'),
-        h(
-          'p',
-          { style: { margin: '0 0 8px', color: 'var(--dsw-alias-label-secondary)' } },
-          '二维码在单独的小窗口里；手机扫码即可在浏览器里操作这台机器。',
-        ),
-        h(
-          'p',
-          { style: { margin: '0 0 8px', color: 'var(--dsw-alias-label-secondary)' } },
-          '关掉二维码窗口即断开；30 分钟后自动断开。',
-        ),
-        h(
-          'p',
-          { style: { margin: '0 0 18px', color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' } },
-          '任何拿到链接的人都能操作这台机器，请不要转发。',
-        ),
-        h('button', { type: 'button', className: 'auraf-ghost', onClick: back }, '返回项目栈'),
+        h('p', { style: { margin: '0 0 8px', color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' } }, '任何拿到链接或二维码的人都能操作这台机器，请不要转发。'),
+        ...body,
+        h('p', { style: { margin: '18px 0 0' } }, h('button', { type: 'button', className: 'auraf-ghost', onClick: back }, '返回项目栈')),
       )
     }
 

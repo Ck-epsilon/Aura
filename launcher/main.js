@@ -572,14 +572,33 @@ function watchReloadRequests() {
                 'window.__aurafBridge.settle(' + JSON.stringify(String(item.id)) + ', true, "flashed")',
                 true,
               )
-            } else if (op === 'remote-open') {
+            } else if (op === 'remote-start' || op === 'remote-stop' || op === 'remote-status') {
+              // Phone access is managed from the panel, not from a popup that dies
+              // with a click: start/stop/status are explicit operations.
+              let payload = null
               try {
-                openRemoteWindow()
+                if (op === 'remote-start') {
+                  const parsed = new URL(hostUrl)
+                  payload = await remote.start({
+                    port: Number(parsed.port),
+                    token: parsed.searchParams.get('token') || '',
+                  })
+                } else if (op === 'remote-stop') {
+                  remote.stop('user')
+                  payload = { active: false }
+                } else {
+                  payload = remote.state()
+                }
               } catch (remoteError) {
-                log('remote open failed: ' + remoteError.message)
+                log('remote ' + op + ' failed: ' + remoteError.message)
+                payload = { error: remoteError.message }
               }
               await win.webContents.executeJavaScript(
-                'window.__aurafBridge.settle(' + JSON.stringify(String(item.id)) + ', true, "opened")',
+                'window.__aurafBridge.settle(' +
+                  JSON.stringify(String(item.id)) +
+                  ', true, ' +
+                  JSON.stringify(payload) +
+                  ')',
                 true,
               )
             } else if (op === 'clear') {
@@ -692,60 +711,6 @@ function applyAutoStart(enabled) {
   refreshTrayMenu()
 }
 
-/**
- * One window that shows the pairing QR. Closing it is the stop switch, so the
- * public tunnel cannot outlive the thing the user is looking at.
- */
-function openRemoteWindow() {
-  if (!hostUrl) {
-    log('remote: host not ready')
-    return
-  }
-  let parsed = null
-  try {
-    parsed = new URL(hostUrl)
-  } catch (_badUrl) {
-    log('remote: host url unreadable')
-    return
-  }
-  const port = Number(parsed.port)
-  const token = parsed.searchParams.get('token') || ''
-  remote
-    .start({ port, token })
-    .then((info) => {
-      const html =
-        '<!doctype html><meta charset="utf-8"><title>手机远程</title>' +
-        '<style>body{margin:0;background:#141416;color:#e8e6e0;font:14px/1.6 -apple-system,"Segoe UI",sans-serif;padding:22px;text-align:center}' +
-        'svg{width:320px;height:320px;background:#fff;border-radius:12px;padding:10px}' +
-        'code{display:block;margin:14px 0 6px;font:12px/1.5 Consolas,monospace;color:#9ad;word-break:break-all}' +
-        '.warn{color:#e0703c;font-size:12px;margin-top:14px}' +
-        '.hint{color:#9a9890;font-size:12px}</style>' +
-        (info.qr ? info.qr : '<div class="hint">（二维码组件未打包，请手动打开下面的链接）</div>') +
-        '<code>' + info.url + '</code>' +
-        '<div class="hint">手机扫码打开；' +
-        Math.round((info.expiresAt - Date.now()) / 60000) +
-        ' 分钟后自动断开。</div>' +
-        '<div class="warn">任何拿到这个链接的人都能操作这台机器。关掉本窗口即断开。</div>'
-      const panel = new BrowserWindow({
-        width: 420,
-        height: 640,
-        title: '手机远程',
-        parent: win && !win.isDestroyed() ? win : undefined,
-        icon: APP_ICON,
-        webPreferences: { contextIsolation: true, nodeIntegration: false },
-      })
-      panel.setMenuBarVisibility(false)
-      panel.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
-      panel.on('closed', () => remote.stop('window closed'))
-    })
-    .catch((error) => {
-      log('remote failed: ' + error.message)
-      // A silent failure left the user with a panel and no QR; say it out loud.
-      try {
-        dialog.showErrorBox('手机远程', '启动失败：' + error.message)
-      } catch (_noDialog) {}
-    })
-}
 
 function refreshTrayMenu() {
   if (!tray) return
@@ -762,8 +727,7 @@ function refreshTrayMenu() {
       },
       {
         label: '手机远程…',
-        enabled: hostUrl !== '',
-        click: () => openRemoteWindow(),
+        click: () => focusWindow(),
       },
       { type: 'separator' },
       {

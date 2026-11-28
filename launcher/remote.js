@@ -105,6 +105,8 @@ function createRemote({ userData, log }) {
   let expiresAt = 0
   let timer = null
   let publicUrl = ''
+  let qrData = ''
+
 
   function cloudflaredPath() {
     const dir = path.join(userData, 'tools')
@@ -273,7 +275,8 @@ function createRemote({ userData, log }) {
   /** Start proxy + tunnel; resolves once the public URL and the QR are ready. */
   async function start({ port, token }) {
     if (publicUrl && Date.now() < expiresAt) {
-      return { url: publicUrl + '/?p=' + pairing, qr: qrSvg(publicUrl + '/?p=' + pairing), expiresAt }
+      qrData = qrSvg(publicUrl + '/?p=' + pairing)
+      return { url: publicUrl + '/?p=' + pairing, qr: qrData, expiresAt }
     }
     pairing = crypto.randomBytes(18).toString('hex')
     const bin = await ensureCloudflared()
@@ -372,7 +375,8 @@ function createRemote({ userData, log }) {
     const url = publicUrl + '/?p=' + pairing
     // localPort is what tests (and diagnostics) use: it proves the proxy without
     // depending on the tunnel's DNS being resolvable from this machine.
-    return { url, localPort: proxyPort, qr: qrSvg(url), expiresAt }
+    qrData = qrSvg(url)
+    return { url, localPort: proxyPort, qr: qrData, expiresAt }
   }
 
   function stop(reason) {
@@ -396,12 +400,18 @@ function createRemote({ userData, log }) {
     publicUrl = ''
     pairing = null
     expiresAt = 0
+    qrData = ''
   }
 
   return {
     start,
     stop,
-    state: () => ({ url: publicUrl && Date.now() < expiresAt ? publicUrl + '/?p=' + pairing : '', expiresAt }),
+    state: () => ({
+      active: Boolean(publicUrl) && Date.now() < expiresAt,
+      url: publicUrl && Date.now() < expiresAt ? publicUrl + '/?p=' + pairing : '',
+      qr: publicUrl && Date.now() < expiresAt ? qrData : '',
+      expiresAt,
+    }),
   }
 }
 
