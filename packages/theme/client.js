@@ -208,7 +208,9 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['theme', 'aurafolio'],
+    // `timer` must be declared: Cordis refuses property access on services that
+    // were not injected, and this plugin polls the composer with ctx.timer.interval.
+    inject: ['theme', 'aurafolio', 'timer'],
       apply(ctx) {
         ctx.effect(() => ctx.theme.overrideTokens('@aurafolio/theme', TOKENS))
         applyMaterialVars(ctx)
