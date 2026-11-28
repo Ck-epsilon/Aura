@@ -110,6 +110,9 @@ function createRemote({ userData, log }) {
   let publicUrl = ''
   let qrData = ''
   let startedAt = 0
+  // A tunnel with no visible activity is indistinguishable from a dead one; the
+  // panel reports this instead of making the user guess.
+  let lastRequestAt = 0
 
 
 
@@ -236,6 +239,7 @@ function createRemote({ userData, log }) {
     const headers = { ...req.headers }
     headers.host = '127.0.0.1:' + upstreamPort
     headers.origin = 'http://127.0.0.1:' + upstreamPort
+    lastRequestAt = Date.now()
     const upstream = http.request(
       {
         host: '127.0.0.1',
@@ -406,6 +410,8 @@ function createRemote({ userData, log }) {
     pairing = null
     expiresAt = 0
     qrData = ''
+    startedAt = 0
+    lastRequestAt = 0
   }
 
   return {
@@ -417,6 +423,7 @@ function createRemote({ userData, log }) {
       qr: publicUrl ? qrData : '',
       expiresAt,
       startedAt,
+      lastRequestAt,
     }),
   }
 }

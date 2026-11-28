@@ -92,7 +92,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 211
+    const RAIL_BUILD = 212
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
     // menu item does nothing). Keep the live ones here as the fallback.
@@ -3064,7 +3064,14 @@ const titleStyle = {
                 })
               : null,
             h('code', { style: { display: 'block', margin: '12px 0 6px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', wordBreak: 'break-all' } }, state.url),
-            h('p', { style: { color: 'var(--dsw-alias-label-secondary)', margin: '0 0 12px' } }, '已开启 ' + minutesOn + ' 分钟；离开本页不会断开，点「断开」或退出应用才结束。'),
+            h('p', { style: { color: 'var(--dsw-alias-label-secondary)', margin: '0 0 4px' } }, '已开启 ' + minutesOn + ' 分钟；离开本页不会断开，点「断开」或退出应用才结束。'),
+            h(
+              'p',
+              { style: { color: state.lastRequestAt ? '#5bbf7a' : 'var(--dsw-alias-label-secondary)', margin: '0 0 12px', fontSize: '12px' } },
+              state.lastRequestAt
+                ? '手机已连接 · 最近活动 ' + Math.max(0, Math.round((Date.now() - state.lastRequestAt) / 1000)) + ' 秒前'
+                : '等待手机连接…',
+            ),
             h('button', { type: 'button', className: 'auraf-ghost', onClick: stop }, '断开手机访问'),
           ),
         )
