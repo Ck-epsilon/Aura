@@ -880,6 +880,7 @@ async function startAgent() {
   // composition time and seeds every new session's sandbox mode + approval policy.
   // A per-session switch in the UI still wins; AURAFOLIO_PERMISSION_MODE overrides.
   const permissionMode = process.env.AURAFOLIO_PERMISSION_MODE || 'danger-full-access'
+  const spawnStartedAt = Date.now()
   child = platform.spawnHost(['--profile', PROFILE, '--no-open', '--port', port], {
     ...process.env,
     DSH_HOME: HOME,
@@ -923,6 +924,9 @@ async function startAgent() {
             splashStep('host', 'done')
             splashStep('window', 'active')
             hostUrl = url
+            // Perf budget: the only number that matters to a user is time-to-first-usable
+            // window, measured from spawn to the ready line.
+            log('dsh ready in ' + (Date.now() - spawnStartedAt) + 'ms')
             // The menu was built before the host existed, so it still has the item
             // disabled; rebuilding here is what enables 手机远程.
             refreshTrayMenu()
