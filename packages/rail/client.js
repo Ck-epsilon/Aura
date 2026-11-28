@@ -4279,10 +4279,7 @@ const titleStyle = {
           const style = document.createElement('style')
           style.id = STYLE_ID
           style.textContent = [
-      '.dcg-cat-label{color:#9b6bd6!important}',
-      '[class*="_tabActive"]::after{background-color:#9b6bd6!important}',
-      '[class*="_tabActive"]{color:#9b6bd6!important}',
-      '@keyframes dcg-label-key{0%,100%{opacity:.55;transform:translateY(0);text-shadow:rgba(178,132,255,0) 0 0 0}28%{opacity:1;color:rgb(190,150,255);transform:translateY(-1.5px);text-shadow:rgba(178,132,255,.45) 0 0 5px}52%{opacity:.95;transform:translateY(0);text-shadow:rgba(178,132,255,0) 0 0 0}}',
+      '@keyframes dcg-label-key{0%,100%{opacity:.55;transform:translateY(0);text-shadow:rgba(150,95,215,0) 0 0 0}28%{opacity:1;color:rgb(150,95,215);transform:translateY(-1.5px);text-shadow:rgba(150,95,215,.55) 0 0 6px}52%{opacity:.95;transform:translateY(0);text-shadow:rgba(178,132,255,0) 0 0 0}}',
             '@keyframes auraf-sheet-up {',
             '  from { transform: translateY(14px) rotate(-1.6deg); opacity: 0.25 }',
             '  60% { opacity: 1 }',
