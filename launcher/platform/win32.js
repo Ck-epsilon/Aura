@@ -13,7 +13,7 @@ function appDataDir() {
 function spawnHost(args, env) {
   return spawn('cmd', ['/C', 'dsh', ...args], {
     env,
-    stdio: ['ignore', 'pipe', 'inherit'],
+    stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   })
 }

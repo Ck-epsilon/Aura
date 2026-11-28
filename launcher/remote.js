@@ -53,6 +53,15 @@ function qrSvg(url) {
   }
 }
 
+// Pairing secrets are compared in constant time: a network attacker must not be
+// able to learn the secret one byte at a time from response timing.
+function sameSecret(a, b) {
+  const left = Buffer.from(String(a || ''))
+  const right = Buffer.from(String(b || ''))
+  if (left.length !== right.length) return false
+  return crypto.timingSafeEqual(left, right)
+}
+
 function cookieOf(header) {
   const out = {}
   for (const part of String(header || '').split(';')) {
@@ -250,6 +259,32 @@ function createRemote({ userData, log }) {
         headers,
       },
       (answer) => {
+        // dsh restarted (new token) or the phone's session cookie expired: the old
+        // cookies are useless. Re-run the handshake once and let the browser retry;
+        // if it already carried a dsh cookie, say so instead of looping.
+        if (answer.statusCode === 401) {
+          answer.resume()
+          const carried = String(req.headers.cookie || '')
+            .split(';')
+            .map((part) => part.split('=')[0].trim())
+            .filter((name) => name !== '' && name !== 'auraf_pair')
+          if (carried.length > 0) {
+            res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' })
+            res.end('配对已失效：dsh 重启后需要重新扫码。')
+            return
+          }
+          fetchWithToken(upstreamPort, withToken('/', token), 0)
+            .then((page) => {
+              const fresh = page.cookies.map((item) => String(item).replace(/;\s*Domain=[^;]+/gi, ''))
+              res.writeHead(303, { location: req.url, 'set-cookie': fresh })
+              res.end()
+            })
+            .catch(() => {
+              res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' })
+              res.end('上游认证失败：请重新扫码。')
+            })
+          return
+        }
         const headers = answer.statusCode >= 300 && answer.statusCode < 400 ? rewriteUpstreamHeaders(answer.headers, upstreamPort) : answer.headers
         if (answer.statusCode >= 300) {
           const clean = String(req.url).replace(/([?&])(token|p)=[^&]*/g, '$1$2=***')
@@ -326,7 +361,7 @@ function createRemote({ userData, log }) {
     proxy = http.createServer((req, res) => {
       const cookie = cookieOf(req.headers.cookie)
       const requestUrl = new URL(req.url, 'http://local')
-      if (cookie.auraf_pair === pairing) {
+      if (sameSecret(cookie.auraf_pair, pairing)) {
         forward(req, res, port, token)
         return
       }
@@ -363,7 +398,7 @@ function createRemote({ userData, log }) {
     })
     proxy.on('upgrade', (req, socket, head) => {
       const cookie = cookieOf(req.headers.cookie)
-      if (cookie.auraf_pair !== pairing) {
+      if (!sameSecret(cookie.auraf_pair, pairing)) {
         socket.end('HTTP/1.1 403 Forbidden\r\n\r\n')
         return
       }

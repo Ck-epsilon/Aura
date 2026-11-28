@@ -1,6 +1,7 @@
 {
   "name": "@aurafolio/bundle",
   "version": "0.1.0",
+  "engines": { "dsh": "0.2.2-rc.5" },
   "private": true,
   "type": "module",
   "description": "AuraFolio single-install bundle: selects the theme, core and rail packages with one profile entry.",

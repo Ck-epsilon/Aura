@@ -509,6 +509,11 @@ function watchReloadRequests() {
             log('probe: ' + JSON.stringify(result).slice(0, 4000))
           } catch (error) {
             log('probe failed: ' + error.message)
+            // The request was already unlinked; keep the snippet so a failed probe
+            // can be inspected (and re-run) instead of vanishing.
+            try {
+              fs.writeFileSync(probe + '.failed', code, 'utf8')
+            } catch (_keepFailed) {}
           }
         }
       }
@@ -898,6 +903,17 @@ async function startAgent() {
     DSH_HOME: HOME,
     DSH_PERMISSION_MODE: permissionMode,
   })
+  if (child && child.stderr) {
+    // A GUI launch has no console; without this, dsh's stderr is lost exactly when
+    // it is most needed (a crash on startup).
+    child.stderr.setEncoding('utf8')
+    child.stderr.on('data', (chunk) => {
+      for (const line of String(chunk).split(/\r?\n/)) {
+        const text = line.trim()
+        if (text !== '') log('dsh: ' + text.slice(0, 400))
+      }
+    })
+  }
   if (child && child.pid) {
     writeHostState({ pid: child.pid, port, startedAt: new Date().toISOString() })
     refreshTrayMenu()

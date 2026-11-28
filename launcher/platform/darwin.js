@@ -32,7 +32,7 @@ function appDataDir() {
 }
 
 function spawnHost(args, env) {
-  return spawn(resolveDsh(), args, { env, stdio: ['ignore', 'pipe', 'inherit'] })
+  return spawn(resolveDsh(), args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
 }
 
 /** Parsed from `ps -axo pid=,command=`: keeps the dsh host processes. */
@@ -136,15 +136,20 @@ function killTree(pid) {
   return new Promise((resolve) => {
     execFile('ps', ['-axo', 'pid=,ppid='], { maxBuffer: 8 * 1024 * 1024 }, (error, stdout) => {
       const order = error ? [] : parseKillOrder(stdout, pid)
-      for (const id of order) {
-        try {
-          process.kill(id, 'SIGTERM')
-        } catch (_gone) {}
+      const all = order.concat([pid])
+      const signal = (name) => {
+        for (const id of all) {
+          try {
+            process.kill(id, name)
+          } catch (_gone) {}
+        }
       }
-      try {
-        process.kill(pid, 'SIGTERM')
-      } catch (_gone) {}
+      signal('SIGTERM')
       resolve()
+      // Escalate like win32's taskkill /F: a wedged dsh ignores SIGTERM, and the
+      // mac path must not be the weaker one.
+      const escalate = setTimeout(() => signal('SIGKILL'), 3000)
+      if (typeof escalate.unref === 'function') escalate.unref()
     })
   })
 }

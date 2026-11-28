@@ -1,6 +1,7 @@
 {
   "name": "@aurafolio/theme",
   "version": "0.1.0",
+  "engines": { "dsh": "0.2.2-rc.5" },
   "private": true,
   "type": "module",
   "description": "AuraFolio paper palette for the DSH Web UI, plus a composer badge proving the client half loaded.",

@@ -1,6 +1,7 @@
 {
   "name": "@aurafolio/rail",
   "version": "0.1.0",
+  "engines": { "dsh": "0.2.2-rc.5" },
   "private": true,
   "type": "module",
   "description": "AuraFolio project-stack rail. M0 placeholder: consumes the shared core service; the sidebar takeover lands in M3.",
