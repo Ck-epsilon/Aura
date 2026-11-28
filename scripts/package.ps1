@@ -1,0 +1,85 @@
+﻿# AuraFolio packaging: source tree -> dist/AuraFolio (portable).
+#
+# Single source of truth: packages/ is the code; dist is a copy. Running this
+# after every change is what keeps a verification run from testing stale bytes
+# (see evidence/M4-persistence-defect.md).
+#
+# The Electron runtime is copied only when missing: a running AuraFolio holds
+# files inside runtime/, and wiping the folder would fail (and would break the
+# instance the user is working in). Updates replace app/ and packages/ only,
+# which is exactly what the next launch picks up.
+param(
+  [string]$Root = 'E:\workspaces\aura-folio',
+  [string]$Dist = 'E:\workspaces\aura-folio\dist\AuraFolio'
+)
+
+$ErrorActionPreference = 'Stop'
+$packages = @('core', 'rail', 'tools', 'theme', 'settings', 'context', 'bundle')
+
+Write-Host "== AuraFolio package =="
+Write-Host "root: $Root"
+Write-Host "dist: $Dist"
+
+New-Item -ItemType Directory -Force -Path (Join-Path $Dist 'app'), (Join-Path $Dist 'runtime'), (Join-Path $Dist 'packages') | Out-Null
+# Replace only the parts that are ours; never delete runtime/ (may be in use).
+foreach ($folder in 'app', 'packages') {
+  $target = Join-Path $Dist $folder
+  if (Test-Path $target) { Remove-Item $target -Recurse -Force }
+  New-Item -ItemType Directory -Force -Path $target | Out-Null
+}
+
+# 1. launcher app
+Copy-Item (Join-Path $Root 'launcher\main.js') (Join-Path $Dist 'app') -Force
+Copy-Item (Join-Path $Root 'launcher\bridge.js') (Join-Path $Dist 'app') -Force
+Copy-Item (Join-Path $Root 'launcher\platform') (Join-Path $Dist 'app\platform') -Recurse -Force
+Copy-Item (Join-Path $Root 'launcher\package.json') (Join-Path $Dist 'app') -Force
+Copy-Item (Join-Path $Root 'launcher\known-good.json') (Join-Path $Dist 'app') -Force
+if (Test-Path (Join-Path $Root 'launcher\extra-plugins.json')) {
+  Copy-Item (Join-Path $Root 'launcher\extra-plugins.json') (Join-Path $Dist 'app') -Force
+}
+Copy-Item (Join-Path $Root 'launcher\ui') (Join-Path $Dist 'app\ui') -Recurse -Force
+if (Test-Path (Join-Path $Root 'launcher\assets')) {
+  Copy-Item (Join-Path $Root 'launcher\assets') (Join-Path $Dist 'app\assets') -Recurse -Force
+}
+
+# 2. electron runtime (only when the copy is missing)
+$runtime = Join-Path $Root 'launcher\node_modules\electron\dist'
+if (-not (Test-Path (Join-Path $runtime 'electron.exe'))) {
+  throw "electron runtime missing: $runtime (run npm install in launcher/)"
+}
+if (-not (Test-Path (Join-Path $Dist 'runtime\electron.exe'))) {
+  Copy-Item (Join-Path $runtime '*') (Join-Path $Dist 'runtime') -Recurse -Force
+} else {
+  Write-Host "runtime kept (already present)"
+}
+
+# 3. client packages
+foreach ($name in $packages) {
+  Copy-Item (Join-Path $Root "packages\$name") (Join-Path $Dist "packages\$name") -Recurse -Force
+}
+
+# 4. entry point
+$cmd = @'
+@echo off
+rem AuraFolio portable launcher
+set "AURAFOLIO_PACKAGES=%~dp0packages"
+start "" "%~dp0runtime\electron.exe" "%~dp0app"
+'@
+Set-Content -Path (Join-Path $Dist 'AuraFolio.cmd') -Value $cmd -Encoding ASCII
+
+# 5. build info (the settings page prints its own BUILD marker; this records the copy)
+$settingsClient = Join-Path $Dist 'packages\settings\client.js'
+$build = (Select-String -Path $settingsClient -Pattern 'const BUILD = (\d+)' | Select-Object -First 1).Matches.Groups[1].Value
+$info = [ordered]@{
+  product   = 'AuraFolio'
+  builtAt   = (Get-Date).ToString('s')
+  build     = $build
+  dsh       = (Get-Content (Join-Path $Dist 'app\known-good.json') -Raw | ConvertFrom-Json).dsh
+  electron  = (Get-Content (Join-Path $Root 'launcher\node_modules\electron\package.json') -Raw | ConvertFrom-Json).version
+  packages  = $packages
+}
+$info | ConvertTo-Json | Set-Content -Path (Join-Path $Dist 'build-info.json') -Encoding UTF8
+
+$size = (Get-ChildItem $Dist -Recurse -File | Measure-Object -Property Length -Sum).Sum
+Write-Host ("build: {0}  electron: {1}  size: {2:N1} MB" -f $build, $info.electron, ($size / 1MB))
+Write-Host "done: $Dist"

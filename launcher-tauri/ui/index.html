@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>AuraFolio</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body {
+        margin: 0; height: 100vh; display: grid; place-items: center;
+        background: #141416; color: #ece8e2;
+        font: 13px/1.5 system-ui, "Segoe UI", sans-serif;
+      }
+      .wrap { text-align: center; }
+      .dot { width: 8px; height: 8px; border-radius: 999px; background: #b4682b; display: inline-block; margin-right: 8px; }
+      .hint { margin-top: 10px; color: #a49c92; font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div><span class="dot"></span>AuraFolio 正在启动…</div>
+      <div class="hint" id="hint">等待 dsh 报告本地地址</div>
+    </div>
+  </body>
+</html>

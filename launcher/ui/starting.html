@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>AuraFolio</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg-a: #fbf7f0; --bg-b: #f5efe5; --bg-c: #efe8dc;
+        --warm: rgba(255, 214, 170, .55);
+        --cool: rgba(178, 226, 234, .55);
+        --card: rgba(255, 253, 249, .72);
+        --card-edge: rgba(38, 34, 29, .08);
+        --card-glow: rgba(255, 255, 255, .9);
+        --shadow: rgba(60, 48, 34, .55);
+        --ink: #26221d;
+        --ink-2: #6f675b;
+        --ink-3: #8a8175;
+        --ink-4: #a89c8b;
+        --grid: rgba(38, 34, 29, .035);
+        --track: rgba(38, 34, 29, .08);
+        --rule: rgba(38, 34, 29, .14);
+        --hair: rgba(38, 34, 29, .07);
+        --dot: #cfc4b2;
+        --active-bg: rgba(195, 74, 42, .06);
+      }
+      /* Night: not black — warm ember from the left, cool depth from the right,
+         and every surface lifted off pure black so it reads calm, not closed. */
+      html[data-theme="dark"] {
+        color-scheme: dark;
+        --bg-a: #171310; --bg-b: #100d0b; --bg-c: #0a0807;
+        --warm: rgba(255, 160, 96, .20);
+        --cool: rgba(96, 178, 196, .20);
+        --card: rgba(32, 28, 24, .72);
+        --card-edge: rgba(255, 236, 214, .10);
+        --card-glow: rgba(255, 236, 214, .08);
+        --shadow: rgba(0, 0, 0, .8);
+        --ink: #f2e9de;
+        --ink-2: #c3b3a2;
+        --ink-3: #9b8c7c;
+        --ink-4: #7d7062;
+        --grid: rgba(255, 236, 214, .035);
+        --track: rgba(255, 236, 214, .12);
+        --rule: rgba(255, 236, 214, .16);
+        --hair: rgba(255, 236, 214, .08);
+        --dot: #4c433a;
+        --active-bg: rgba(255, 145, 96, .10);
+      }
+
+      * { box-sizing: border-box; }
+      html, body { height: 100%; }
+      body {
+        margin: 0; overflow: hidden;
+        color: var(--ink);
+        font: 14px/1.7 "Sarasa Gothic SC", system-ui, "Segoe UI", sans-serif;
+        -webkit-app-region: drag; user-select: none;
+        background:
+          radial-gradient(90% 70% at 8% -10%, var(--warm) 0%, transparent 60%),
+          radial-gradient(80% 60% at 100% 0%, var(--cool) 0%, transparent 58%),
+          linear-gradient(160deg, var(--bg-a) 0%, var(--bg-b) 55%, var(--bg-c) 100%);
+      }
+
+      /* A fine technical grid, barely there. */
+      body::before {
+        content: ""; position: fixed; inset: 0; pointer-events: none;
+        background-image:
+          linear-gradient(to right, var(--grid) 1px, transparent 1px),
+          linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+        background-size: 40px 40px;
+        -webkit-mask-image: radial-gradient(75% 65% at 50% 42%, #000 35%, transparent 100%);
+        mask-image: radial-gradient(75% 65% at 50% 42%, #000 35%, transparent 100%);
+      }
+
+      /* Warm sun from the left, cool sky from the right: two lights, one room. */
+      .light {
+        position: fixed; inset: 0; pointer-events: none; mix-blend-mode: multiply; opacity: .55;
+        background:
+          radial-gradient(42% 60% at 0% 0%, rgba(255, 196, 138, .55) 0%, transparent 70%),
+          radial-gradient(46% 66% at 100% 4%, rgba(150, 214, 226, .45) 0%, transparent 70%);
+      }
+
+      .wrap { position: relative; z-index: 2; height: 100%; display: grid; place-items: center; }
+      .card {
+        width: min(700px, calc(100vw - 96px));
+        padding: 42px 46px 36px;
+        border-radius: 18px;
+        background: var(--card);
+        border: 1px solid var(--card-edge);
+        box-shadow:
+          0 1px 0 var(--card-glow) inset,
+          0 40px 80px -60px var(--shadow),
+          0 2px 10px -6px var(--shadow);
+        backdrop-filter: blur(18px) saturate(120%);
+        position: relative;
+        overflow: hidden;
+      }
+      /* One warm-to-cool edge: the room's two lights meeting on the object. */
+      .card::before {
+        content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px;
+        background: linear-gradient(90deg, #d98c5f 0%, #e6b98f 42%, #8fc9d3 100%);
+        opacity: .9;
+      }
+
+      .brand { display: flex; align-items: baseline; gap: 14px; }
+      .brand .name { font-size: 31px; font-weight: 600; letter-spacing: .2px; line-height: 1.2; }
+      .brand .sub {
+        font: 11px/1.4 "Sarasa Term SC", ui-monospace, Consolas, monospace;
+        color: var(--ink-3); letter-spacing: 2.6px; text-transform: uppercase;
+      }
+      .brand .tag {
+        margin-left: auto;
+        font: 11px/1.4 "Sarasa Term SC", ui-monospace, Consolas, monospace;
+        color: var(--ink-4); letter-spacing: 1.6px;
+      }
+
+      .rule { height: 1px; margin: 26px 0 22px; background: linear-gradient(90deg, var(--rule), transparent); }
+
+      .meta {
+        display: flex; justify-content: space-between; align-items: baseline;
+        font: 11px/1.4 "Sarasa Term SC", ui-monospace, Consolas, monospace;
+        letter-spacing: 1.8px; color: var(--ink-3);
+      }
+      .meta .pct { font-size: 22px; color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: .5px }
+
+      .track { margin-top: 10px; height: 4px; border-radius: 4px; background: var(--track); overflow: hidden }
+      .track .fill {
+        height: 100%; width: 0%; border-radius: 3px;
+        background: linear-gradient(90deg, #d98c5f 0%, #e0a878 45%, #6fb7c2 100%);
+        transition: width 420ms cubic-bezier(.25, .8, .3, 1);
+      }
+
+      .steps { margin-top: 24px; display: flex; flex-direction: column; gap: 2px; }
+      .step {
+        display: grid; grid-template-columns: 30px 8px 1fr 52px; align-items: center; gap: 14px;
+        padding: 12px 14px; border-radius: 10px; color: var(--ink-2);
+        transition: background 160ms, color 160ms;
+      }
+      .step .idx {
+        font: 11px/1.5 "Sarasa Term SC", ui-monospace, Consolas, monospace;
+        color: var(--ink-4); letter-spacing: .8px;
+      }
+      .step .dot { width: 6px; height: 6px; border-radius: 999px; background: var(--dot); justify-self: center }
+      .step .name { font-size: 15.5px; letter-spacing: .2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+      .step .state {
+        font: 11px/1.5 "Sarasa Term SC", ui-monospace, Consolas, monospace;
+        letter-spacing: .8px; text-align: right; color: var(--ink-4);
+      }
+      .step[data-state="active"] { background: var(--active-bg); color: var(--ink) }
+      .step[data-state="active"] .idx { color: #c34a2a }
+      .step[data-state="active"] .dot { background: #c34a2a; box-shadow: 0 0 0 4px rgba(195, 74, 42, .12); animation: pulse 1.5s ease-in-out infinite }
+      .step[data-state="active"] .state { color: #c34a2a }
+      .step[data-state="done"] { color: var(--ink-2) }
+      .step[data-state="done"] .dot { background: #3d7a4a }
+      .step[data-state="done"] .state { color: #3d7a4a }
+      .step[data-state="error"] { color: #a33124 }
+      .step[data-state="error"] .dot { background: #c0392b }
+      .step[data-state="error"] .state { color: #c0392b }
+      @keyframes pulse { 0%, 100% { opacity: 1 } 50% { opacity: .3 } }
+
+      .detail {
+        margin-top: 18px; min-height: 18px;
+        font: 12.5px/1.6 "Sarasa Term SC", ui-monospace, Consolas, monospace;
+        color: var(--ink-3); letter-spacing: .4px;
+      }
+      .foot {
+        display: flex; justify-content: space-between; margin-top: 24px;
+        padding-top: 14px; border-top: 1px solid var(--hair);
+        font: 10.5px/1.4 "Sarasa Term SC", ui-monospace, Consolas, monospace;
+        letter-spacing: 1.8px; color: var(--ink-4);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .step[data-state="active"] .dot { animation: none }
+        .track .fill { transition: none }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="light"></div>
+    <div class="wrap">
+      <div class="card">
+        <div class="brand">
+          <span class="name">AuraFolio</span>
+          <span class="sub">DeepSeek Harness</span>
+          <span class="tag">BOOT</span>
+        </div>
+
+        <div class="rule"></div>
+
+        <div class="meta">
+          <span id="label">INITIALISING</span>
+          <span class="pct" id="pct">0%</span>
+        </div>
+        <div class="track" role="progressbar" aria-label="启动进度"><div class="fill" id="fill"></div></div>
+
+        <div class="steps" id="steps">
+          <div class="step" data-step="env" data-state="pending"><span class="idx">01</span><span class="dot"></span><span class="name">检查运行环境</span><span class="state">待机</span></div>
+          <div class="step" data-step="version" data-state="pending"><span class="idx">02</span><span class="dot"></span><span class="name">检查 dsh 版本</span><span class="state">待机</span></div>
+          <div class="step" data-step="packages" data-state="pending"><span class="idx">03</span><span class="dot"></span><span class="name">准备插件与配置</span><span class="state">待机</span></div>
+          <div class="step" data-step="host" data-state="pending"><span class="idx">04</span><span class="dot"></span><span class="name">启动 Host</span><span class="state">待机</span></div>
+          <div class="step" data-step="window" data-state="pending"><span class="idx">05</span><span class="dot"></span><span class="name">打开窗口</span><span class="state">待机</span></div>
+        </div>
+
+        <div class="detail" id="detail"></div>
+
+        <div class="foot">
+          <span>LOCAL SESSION</span>
+          <span id="host">127.0.0.1</span>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      try {
+        var param = new URLSearchParams(location.search).get('theme')
+        var dark = param === 'dark' || (param === null && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
+        if (dark) document.documentElement.setAttribute('data-theme', 'dark')
+      } catch (_noTheme) {}
+    </script>
+    <script>
+      var ORDER = ['env', 'version', 'packages', 'host', 'window']
+      var STATE_TEXT = { pending: '待机', active: '进行', done: '完成', error: '失败' }
+      var states = {}
+      window.__aurafStage = function (step, state, detail) {
+        if (ORDER.indexOf(step) < 0) return
+        states[step] = state
+        var node = document.querySelector('.step[data-step="' + step + '"]')
+        if (node) {
+          node.setAttribute('data-state', state)
+          var badge = node.querySelector('.state')
+          if (badge) badge.textContent = STATE_TEXT[state] || state
+        }
+        var done = ORDER.filter(function (id) { return states[id] === 'done' }).length
+        var pct = Math.round((done / ORDER.length) * 100)
+        var fill = document.getElementById('fill')
+        var label = document.getElementById('pct')
+        if (fill) fill.style.width = String(pct) + '%'
+        if (label) label.textContent = String(pct) + '%'
+        if (detail) document.getElementById('detail').textContent = String(detail)
+      }
+    </script>
+  </body>
+</html>

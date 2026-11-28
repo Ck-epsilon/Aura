@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "AuraFolio 核心",
+    "description": "提供共享的 AuraFolio 客户端服务（版本、相对时间、路径缩短），供其它 AuraFolio 包注入使用。",
+    "detail": "docs/DETAIL.md"
+  }
+}

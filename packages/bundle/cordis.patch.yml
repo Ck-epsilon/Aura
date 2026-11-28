@@ -1,0 +1,19 @@
+# AuraFolio 单安装单元：所有行由这里汇总，profile 只选这一个 bundle。
+- insert:
+    - id: aurafolio-theme
+      name: '@aurafolio/theme'
+
+    - id: aurafolio-core
+      name: '@aurafolio/core'
+
+    - id: aurafolio-rail
+      name: '@aurafolio/rail'
+
+    - id: aurafolio-tools
+      name: '@aurafolio/tools'
+
+    - id: aurafolio-settings
+      name: '@aurafolio/settings'
+
+    - id: aurafolio-context
+      name: '@aurafolio/context'

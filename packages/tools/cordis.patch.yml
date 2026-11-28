@@ -1,0 +1,3 @@
+- insert:
+    - id: aurafolio-tools
+      name: '@aurafolio/tools'

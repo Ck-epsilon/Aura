@@ -1,0 +1,8 @@
+node_modules/
+# Build outputs: the portable dist and electron-builder artifacts are products,
+# not sources (CD-24). `scripts/package.ps1` rebuilds the first, CI the second.
+dist/
+launcher/build/
+# Rust build output of the Tauri prototype; sources under launcher-tauri/ stay.
+launcher-tauri/target/
+*.log

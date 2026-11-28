@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>AuraFolio tool card preview</title>
+  <style>
+    :root {
+      --dsw-alias-bg-base: #f7f4ee;
+      --dsw-alias-bg-layer-1: #fffdf8;
+      --dsw-alias-bg-layer-2: #f2ede4;
+      --dsw-alias-border-l1: #e6dfd2;
+      --dsw-alias-brand-primary: #b4682b;
+      --dsw-alias-label-primary: #2a2622;
+      --dsw-alias-label-secondary: #6b6257;
+      --dsw-alias-state-error-primary: #c0392b;
+      --dsw-alias-state-success-primary: #3d7a4a;
+    }
+    body {
+      margin: 0;
+      padding: 24px;
+      background: var(--dsw-alias-bg-base);
+      color: var(--dsw-alias-label-primary);
+      font: 13px/1.5 system-ui, "Segoe UI", sans-serif;
+    }
+    h2 { font-size: 13px; font-weight: 600; color: var(--dsw-alias-label-secondary); margin: 18px 0 6px; }
+    .stack { max-width: 760px; }
+  </style>
+</head>
+<body>
+  <h2>1 · read 折叠</h2><div class="stack" id="a"></div>
+  <h2>2 · read 展开（长输出 + 400 行上限提示）</h2><div class="stack" id="b"></div>
+  <h2>3 · pwsh 运行中 / read 失败</h2><div class="stack" id="c"></div>
+  <h2>4 · edit（含新旧文本）</h2><div class="stack" id="d"></div>
+  <h2>5 · pwsh 完成（可展开）</h2><div class="stack" id="e"></div>
+
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script>
+    window.__ModuleLoader__ = {
+      load({ id, factory }) {
+        window.__factories = window.__factories || {}
+        window.__factories[id] = factory
+      },
+    }
+  </script>
+  <script src="../packages/tools/client.js"></script>
+  <script>
+    const LONG_TEXT = Array.from({ length: 480 }, (_, i) =>
+      'line ' + (i + 1) + ': ' + 'const value' + (i + 1) + ' = ' + i + ';'
+    ).join('\n')
+
+    const args = (obj) => ({ text: (k) => obj[k] })
+
+    function propsFor(over) {
+      return Object.assign({
+        callId: 'call-1',
+        toolName: 'read',
+        cwd: 'E:\\workspaces\\deepseekharness',
+        home: 'C:\\Users\\cxk',
+        openFile: () => {},
+        loadImage: () => Promise.resolve(''),
+        useDisclosure: () => ({ open: false, toggle() {}, setOpen() {} }),
+      }, over)
+    }
+
+    const settled = (over) => Object.assign({
+      phase: 'result',
+      block: {
+        kind: 'tool-result', callId: 'call-1', name: 'read',
+        args: args({ file_path: 'src/render/read-card.js' }),
+        content: [{ type: 'text', text: 'hello' }],
+        isError: false, callTime: Date.now() - 1840, time: Date.now(), subCalls: [],
+      },
+    }, over)
+
+    const factory = window.__factories['@aurafolio/tools']
+    const captured = []
+    factory((spec) => {
+      if (spec === 'react') return React
+      throw new Error('unknown module ' + spec)
+    }).apply({
+      effect: (fn) => fn(),
+      slots: {
+        inject: (_key, cb) => cb(),
+        register: (opts, component) => { captured.push({ opts, component }); return () => {} },
+      },
+      aurafolio: { version: '0.1.0', formatRelative: () => '刚刚', shortPath: (p) => p },
+    })
+
+    const cardFor = (key) => (captured.find((c) => c.opts.key === key) || {}).component
+
+    const mount = (id, node) => {
+      ReactDOM.createRoot(document.getElementById(id)).render(node)
+      return null
+    }
+
+    const Read = cardFor('read')
+    const Sh = cardFor('pwsh')
+    const Edit = cardFor('edit')
+
+    mount('a', React.createElement(Read, propsFor(settled(null))))
+
+    mount('b', React.createElement(Read, propsFor(settled({
+      block: {
+        kind: 'tool-result', callId: 'c2', name: 'read',
+        args: args({ file_path: 'src/render/long.js' }),
+        content: [{ type: 'text', text: LONG_TEXT }],
+        isError: false, callTime: Date.now() - 2400, time: Date.now(), subCalls: [],
+      },
+    }))))
+
+    mount('c', React.createElement('div', null,
+      React.createElement(Sh, propsFor({
+        toolName: 'pwsh',
+        phase: 'start',
+        block: {
+          phase: 'start', callId: 'c3', name: 'pwsh',
+          args: args({ command: 'pnpm run build 2>&1 | Select-Object -Last 20' }),
+          time: Date.now(), subCalls: [],
+        },
+      })),
+      React.createElement('div', { style: { height: '8px' } }),
+      React.createElement(Read, propsFor(settled({
+        block: {
+          kind: 'tool-result', callId: 'c4', name: 'read',
+          args: args({ file_path: 'missing/file.txt' }),
+          content: [{ type: 'text', text: 'Error: ENOENT: no such file or directory, open missing/file.txt' }],
+          isError: true, callTime: Date.now() - 8, time: Date.now(), subCalls: [],
+        },
+      }))),
+    ))
+
+    mount('d', React.createElement(Edit, propsFor({
+      toolName: 'edit',
+      phase: 'result',
+      block: {
+        kind: 'tool-result', callId: 'c5', name: 'edit',
+        args: args({
+          file_path: 'src/render/read-card.js',
+          old_string: 'const MAX_LINES = 200',
+          new_string: 'const MAX_LINES = 400',
+        }),
+        content: [{ type: 'text', text: '已更新 src/render/read-card.js' }],
+        isError: false, callTime: Date.now() - 120, time: Date.now(), subCalls: [],
+      },
+    })))
+
+    mount('e', React.createElement(Sh, propsFor({
+      toolName: 'pwsh',
+      phase: 'result',
+      block: {
+        kind: 'tool-result', callId: 'c6', name: 'pwsh',
+        args: args({ command: 'git status --short' }),
+        content: [{ type: 'text', text: ' M packages/tools/client.js\n M docs/STATUS.md\n?? preview/index.html' }],
+        isError: false, callTime: Date.now() - 640, time: Date.now(), subCalls: [],
+      },
+    })))
+  </script>
+</body>
+</html>

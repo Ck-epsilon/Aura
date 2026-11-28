@@ -1,0 +1,53 @@
+name: build
+
+# Two jobs, one seam: the launcher code is the same on both hosts and the only
+# per-OS input is the Electron runner. Packaging, not signing: artifacts are
+# unsigned on purpose (see docs/INSTALL-macOS.md for the recipient steps).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: win
+          - os: macos-14
+            target: mac
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install launcher deps
+        working-directory: launcher
+        run: npm ci
+
+      - name: Unit-check the platform seam
+        run: |
+          node --check launcher/main.js
+          node --check launcher/platform/index.js
+          node --check launcher/platform/win32.js
+          node --check launcher/platform/darwin.js
+          node scripts/test-bridge.cjs
+          node scripts/test-platform.cjs
+
+      - name: Package
+        working-directory: launcher
+        run: npx electron-builder --${{ matrix.target }} --publish never
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aurafolio-${{ matrix.target }}
+          path: dist/installers
+          if-no-files-found: error

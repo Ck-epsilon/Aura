@@ -1,0 +1,28 @@
+{
+  "name": "@aurafolio/settings",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "AuraFolio settings page: theme preference, rail display options, and diagnostics.",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg"
+  ],
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "immediately": false,
+      "inject": ["@aurafolio/core"]
+    }
+  }
+}

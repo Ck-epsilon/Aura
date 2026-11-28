@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "AuraFolio core",
+    "description": "Provides the shared AuraFolio client service (version, relative time, path shortening) that the other AuraFolio packages inject.",
+    "detail": "docs/DETAIL.md"
+  }
+}

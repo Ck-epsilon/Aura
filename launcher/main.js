@@ -1,0 +1,1032 @@
+// AuraFolio launcher — Electron main process.
+//
+// Why Electron and not Tauri: this machine's Rust toolchain is
+// x86_64-pc-windows-gnu backed by LLVM-MinGW (no libgcc/libgcc_eh) and the MSVC
+// toolchain has no link.exe; both fail at link time. The Tauri scaffold stays in
+// launcher-tauri/ as a record.
+//
+// M5 coverage:
+//   C5.1  own one dsh child, read its `dsh web: <url>` line, open the window
+//   C5.2  kill the whole child tree on quit; reap stale dsh on next start
+//   C5.3  single instance
+//   C5.4  restart with backoff; local reconnect page while dsh is away
+//   C5.5  tray, autostart toggle, window-state memory
+//   C5.6  version gate against launcher/known-good.json
+//   D1    first-run bootstrap: create the profile, install the six packages
+const { app, BrowserWindow, Menu, Tray, dialog, nativeImage, session, nativeTheme } = require('electron')
+const { spawn } = require('node:child_process')
+const platform = require('./platform')
+const fs = require('node:fs')
+const net = require('node:net')
+const path = require('node:path')
+// Loaded per call, not once at startup: bridge.js is the part that will change
+// most often, and a cached require would make every change need another restart.
+const BRIDGE_PATH = require.resolve('./bridge')
+function loadBridge() {
+  try {
+    delete require.cache[BRIDGE_PATH]
+    return require(BRIDGE_PATH)
+  } catch (error) {
+    log('bridge load failed: ' + error.message)
+    return { drain: () => [] }
+  }
+}
+
+const PROFILE = process.env.AURAFOLIO_PROFILE || 'aurafolio'
+// Share the user's existing DSH home when there is one: that is what makes the
+// launcher a replacement for the browser rather than a second, empty world
+// (same sessions, same credentials). A machine without dsh gets an app-owned one.
+const USER_HOME = path.join(platform.homeDir(), '.dsh')
+// Share the user's existing DSH home when there is one: that is what carries the
+// session history over, which is the whole point of replacing the browser. Two
+// Hosts on one machine still collide (session/create answers 403), so the
+// exclusive-host guard below refuses to start while another dsh is running.
+const HOME =
+  process.env.AURAFOLIO_HOME ||
+  (fs.existsSync(USER_HOME) ? USER_HOME : path.join(platform.appDataDir(), 'AuraFolio', 'dsh-home'))
+// Packaged builds carry the packages as resources; the portable dist keeps them
+// beside app/; the env var wins for a hand-wired install.
+const PACKAGES =
+  process.env.AURAFOLIO_PACKAGES ||
+  (fs.existsSync(path.join(__dirname, '..', 'packages'))
+    ? path.join(__dirname, '..', 'packages')
+    : path.join(process.resourcesPath || __dirname, 'packages'))
+const PACKAGE_NAMES = ['core', 'rail', 'tools', 'theme', 'settings', 'context', 'bundle']
+
+// A fixed port keeps the page origin stable, which is what makes browser-local
+// preferences (theme, rail layers) survive a restart. Fall back to an ephemeral
+// port when 1830 is taken: preferences then reset, so it is logged.
+const PREFERRED_PORT = Number(process.env.AURAFOLIO_PORT || 1830)
+
+const START_TIMEOUT_MS = 180000
+// The shell polls the page queue for bridge ops; the build probe waits for the
+// first paint to report which client bundle actually loaded.
+const WATCH_POLL_MS = 300
+const BUILD_PROBE_DELAY_MS = 1500
+const BACKOFF_BASE_MS = 1000
+const BACKOFF_MAX_MS = 30000
+
+// Local control surface the AuraFolio settings page talks to (tool switches).
+// Bound to loopback only; the page runs on another port, so CORS is explicit.
+const CONTROL_PORT = Number(process.env.AURAFOLIO_CONTROL_PORT || 1837)
+
+/**
+ * Tool families the settings page may switch off. Each family maps to the
+ * composition rows that carry it; switching a family off writes an overlay patch
+ * (`{id, disabled: true}`) that dsh applies after the profile layer.
+ */
+const TOOL_FAMILIES = [
+  { id: 'fs', label: '文件读写', hint: 'read / write / edit / apply_patch', rows: ['tool-fs'] },
+  { id: 'fs-search', label: '文件搜索', hint: 'grep / glob', rows: ['tool-fs-search'] },
+  { id: 'shell', label: '终端命令', hint: 'pwsh / bash 及其沙箱', rows: ['tool-pwsh', 'tool-bash'] },
+  { id: 'web', label: '网络', hint: 'web_search / web_fetch', rows: ['tool-web'] },
+  { id: 'office', label: 'Office 文档', hint: 'docx / pptx / xlsx', rows: ['tool-office'] },
+  { id: 'jobs', label: '后台任务', hint: 'job_output / job_kill', rows: ['tool-jobs'] },
+  { id: 'schedule', label: '定时任务', hint: 'schedule_create', rows: ['tool-schedule'] },
+  { id: 'skill', label: '技能', hint: 'skill 加载', rows: ['tool-skill'] },
+  { id: 'subagent', label: '子代理', hint: 'subagent / subagent_fork', rows: ['tool-subagent'] },
+  { id: 'workflow', label: '工作流', hint: 'workflow 编排', rows: ['tool-workflow'] },
+  { id: 'cordis', label: 'Cordis 自检', hint: 'tool-cordis', rows: ['tool-cordis'] },
+]
+// The window and the tray must show the same mark, and it must be the official
+// one: the packed-in whale (dsh-web-frontend icon-192.png), not a hand-drawn glyph.
+// AuraFolio's own mark: three offset slabs with an accent dot. It is drawn here,
+// not borrowed, so no third-party logo ships with the app. The plate variant keeps
+// the glyph visible on both light and dark taskbars.
+const APP_ICON = path.join(__dirname, 'assets', 'folio-plate-1024.png')
+const TRAY_ICON = path.join(__dirname, 'assets', 'folio-plate-32.png')
+
+let win = null
+let tray = null
+// Attention state: a finished turn marks the taskbar and the title until focus returns.
+let baseTitle = 'AuraFolio'
+let alerting = false
+let child = null
+let waiting = null
+let restartTimer = null
+let splashTicker = null
+let saveTimer = null
+let attempts = 0
+let quitting = false
+let autoStart = false
+let killingForRestart = false
+
+// Launcher output used to go to stderr only, which `start` swallows — leaving no
+// record of whether a launch cleared the cache, which URL it loaded, or which
+// build the Host served. Everything of that kind goes to a file the user can send.
+function logPath() {
+  return path.join(app.getPath('userData'), 'launcher.log')
+}
+
+function log(message) {
+  const line = '[' + new Date().toISOString().slice(11, 19) + '] ' + message
+  console.error('[aurafolio] ' + message)
+  try {
+    fs.appendFileSync(logPath(), line + '\n')
+  } catch (_unwritable) {
+    /* logging must never break the launcher */
+  }
+}
+
+function statePath() {
+  return path.join(app.getPath('userData'), 'window-state.json')
+}
+
+function readState() {
+  try {
+    return JSON.parse(fs.readFileSync(statePath(), 'utf8'))
+  } catch (_missing) {
+    return {}
+  }
+}
+
+function writeState(next) {
+  try {
+    fs.mkdirSync(path.dirname(statePath()), { recursive: true })
+    fs.writeFileSync(statePath(), JSON.stringify(next, null, 2))
+  } catch (error) {
+    log('state save failed: ' + error.message)
+  }
+}
+
+function saveBounds() {
+  if (!win || win.isDestroyed() || win.isMinimized()) return
+  const bounds = win.getBounds()
+  writeState({ ...readState(), ...bounds, autoStart })
+}
+
+function scheduleSaveBounds() {
+  if (saveTimer) clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => {
+    saveTimer = null
+    saveBounds()
+  }, 400)
+}
+
+function reconnectPage() {
+  return path.join(__dirname, 'ui', 'reconnect.html')
+}
+
+function startingPage() {
+  return path.join(__dirname, 'ui', 'starting.html')
+}
+
+function busyPage() {
+  return path.join(__dirname, 'ui', 'busy.html')
+}
+
+/**
+ * Ports of dsh hosts that are already running (any profile). A second Host on
+ * one machine degrades the API gateway: `/api/session/create` answers 403, so a
+ * conversation can never start. Detecting that here turns a confusing silent
+ * failure into a sentence the user can act on.
+ */
+function findOtherHosts() {
+  return platform.findOtherHostPorts(PROFILE)
+}
+
+/** Run one shell line, resolve with its output (never rejects). */
+function runLine(line, env = {}) {
+  return new Promise((resolve) => {
+    const proc = spawn(line, {
+      shell: true,
+      env: { ...process.env, ...env },
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let out = ''
+    let err = ''
+    proc.stdout.on('data', (chunk) => {
+      out += chunk
+    })
+    proc.stderr.on('data', (chunk) => {
+      err += chunk
+    })
+    proc.on('error', () => resolve({ code: -1, out, err }))
+    proc.on('exit', (code) => resolve({ code, out, err }))
+  })
+}
+
+function killTree(pid) {
+  return platform.killTree(pid)
+}
+
+function hostStatePath() {
+  return path.join(app.getPath('userData'), 'host.json')
+}
+
+// Tool switches were shelved on 2026-11-27 (the user asked to keep the current
+// mode): the overlay path is gone so no `--patch` is passed to dsh.
+
+
+function readHostState() {
+  try {
+    return JSON.parse(fs.readFileSync(hostStatePath(), 'utf8'))
+  } catch (_missing) {
+    return null
+  }
+}
+
+function writeHostState(state) {
+  try {
+    fs.mkdirSync(path.dirname(hostStatePath()), { recursive: true })
+    fs.writeFileSync(hostStatePath(), JSON.stringify(state))
+  } catch (error) {
+    log('host state write failed: ' + error.message)
+  }
+}
+
+function clearHostState() {
+  try {
+    fs.rmSync(hostStatePath(), { force: true })
+  } catch (_missing) {
+    /* nothing to remove */
+  }
+}
+
+/**
+ * Reap the dsh a previous launcher run left behind.
+ *
+ * Only the pid we recorded last time is considered. Matching every node process
+ * by `--profile aurafolio` used to sweep a *running* AuraFolio's host — which is
+ * exactly what a second launch from another directory would do.
+ */
+function cleanupStale() {
+  const recorded = readHostState()
+  clearHostState()
+  if (!recorded || !Number.isInteger(recorded.pid)) return Promise.resolve()
+  return platform.killStaleHost(recorded.pid, PROFILE).then((killed) => {
+    if (killed) log('reaped stale dsh pid ' + recorded.pid)
+  })
+}
+
+async function checkVersion() {
+  const result = await runLine('dsh --version')
+  const actual = (result.out || '').trim().split(/\r?\n/).pop() || ''
+  let known = null
+  try {
+    known = JSON.parse(fs.readFileSync(path.join(__dirname, 'known-good.json'), 'utf8'))
+  } catch (_missing) {
+    /* no gate file: skip */
+  }
+  if (!actual) {
+    log('version check: dsh --version produced nothing')
+    return
+  }
+  if (known && known.dsh && actual !== known.dsh) {
+    log('version mismatch: running ' + actual + ', known good ' + known.dsh)
+  } else {
+    log('version ok: ' + actual)
+  }
+}
+
+/** First run: create the profile and install the bundle packages. */
+async function bootstrap() {
+  fs.mkdirSync(HOME, { recursive: true })
+  const profileDir = path.join(HOME, 'profiles', PROFILE)
+  if (!fs.existsSync(profileDir)) {
+    log('first run: creating profile ' + PROFILE)
+    const created = await runLine(
+      'dsh --profile ' + PROFILE + ' --from-default-profile web --dump-config',
+      { DSH_HOME: HOME },
+    )
+    if (created.code !== 0) {
+      log('profile bootstrap failed: ' + (created.err || created.out).slice(0, 400))
+      return false
+    }
+  }
+  // AuraFolio's own seven packages plus any extra plugin a machine declares in
+  // extra-plugins.json (AuraCardea, aura-basetools-dsh, …): those are part of the
+  // product experience here, but they live outside this repo.
+  const extrasFile = path.join(__dirname, 'extra-plugins.json')
+  let extras = []
+  try {
+    const parsed = JSON.parse(fs.readFileSync(extrasFile, 'utf8'))
+    if (Array.isArray(parsed)) extras = parsed.filter((dir) => typeof dir === 'string')
+  } catch (_missing) {
+    extras = []
+  }
+  const dirs = PACKAGE_NAMES.map((name) => path.join(PACKAGES, name))
+    .concat(extras)
+    .filter((dir) => fs.existsSync(path.join(dir, 'package.json')))
+  if (dirs.length === 0) {
+    log('no packages found under ' + PACKAGES)
+    return false
+  }
+  // Skip the install when every package is already linked: running a package
+  // manager on every launch rewrites the profile lockfile for no reason and
+  // adds seconds to startup.
+  const expected = PACKAGE_NAMES.map((name) => '@aurafolio/' + name).concat(
+    extras.map((dir) => {
+      try {
+        return JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).name
+      } catch (_unreadable) {
+        return ''
+      }
+    }).filter(Boolean),
+  )
+  try {
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(profileDir, 'package.json'), 'utf8'),
+    )
+    const linked = Object.keys((manifest && manifest.dependencies) || {})
+    const missing = expected.filter((name) => !linked.includes(name))
+    if (missing.length === 0) {
+      log('packages already linked (' + expected.length + ')')
+      return true
+    }
+  } catch (_unreadable) {
+    /* fall through to the install */
+  }
+  const addLine =
+    'dsh plugin --profile ' + PROFILE + ' add ' + dirs.map((dir) => '"' + dir + '"').join(' ')
+  const installed = await runLine(addLine, { DSH_HOME: HOME })
+  if (installed.code !== 0) {
+    log('package install failed: ' + (installed.err || installed.out).slice(0, 400))
+    return false
+  }
+  log('packages ready (' + dirs.length + ')')
+  return true
+}
+
+/**
+ * Advance the splash's step list. `step` is one of env / version / packages / host /
+ * window; `state` is pending / active / done / error. A ticking seconds counter was
+ * the only feedback before, which says "alive" but not "how far".
+ */
+function splashStep(step, state, detail) {
+  if (!win || win.isDestroyed()) return
+  win.webContents
+    .executeJavaScript(
+      'window.__aurafStage && window.__aurafStage(' +
+        JSON.stringify(String(step)) +
+        ',' +
+        JSON.stringify(String(state)) +
+        ',' +
+        JSON.stringify(String(detail || '')) +
+        ')',
+    )
+    .catch(() => {})
+}
+
+function showReconnect() {
+  if (win && !win.isDestroyed()) {
+    win.loadFile(reconnectPage()).catch(() => {})
+    if (!win.isVisible()) win.show()
+  }
+}
+
+/**
+ * The window exists from the first moment, so a slow bootstrap or a failed page
+ * load still leaves the user looking at a window that explains itself instead of
+ * a silent no-op ("double-clicked, nothing happened").
+ */
+function showStarting() {
+  const target = createWindow()
+  if (!target) return
+  target.loadFile(startingPage(), { query: { theme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light' } }).catch((error) => log('starting page failed: ' + error.message))
+  if (!target.isVisible()) target.show()
+}
+
+function focusWindow() {
+  if (!win || win.isDestroyed()) return
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+}
+
+function createWindow() {
+  if (win && !win.isDestroyed()) return win
+  const saved = readState()
+  win = new BrowserWindow({
+    width: typeof saved.width === 'number' ? saved.width : 1280,
+    height: typeof saved.height === 'number' ? saved.height : 880,
+    x: typeof saved.x === 'number' ? saved.x : undefined,
+    y: typeof saved.y === 'number' ? saved.y : undefined,
+    minWidth: 960,
+    minHeight: 640,
+    show: false,
+    autoHideMenuBar: true,
+    backgroundColor: '#141416',
+    icon: APP_ICON,
+    title: 'AuraFolio',
+    webPreferences: { contextIsolation: true, nodeIntegration: false },
+  })
+  win.once('ready-to-show', () => {
+    if (win && !win.isDestroyed()) win.show()
+  })
+  // The page owns a session title (e.g. "读取会话内容 — DeepSeek Harness"); keep
+  // AuraFolio's name in front of it instead of replacing the window title.
+  win.on('page-title-updated', (event, pageTitle) => {
+    event.preventDefault()
+    const raw = String(pageTitle || '').trim()
+    const clean = raw
+      .replace(/\s*[—–-]\s*DeepSeek Harness\s*$/, '')
+      .replace(/^DeepSeek Harness$/, '')
+      .replace(/^AuraFolio\s*·\s*/, '')
+      .replace(/^AuraFolio$/, '')
+      .trim()
+    baseTitle = clean ? 'AuraFolio · ' + clean : 'AuraFolio'
+    if (win && !win.isDestroyed()) win.setTitle(alerting ? '● ' + baseTitle : baseTitle)
+  })
+  win.on('resize', scheduleSaveBounds)
+  win.on('move', scheduleSaveBounds)
+  win.webContents.on('did-fail-load', (_event, code, description, failedUrl) => {
+    log('page load failed (' + code + ' ' + description + '): ' + failedUrl)
+    showReconnect()
+  })
+  win.webContents.on('render-process-gone', (_event, details) => {
+    log('renderer gone: ' + (details && details.reason))
+    showReconnect()
+  })
+  win.on('close', (event) => {
+    saveBounds()
+    // Closing the window keeps AuraFolio alive in the tray; only the tray's
+    // "退出" (or app.quit) actually ends the process and its dsh child.
+    if (!quitting) {
+      event.preventDefault()
+      win.hide()
+    }
+  })
+  win.on('closed', () => {
+    win = null
+  })
+  return win
+}
+
+/**
+ * Hot reload channel: a file dropped into userData asks the window to clear its
+ * cache and reload. Client-plugin changes then need no Host restart — and killing
+ * the Host mid-turn is exactly what aborted a running task once.
+ */
+function watchReloadRequests() {
+  const marker = path.join(app.getPath('userData'), 'reload.request')
+  // A second channel that does NOT trigger a reload: writing eval.request runs the
+  // code in the page and logs the JSON result. The old path only evaluated while
+  // reloading, so a probe raced the reload trigger and sometimes never ran at all.
+  const probe = path.join(app.getPath('userData'), 'eval.request')
+  // Burst capture: run a snippet, then take `count` PNGs at `interval` ms. Screen
+  // automation is unavailable while a person is using the machine, so the app
+  // photographs itself instead.
+  const captureRequest = path.join(app.getPath('userData'), 'capture.request')
+  let lastMtime = 0
+  setInterval(async () => {
+    try {
+      if (fs.existsSync(probe)) {
+        const code = fs.readFileSync(probe, 'utf8')
+        try {
+          fs.unlinkSync(probe)
+        } catch (_unlinkFailed) {
+          /* a second probe may still land */
+        }
+        if (!win || win.isDestroyed()) {
+          log('probe: no window')
+        } else {
+          try {
+            const result = await win.webContents.executeJavaScript(code, true)
+            log('probe: ' + JSON.stringify(result).slice(0, 4000))
+          } catch (error) {
+            log('probe failed: ' + error.message)
+          }
+        }
+      }
+    } catch (probeError) {
+      log('probe channel error: ' + probeError.message)
+    }
+    try {
+      if (fs.existsSync(captureRequest)) {
+        const raw = fs.readFileSync(captureRequest, 'utf8')
+        try {
+          fs.unlinkSync(captureRequest)
+        } catch (_unlinkFailed) {}
+        if (win && !win.isDestroyed()) {
+          let spec = {}
+          try {
+            spec = JSON.parse(raw)
+          } catch (_badJson) {
+            spec = {}
+          }
+          if (spec.js) {
+            try {
+              await win.webContents.executeJavaScript(spec.js, true)
+            } catch (jsError) {
+              log('capture js failed: ' + jsError.message)
+            }
+          }
+          const count = Math.max(1, Math.min(12, Number(spec.count) || 4))
+          const interval = Math.max(20, Math.min(2000, Number(spec.interval) || 100))
+          const out = String(spec.path || path.join(app.getPath('userData'), 'capture-%d.png'))
+          for (let index = 0; index < count; index += 1) {
+            if (index > 0) {
+              await new Promise((resolve) => setTimeout(resolve, interval))
+            }
+            try {
+              const image = await win.webContents.capturePage()
+              fs.writeFileSync(out.replace('%d', String(index)), image.toPNG())
+            } catch (captureError) {
+              log('capture frame failed: ' + captureError.message)
+              break
+            }
+          }
+          log('capture: ' + count + ' frame(s) -> ' + out)
+        }
+      }
+    } catch (captureChannelError) {
+      log('capture channel error: ' + captureChannelError.message)
+    }
+    // Drain the page's file-access queue. The operations themselves live in
+    // ./bridge.js so the same code can be exercised by a test without a restart.
+    try {
+      if (win && !win.isDestroyed()) {
+        const queued = await win.webContents.executeJavaScript(
+          '(window.__aurafBridge && window.__aurafBridge.take()) || []',
+          true,
+        )
+        if (Array.isArray(queued) && queued.length > 0) {
+          // Attention ops are window-level, not filesystem ops: a finished turn must
+          // reach the user's eyes even when the window is behind everything else.
+          const fsOps = []
+          for (const item of queued) {
+            const op = String((item && item.op) || '')
+              if (op === 'flash') {
+              try {
+                alerting = true
+                if (win.isFocused() === false) win.flashFrame(true)
+                const dot = nativeImage.createFromPath(path.join(__dirname, 'assets', 'alert-dot.png'))
+                platform.showAttention(win, dot)
+                win.setTitle('● ' + baseTitle)
+              } catch (flashError) {
+                log('flash failed: ' + flashError.message)
+              }
+              await win.webContents.executeJavaScript(
+                'window.__aurafBridge.settle(' + JSON.stringify(String(item.id)) + ', true, "flashed")',
+                true,
+              )
+            } else if (op === 'clear') {
+              try {
+                alerting = false
+                win.flashFrame(false)
+                platform.clearAttention(win)
+                win.setTitle(baseTitle)
+              } catch (clearError) {
+                log('clear failed: ' + clearError.message)
+              }
+              await win.webContents.executeJavaScript(
+                'window.__aurafBridge.settle(' + JSON.stringify(String(item.id)) + ', true, "cleared")',
+                true,
+              )
+            } else {
+              fsOps.push(item)
+            }
+          }
+          for (const result of loadBridge().drain(fsOps)) {
+            await win.webContents.executeJavaScript(
+              'window.__aurafBridge.settle(' + JSON.stringify(result.id) + ', ' + (result.ok ? 'true' : 'false') + ', ' + JSON.stringify(result.ok ? result.data : result.error) + ')',
+              true,
+            )
+          }
+        }
+      }
+    } catch (bridgeError) {
+      log('file bridge error: ' + bridgeError.message)
+    }
+    let stat = null
+    try {
+      stat = fs.statSync(marker)
+    } catch (_missing) {
+      return
+    }
+    if (stat.mtimeMs <= lastMtime) return
+    lastMtime = stat.mtimeMs
+    if (!win || win.isDestroyed()) return
+    // A companion channel: `eval.js` runs in the page and its JSON result is
+    // logged. Without it the only way to inspect the running UI was to guess from
+    // screenshots.
+    const evalFile = path.join(app.getPath('userData'), 'eval.js')
+    log('reload: eval.js ' + (fs.existsSync(evalFile) ? 'present' : 'missing'))
+    if (fs.existsSync(evalFile)) {
+      try {
+        const code = fs.readFileSync(evalFile, 'utf8')
+        const result = await win.webContents.executeJavaScript(code, true)
+        log('eval: ' + JSON.stringify(result).slice(0, 1500))
+      } catch (error) {
+        log('eval failed: ' + error.message)
+      }
+    }
+    try {
+      await session.defaultSession.clearCache()
+      win.webContents.reloadIgnoringCache()
+      log('reload requested: cache cleared, page reloaded')
+    } catch (error) {
+      log('reload request failed: ' + error.message)
+    }
+  }, WATCH_POLL_MS)
+}
+
+function showWindow(url) {
+  const target = createWindow()
+  if (!target) return
+  // The token is the session's credential: log only where it points.
+  log('loading ' + String(url).replace(/([?&]token=)[^&]+/, '$1***'))
+  // Ask the page which client build it actually applied. Without this, "did the
+  // restart pick up the new build" was answered by squinting at the UI.
+  // `on`, not `once`: a hot reload must also report which build it ended up with.
+  target.webContents.on('did-finish-load', () => {
+    setTimeout(async () => {
+      try {
+        const build = await target.webContents.executeJavaScript('window.__aurafolioBuild || null')
+        log('client build applied: ' + (build === null ? 'none (plugins not applied?)' : build))
+      } catch (error) {
+        log('client build probe failed: ' + error.message)
+      }
+    }, BUILD_PROBE_DELAY_MS)
+  })
+  target.loadURL(url).catch((error) => {
+    log('loadURL failed: ' + error.message)
+    showReconnect()
+  })
+  if (!target.isVisible()) target.show()
+}
+
+function applyAutoStart(enabled) {
+  autoStart = enabled
+  try {
+    app.setLoginItemSettings({
+      openAtLogin: enabled,
+      path: process.execPath,
+      args: [app.getAppPath()],
+    })
+    log('autostart ' + (enabled ? 'enabled' : 'disabled'))
+  } catch (error) {
+    log('autostart update failed: ' + error.message)
+  }
+  writeState({ ...readState(), autoStart: enabled })
+  refreshTrayMenu()
+}
+
+function refreshTrayMenu() {
+  if (!tray) return
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: '显示 AuraFolio', click: () => focusWindow() },
+      {
+        label: '重新检测并启动',
+        enabled: !child,
+        click: () => {
+          showStarting()
+          tryStart()
+        },
+      },
+      { type: 'separator' },
+      {
+        label: '开机自启',
+        type: 'checkbox',
+        checked: autoStart,
+        click: (item) => applyAutoStart(item.checked),
+      },
+      { type: 'separator' },
+      {
+        label: '退出',
+        click: () => {
+          quitting = true
+          app.quit()
+        },
+      },
+    ]),
+  )
+}
+
+/** Register the aurafolio:// scheme (idempotent). */
+function ensureProtocol() {
+  try {
+    const registered = app.setAsDefaultProtocolClient('aurafolio')
+    log('protocol aurafolio registered: ' + registered)
+  } catch (error) {
+    log('protocol registration failed: ' + error.message)
+  }
+}
+
+/**
+ * Loopback control surface for the settings page (tool switches, host restart).
+ * The page is served from the dsh origin, so responses carry CORS headers.
+ */
+function startControlServer() {
+  const http = require('node:http')
+  const send = (res, status, body) => {
+    const payload = JSON.stringify(body)
+    res.writeHead(status, {
+      'content-type': 'application/json; charset=utf-8',
+      'access-control-allow-origin': '*',
+      'access-control-allow-headers': 'content-type',
+      'access-control-allow-methods': 'GET, POST, OPTIONS',
+      'cache-control': 'no-store',
+    })
+    res.end(payload)
+  }
+  const server = http.createServer((req, res) => {
+    if (req.method === 'OPTIONS') {
+      send(res, 204, {})
+      return
+    }
+    const url = new URL(req.url || '/', 'http://127.0.0.1')
+    if (req.method === 'GET' && url.pathname === '/tools') {
+      send(res, 200, { families: TOOL_FAMILIES, disabled: readDisabledTools(), controlPort: CONTROL_PORT })
+      return
+    }
+    if (req.method === 'POST' && url.pathname === '/tools') {
+      let raw = ''
+      req.on('data', (chunk) => {
+        raw += chunk
+      })
+      req.on('end', () => {
+        try {
+          const body = JSON.parse(raw || '{}')
+          const disabled = Array.isArray(body.disabled) ? body.disabled : []
+          const kept = disabled.filter((id) => TOOL_FAMILIES.some((family) => family.id === id))
+          fs.writeFileSync(toolsStatePath(), JSON.stringify({ disabled: kept }, null, 2))
+          writeToolsPatch(kept)
+          log('tool switches updated: ' + (kept.length ? kept.join(',') : 'all on'))
+          send(res, 200, { ok: true, disabled: kept, restartRequired: true })
+        } catch (error) {
+          send(res, 400, { ok: false, error: String(error && error.message) })
+        }
+      })
+      return
+    }
+    if (req.method === 'POST' && url.pathname === '/host/restart') {
+      if (!child) {
+        send(res, 409, { ok: false, error: 'host is not running' })
+        return
+      }
+      const pid = child.pid
+      log('restart requested from the settings page')
+      killingForRestart = true
+      killTree(pid).finally(() => {
+        killingForRestart = false
+        startAgent()
+      })
+      send(res, 200, { ok: true })
+      return
+    }
+    send(res, 404, { ok: false, error: 'not found' })
+  })
+  server.on('error', (error) => log('control server failed: ' + error.message))
+  server.listen(CONTROL_PORT, '127.0.0.1', () => log('control server on http://127.0.0.1:' + CONTROL_PORT))
+  return server
+}
+
+function createTray() {
+  try {
+  tray = new Tray(nativeImage.createFromPath(TRAY_ICON))
+    tray.setToolTip('AuraFolio')
+    tray.on('double-click', () => focusWindow())
+    refreshTrayMenu()
+    log('tray ready')
+  } catch (error) {
+    log('tray failed: ' + error.message)
+  }
+}
+
+function scheduleRestart() {
+  if (quitting) return
+  if (restartTimer) return
+  const delay = Math.min(BACKOFF_BASE_MS * Math.pow(2, attempts), BACKOFF_MAX_MS)
+  attempts += 1
+  log('dsh exited; restarting in ' + delay + 'ms (attempt ' + attempts + ')')
+  restartTimer = setTimeout(() => {
+    restartTimer = null
+    startAgent()
+  }, delay)
+}
+
+/** Resolve true when nothing listens on the loopback port. */
+function portFree(port) {
+  return new Promise((resolve) => {
+    const server = net.createServer()
+    server.once('error', () => resolve(false))
+    server.once('listening', () => server.close(() => resolve(true)))
+    server.listen(port, '127.0.0.1')
+  })
+}
+
+async function startAgent() {
+  if (quitting) return
+  const preferredFree = await portFree(PREFERRED_PORT)
+  if (!preferredFree) log('port ' + PREFERRED_PORT + ' busy; using an ephemeral port (prefs reset)')
+  const port = preferredFree ? String(PREFERRED_PORT) : '0'
+  log('starting dsh (profile ' + PROFILE + ', port ' + port + ')')
+  splashStep('host', 'active')
+  // The host prints nothing for a while on a cold start; a ticking stage line is
+  // what separates "still working" from "stuck" without a progress percentage to lie about.
+  const tickStart = Date.now()
+  if (splashTicker) clearInterval(splashTicker)
+  splashTicker = setInterval(() => {
+    const seconds = Math.round((Date.now() - tickStart) / 1000)
+    splashStep('host', 'active', '已等待 ' + seconds + ' 秒')
+  }, 1000)
+  // New sessions start at full access (the user's request): DSH reads this at
+  // composition time and seeds every new session's sandbox mode + approval policy.
+  // A per-session switch in the UI still wins; AURAFOLIO_PERMISSION_MODE overrides.
+  const permissionMode = process.env.AURAFOLIO_PERMISSION_MODE || 'danger-full-access'
+  child = platform.spawnHost(['--profile', PROFILE, '--no-open', '--port', port], {
+    ...process.env,
+    DSH_HOME: HOME,
+    DSH_PERMISSION_MODE: permissionMode,
+  })
+  if (child && child.pid) {
+    writeHostState({ pid: child.pid, port, startedAt: new Date().toISOString() })
+    refreshTrayMenu()
+  }
+
+  let buffer = ''
+  let ready = false
+
+  if (waiting) clearTimeout(waiting)
+  waiting = setTimeout(() => {
+    if (!ready) log('dsh did not report a URL within ' + START_TIMEOUT_MS + 'ms')
+  }, START_TIMEOUT_MS)
+
+  child.stdout.setEncoding('utf8')
+  child.stdout.on('data', (chunk) => {
+    buffer += chunk
+    let index = buffer.indexOf('\n')
+    while (index >= 0) {
+      const line = buffer.slice(0, index).trim()
+      buffer = buffer.slice(index + 1)
+      if (!ready) {
+        const marker = line.indexOf('dsh web: ')
+        if (marker >= 0) {
+          const url = line.slice(marker + 'dsh web: '.length).trim()
+          if (/^https?:\/\//.test(url)) {
+            ready = true
+            attempts = 0
+            if (splashTicker) {
+              clearInterval(splashTicker)
+              splashTicker = null
+            }
+            if (waiting) {
+              clearTimeout(waiting)
+              waiting = null
+            }
+            splashStep('host', 'done')
+            splashStep('window', 'active')
+            log('dsh ready; opening window')
+            showWindow(url)
+          }
+        }
+      }
+      index = buffer.indexOf('\n')
+    }
+  })
+
+  child.on('error', (error) => log('spawn failed: ' + error.message))
+  child.on('exit', (code, signal) => {
+    child = null
+    clearHostState()
+    refreshTrayMenu()
+    if (splashTicker) {
+      clearInterval(splashTicker)
+      splashTicker = null
+    }
+    if (waiting) {
+      clearTimeout(waiting)
+      waiting = null
+    }
+    if (killingForRestart) return
+    if (quitting) return
+    log('dsh exited (code ' + code + ', signal ' + signal + ')')
+    if (ready) attempts = 0
+    showReconnect()
+    scheduleRestart()
+  })
+}
+
+// Scriptable autostart control: `electron . --set-autostart=on|off` applies the
+// login-item preference and exits, so a headless check can drive and verify it.
+const autostartFlag = process.argv.find((arg) => arg.startsWith('--set-autostart='))
+
+const gotLock = app.requestSingleInstanceLock()
+// Headless probe for packaging/CI: proves the platform seam loads and reports the
+// paths this build would use, without starting a host or opening a window.
+if (process.argv.includes('--self-check')) {
+  app.whenReady().then(() => {
+    console.log(
+      'self-check ' +
+        JSON.stringify({
+          platform: platform.name,
+          electron: process.versions.electron,
+          home: platform.homeDir(),
+          appData: platform.appDataDir(),
+          packages: PACKAGES,
+          packagesExist: fs.existsSync(PACKAGES),
+        }),
+    )
+    app.exit(0)
+  })
+} else if (autostartFlag) {
+  const enable = autostartFlag.split('=')[1] !== 'off'
+  app.whenReady().then(() => {
+    ensureProtocol()
+    applyAutoStart(enable)
+    setTimeout(() => app.exit(0), 400)
+  })
+} else if (!gotLock) {
+  log('another AuraFolio instance owns the lock; exiting')
+  app.quit()
+} else {
+  app.on('second-instance', (_event, argv) => {
+    const link = (argv || []).find((arg) => typeof arg === 'string' && arg.startsWith('aurafolio://'))
+    if (link) log('deep link ignored (not implemented): ' + link)
+    focusWindow()
+  })
+
+  app.whenReady().then(async () => {
+    log('dsh home: ' + HOME)
+    // The client bundle URLs stay the same between builds, so Chromium's HTTP
+    // cache happily serves yesterday's plugin code after a restart — the window
+    // looks unchanged even though the Host serves new files. Clearing it on every
+    // launch is cheap (local assets) and makes "restart = see the new build" true.
+    try {
+      const before = await session.defaultSession.getCacheSize()
+      await session.defaultSession.clearCache()
+      await session.defaultSession.clearStorageData({ storages: ['serviceworkers', 'cachestorage', 'indexdb'] })
+      const after = await session.defaultSession.getCacheSize()
+      log('http cache cleared (' + before + ' -> ' + after + ' bytes)')
+    } catch (error) {
+      log('cache clear failed: ' + error.message)
+    }
+    watchReloadRequests()
+    // Deep link scheme: aurafolio://open?cwd=...
+    ensureProtocol()
+    autoStart = readState().autoStart === true
+    createTray()
+    // Visible immediately: bootstrap can take a while and a silent app reads as
+    // "nothing happened" (the failure the user hit with the packaged launcher).
+    showStarting()
+
+    await tryStart()
+  })
+
+  /**
+   * Start the host unless another dsh already owns the machine. Shared by the
+   * first launch and the tray's "重新检测并启动": closing the browser GUI used to
+   * leave AuraFolio stuck on the busy page until the whole app was restarted.
+   */
+  async function tryStart() {
+    splashStep('env', 'active')
+    await cleanupStale()
+    const others = await findOtherHosts()
+    if (others.length > 0) {
+      splashStep('env', 'error', '已有 dsh 在运行')
+      log('another dsh host is running on port(s) ' + others.join(',') + '; not starting a second one')
+      if (win && !win.isDestroyed()) {
+        win.loadFile(busyPage(), { query: { ports: others.join(', ') } }).catch(() => {})
+        if (!win.isVisible()) win.show()
+      }
+      return false
+    }
+    splashStep('env', 'done')
+    splashStep('version', 'active')
+    await checkVersion()
+    splashStep('version', 'done')
+    splashStep('packages', 'active')
+    const ok = await bootstrap()
+    if (!ok) {
+      splashStep('packages', 'error', '插件准备失败')
+      dialog.showErrorBox(
+        'AuraFolio',
+        '初始化失败：无法准备 dsh 运行时。\n\n查看控制台日志了解详情。',
+      )
+      app.quit()
+      return false
+    }
+    splashStep('packages', 'done')
+    splashStep('host', 'active')
+    startAgent()
+    return true
+  }
+
+  app.on('window-all-closed', () => {
+    app.quit()
+  })
+
+  app.on('before-quit', (event) => {
+    quitting = true
+    if (restartTimer) {
+      clearTimeout(restartTimer)
+      restartTimer = null
+    }
+    if (tray) {
+      tray.destroy()
+      tray = null
+    }
+    if (child && child.pid) {
+      event.preventDefault()
+      const target = child
+      killTree(target.pid).finally(() => {
+        log('dsh tree stopped')
+        app.exit(0)
+      })
+    }
+  })
+}

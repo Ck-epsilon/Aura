@@ -1,0 +1,30 @@
+{
+  "name": "@aurafolio/bundle",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "AuraFolio single-install bundle: selects the theme, core and rail packages with one profile entry.",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg"
+  ],
+  "dependencies": {
+    "@aurafolio/context": "link:../context",
+    "@aurafolio/core": "link:../core",
+    "@aurafolio/rail": "link:../rail",
+    "@aurafolio/settings": "link:../settings",
+    "@aurafolio/tools": "link:../tools",
+    "@aurafolio/theme": "link:../theme"
+  },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" }
+  }
+}

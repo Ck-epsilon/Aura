@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "AuraFolio tool cards",
+    "description": "Replaces the shipped transcript views of selected tools with AuraFolio paper cards: a header with path and outcome, an expandable body with the recorded output.",
+    "detail": "docs/DETAIL.md"
+  }
+}

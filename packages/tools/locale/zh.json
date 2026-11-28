@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "AuraFolio 工具卡",
+    "description": "把选定工具的会话卡片换成 AuraFolio 纸卡：头部给出路径与结果状态，正文可展开查看记录的输出。",
+    "detail": "docs/DETAIL.md"
+  }
+}

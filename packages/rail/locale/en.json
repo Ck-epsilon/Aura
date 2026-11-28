@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "AuraFolio rail",
+    "description": "Project-stack rail for the AuraFolio desktop surface. Currently a placeholder that consumes the shared core service.",
+    "detail": "docs/DETAIL.md"
+  }
+}

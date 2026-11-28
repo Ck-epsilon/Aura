@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>AuraFolio rail preview</title>
+  <style>
+    :root {
+      --dsw-alias-bg-base: #eef6f5;
+      --dsw-alias-bg-layer-1: #ffffff;
+      --dsw-alias-bg-layer-2: #e2eef0;
+      --dsw-alias-border-l1: #d4e3e4;
+      --dsw-alias-border-l2: #bcd3d5;
+      --dsw-alias-brand-primary: #12786f;
+      --dsw-alias-label-primary: #0c2729;
+      --dsw-alias-label-secondary: #4b6b6c;
+      --dsw-alias-state-error-primary: #c0452b;
+      --dsw-alias-state-success-primary: #1f7a5c;
+      --auraf-drawer: #ffffff;
+      --auraf-drawer-edge: rgba(12, 39, 41, 0.10);
+      --auraf-drawer-shadow: rgba(12, 39, 41, 0.12);
+      --auraf-paper: #ffffff;
+      --auraf-paper-edge: #d9e7e6;
+      --auraf-paper-shadow: rgba(12, 39, 41, 0.18);
+      --auraf-paper-hi: rgba(255, 255, 255, 0.80);
+      --auraf-paper-lo: rgba(12, 39, 41, 0.08);
+      --auraf-paper-face: rgba(255, 255, 255, 0.70);
+      --auraf-paper-face-lo: rgba(12, 39, 41, 0.035);
+      --auraf-ink: #0c2729;
+      --auraf-ink-soft: #4b6b6c;
+      --auraf-accent: #c34a2a;
+      --auraf-accent-soft: #e0876a;
+      --auraf-film: #17181c;
+      --auraf-film-perf: rgba(240, 238, 232, 0.85);
+      --auraf-film-frame: #f3efe6;
+    }
+    /* ?theme=dark mirrors the app's dark palette so the preview can be judged
+       in the same conditions the user sees. */
+    html[data-theme="dark"] {
+      --dsw-alias-bg-base: #06141a;
+      --dsw-alias-bg-layer-1: #0c2028;
+      --dsw-alias-bg-layer-2: #112a33;
+      --dsw-alias-border-l1: #1b3a44;
+      --dsw-alias-border-l2: #24505c;
+      --dsw-alias-brand-primary: #5fd6c4;
+      --dsw-alias-label-primary: #e2f3f1;
+      --dsw-alias-label-secondary: #93b4b2;
+      --auraf-drawer: #0b1d24;
+      --auraf-drawer-edge: rgba(150, 220, 215, 0.09);
+      --auraf-drawer-shadow: rgba(0, 0, 0, 0.55);
+      --auraf-paper: #143039;
+      --auraf-paper-edge: #1e4652;
+      --auraf-paper-shadow: rgba(0, 0, 0, 0.62);
+      --auraf-paper-hi: rgba(160, 230, 225, 0.14);
+      --auraf-paper-lo: rgba(0, 0, 0, 0.45);
+      --auraf-paper-face: rgba(150, 220, 215, 0.08);
+      --auraf-paper-face-lo: rgba(0, 0, 0, 0.22);
+      --auraf-ink: #e6f4f2;
+      --auraf-ink-soft: #93b4b2;
+      --auraf-accent: #ff7d5c;
+      --auraf-accent-soft: #ffa587;
+      --auraf-film: #17181c;
+      --auraf-film-perf: rgba(240, 238, 232, 0.8);
+      --auraf-film-frame: #2f3038;
+    }
+    body {
+      margin: 0;
+      padding: 24px;
+      background: var(--dsw-alias-bg-base);
+      color: var(--dsw-alias-label-primary);
+      font: 13px/1.5 "Sarasa Gothic SC", system-ui, "Segoe UI", sans-serif;
+    }
+    #panel { max-width: 1060px; }
+  </style>
+  <script>
+    const q = new URLSearchParams(location.search)
+    if (q.get('theme') === 'dark') document.documentElement.setAttribute('data-theme', 'dark')
+    const width = Number(q.get('w') || 0)
+    if (width > 0) document.addEventListener('DOMContentLoaded', () => {
+      const panel = document.getElementById('panel')
+      if (panel) panel.style.maxWidth = width + 'px'
+    })
+  </script>
+</head>
+<body>
+  <div id="panel"></div>
+
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script>
+    window.__ModuleLoader__ = {
+      load({ id, factory }) {
+        window.__factories = window.__factories || {}
+        window.__factories[id] = factory
+      },
+    }
+  </script>
+  <script src="../packages/rail/client.js"></script>
+  <script>
+    const NOW = Date.now()
+    const sessions = [
+      { sessionId: 'session-a1', title: '读一下 dsh Desktop 开发指南', updatedAt: NOW - 2 * 60000, running: false },
+      { sessionId: 'session-a2', title: 'AuraFolio 计划评审', updatedAt: NOW - 46 * 60000, running: true },
+      { sessionId: 'session-a3', title: '工具卡渲染改造', updatedAt: NOW - 3 * 3600000, running: false },
+      { sessionId: 'session-a4', title: '左栏纸堆交互草案', updatedAt: NOW - 26 * 3600000, running: false },
+      { sessionId: 'session-a5', title: 'Tauri 启动器骨架', updatedAt: NOW - 52 * 3600000, running: false },
+      { sessionId: 'session-a6', title: '升级演练记录', updatedAt: NOW - 6 * 86400000, running: false },
+      { sessionId: 'session-b1', title: 'AuraBridge 桥接排障', updatedAt: NOW - 15 * 60000, running: false },
+      { sessionId: 'session-b2', title: '浏览器下载落盘', updatedAt: NOW - 2 * 86400000, running: false },
+    ]
+    const byId = {}
+    for (const session of sessions) byId[session.sessionId] = session
+
+    // A fat drawer: thickness has to be judgeable, so the harness needs a stack
+    // with a real number of files next to the small ones.
+    for (let index = 0; index < 41; index += 1) {
+      const id = 'session-many-' + String(index + 1).padStart(2, '0')
+      sessions.push({
+        sessionId: id,
+        title: '很长的会话标题示例 ' + (index + 1) + ' — 用来检查截断与行高',
+        updatedAt: NOW - (index + 1) * 1800000,
+        running: false,
+      })
+      byId[id] = sessions[sessions.length - 1]
+    }
+
+    const workspaces = [
+      { workspaceId: 'ws-1', path: 'E:\\workspaces\\deepseekharness', title: 'deepseekharness',
+        sessionIds: ['session-a1', 'session-a2', 'session-a3', 'session-a4', 'session-a5', 'session-a6'] },
+      { workspaceId: 'ws-2', path: 'E:\\workspaces\\Aura\\aura-bridge', title: 'aura-bridge',
+        sessionIds: ['session-b1', 'session-b2'] },
+      { workspaceId: 'ws-3', path: 'E:\\workspaces\\empty', title: 'empty-project', sessionIds: [] },
+      { workspaceId: 'ws-4', path: 'E:\\workspaces\\big', title: 'big-project',
+        sessionIds: Array.from({ length: 41 }, (_, index) => 'session-many-' + String(index + 1).padStart(2, '0')) },
+    ]
+
+    const factory = window.__factories['@aurafolio/rail']
+    const captured = []
+    factory((spec) => {
+      if (spec === 'react') return React
+      throw new Error('unknown module ' + spec)
+    }).apply({
+      effect: (fn) => fn(),
+      slots: {
+        inject: (_key, cb) => cb(),
+        register: (opts, component) => { captured.push({ opts, component }); return () => {} },
+      },
+      aurafolio: { version: '0.1.0', formatRelative: (ts) => {
+        const delta = Date.now() - ts
+        if (delta < 60000) return '刚刚'
+        if (delta < 3600000) return Math.floor(delta / 60000) + ' 分钟前'
+        if (delta < 86400000) return Math.floor(delta / 3600000) + ' 小时前'
+        if (delta < 2 * 86400000) return '昨天'
+        const d = new Date(ts)
+        return String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
+      } },
+      uiWorkspace: { openSession: (id) => console.log('open', id) },
+    })
+
+    // ?flip=N drives the drawer by N steps after mount, so a specific card can be
+    // inspected without a human (used to verify the "newest" stamp follows the
+    // workspace's newest file, not the card that happens to be on top).
+    {
+      const params = new URLSearchParams(location.search)
+      const steps = Number(params.get('flip') || 0)
+      if (steps > 0) {
+        setTimeout(() => {
+          const group = document.querySelector('[role="group"]')
+          if (!group) return
+          group.focus()
+          for (let index = 0; index < steps; index += 1) {
+            group.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+          }
+        }, 250)
+      }
+    }
+
+    const panel = captured.find((c) => c.opts.name === 'main')
+    const entry = captured.find((c) => c.opts.name === 'sidebar.panellist')
+    if (!panel) {
+      document.getElementById('panel').textContent = 'FAILED: main panel not registered'
+    } else {
+      const useWorkspaces = (selector) => selector({ items: workspaces })
+      const useSessions = (selector) => selector({ byId })
+      ReactDOM.createRoot(document.getElementById('panel')).render(
+        React.createElement(panel.component, {
+          useWorkspaces,
+          useSessions,
+          openSession: (id) => console.log('open', id),
+          // ?style=film renders the alternative card material for comparison.
+          variant: new URLSearchParams(location.search).get('style') || 'slab',
+          formatRelative: (ts) => {
+            const delta = Date.now() - ts
+            if (delta < 60000) return '刚刚'
+            if (delta < 3600000) return Math.floor(delta / 60000) + ' 分钟前'
+            if (delta < 86400000) return Math.floor(delta / 3600000) + ' 小时前'
+            return Math.floor(delta / 86400000) + ' 天前'
+          },
+        }),
+      )
+    }
+    if (!entry) {
+      console.warn('sidebar entry not registered')
+    }
+  </script>
+</body>
+</html>

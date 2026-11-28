@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "AuraFolio 左栏",
+    "description": "AuraFolio 桌面形态的项目栈左栏。当前为占位实现，用于验证核心服务的跨包注入。",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "name": "aurafolio-launcher",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AuraFolio desktop launcher: owns the dsh process and the WebView window",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win",
+    "dist:mac": "electron-builder --mac"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "dev.aurafolio.desktop",
+    "productName": "AuraFolio",
+    "asar": false,
+    "directories": {
+      "output": "../dist/installers",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "bridge.js",
+      "platform/**/*",
+      "ui/**/*",
+      "assets/**/*",
+      "known-good.json",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../packages",
+        "to": "packages"
+      }
+    ],
+    "win": {
+      "target": ["zip"],
+      "icon": "assets/folio-plate-1024.png"
+    },
+    "mac": {
+      "target": ["zip"],
+      "category": "public.app-category.productivity",
+      "icon": "assets/folio-plate-1024.png"
+    }
+  }
+}

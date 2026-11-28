@@ -1,0 +1,14 @@
+{
+  "name": "@aurafolio/context",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Project sidecar access for the agent: read/write .aurafolio/dossier.md and read state.json.",
+  "exports": {
+    ".": "./index.js"
+  },
+  "files": [
+    "index.js",
+    "README.md"
+  ]
+}
