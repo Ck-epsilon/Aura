@@ -92,7 +92,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 225
+    const RAIL_BUILD = 226
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
     // menu item does nothing). Keep the live ones here as the fallback.
@@ -3146,6 +3146,9 @@ const titleStyle = {
         body.push(
           h('div', { key: 'i' },
             h('p', { style: { color: 'var(--dsw-alias-label-secondary)', margin: '0 0 14px' } }, '开启后会出现二维码，手机扫码即可在浏览器里操作这台机器。连接会一直保持，直到你点「断开手机访问」或退出应用。'),
+            state.lastError
+              ? h('p', { style: { color: '#e0703c', margin: '0 0 12px', fontSize: '12px' } }, '上次已断开：' + state.lastError)
+              : null,
             h('button', { type: 'button', className: 'auraf-ghost', onClick: start }, '开启手机访问'),
           ),
         )

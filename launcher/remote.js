@@ -113,6 +113,7 @@ function createRemote({ userData, log }) {
   // A tunnel with no visible activity is indistinguishable from a dead one; the
   // panel reports this instead of making the user guess.
   let lastRequestAt = 0
+  let lastError = ''
 
 
 
@@ -281,13 +282,43 @@ function createRemote({ userData, log }) {
     socket.on('error', () => upstream.destroy())
   }
 
+  /**
+   * Assert the dsh auth contract this proxy is built on, before exposing anything:
+   * an unauthenticated `/` answers 401, and `/api` with a foreign Host is fenced
+   * with 403. If either changes, the proxy would silently loop or leak — refuse.
+   */
+  function assertContract(port) {
+    const request = (path, host) =>
+      new Promise((resolve, reject) => {
+        const req = http.request(
+          { host: '127.0.0.1', port, method: 'GET', path, headers: { host } },
+          (res) => {
+            res.resume()
+            res.on('end', () => resolve(res.statusCode))
+          },
+        )
+        req.on('error', reject)
+        req.setTimeout(5000, () => req.destroy(new Error('contract probe timeout')))
+        req.end()
+      })
+    return Promise.all([request('/', '127.0.0.1:' + port), request('/api/session/list', 'example.com')]).then(
+      ([root, fenced]) => {
+        if (root !== 401) throw new Error('dsh auth contract changed: unauthenticated / answered ' + root + ' (expected 401)')
+        if (fenced !== 403) throw new Error('dsh auth contract changed: foreign Host /api answered ' + fenced + ' (expected 403)')
+        log('remote: auth contract ok (401 without token, 403 for foreign Host)')
+      },
+    )
+  }
+
   /** Start proxy + tunnel; resolves once the public URL and the QR are ready. */
   async function start({ port, token }) {
     if (publicUrl && (expiresAt === 0 || Date.now() < expiresAt)) {
       qrData = qrSvg(publicUrl + '/?p=' + pairing)
       return { url: publicUrl + '/?p=' + pairing, qr: qrData, expiresAt, startedAt }
     }
+    await assertContract(port)
     pairing = crypto.randomBytes(18).toString('hex')
+    lastError = ''
     const bin = await ensureCloudflared()
     proxy = http.createServer((req, res) => {
       const cookie = cookieOf(req.headers.cookie)
@@ -359,6 +390,13 @@ function createRemote({ userData, log }) {
       }
       launch()
     })
+    // A tunnel that dies after start-up must not leave the panel claiming it is up.
+    tunnel.once('exit', (code) => {
+      if (!publicUrl) return
+      lastError = 'cloudflared 已退出（code ' + code + '）'
+      log('remote: ' + lastError)
+      stop('tunnel exited')
+    })
     publicUrl = await new Promise((resolve, reject) => {
       let buffer = ''
       const timerId = setTimeout(() => reject(new Error('tunnel did not report a URL')), TUNNEL_TIMEOUT_MS)
@@ -424,6 +462,7 @@ function createRemote({ userData, log }) {
       expiresAt,
       startedAt,
       lastRequestAt,
+      lastError,
     }),
   }
 }
