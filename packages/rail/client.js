@@ -95,7 +95,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 240
+    const RAIL_BUILD = 241
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
     // menu item does nothing). Keep the live ones here as the fallback.
@@ -3698,7 +3698,9 @@ const titleStyle = {
             '.auraf-thread:focus-visible { outline:none }',
             '.auraf-thread:focus-visible .auraf-thread-bar { height:40px; background:#f4f9ff }',
             '@keyframes auraf-thread-breathe { 0%,100% { opacity:.2; transform: translateY(-2px) } 50% { opacity:.6; transform: translateY(2px) } }',
-            '.auraf-menu-btn { position:absolute; top:8px; right:8px; width:20px; height:20px; padding:0; border:none; border-radius:6px; background:transparent; color: var(--dsw-alias-label-secondary); font-size:14px; line-height:18px; cursor:pointer; opacity:0; transition: opacity 120ms }',
+// Manage-workspace is a discovery entry, not a secret: a hover-only 20px dot was
+            // invisible in practice. It rests faintly visible and brightens on hover.
+            '.auraf-menu-btn { position:absolute; top:8px; right:8px; width:20px; height:20px; padding:0; border:none; border-radius:6px; background:transparent; color: var(--dsw-alias-label-secondary); font-size:14px; line-height:18px; cursor:pointer; opacity:.45; transition: opacity 120ms }',
             '.auraf-group:hover .auraf-menu-btn, .auraf-menu-btn:focus-visible, .auraf-menu-btn[aria-expanded="true"] { opacity:1 }',
 '.auraf-menu-btn:hover { background: var(--dsw-alias-bg-layer-2) }',
             // Always visible: the corner is where a new-session action is expected, and
