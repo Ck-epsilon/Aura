@@ -29,7 +29,8 @@ zip 内没有顶层文件夹——`AuraFolio.exe` 和 `resources\` 就在压缩�
 2. 右键 zip → **全部解压缩** → 选择该目录。
 3. 确认：
    - `C:\Apps\AuraFolio\AuraFolio.exe` 存在；
-   - `C:\Apps\AuraFolio\resources\docs\INSTALL-windows.md`（本文件）与 `PRODUCT.md` 存在。
+   - `C:\Apps\AuraFolio\resources\cloudflared\win32-x64\cloudflared.exe` 存在（手机远程随包的隧道客户端）；
+   - `C:\Apps\AuraFolio\resources\docs\INSTALL-windows.md`（本文件）、`PRODUCT.md` 与 `THIRD-PARTY.md` 存在。
 
 升级：先退出应用（托盘 → 退出），再把新 zip 覆盖解压到同一目录。应用文件在 `resources\app` 与 `resources\packages`，用户数据不在安装目录里（见 §7）。
 
@@ -45,6 +46,8 @@ zip 内没有顶层文件夹——`AuraFolio.exe` 和 `resources\` 就在压缩�
 2. 点「**仍要运行**」。
 
 如果按钮被公司策略禁用，需要管理员放行；这与 AuraFolio 本身无关。
+
+随包启动的 `cloudflared.exe` 是 AuraFolio 的子进程，SmartScreen 只为应用本身弹一次提示；**不需要也不应该**单独为 `cloudflared.exe` 放行。
 
 ### 启动页的五步
 
@@ -73,8 +76,21 @@ zip 内没有顶层文件夹——`AuraFolio.exe` 和 `resources\` 就在压缩�
 网络要求：
 
 - 这台电脑能访问外网 **HTTPS 443** 到 `*.trycloudflare.com`；
-- 首次开启会从 **GitHub Releases** 下载 `cloudflared`（约 35–55 MB）到 `%APPDATA%\aurafolio-launcher\tools\`；被代理/防火墙拦截时这一步会失败，日志里是 `remote: downloading cloudflared` 之后的错误；
+- **包内已含 cloudflared**（`resources\cloudflared\win32-x64\cloudflared.exe`，Apache-2.0，见 `resources\docs\THIRD-PARTY.md`），首次开启手机访问**不需要下载**，日志是 `remote: using bundled cloudflared (path)`；
+- 只有包内副本缺失、过小或被安全软件隔离后不可执行时，才回退到从 **GitHub Releases** 下载（约 55 MB）到 `%APPDATA%\aurafolio-launcher\tools\`；日志先出现 `remote: downloading cloudflared`，被代理/防火墙拦截时这一步会失败；
 - 手机能上网即可。**不需要**和电脑在同一局域网，也**不需要**开路由器端口或配置内网穿透。
+
+**Windows 防火墙**：首次启动或首次开启手机访问时，系统可能弹窗询问是否允许 AuraFolio 访问网络（家庭/专用网络）。选「允许访问」即可；它只影响手机远程，不影响本机使用。若没有弹窗且手机仍打不开，可**手动**在管理员终端添加放行规则（启动器不会自动修改防火墙）：
+
+```powershell
+netsh advfirewall firewall add rule name="AuraFolio" dir=in action=allow program="C:\Apps\AuraFolio\AuraFolio.exe" enable=yes
+```
+
+把路径换成实际安装位置；需要撤销时：
+
+```powershell
+netsh advfirewall firewall delete rule name="AuraFolio"
+```
 
 链路：`手机 → Cloudflare 隧道 → AuraFolio 本地代理(127.0.0.1) → dsh`。隧道只在开启期间存在，退出应用即断开；随时可以点「断开手机访问」。
 
@@ -95,7 +111,7 @@ zip 文件名里的 `<ver>` 就是产品版本，来自 `launcher/package.json` 
 
 可选清理（都不影响系统运行）：
 
-- `%APPDATA%\aurafolio-launcher`：启动器日志、窗口状态、缓存、下载的 `cloudflared`；
+- `%APPDATA%\aurafolio-launcher`：启动器日志、窗口状态、缓存、回退下载的 `cloudflared`（包内副本随安装目录一起删除）；
 - `%APPDATA%\AuraFolio\dsh-home`：**只有**在没用过 `%USERPROFILE%\.dsh` 的回退 home 时才存在，删掉会丢失该 home 的会话；
 - 深链注册项（不再使用 `aurafolio://` 时）：`Remove-Item 'HKCU:\Software\Classes\aurafolio' -Recurse -Force`。
 
@@ -120,7 +136,7 @@ zip 文件名里的 `<ver>` 就是产品版本，来自 `launcher/package.json` 
 | 「已有 dsh 在运行」 | 退出浏览器版或其它 dsh Host → 托盘「重新检测并启动」。 |
 | 卡在「正在重新连接 dsh…」 | 看 `launcher.log` 与 dsh 的 `startup-*.log`；托盘退出后重开；确认 `dsh --version` 仍可执行。 |
 | 设置页空白 / 插件功能不见了 | 多半是 dsh 版本不符，插件被禁用；核对版本门禁后重启。 |
-| 手机远程开不起来 | 检查外网 443、能否从 GitHub 下载 `cloudflared`；在 `launcher.log` 搜 `remote:`。 |
+| 手机远程开不起来 | 在 `launcher.log` 搜 `remote:`：出现 `using bundled cloudflared` 说明用的是包内副本，检查外网 443 与 Windows 防火墙弹窗；出现 `downloading cloudflared` 说明包内副本不可用，检查 GitHub 可达性/代理与安全软件是否隔离了 `resources\cloudflared\`。 |
 | 主题/卡片层数重置 | 1830 端口被占用后换了临时端口；日志里有 `port 1830 busy`。 |
 
 反馈问题时请附上：`AuraFolio-<ver>-win-x64.zip` 的文件名、`launcher.log`、以及最近的 `startup-*.log`。

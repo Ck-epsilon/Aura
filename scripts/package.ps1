@@ -49,7 +49,22 @@ if (Test-Path (Join-Path $Root 'launcher\extra-plugins.json')) {
 }
 Copy-Item (Join-Path $Root 'launcher\ui') (Join-Path $Dist 'app\ui') -Recurse -Force
 if (Test-Path (Join-Path $Root 'launcher\assets')) {
-  Copy-Item (Join-Path $Root 'launcher\assets') (Join-Path $Dist 'app\assets') -Recurse -Force
+  # cloudflared is shipped as resources/cloudflared/<platform>-<arch>, not as a
+  # launcher asset, so the portable dist and the electron-builder zip agree on
+  # one layout (and the app payload does not carry a duplicate copy).
+  $assetsTarget = Join-Path $Dist 'app\assets'
+  New-Item -ItemType Directory -Force -Path $assetsTarget | Out-Null
+  Get-ChildItem (Join-Path $Root 'launcher\assets') -Force |
+    Where-Object { $_.Name -ne 'cloudflared' } |
+    Copy-Item -Destination $assetsTarget -Recurse -Force
+}
+$bundledCloudflared = Join-Path $Root 'launcher\assets\cloudflared\win32-x64\cloudflared.exe'
+if (Test-Path $bundledCloudflared) {
+  $cloudflaredTarget = Join-Path $Dist 'resources\cloudflared\win32-x64'
+  New-Item -ItemType Directory -Force -Path $cloudflaredTarget | Out-Null
+  Copy-Item $bundledCloudflared (Join-Path $cloudflaredTarget 'cloudflared.exe') -Force
+} else {
+  Write-Host 'cloudflared: not staged; phone access will download it on first use (run: node scripts/prepare-cloudflared.cjs win32-x64)'
 }
 
 # 2. electron runtime (only when the copy is missing)
@@ -72,7 +87,7 @@ foreach ($name in $packages) {
 # the electron-builder zip, so a local dist and a CI artifact carry one docs set.
 $distDocs = Join-Path $Dist 'resources\docs'
 New-Item -ItemType Directory -Force -Path $distDocs | Out-Null
-foreach ($name in 'INSTALL-windows.md', 'INSTALL-macOS.md', 'PRODUCT.md') {
+foreach ($name in 'INSTALL-windows.md', 'INSTALL-macOS.md', 'PRODUCT.md', 'THIRD-PARTY.md') {
   $source = Join-Path $Root "docs\$name"
   if (-not (Test-Path $source)) { throw "missing delivery doc: $source" }
   Copy-Item $source (Join-Path $distDocs $name) -Force

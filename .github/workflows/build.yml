@@ -1,13 +1,15 @@
 name: build
 
 # Two jobs, one seam: the launcher code is the same on both hosts and the only
-# per-OS input is the Electron runner. Packaging, not signing: artifacts are
-# unsigned on purpose (recipient steps in docs/INSTALL-*.md).
+# per-OS input is the Electron runner. The app itself is unsigned on purpose
+# (recipient steps in docs/INSTALL-*.md); the bundled cloudflared child is
+# ad-hoc signed on macOS so it can execute inside the unsigned app.
 #
-# Every zip ships resources/docs/{INSTALL-<os>.md,PRODUCT.md} via
-# launcher/package.json -> build.extraResources. The gate below verifies that
-# from the zip's own index before upload, so a release never points a receiver
-# at a package without instructions.
+# Every zip ships resources/docs/{INSTALL-<os>.md,PRODUCT.md,THIRD-PARTY.md} and
+# resources/cloudflared/<platform>-<arch>/ via launcher/package.json ->
+# build.extraResources. The gates below verify both from the zip's own index
+# before upload, so a release never points a receiver at a package without
+# instructions or with a broken phone-access dependency.
 on:
   push:
     branches: [main]
@@ -56,15 +58,44 @@ jobs:
           node --check launcher/platform/index.js
           node --check launcher/platform/win32.js
           node --check launcher/platform/darwin.js
+          node --check launcher/remote.js
+          node --check scripts/prepare-cloudflared.cjs
           node scripts/test-bridge.cjs
           node scripts/test-scope.cjs
           node scripts/test-platform.cjs
+          node scripts/test-cloudflared-bundled.cjs
 
       - name: Phone remote on this platform
         # Exercises the proxy + token handshake + cloudflared download for the
         # runner's own OS/arch — the macOS half cannot be checked on Windows.
         if: matrix.target == 'mac'
         run: node scripts/test-remote-mock.cjs
+
+      - name: Stage bundled cloudflared
+        # Fail the job rather than ship a package that downloads cloudflared on
+        # first use. The binary is gitignored and never committed. On macOS the
+        # child binary also gets an ad-hoc signature *before* packaging, so the
+        # app's code signature covers a valid nested executable; the post-package
+        # step verifies the copy that actually landed in the .app.
+        run: |
+          set -euo pipefail
+          if [ "$TARGET" = "mac" ]; then
+            node scripts/prepare-cloudflared.cjs darwin-arm64 darwin-x64
+            for arch in arm64 x64; do
+              bin="launcher/assets/cloudflared/darwin-$arch/cloudflared"
+              expected=arm64
+              [ "$arch" = "x64" ] && expected=x86_64
+              file "$bin" | grep -q "$expected" \
+                || { echo "::error::unexpected architecture for $bin: $(file -b "$bin")"; exit 1; }
+              xattr -cr "$bin" || true
+              chmod 0755 "$bin"
+              codesign --force --sign - "$bin"
+              codesign --verify --strict "$bin"
+              echo "ad-hoc signed and verified: $bin"
+            done
+          else
+            node scripts/prepare-cloudflared.cjs win32-x64
+          fi
 
       - name: Package
         working-directory: launcher
@@ -76,6 +107,56 @@ jobs:
           else
             npx electron-builder --win --publish never
           fi
+
+      - name: Verify bundled cloudflared in the unpacked package
+        # Byte-for-byte against the staged source: a truncated or deduplicated
+        # copy must never reach a release. Both mac trees (arm64/x64) are checked.
+        run: |
+          set -euo pipefail
+          if [ "$TARGET" = "mac" ]; then
+            keys="darwin-arm64 darwin-x64"
+          else
+            keys="win32-x64"
+          fi
+          for key in $keys; do
+            name=cloudflared
+            [ "$key" = "win32-x64" ] && name=cloudflared.exe
+            src="launcher/assets/cloudflared/$key/$name"
+            packed="$(find dist/installers -type f \( -path "*/resources/cloudflared/$key/$name" -o -path "*/Resources/cloudflared/$key/$name" \) -print | head -n 1 || true)"
+            if [ -z "$packed" ]; then
+              echo "::error::resources/cloudflared/$key/$name is missing from dist/installers"
+              find dist/installers -maxdepth 4 -type d | head -40
+              exit 1
+            fi
+            src_bytes=$(wc -c < "$src" | tr -d ' ')
+            packed_bytes=$(wc -c < "$packed" | tr -d ' ')
+            if [ "$src_bytes" -lt 20971520 ]; then
+              echo "::error::$src is only $src_bytes bytes (< 20 MB)"
+              exit 1
+            fi
+            if [ "$src_bytes" != "$packed_bytes" ]; then
+              echo "::error::$packed has $packed_bytes bytes, source has $src_bytes"
+              exit 1
+            fi
+            echo "bundled cloudflared ok: $packed ($packed_bytes bytes, identical to source)"
+          done
+
+      - name: Verify mac child binary signature
+        # The copy inside AuraFolio.app is the one Gatekeeper executes; verify it
+        # after packaging, not just the staging copy.
+        if: matrix.target == 'mac'
+        run: |
+          set -euo pipefail
+          for arch in arm64 x64; do
+            bin="$(find dist/installers -type f -path "*/Contents/Resources/cloudflared/darwin-$arch/cloudflared" -print | head -n 1 || true)"
+            if [ -z "$bin" ]; then
+              echo "::error::signed cloudflared for darwin-$arch is missing from the .app"
+              exit 1
+            fi
+            codesign --verify --strict "$bin"
+            codesign -dv "$bin" 2>&1 | sed -n '1,12p'
+            echo "codesign --verify ok: $bin"
+          done
 
       - name: Rename artifacts to the release names
         run: |
@@ -112,8 +193,9 @@ jobs:
 
       - name: Verify docs are inside every zip
         # unzip exists on macOS runners; 7z on Windows runners. Either index is
-        # enough — unpacking 100+ MB just to look for three files is waste.
-        # Failures print the matching entries (or the error) and exit non-zero.
+        # enough — unpacking 100+ MB just to look for four files plus the tunnel
+        # binary is waste. Failures print the matching entries (or the error) and
+        # exit non-zero.
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -141,7 +223,7 @@ jobs:
 
           failed=0
           for zip in "${zips[@]}"; do
-            echo "::group::docs in $(basename "$zip")"
+            echo "::group::release contents in $(basename "$zip")"
             if ! listing="$(list_zip "$zip")"; then
               echo "::error::cannot list $zip"
               failed=1
@@ -156,7 +238,23 @@ jobs:
               || { echo "::error::$zip is missing resources/docs/$INSTALL_DOC"; failed=1; }
             printf '%s\n' "$listing" | grep -qiF 'resources/docs/PRODUCT.md' \
               || { echo "::error::$zip is missing resources/docs/PRODUCT.md"; failed=1; }
+            printf '%s\n' "$listing" | grep -qiF 'resources/docs/THIRD-PARTY.md' \
+              || { echo "::error::$zip is missing resources/docs/THIRD-PARTY.md"; failed=1; }
             printf '%s\n' "$listing" | grep -i 'resources/docs/' || true
+
+            # The bundled tunnel binary, per architecture, from the zip's index.
+            # The bare file name is enough here: the preceding step already proved
+            # the unpacked bytes match the staged source.
+            case "$(basename "$zip")" in
+              *mac-arm64.zip) cfkey=darwin-arm64 ;;
+              *mac-x64.zip) cfkey=darwin-x64 ;;
+              *) cfkey=win32-x64 ;;
+            esac
+            cfname=cloudflared
+            [ "$cfkey" = "win32-x64" ] && cfname=cloudflared.exe
+            printf '%s\n' "$listing" | grep -qiE "resources/cloudflared/$cfkey/$cfname([[:space:]]|$)" \
+              || { echo "::error::$zip is missing resources/cloudflared/$cfkey/$cfname"; failed=1; }
+            printf '%s\n' "$listing" | grep -i 'resources/cloudflared/' || true
             echo "::endgroup::"
           done
           exit "$failed"

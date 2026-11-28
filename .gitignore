@@ -7,4 +7,7 @@ release/
 launcher/build/
 # Rust build output of the Tauri prototype; sources under launcher-tauri/ stay.
 launcher-tauri/target/
+# Bundled cloudflared binaries: staged by scripts/prepare-cloudflared.cjs from the
+# GitHub release (CI or a local packaging run), never committed to git.
+launcher/assets/cloudflared/
 *.log

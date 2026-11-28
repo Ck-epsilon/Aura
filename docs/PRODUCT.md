@@ -9,7 +9,7 @@
 | **项目栈** | 工作区即项目、会话即卡片。每个项目有状态（运行中 / 静默 N 天 / 待写盘）、档案、会话谱系（DAG）和只读记忆卡；滚轮/方向键翻卡，单击开顶卡，双击摊开。它是加法式面板，不替换官方侧栏。 |
 | **记忆** | 每个工作区可以有一份 `.aurafolio/` 项目副档：`dossier.md`（约定 / 决策 / 未决）、`journal.md`（append-only 进展）等**人类可读的普通文件**，让结论跨会话延续。工作区根的 `AGENTS.md` 只携带「开工读摘要、收尾写两行」的协议，不做会话级注入。 |
 | **文件整理** | 对已注册工作区递归 3 层扫描，按类别移动文件；只移动不删除，重名加 `(1)`，每次整理写入撤销记录，可一键撤销。项目目录、`.git`、`.aurafolio`、`node_modules`、隐藏项和符号链接会被跳过。 |
-| **手机远程** | 二维码配对，手机浏览器直接操作这台机器：`手机 → Cloudflare 隧道 → 本地代理 → dsh`。dsh 的 token 不进二维码；可随时断开，退出应用即关闭隧道。 |
+| **手机远程** | 二维码配对，手机浏览器直接操作这台机器：`手机 → Cloudflare 隧道 → 本地代理 → dsh`。dsh 的 token 不进二维码；可随时断开，退出应用即关闭隧道。隧道客户端 `cloudflared` 随包内置，首次开启**不需要下载**。 |
 | **主题** | 纸感配色，跟随系统 / 浅色 / 深色；卡片层数、动效等可在「设置 → AuraFolio」调整。 |
 
 ## 2 与 DSH 的关系
@@ -30,7 +30,8 @@ AuraFolio.exe
 resources/
   app/          启动器：main.js / bridge.js / remote.js / platform/ / ui/ / assets/ / known-good.json
   packages/     客户端插件：core、cardea、rail、tools、theme、settings、context、bundle、organizer
-  docs/         本简介、INSTALL-windows.md、INSTALL-macOS.md
+  cloudflared/win32-x64/cloudflared.exe   手机远程隧道客户端（随包，Apache-2.0）
+  docs/         本简介、INSTALL-windows.md、INSTALL-macOS.md、THIRD-PARTY.md
 ```
 
 macOS zip（`AuraFolio-<ver>-mac-arm64.zip` / `AuraFolio-<ver>-mac-x64.zip`）：
@@ -40,8 +41,15 @@ AuraFolio.app/
   Contents/MacOS/AuraFolio
   Contents/Resources/app/
   Contents/Resources/packages/
+  Contents/Resources/cloudflared/darwin-<arch>/cloudflared   手机远程隧道客户端（随包，ad-hoc 签名）
   Contents/Resources/docs/
 ```
+
+### 包内已含 cloudflared（无需首次下载）
+
+手机远程所需的 `cloudflared` 随每个 zip 提供：Windows x64、macOS arm64、macOS x64 各带对应架构的一份。首次开启手机访问不再访问 GitHub，启动器日志为 `remote: using bundled cloudflared (path)`；只有包内副本缺失、过小或不可执行时，才回退到原有下载（日志 `remote: downloading cloudflared`）。
+
+**包体积代价**：解压后增加约 39.6–55.5 MB（cloudflared 2026.11.2：Windows x64 55.5 MB、macOS arm64 约 39.6 MB、macOS x64 约 42.6 MB；macOS 副本会因 ad-hoc 签名略有变化），zip 因压缩增量更小（Windows 版实测增加约 18 MB）。这是「首次开启即可用」换来的体积，许可证与来源见 [THIRD-PARTY.md](THIRD-PARTY.md)。
 
 源码仓库对应关系：`launcher/`（启动器）、`packages/`（插件）、`scripts/package.ps1`（本地便携包）、`.github/workflows/build.yml`（CI zip）、`docs/`（文档）。
 
@@ -52,7 +60,7 @@ AuraFolio.app/
 **网络访问**：AuraFolio 自身不新增账号体系或遥测；经由它发生的网络访问是：
 
 1. 模型服务：DSH Host 按你的配置访问模型 API；
-2. 手机远程：开启时建立 Cloudflare 隧道，首次还会从 GitHub 下载 `cloudflared`；
+2. 手机远程：开启时建立 Cloudflare 隧道；`cloudflared` 随包提供，首次开启不需要下载（包内副本不可用时才回退到从 GitHub 下载）；
 3. 你主动使用的联网工具（例如 `web_search` / `web_fetch`）。
 
 **远程链接即授权**：任何拿到二维码或链接的人都能操作这台机器。链接里含配对密钥，配对成功后手机持有 cookie；不需要时立即「断开手机访问」，退出应用会关闭隧道。
@@ -77,3 +85,4 @@ AuraFolio.app/
 - Windows：[INSTALL-windows.md](INSTALL-windows.md)
 - macOS：[INSTALL-macOS.md](INSTALL-macOS.md)
 - 仓库内：`docs/compat.md`（兼容映射）、`docs/acceptance.md`（验收表）、`docs/DELIVERY.md`（交付状态）、`docs/dev-loop.md`（开发内层循环）。
+- 第三方组件与许可证：[THIRD-PARTY.md](THIRD-PARTY.md)。

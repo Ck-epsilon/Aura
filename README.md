@@ -12,7 +12,7 @@ AuraFolio 是 DSH 的桌面使用方式：官方 Web UI + 自研客户端插件 
 packages/       theme · core · rail · tools · settings · bundle    客户端插件
 launcher/       Electron 启动器：拉 dsh、抓 URL、建窗、整树回收、崩溃重启、托盘
 launcher-tauri/ Tauri 2 工程（归档）：本机 Rust 工具链缺 libgcc/link.exe，见 evidence/M5-tauri-attempt.md
-dist/AuraFolio/ 便携分发目录（268 MB）：runtime + app + packages + AuraFolio.cmd
+dist/AuraFolio/ 便携分发目录（约 322 MB）：runtime + app + packages + cloudflared + AuraFolio.cmd
 preview/        工具卡与项目栈预览壳（mock module loader，加载真实 client.js）
 docs/           STATUS 状态真源 · compat 兼容映射 · dev-loop 内层循环 · acceptance 验收表
 evidence/       每个里程碑的验收证据
@@ -113,7 +113,7 @@ dsh plugin --profile aurafolio remove '@aurafolio/bundle'   # 整包卸载，恢
 - 【D2】真实对话需要凭据：首次使用在应用内登录，或复用 `%USERPROFILE%\.dsh`。
 - 同一 DSH_HOME 不要同时运行浏览器版 `dsh web` 与 AuraFolio（存储争用）。
 - 硬杀启动器主进程会留下 dsh，下次启动自动清理（`cleanupStale`）。
-- 打包体积 268 MB（Electron 运行时为主）。
+- 打包体积约 322 MB（Electron 运行时为主；另含随包 cloudflared 约 55 MB）。
 
 ## 开发内层循环
 

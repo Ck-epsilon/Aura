@@ -35,9 +35,17 @@ const DOWNLOAD_URLS = {
   'darwin-x64': 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-amd64.tgz',
 }
 
-function downloadKey() {
-  const arch = process.arch === 'arm64' ? 'arm64' : 'x64'
-  return process.platform + '-' + arch
+/**
+ * One key for both the bundled directory and the download URL map. arm64 is the
+ * only non-x64 architecture AuraFolio ships; a 32-bit host is treated as x64.
+ */
+function cloudflaredKey(platform, arch) {
+  const normalized = arch === 'arm64' ? 'arm64' : 'x64'
+  return platform + '-' + normalized
+}
+
+function cloudflaredFileName(platform) {
+  return platform === 'win32' ? 'cloudflared.exe' : 'cloudflared'
 }
 
 /**
@@ -113,7 +121,154 @@ function download(url, dest) {
   })
 }
 
-function createRemote({ userData, log }) {
+function cloudflaredPath(userData, platform = process.platform) {
+  const dir = path.join(userData, 'tools')
+  fs.mkdirSync(dir, { recursive: true })
+  return path.join(dir, cloudflaredFileName(platform))
+}
+
+/**
+ * Where a packaged or development build may carry cloudflared, most specific
+ * first:
+ *   1. <resources>/cloudflared/<platform>-<arch>/  (electron-builder extraResources)
+ *   2. <app>/../resources/cloudflared/...          (portable dist/AuraFolio)
+ *   3. <app>/assets/cloudflared/...                (running launcher/ from source)
+ */
+function bundledCloudflaredCandidates({ resourcesPath, appDir, platform, arch }) {
+  const key = cloudflaredKey(platform, arch)
+  const name = cloudflaredFileName(platform)
+  const candidates = []
+  if (resourcesPath) candidates.push(path.join(resourcesPath, 'cloudflared', key, name))
+  candidates.push(path.join(appDir, '..', 'resources', 'cloudflared', key, name))
+  candidates.push(path.join(appDir, 'assets', 'cloudflared', key, name))
+  return [...new Set(candidates)]
+}
+
+/**
+ * Why a bundled copy cannot be used, or '' when it can. Size is the primary
+ * guard (a truncated download or an LFS placeholder must never be spawned);
+ * POSIX also requires the execute bit, which copying or unzipping can drop.
+ * Windows' X_OK only proves the file is accessible, which is the closest check
+ * the platform has.
+ */
+function bundledCloudflaredProblem(file, { minBytes }) {
+  let stat
+  try {
+    stat = fs.statSync(file)
+  } catch (_missing) {
+    return 'missing'
+  }
+  if (!stat.isFile()) return 'not a file'
+  if (stat.size < minBytes) return 'too small (' + stat.size + ' bytes)'
+  try {
+    fs.accessSync(file, fs.constants.X_OK)
+  } catch (_notExecutable) {
+    return 'not executable'
+  }
+  return ''
+}
+
+function resolveBundledCloudflared(options) {
+  const config = {
+    resourcesPath: process.resourcesPath,
+    appDir: __dirname,
+    platform: process.platform,
+    arch: process.arch,
+    minBytes: MIN_CLOUDFLARED_BYTES,
+    log: null,
+    ...options,
+  }
+  for (const file of bundledCloudflaredCandidates(config)) {
+    const problem = bundledCloudflaredProblem(file, config)
+    if (problem === '') return file
+    // A missing optional directory is normal; an existing but unusable file is
+    // worth a line, because it silently changes "bundled" into "download".
+    if (problem !== 'missing' && typeof config.log === 'function') {
+      config.log('remote: bundled cloudflared rejected (' + file + ': ' + problem + ')')
+    }
+  }
+  return ''
+}
+
+/**
+ * A usable cloudflared: bundled first (first enable needs no network), then a
+ * previous download in userData, and only then the GitHub download that was the
+ * original path. Keeping the download preserves the old behaviour for builds
+ * made without the bundled asset.
+ */
+async function ensureCloudflared({
+  userData,
+  log,
+  resourcesPath = process.resourcesPath,
+  appDir = __dirname,
+  platform = process.platform,
+  arch = process.arch,
+  minBytes = MIN_CLOUDFLARED_BYTES,
+}) {
+  const say = typeof log === 'function' ? log : () => {}
+  const bundled = resolveBundledCloudflared({ resourcesPath, appDir, platform, arch, minBytes, log: say })
+  if (bundled) {
+    say('remote: using bundled cloudflared (' + bundled + ')')
+    return bundled
+  }
+  const bin = cloudflaredPath(userData, platform)
+  const complete = (file) => {
+    try {
+      return fs.statSync(file).size >= minBytes
+    } catch (_missing) {
+      return false
+    }
+  }
+  if (complete(bin)) {
+    say('remote: using cached cloudflared (' + bin + ')')
+    return bin
+  }
+  const key = cloudflaredKey(platform, arch)
+  const url = DOWNLOAD_URLS[key]
+  if (!url) throw new Error('no cloudflared build for ' + key)
+  if (fs.existsSync(bin)) {
+    try {
+      fs.unlinkSync(bin)
+    } catch (_locked) {
+      // A half-written binary from an interrupted launch may still be held; the
+      // fresh download goes to a new name so the rename can win once it is free.
+    }
+  }
+  say('remote: downloading cloudflared')
+  const tmp = bin + '.' + Date.now() + '.download'
+  await download(url, tmp)
+  if (!complete(tmp)) {
+    const size = fs.existsSync(tmp) ? fs.statSync(tmp).size : 0
+    try {
+      fs.unlinkSync(tmp)
+    } catch (_cleanupFailed) {}
+    throw new Error('cloudflared download is incomplete (' + size + ' bytes)')
+  }
+  if (platform === 'darwin') {
+    await new Promise((resolve, reject) => {
+      const tar = spawn('tar', ['-xzf', tmp, '-C', path.dirname(bin)], { stdio: 'ignore' })
+      tar.on('exit', (code) => (code === 0 ? resolve() : reject(new Error('tar failed'))))
+      tar.on('error', reject)
+    })
+    fs.chmodSync(bin, 0o755)
+    try {
+      fs.unlinkSync(tmp)
+    } catch (_cleanupFailed) {}
+  } else {
+    fs.renameSync(tmp, bin)
+  }
+  say('remote: cloudflared ready')
+  return bin
+}
+
+function createRemote({
+  userData,
+  log,
+  resourcesPath = process.resourcesPath,
+  appDir = __dirname,
+  platform = process.platform,
+  arch = process.arch,
+}) {
   let proxy = null
   let tunnel = null
   let pairing = null
@@ -126,55 +281,6 @@ function createRemote({ userData, log }) {
   // panel reports this instead of making the user guess.
   let lastRequestAt = 0
   let lastError = ''
-
-
-
-  function cloudflaredPath() {
-    const dir = path.join(userData, 'tools')
-    fs.mkdirSync(dir, { recursive: true })
-    return path.join(dir, process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared')
-  }
-
-  async function ensureCloudflared() {
-    const bin = cloudflaredPath()
-    const complete = (file) => fs.existsSync(file) && fs.statSync(file).size >= MIN_CLOUDFLARED_BYTES
-    if (complete(bin)) return bin
-    const url = DOWNLOAD_URLS[downloadKey()]
-    if (!url) throw new Error('no cloudflared build for ' + downloadKey())
-    if (fs.existsSync(bin)) {
-      try {
-        fs.unlinkSync(bin)
-      } catch (_locked) {
-        // A half-written binary from an interrupted launch may still be held; the
-        // fresh download goes to a new name so the rename can win once it is free.
-      }
-    }
-    log('remote: downloading cloudflared')
-    const tmp = bin + '.' + Date.now() + '.download'
-    await download(url, tmp)
-    if (!complete(tmp)) {
-      const size = fs.existsSync(tmp) ? fs.statSync(tmp).size : 0
-      try {
-        fs.unlinkSync(tmp)
-      } catch (_cleanupFailed) {}
-      throw new Error('cloudflared download is incomplete (' + size + ' bytes)')
-    }
-    if (process.platform === 'darwin') {
-      await new Promise((resolve, reject) => {
-        const tar = spawn('tar', ['-xzf', tmp, '-C', path.dirname(bin)], { stdio: 'ignore' })
-        tar.on('exit', (code) => (code === 0 ? resolve() : reject(new Error('tar failed'))))
-        tar.on('error', reject)
-      })
-      fs.chmodSync(bin, 0o755)
-      try {
-        fs.unlinkSync(tmp)
-      } catch (_cleanupFailed) {}
-    } else {
-      fs.renameSync(tmp, bin)
-    }
-    log('remote: cloudflared ready')
-    return bin
-  }
 
   /**
    * dsh thinks it is serving 127.0.0.1, so its redirects and cookie domains point
@@ -391,7 +497,10 @@ function createRemote({ userData, log }) {
     // Test hook: a fake tunnel that only prints a URL lets the proxy be exercised
     // without cloudflared (Cloudflare rate-limits quick tunnels from time to time).
     const override = process.env.AURAFOLIO_TUNNEL_CMD || ''
-    const bin = override !== '' ? override : await ensureCloudflared()
+    const bin =
+      override !== ''
+        ? override
+        : await ensureCloudflared({ userData, log, resourcesPath, appDir, platform, arch })
     proxy = http.createServer((req, res) => {
       const cookie = cookieOf(req.headers.cookie)
       const requestUrl = new URL(req.url, 'http://local')
@@ -548,4 +657,15 @@ function createRemote({ userData, log }) {
   }
 }
 
-module.exports = { createRemote }
+module.exports = {
+  createRemote,
+  ensureCloudflared,
+  resolveBundledCloudflared,
+  bundledCloudflaredCandidates,
+  cloudflaredKey,
+  // Build tooling (scripts/prepare-cloudflared.cjs) reuses the URL map and the
+  // redirect-following downloader so the two can never drift apart.
+  downloadCloudflared: download,
+  CLOUDFLARED_URLS: DOWNLOAD_URLS,
+  CLOUDFLARED_MIN_BYTES: MIN_CLOUDFLARED_BYTES,
+}
