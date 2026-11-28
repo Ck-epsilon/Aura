@@ -92,7 +92,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 213
+    const RAIL_BUILD = 223
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
     // menu item does nothing). Keep the live ones here as the fallback.
@@ -266,7 +266,7 @@ const titleStyle = {
     const bridge = {
       seq: 0,
       pending: new Map(),
-      enqueue(op) {
+      enqueue(op, timeoutMs) {
         return new Promise((resolve, reject) => {
           const id = 'b' + (bridge.seq += 1)
           bridge.pending.set(id, { resolve, reject, at: Date.now() })
@@ -276,7 +276,7 @@ const titleStyle = {
               bridge.pending.delete(id)
               reject(new Error('bridge timeout'))
             }
-          }, BRIDGE_TIMEOUT_MS)
+          }, timeoutMs || BRIDGE_TIMEOUT_MS)
         })
       },
       queue: [],
@@ -2231,36 +2231,9 @@ const titleStyle = {
       // and which session is on top, so archiving and eviction need no trip to the
       // sidebar. Nothing is touched without a second click for the destructive one.
       const [menu, setMenu] = React.useState(null)
-      // Memory health: age of the dossier, whether the last session was written
-      // back, and how much the next brief will carry. Without this the state can
-      // rot silently — the failure mode the philosophy calls out.
-      const [health, setHealth] = React.useState(null)
-      React.useEffect(() => {
-        let alive = true
-        const statOne = (relative) =>
-          bridge.enqueue({ op: 'stat', path: joinPath(workspace.path, relative) }).catch(() => null)
-        Promise.all([statOne('.aurafolio/dossier.md'), statOne('.aurafolio/journal.md')]).then(([dossierStat, journalStat]) => {
-          if (!alive) return
-          const source = typeof dossier === 'string' ? dossier : ''
-          let brief = 0
-          try {
-            brief = composeBrief(workspace, sessions, source).text.length
-          } catch (_noBrief) {}
-          let undecided = 0
-          try {
-            undecided = sectionBullets(source, '未决').length
-          } catch (_noSection) {}
-          setHealth({
-            dossierAt: dossierStat && dossierStat.exists ? dossierStat.mtimeMs || 0 : 0,
-            journalAt: journalStat && journalStat.exists ? journalStat.mtimeMs || 0 : 0,
-            brief,
-            undecided,
-          })
-        })
-        return () => {
-          alive = false
-        }
-      }, [workspace.path, dossier, sessions])
+      // The header folds below 720px; StackGroup owns the header, so it needs the flag
+      // as well as StackPanel (which owns the grid).
+      const narrow = useNarrow(720)
       const [exiting, setExiting] = React.useState(false)
       const status = workspaceStatus(sessions, workspace.workspaceId)
       // Edits can wait for a shell that can write. Saying so is part of the receipt:
@@ -2326,6 +2299,41 @@ const titleStyle = {
         return () => document.removeEventListener('click', close)
       }, [menu])
       const maxLayers = Math.max(1, Math.min(MAX_LAYERS, layers || MAX_LAYERS))
+      // Memory health: age of the dossier, whether the last session was written
+      // back, and how much the next brief will carry. Without this the state can
+      // rot silently — the failure mode the philosophy calls out.
+      const [health, setHealth] = React.useState(null)
+      // `sessions` is a fresh object on most renders; depending on it made the
+      // effect setState every render (infinite update depth) and took the whole
+      // panel down. Read it through a ref instead.
+      const sessionsRef = React.useRef(sessions)
+      sessionsRef.current = sessions
+      React.useEffect(() => {
+        let alive = true
+        const statOne = (relative) =>
+          bridge.enqueue({ op: 'stat', path: joinPath(workspace.path, relative) }).catch(() => null)
+        Promise.all([statOne('.aurafolio/dossier.md'), statOne('.aurafolio/journal.md')]).then(([dossierStat, journalStat]) => {
+          if (!alive) return
+          const source = typeof dossier === 'string' ? dossier : ''
+          let brief = 0
+          try {
+            brief = composeBrief(workspace, sessionsRef.current, source).text.length
+          } catch (_noBrief) {}
+          let undecided = 0
+          try {
+            undecided = sectionBullets(source, '未决').length
+          } catch (_noSection) {}
+          setHealth({
+            dossierAt: dossierStat && dossierStat.exists ? dossierStat.mtimeMs || 0 : 0,
+            journalAt: journalStat && journalStat.exists ? journalStat.mtimeMs || 0 : 0,
+            brief,
+            undecided,
+          })
+        })
+        return () => {
+          alive = false
+        }
+      }, [workspace.path, dossier])
       const sorted = sessions.slice().sort((a, b) => updatedAtMs(b) - updatedAtMs(a))
       const total = sorted.length
       // One folder per project in the collapsed view: the project is the drawer,
@@ -3071,7 +3079,9 @@ const titleStyle = {
         setState({ phase: 'starting' })
         try {
           bridge
-            .enqueue({ op: 'remote-start' })
+            // Bringing up the tunnel (and possibly downloading cloudflared) takes
+            // 10-20 s; the 4 s bridge default would time the UI out mid-success.
+            .enqueue({ op: 'remote-start' }, 90000)
             .then((info) => {
               if (info && info.url) setState({ phase: 'active', ...info })
               else setState({ phase: 'error', message: (info && info.error) || '启动失败' })
@@ -3727,12 +3737,34 @@ const titleStyle = {
           ctx.uiWorkspace.startSession(workspaceId, { prompt: text, clearPreviousDraft: true })
         const formatRelative = ctx.aurafolio && ctx.aurafolio.formatRelative
 
+        // Temporary crash recorder: a render-time throw in a slot is otherwise silent
+        // in this host, which is how a blank panel survived two builds.
+        try {
+          window.__aurafErrors = window.__aurafErrors || []
+          const originalError = console.error
+          console.error = (...args) => {
+            try {
+              window.__aurafErrors.push(args.map((x) => String((x && x.message) || x)).join(' ').slice(0, 400))
+              if (window.__aurafErrors.length > 20) window.__aurafErrors.shift()
+            } catch (_pushFailed) {}
+            originalError.apply(console, args)
+          }
+          window.addEventListener('error', (event) => {
+            try {
+              window.__aurafErrors.push('ERR ' + String(event.message).slice(0, 400))
+            } catch (_pushFailed) {}
+          })
+        } catch (_noWindow) {}
+
         ctx.slots.inject('main', () => {
+          const disposers = []
+          window.__aurafSlots = { stack: 'pending', remote: 'pending' }
           try {
-            return ctx.slots.register(
-              {
-                name: 'main',
-                key: PANEL_ID,
+            disposers.push(
+              ctx.slots.register(
+                {
+                  name: 'main',
+                  key: PANEL_ID,
                 inject: () => ({
                   openSession,
                   formatRelative,
@@ -3749,11 +3781,32 @@ const titleStyle = {
                   },
                 }),
               },
-              StackPanel,
+                StackPanel,
+              ),
             )
+            window.__aurafSlots.stack = 'ok'
           } catch (err) {
+            window.__aurafSlots.stack = String((err && err.message) || err)
             console.error('[aurafolio] stack panel registration failed', err)
-            return () => {}
+          }
+          try {
+            disposers.push(
+              ctx.slots.register(
+                { name: 'main', key: REMOTE_PANEL_ID, inject: () => ({ openStack: () => ctx.layout.selectPanel(PANEL_ID) }) },
+                RemotePanel,
+              ),
+            )
+            window.__aurafSlots.remote = 'ok'
+          } catch (err) {
+            window.__aurafSlots.remote = String((err && err.message) || err)
+            console.error('[aurafolio] remote panel registration failed', err)
+          }
+          return () => {
+            for (const dispose of disposers) {
+              try {
+                dispose()
+              } catch (_disposed) {}
+            }
           }
         })
 
@@ -4564,21 +4617,6 @@ const titleStyle = {
 
         // Phone access lives where features are looked for: the left rail, right
         // under 项目栈 — not in a tray menu.
-        ctx.slots.inject('main', () => {
-          try {
-            return ctx.slots.register(
-              {
-                name: 'main',
-                key: REMOTE_PANEL_ID,
-                inject: () => ({ openStack: () => ctx.layout.selectPanel(PANEL_ID) }),
-              },
-              RemotePanel,
-            )
-          } catch (err) {
-            console.error('[aurafolio] remote panel registration failed', err)
-            return () => {}
-          }
-        })
         ctx.slots.inject('sidebar.panellist', () => {
           try {
             return ctx.slots.register(
