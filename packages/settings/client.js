@@ -13,7 +13,7 @@ window.__ModuleLoader__.load({
     const NS = 'aurafolio.settings'
     // Visible build marker: bump on every change so a verification run can prove
     // the page is executing the current bundle (see evidence/M4-persistence-defect.md).
-    const BUILD = 241
+    const BUILD = 242
     // Slot order: after the shipped sections, before diagnostics-only plugins.
     const SECTION_ORDER = 40
 
@@ -64,6 +64,58 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /**
+     * A switch is a state, not a command: the track shows the position without
+     * reading either word. Motion is skipped when the user turned motion off.
+     */
+    function Switch(props) {
+      const { checked, onChange, motionOn, label } = props
+      const duration = motionOn === false ? 'none' : '160ms ease'
+      return h(
+        'button',
+        {
+          type: 'button',
+          role: 'switch',
+          'aria-checked': checked ? 'true' : 'false',
+          'aria-label': label || '',
+          className: 'auraf-switch',
+          onClick: (event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            if (typeof onChange === 'function') onChange(!checked)
+          },
+          style: {
+            position: 'relative',
+            display: 'inline-flex',
+            alignItems: 'center',
+            flex: '0 0 auto',
+            width: '38px',
+            height: '22px',
+            padding: 0,
+            border: '1px solid ' + (checked ? 'transparent' : 'rgba(255,255,255,.18)'),
+            borderRadius: '999px',
+            background: checked ? 'var(--dsw-alias-accent, #e5533d)' : 'var(--dsw-alias-bg-layer-2, #232327)',
+            cursor: 'pointer',
+            transition: 'background ' + duration,
+          },
+        },
+        h('span', {
+          'aria-hidden': 'true',
+          style: {
+            position: 'absolute',
+            top: '2px',
+            left: checked ? '18px' : '2px',
+            width: '16px',
+            height: '16px',
+            borderRadius: '50%',
+            background: '#fff',
+            boxShadow: '0 1px 2px rgba(0,0,0,.35)',
+            transition: 'left ' + duration,
+          },
+        }),
+      )
+    }
+
     function SettingsPage(props) {
       const { theme, prefs, version, t } = props
       const [themeSnap, setThemeSnap] = React.useState(() =>
@@ -86,13 +138,11 @@ window.__ModuleLoader__.load({
           'div',
           { style: rowStyle },
           h('div', { style: labelStyle }, label, h('div', { style: hintStyle }, hint)),
-          h(Choice, {
-            value,
-            onPick: (picked) => prefs.set({ [key]: picked === 'on' }),
-            options: [
-              { value: 'on', label: t('common.on') },
-              { value: 'off', label: t('common.off') },
-            ],
+          h(Switch, {
+            checked: value === 'on',
+            motionOn: prefSnap.motion !== false,
+            label,
+            onChange: (next) => prefs.set({ [key]: next }),
           }),
         )
       }
