@@ -107,6 +107,24 @@ function ipv6RouteCommand() {
   }
 }
 
+/**
+ * Address metadata that os.networkInterfaces() cannot see: `SuffixOrigin`
+ * distinguishes a stable SLAAC/DHCP address from a Windows temporary/privacy one
+ * (`Random`), and `AddressState`/`SkipAsSource` rule out deprecated or
+ * non-source rows. JSON keeps the parser independent of the display language.
+ */
+function ipv6AddressCommand() {
+  return {
+    file: 'powershell.exe',
+    args: [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      "Get-NetIPAddress -AddressFamily IPv6 -ErrorAction SilentlyContinue | Select-Object IPAddress,InterfaceAlias,SuffixOrigin,PrefixOrigin,AddressState,SkipAsSource | ConvertTo-Json -Compress",
+    ],
+  }
+}
+
 function parseDefaultRoute(stdout) {
   const text = String(stdout || '').trim()
   if (text === '') return null
@@ -205,6 +223,7 @@ module.exports = {
   // and firewall commands without ever executing them.
   IPV6_FIREWALL_RULE,
   ipv6RouteCommand,
+  ipv6AddressCommand,
   parseDefaultRoute,
   ipv6FirewallPlan,
   ipv6ElevationCommand,

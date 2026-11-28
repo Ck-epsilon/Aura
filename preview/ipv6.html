@@ -193,7 +193,7 @@
       layout: { selectPanel: () => {} },
     })
 
-    const panel = captured.find((item) => item.opts && item.opts.key === 'auraf-ipv6')
+    const panel = captured.find((item) => item.opts && item.opts.key === 'auraf-remote')
     if (!panel) {
       document.getElementById('panel').textContent = 'FAILED: IPv6 panel not registered'
     } else {
@@ -208,10 +208,18 @@
       setInterval(() => {
         for (const item of take()) {
           let payload = { ok: true }
-          if (item.op === 'ipv6-detect') payload = detectPayload()
+          if (item.op === 'remote-status') {
+            payload = { ...remoteFixture('verified'), phase: 'connected', active: true, pref: true, savedMode: 'direct6' }
+          } else if (item.op === 'remote-start') payload = startPayload()
+          else if (item.op === 'remote-stop') payload = { active: false, phase: 'idle' }
+          else if (item.op === 'remote-retry') {
+            payload = { ...remoteFixture('waiting'), phase: 'connected', active: true }
+          } else if (item.op === 'remote-ack') payload = { ok: true }
+          else if (item.op === 'ipv6-detect') payload = detectPayload()
           else if (item.op === 'ipv6-start') payload = startPayload()
-          else if (item.op === 'ipv6-status') payload = detectPayload()
-          else if (item.op === 'ipv6-stop') payload = { ok: true, phase: 'idle' }
+          else if (item.op === 'ipv6-status') {
+            payload = { ok: true, phase: 'verified', remote: remoteFixture('verified') }
+          } else if (item.op === 'ipv6-stop') payload = { ok: true, phase: 'idle' }
           else if (item.op === 'ipv6-firewall-revoke') payload = { ok: true }
           window.__aurafBridge.settle(item.id, true, payload)
         }

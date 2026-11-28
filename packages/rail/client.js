@@ -20,7 +20,6 @@ window.__ModuleLoader__.load({
 
     const PANEL_ID = 'aurafolio'
     const REMOTE_PANEL_ID = 'auraf-remote'
-    const IPV6_PANEL_ID = 'auraf-ipv6'
     // Host file reads, captured when the optional Remote namespace activates.
     let filesRemote = null
     let openSessionById = null
@@ -103,13 +102,13 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 255
+    const RAIL_BUILD = 256
 
     // The feature registry the settings page renders. The rail owns the list
     // because it is the package that behaves differently per switch; labels and
     // hints are plain Chinese strings in the settings page's voice.
     const FEATURE_DEFS = [
-      { id: 'remotePanel', label: '手机远程', hint: '显示手机访问入口（二维码 / 状态）；关闭后不展示该面板', default: true },
+      { id: 'remotePanel', label: '手机远程', hint: '显示手机访问入口（Cloudflare 隧道 / IPv6 直连）；关闭后不展示该面板', default: true },
       { id: 'organizer', label: '文件整理', hint: '扫描工作区根目录文件，移入分类子目录；只移动、可撤销；默认关闭', default: false },
     ]
 
@@ -1818,37 +1817,6 @@ const titleStyle = {
       )
     }
 
-    /** Sidebar entry icon for IPv6 直连: a globe with the address brackets. */
-    function GlobeIcon(props) {
-      const size = props && typeof props.size === 'number' && props.size > 0 ? props.size : 16
-      const active = Boolean(props && props.active)
-      return h(
-        'svg',
-        {
-          viewBox: '0 0 24 24',
-          width: size,
-          height: size,
-          'aria-hidden': true,
-          focusable: 'false',
-          style: { display: 'block', opacity: active ? 1 : 0.85 },
-        },
-        h('circle', {
-          cx: 12,
-          cy: 12,
-          r: 8.6,
-          fill: 'none',
-          stroke: 'currentColor',
-          strokeWidth: 1.3,
-        }),
-        h('path', {
-          d: 'M3.6 12h16.8M12 3.4c2.4 2.3 3.6 5.1 3.6 8.6s-1.2 6.3-3.6 8.6c-2.4-2.3-3.6-5.1-3.6-8.6S9.6 5.7 12 3.4Z',
-          fill: 'none',
-          stroke: 'currentColor',
-          strokeWidth: 1.1,
-          opacity: 0.75,
-        }),
-      )
-    }
 
     /**
      * Sidebar entry icon: two stacked paper sheets.
@@ -3049,186 +3017,227 @@ const titleStyle = {
       )
     }
 
+    // Two ways to reach this machine, compared in the hover card. The panel no
+    // longer advertises them as two sidebar entries: there is one entry and one
+    // panel, and the mode is a choice inside it.
+    const REMOTE_NOTES = {
+      tunnel: '扫码后保持页面打开；只要不点断开，连接会一直保持',
+      direct6: '手机关闭 Wi-Fi 使用蜂窝网络扫码；地址变化后请重新扫码',
+    }
+    const MODE_LABEL = { tunnel: 'Cloudflare 隧道', direct6: 'IPv6 直连' }
+    const HELP_ROWS = {
+      tunnel: [
+        ['依赖', 'Cloudflare 服务（无需账号、无需公网 IP）'],
+        ['网络', '任意网络；手机用 Wi-Fi 或蜂窝都可'],
+        ['适用', '外出、移动网络、家里没有公网 IPv6'],
+      ],
+      direct6: [
+        ['依赖', '公网 IPv6 稳定地址'],
+        ['网络', '需 IPv6 入站；手机必须用蜂窝网络'],
+        ['适用', '有稳定公网 IPv6 且能放行入站'],
+      ],
+    }
+
+    function durationText(ms) {
+      const seconds = Math.max(0, Math.floor((Number(ms) || 0) / 1000))
+      if (seconds < 60) return seconds + ' 秒'
+      const minutes = Math.floor(seconds / 60)
+      if (minutes < 60) return minutes + ' 分钟'
+      return Math.floor(minutes / 60) + ' 小时 ' + (minutes % 60) + ' 分钟'
+    }
+
+    function agoText(ms) {
+      const seconds = Math.max(0, Math.floor((Number(ms) || 0) / 1000))
+      if (seconds < 10) return '刚刚'
+      if (seconds < 60) return seconds + ' 秒前'
+      const minutes = Math.floor(seconds / 60)
+      if (minutes < 60) return minutes + ' 分钟前'
+      return Math.floor(minutes / 60) + ' 小时前'
+    }
+
     /**
-     * Phone access panel: the QR lives here, not in a popup whose close would kill
-     * the session. Leaving this page does not disconnect; only the explicit stop
-     * button (or the 30-minute expiry) ends it.
+     * The QR popup: a large code, one necessary sentence, a close button, and one
+     * line underneath for detection/失败 reasons. Closing it is UI-only: it never
+     * calls remote-stop, so the phone connection survives.
+     */
+    function PhoneModal(props) {
+      const modal = props.modal
+      const close = props.onClose
+      React.useEffect(() => {
+        const onKey = (event) => {
+          if (event.key === 'Escape') close()
+        }
+        document.addEventListener('keydown', onKey)
+        return () => document.removeEventListener('keydown', onKey)
+      }, [close])
+      const extra =
+        (props.line || '') ||
+        (props.live && props.live.addressChanged ? 'IPv6 地址已变化，请重新扫码' : '')
+      return h(
+        'div',
+        {
+          'data-auraf-remote-modal': modal.mode,
+          role: 'presentation',
+          onMouseDown: (event) => {
+            if (event.target === event.currentTarget) close()
+          },
+          style: {
+            position: 'fixed',
+            inset: 0,
+            zIndex: 200,
+            background: 'rgba(0, 0, 0, 0.55)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '10px',
+            padding: '24px',
+          },
+        },
+        h(
+          'div',
+          {
+            role: 'dialog',
+            'aria-modal': 'true',
+            'aria-label': MODE_LABEL[modal.mode] + ' 二维码',
+            style: {
+              width: 'min(92vw, 380px)',
+              padding: '18px',
+              borderRadius: '16px',
+              background: 'var(--dsw-alias-bg-layer-1)',
+              color: 'var(--dsw-alias-label-primary)',
+              boxShadow: '0 30px 80px -30px rgba(0, 0, 0, 0.8)',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '12px',
+            },
+          },
+          modal.qr
+            ? h('img', {
+                key: 'qr',
+                'data-auraf-modal-qr': true,
+                src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(modal.qr),
+                alt: '手机配对二维码',
+                style: {
+                  width: '300px',
+                  height: '300px',
+                  maxWidth: '78vw',
+                  maxHeight: '78vw',
+                  background: '#fff',
+                  borderRadius: '12px',
+                  padding: '8px',
+                  boxSizing: 'content-box',
+                },
+              })
+            : h(
+                'div',
+                {
+                  key: 'pending',
+                  'data-auraf-modal-pending': true,
+                  style: {
+                    width: '300px',
+                    height: '300px',
+                    maxWidth: '78vw',
+                    maxHeight: '78vw',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    background: 'var(--dsw-alias-bg-layer-2)',
+                    borderRadius: '12px',
+                    color: 'var(--dsw-alias-label-secondary)',
+                    fontSize: '12px',
+                  },
+                },
+                '二维码准备中…',
+              ),
+          h(
+            'p',
+            { key: 'note', style: { margin: 0, textAlign: 'center', fontSize: '13px', lineHeight: '1.5' } },
+            modal.note,
+          ),
+          h(
+            'button',
+            {
+              key: 'close',
+              type: 'button',
+              'data-auraf-modal-close': true,
+              className: 'auraf-ghost',
+              onClick: close,
+              style: { fontSize: '13px' },
+            },
+            '关闭',
+          ),
+        ),
+        extra
+          ? h(
+              'div',
+              {
+                'data-auraf-modal-line': true,
+                style: {
+                  maxWidth: '520px',
+                  fontSize: '12px',
+                  color: '#fff',
+                  opacity: 0.9,
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                },
+              },
+              extra,
+            )
+          : null,
+      )
+    }
+
+    /**
+     * Phone access panel, single entry for both modes. The QR lives in a popup,
+     * and closing that popup is UI-only: only the explicit stop button (or the
+     * launcher's guard giving up) ends the connection.
      */
     function RemotePanel(props) {
-      const [state, setState] = React.useState({ phase: 'loading' })
+      const [live, setLive] = React.useState({ phase: 'loading' })
+      const [modal, setModal] = React.useState(null)
+      const [busy, setBusy] = React.useState('')
+      const [line, setLine] = React.useState('')
+      const [help, setHelp] = React.useState('')
+      const [clock, setClock] = React.useState(Date.now())
+
       const refresh = React.useCallback(() => {
         try {
           bridge
             .enqueue({ op: 'remote-status' })
             .then((info) => {
-              if (info && info.active) setState({ phase: 'active', ...info })
-              else setState({ phase: 'idle' })
+              if (!info || typeof info !== 'object') {
+                setLive({ phase: 'idle' })
+                return
+              }
+              const phase = info.phase || (info.active ? 'connected' : 'idle')
+              setLive({ ...info, phase })
             })
-            .catch(() => setState({ phase: 'idle' }))
+            .catch(() => setLive((prev) => (prev.phase === 'loading' ? { phase: 'idle' } : prev)))
         } catch (_noBridge) {
-          setState({ phase: 'idle' })
+          setLive({ phase: 'idle' })
         }
       }, [])
+
       React.useEffect(() => {
         refresh()
-        const timer = setInterval(refresh, 30000)
+        const timer = setInterval(refresh, 3000)
         return () => clearInterval(timer)
       }, [refresh])
-      const start = () => {
-        setState({ phase: 'starting' })
-        try {
-          bridge
-            // Bringing up the tunnel (and possibly downloading cloudflared) takes
-            // 10-20 s; the 4 s bridge default would time the UI out mid-success.
-            .enqueue({ op: 'remote-start' }, 90000)
-            .then((info) => {
-              if (info && info.url) setState({ phase: 'active', ...info })
-              else setState({ phase: 'error', message: (info && info.error) || '启动失败' })
-            })
-            .catch((error) => setState({ phase: 'error', message: String((error && error.message) || error) }))
-        } catch (error) {
-          setState({ phase: 'error', message: String((error && error.message) || error) })
-        }
-      }
-      const stop = () => {
-        try {
-          bridge.enqueue({ op: 'remote-stop' }).catch(() => {})
-        } catch (_noBridge) {}
-        setState({ phase: 'idle' })
-      }
-      const back = props && typeof props.openStack === 'function' ? props.openStack : () => {}
-      const minutesOn = state.startedAt ? Math.max(0, Math.round((Date.now() - state.startedAt) / 60000)) : 0
-      const body = []
-      if (state.phase === 'loading') body.push(h('p', { key: 'l', style: { color: 'var(--dsw-alias-label-secondary)' } }, '正在读取状态…'))
-      if (state.phase === 'idle')
-        body.push(
-          h('div', { key: 'i' },
-            h('p', { style: { color: 'var(--dsw-alias-label-secondary)', margin: '0 0 14px' } }, '开启后会出现二维码，手机扫码即可在浏览器里操作这台机器。连接会一直保持，直到你点「断开手机访问」或退出应用。'),
-            state.lastError
-              ? h('p', { style: { color: '#e0703c', margin: '0 0 12px', fontSize: '12px' } }, '上次已断开：' + state.lastError)
-              : null,
-            h('button', { type: 'button', className: 'auraf-ghost', onClick: start }, '开启手机访问'),
-          ),
-        )
-      if (state.phase === 'starting')
-        body.push(h('p', { key: 's', style: { color: 'var(--dsw-alias-label-secondary)' } }, '正在建立隧道（首次会下载 cloudflared，约 20–30 秒）…'))
-      if (state.phase === 'error')
-        body.push(h('div', { key: 'e' },
-          h('p', { style: { color: '#e0703c', margin: '0 0 12px' } }, '启动失败：' + state.message),
-          h('button', { type: 'button', className: 'auraf-ghost', onClick: start }, '重试'),
-        ))
-      if (state.phase === 'active')
-        body.push(
-          h('div', { key: 'a' },
-            state.qr
-              ? h('img', {
-                  src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(state.qr),
-                  alt: '手机配对二维码',
-                  style: { width: '260px', height: '260px', background: '#fff', borderRadius: '12px', padding: '10px' },
-                })
-              : null,
-            h('code', { style: { display: 'block', margin: '12px 0 6px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', wordBreak: 'break-all' } }, state.url),
-            h('p', { style: { color: 'var(--dsw-alias-label-secondary)', margin: '0 0 4px' } }, '已开启 ' + minutesOn + ' 分钟；离开本页不会断开，点「断开」或退出应用才结束。'),
-            h(
-              'p',
-              { style: { color: state.lastRequestAt ? '#5bbf7a' : 'var(--dsw-alias-label-secondary)', margin: '0 0 12px', fontSize: '12px' } },
-              state.lastRequestAt
-                ? '手机已连接 · 最近活动 ' + Math.max(0, Math.round((Date.now() - state.lastRequestAt) / 1000)) + ' 秒前'
-                : '等待手机连接…',
-            ),
-            h('button', { type: 'button', className: 'auraf-ghost', onClick: stop }, '断开手机访问'),
-          ),
-        )
-      return h(
-        'div',
-        { style: { padding: '28px 32px', maxWidth: '760px', color: 'var(--dsw-alias-label-primary)' } },
-        h('h2', { style: { margin: '0 0 12px', fontSize: '18px', fontWeight: 600 } }, '手机远程'),
-        h('p', { style: { margin: '0 0 8px', color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' } }, '任何拿到链接或二维码的人都能操作这台机器，请不要转发。'),
-        ...body,
-        h('p', { style: { margin: '18px 0 0' } }, h('button', { type: 'button', className: 'auraf-ghost', onClick: back }, '返回项目栈')),
-      )
-    }
-
-    /**
-     * IPv6 直连面板：不经过 cloudflared。检测只读；「启用并测试」在 Windows 上
-     * 提权加一条仅本应用的入站规则，然后让代理监听 ::，60 秒内收到带配对码的
-     * 请求即成功。成功后主进程保存 direct6 偏好，下次可以一键再开。
-     */
-    function Ipv6Panel(props) {
-      const [state, setState] = React.useState({ phase: 'loading' })
-      const [clock, setClock] = React.useState(Date.now())
-      const [notice, setNotice] = React.useState('')
-
-      const applyDetect = (info) => {
-        if (!info || info.error || info.ok === false) {
-          setState({ phase: 'error', message: (info && (info.error || info.message)) || '检测失败' })
-          return
-        }
-        const detection = info.detection || null
-        const test = info.test && info.test.phase ? info.test : { phase: 'idle' }
-        if (test.phase === 'waiting' || test.phase === 'verified') {
-          setState({
-            phase: test.phase,
-            detection,
-            firewall: info.firewall,
-            pref: Boolean(info.pref),
-            platform: info.platform,
-            failure: info.failure || null,
-            remote: test.remote,
-            deadline: test.deadline,
-            startedAt: test.startedAt,
-            verifiedAt: test.verifiedAt,
-          })
-          return
-        }
-        if (test.phase === 'timeout' || test.phase === 'failed') {
-          setState({
-            phase: 'failed',
-            detection,
-            firewall: info.firewall,
-            pref: Boolean(info.pref),
-            platform: info.platform,
-            failure: test.failure || info.failure,
-          })
-          return
-        }
-        setState({
-          phase: 'detected',
-          detection,
-          failure: info.failure || null,
-          firewall: info.firewall,
-          pref: Boolean(info.pref),
-          platform: info.platform,
-        })
-      }
-
-      const refresh = React.useCallback(() => {
-        setState({ phase: 'loading' })
-        try {
-          bridge
-            .enqueue({ op: 'ipv6-detect' }, 20000)
-            .then(applyDetect)
-            .catch((error) => setState({ phase: 'error', message: String((error && error.message) || error) }))
-        } catch (error) {
-          setState({ phase: 'error', message: String((error && error.message) || error) })
-        }
-      }, [])
 
       React.useEffect(() => {
-        refresh()
-      }, [refresh])
-
-      // Countdown for the 60-second self-test.
-      React.useEffect(() => {
-        if (state.phase !== 'waiting') return undefined
         const timer = setInterval(() => setClock(Date.now()), 1000)
         return () => clearInterval(timer)
-      }, [state.phase])
+      }, [])
 
-      // Poll the verdict while waiting. The main process evaluates it too, so a
-      // closed panel still saves (or discards) the preference.
+      // IPv6 has a 60-second first-scan verdict in the launcher; poll it while
+      // the panel is showing an IPv6 connection. A timeout closes the QR and
+      // leaves a one-line reason instead of a link that no longer works.
+      const pollingDirect6 = live.mode === 'direct6' && (live.phase === 'waiting' || live.phase === 'connected')
       React.useEffect(() => {
-        if (state.phase !== 'waiting') return undefined
+        if (!pollingDirect6) return undefined
         let alive = true
         const poll = setInterval(() => {
           try {
@@ -3236,349 +3245,482 @@ const titleStyle = {
               .enqueue({ op: 'ipv6-status' }, 8000)
               .then((info) => {
                 if (!alive || !info || !info.ok) return
-                if (info.phase === 'verified') {
-                  setState({
-                    phase: 'verified',
-                    detection: info.detection,
-                    firewall: info.firewall,
-                    pref: Boolean(info.pref),
-                    platform: info.platform,
-                    remote: info.remote,
-                    deadline: info.deadline,
-                    startedAt: info.startedAt,
-                    verifiedAt: info.verifiedAt,
-                  })
-                } else if (info.phase === 'timeout' || info.phase === 'failed') {
-                  setState({
-                    phase: 'failed',
-                    detection: info.detection,
-                    firewall: info.firewall,
-                    pref: Boolean(info.pref),
-                    platform: info.platform,
-                    failure: info.failure,
-                  })
+                if (info.phase === 'timeout' || info.phase === 'failed') {
+                  const failure = info.failure || {}
+                  setLive((prev) => ({ ...prev, phase: 'disconnected', lastError: failure.message || 'IPv6 测试失败' }))
+                  setModal(null)
+                  setLine('失败：' + (failure.message || '未收到手机的配对请求'))
+                } else if (info.phase === 'verified') {
+                  setLive((prev) => ({
+                    ...prev,
+                    phase: 'connected',
+                    pairedAt: info.verifiedAt || prev.pairedAt,
+                  }))
                 }
               })
               .catch(() => {})
           } catch (_noBridge) {}
-        }, 1500)
+        }, 2000)
         return () => {
           alive = false
           clearInterval(poll)
         }
-      }, [state.phase])
+      }, [pollingDirect6])
 
-      const start = () => {
-        setNotice('')
-        setState((prev) => ({ ...prev, phase: 'starting' }))
+      const openModal = (mode, info) => {
+        setModal({
+          mode,
+          qr: (info && info.qr) || '',
+          note: REMOTE_NOTES[mode],
+          pending: !(info && info.qr),
+        })
+      }
+
+      const chooseMode = (mode) => {
+        if (busy) return
+        setHelp('')
+        setLine('')
+        const alreadyOn = live.mode === mode && live.qr && (live.phase === 'connected' || live.phase === 'waiting' || live.active)
+        if (alreadyOn) {
+          // Re-opening the QR is a UI action; it must not restart the connection.
+          openModal(mode, live)
+          if (mode === 'direct6' && (live.addressChanged || live.addressWarning)) {
+            try {
+              bridge.enqueue({ op: 'remote-ack' }).catch(() => {})
+            } catch (_noBridge) {}
+            setLive((prev) => ({ ...prev, addressChanged: false, addressWarning: '' }))
+          }
+          return
+        }
+        setBusy(mode)
+        openModal(mode, null)
+        const request = mode === 'direct6' ? { op: 'ipv6-start' } : { op: 'remote-start', mode: 'tunnel' }
         try {
           bridge
-            // UAC can wait for a person; give the bridge room.
-            .enqueue({ op: 'ipv6-start' }, 300000)
+            .enqueue(request, mode === 'direct6' ? 300000 : 90000)
             .then((info) => {
-              if (!info || info.error) {
-                setState({ phase: 'error', message: (info && info.error) || '启动失败' })
+              setBusy('')
+              if (!info) {
+                setModal(null)
+                setLine('启动失败：没有返回结果')
                 return
               }
-              if (info.ok === false || info.phase === 'failed') {
-                setState({
-                  phase: 'failed',
-                  detection: info.detection,
-                  failure: info.failure,
-                  firewall: info.firewall,
-                  pref: Boolean(info.pref),
-                  platform: info.platform,
-                })
+              if (info.error) {
+                setModal(null)
+                setLine('启动失败：' + info.error)
                 return
               }
-              if (info.phase === 'verified') {
-                setState({
-                  phase: 'verified',
-                  detection: info.detection,
-                  firewall: info.firewall,
-                  pref: Boolean(info.pref),
-                  platform: info.platform,
-                  remote: info.remote || info,
-                  startedAt: info.startedAt,
-                  verifiedAt: info.verifiedAt,
-                  deadline: info.deadline,
-                })
+              if (info.phase === 'reconnecting') {
+                setLive(info)
+                setModal(null)
+                setLine('重连中：' + (info.lastError || 'cloudflared 未就绪'))
+                refresh()
                 return
               }
-              setState({
-                phase: 'waiting',
-                detection: info.detection,
-                firewall: info.firewall,
-                pref: Boolean(info.pref),
-                platform: info.platform,
-                remote: info,
-                deadline: info.deadline,
-                startedAt: info.startedAt,
-              })
+              const failure = info.failure
+              const remoteInfo = info.remote || info
+              if (info.ok === false || info.phase === 'failed' || !remoteInfo.qr) {
+                setModal(null)
+                setLine('失败：' + (failure ? failure.message || failure.code : '没有拿到二维码'))
+                refresh()
+                return
+              }
+              const phase = info.phase === 'waiting' ? 'waiting' : remoteInfo.phase || 'connected'
+              setLive({ ...remoteInfo, phase, mode: remoteInfo.mode || mode })
+              openModal(mode, remoteInfo)
+              if (mode === 'direct6') {
+                const detection = info.detection || null
+                const chosen =
+                  detection && (detection.chosen || (detection.addresses && detection.addresses[0]))
+                if (detection && detection.supported && chosen) {
+                  setLine(
+                    '使用稳定地址 ' +
+                      chosen.address +
+                      '（' +
+                      (chosen.originLabel || chosen.suffixOrigin || '稳定') +
+                      '）',
+                  )
+                } else if (failure) {
+                  setLine(
+                    '失败：' +
+                      (failure.message || 'IPv6 不可用') +
+                      (failure.hint ? ' · ' + failure.hint : ''),
+                  )
+                }
+              }
+              refresh()
             })
-            .catch((error) => setState({ phase: 'error', message: String((error && error.message) || error) }))
+            .catch((error) => {
+              setBusy('')
+              setModal(null)
+              setLine('启动失败：' + String((error && error.message) || error))
+            })
         } catch (error) {
-          setState({ phase: 'error', message: String((error && error.message) || error) })
+          setBusy('')
+          setModal(null)
+          setLine('启动失败：' + String((error && error.message) || error))
         }
       }
 
       const stop = () => {
+        if (busy) return
+        setBusy('stop')
         try {
-          bridge.enqueue({ op: 'ipv6-stop' }, 10000).catch(() => {})
-        } catch (_noBridge) {}
-        refresh()
+          bridge
+            .enqueue({ op: 'remote-stop' }, 15000)
+            .then(() => {
+              setBusy('')
+              setModal(null)
+              setLive({ phase: 'idle' })
+              setLine('已断开')
+              refresh()
+            })
+            .catch((error) => {
+              setBusy('')
+              setLine('断开失败：' + String((error && error.message) || error))
+            })
+        } catch (error) {
+          setBusy('')
+          setLine('断开失败：' + String((error && error.message) || error))
+        }
       }
 
-      const revoke = () => {
-        setNotice('正在撤销防火墙规则（可能再次弹出 UAC）…')
+      const retry = () => {
+        if (busy) return
+        setBusy('retry')
+        setLine('正在重试…')
+        try {
+          bridge
+            .enqueue({ op: 'remote-retry' }, 90000)
+            .then((info) => {
+              setBusy('')
+              if (!info) {
+                setLine('重试失败：没有返回结果')
+                return
+              }
+              if (info.error && !info.phase) {
+                setLine('重试失败：' + info.error)
+                return
+              }
+              setLive(info)
+              if (info.qr) openModal(info.mode || live.mode, info)
+              if (info.phase === 'reconnecting') {
+                setLine('重连中：第 ' + (info.reconnectAttempt || 1) + ' 次')
+              } else if (info.phase === 'disconnected') {
+                setLine('重试失败：' + (info.lastError || '未知原因'))
+              } else {
+                setLine('')
+              }
+              refresh()
+            })
+            .catch((error) => {
+              setBusy('')
+              setLine('重试失败：' + String((error && error.message) || error))
+            })
+        } catch (error) {
+          setBusy('')
+          setLine('重试失败：' + String((error && error.message) || error))
+        }
+      }
+
+      // The old IPv6 panel owned this control; it stays reachable here so the
+      // one-time UAC grant can still be undone without a second panel.
+      const revokeFirewall = () => {
+        if (busy) return
+        setBusy('firewall')
+        setLine('正在撤销防火墙规则（可能再次弹出 UAC）…')
         try {
           bridge
             .enqueue({ op: 'ipv6-firewall-revoke' }, 300000)
             .then((info) => {
-              if (info && info.ok) setNotice('已撤销「AuraFolio IPv6」防火墙规则；下次启用会重新添加。')
-              else setNotice('撤销失败：' + ((info && (info.message || info.error)) || '未知错误'))
+              setBusy('')
+              if (info && info.ok) setLine('已撤销「AuraFolio IPv6」防火墙规则；下次启用会重新添加。')
+              else setLine('撤销失败：' + ((info && (info.message || info.error)) || '未知错误'))
             })
-            .catch((error) => setNotice('撤销失败：' + String((error && error.message) || error)))
+            .catch((error) => {
+              setBusy('')
+              setLine('撤销失败：' + String((error && error.message) || error))
+            })
         } catch (error) {
-          setNotice('撤销失败：' + String((error && error.message) || error))
+          setBusy('')
+          setLine('撤销失败：' + String((error && error.message) || error))
         }
       }
 
-      const back = props && typeof props.openStack === 'function' ? props.openStack : () => {}
-      const muted = { color: 'var(--dsw-alias-label-secondary)' }
-      const detection = state.detection
-      const remote = state.remote || {}
-      const failure = state.failure
-      const waiting = state.phase === 'waiting'
-      const verified = state.phase === 'verified'
-      const remaining = state.deadline ? Math.max(0, Math.ceil((state.deadline - clock) / 1000)) : 0
-      const ageSec = remote && remote.startedAt ? Math.max(0, Math.round((Date.now() - remote.startedAt) / 1000)) : 0
-      const ageText = ageSec < 60 ? ageSec + ' 秒' : Math.round(ageSec / 60) + ' 分钟'
-      const body = []
+      const phase = live.phase || 'idle'
+      const isWindowsClient =
+        (typeof navigator !== 'undefined' && /Win/i.test(navigator.platform || '')) || live.platform === 'win32'
+      const connected = Boolean(live.active) && (phase === 'connected' || phase === 'waiting')
+      const reconnecting = phase === 'reconnecting'
+      const disconnected = phase === 'disconnected'
+      const statusText = connected
+        ? phase === 'waiting'
+          ? '已连接 · 等待手机首次扫码'
+          : '已连接'
+        : reconnecting
+          ? '重连中（第 ' + (live.reconnectAttempt || 1) + ' / 3 次）'
+          : disconnected
+            ? '已断开' + (live.lastError ? '：' + live.lastError : '')
+            : '未开启'
+      const statusColor = connected
+        ? '#5bbf7a'
+        : reconnecting
+          ? '#e0a83c'
+          : disconnected
+            ? '#e0703c'
+            : 'var(--dsw-alias-label-secondary)'
+      const modeText = live.mode === 'direct6' ? 'IPv6 直连' : live.mode === 'tunnel' ? 'Cloudflare 隧道' : '—'
+      const duration = live.startedAt ? durationText(clock - live.startedAt) : ''
+      const activity = live.lastRequestAt ? agoText(clock - live.lastRequestAt) : '暂无'
+      const addressLine =
+        live.mode === 'direct6' && live.address
+          ? '使用稳定地址 ' +
+            live.address +
+            (live.addressReason ? '（' + live.addressReason + '）' : '') +
+            (live.addressTemporary ? ' · 临时地址，可能过期' : '')
+          : ''
+      const prompt =
+        line ||
+        (live.addressChanged
+          ? 'IPv6 地址已变化，请重新扫码' +
+            (live.addressChangedFrom && live.addressChangedTo
+              ? '（' + live.addressChangedFrom + ' → ' + live.addressChangedTo + '）'
+              : '')
+          : '') ||
+        live.addressWarning ||
+        (live.urlChanged ? '隧道已重连，地址已更新，请重新扫码' : '') ||
+        (live.resumeError ? '自动恢复失败：' + live.resumeError : '') ||
+        (disconnected || reconnecting ? live.lastError || '' : '')
 
-      if (state.phase === 'loading') body.push(h('p', { key: 'l', style: muted }, '正在检测本机 IPv6…'))
-      if (state.phase === 'detected') {
-        body.push(
+      const modeCard = (mode, title, subtitle) =>
+        h(
+          'div',
+          { key: mode, style: { display: 'flex', alignItems: 'stretch', gap: '8px', flex: '1 1 260px' } },
+          h(
+            'button',
+            {
+              type: 'button',
+              'data-auraf-mode': mode,
+              disabled: Boolean(busy),
+              onClick: () => chooseMode(mode),
+              style: {
+                flex: '1 1 auto',
+                minHeight: '88px',
+                padding: '14px 16px',
+                textAlign: 'left',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'center',
+                gap: '4px',
+                borderRadius: '12px',
+                border:
+                  '1px solid ' +
+                  (live.mode === mode && connected ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-border-l1)'),
+                background:
+                  live.mode === mode && connected
+                    ? 'color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, var(--dsw-alias-bg-layer-1))'
+                    : 'var(--dsw-alias-bg-layer-1)',
+                color: 'var(--dsw-alias-label-primary)',
+                font: 'inherit',
+                cursor: busy ? 'default' : 'pointer',
+                opacity: busy && busy !== mode ? 0.55 : 1,
+              },
+            },
+            h('span', { style: { fontSize: '15px', fontWeight: 600 } }, title),
+            h('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary)' } }, subtitle),
+            live.mode === mode && connected
+              ? h('span', { style: { fontSize: '11px', color: '#5bbf7a' } }, '● 当前连接')
+              : null,
+          ),
           h(
             'div',
-            { key: 'd' },
-            detection && detection.supported
-              ? h('p', { style: { color: '#5bbf7a', margin: '0 0 10px' } }, '已检测到全局 IPv6，可以开始测试。')
-              : h(
-                  'p',
-                  { style: { color: '#e0703c', margin: '0 0 10px' } },
-                  '不可用：' + ((failure && failure.message) || '未检测到可用的 IPv6'),
-                ),
-            failure && failure.hint
-              ? h('p', { style: { ...muted, margin: '0 0 12px', fontSize: '12px' } }, failure.hint)
-              : null,
+            { style: { position: 'relative', alignSelf: 'center' } },
             h(
               'button',
               {
                 type: 'button',
-                className: 'auraf-ghost',
-                onClick: start,
-                disabled: !(detection && detection.supported),
-              },
-              state.pref ? '一键再开（IPv6 直连）' : '启用并测试',
-            ),
-            h(
-              'button',
-              { type: 'button', className: 'auraf-ghost', onClick: refresh, style: { marginLeft: '10px' } },
-              '重新检测',
-            ),
-            state.pref
-              ? h(
-                  'p',
-                  { style: { ...muted, marginTop: '12px', fontSize: '12px' } },
-                  '上次已验证过：下次点一下即可再开，地址每次重新检测。',
-                )
-              : null,
-          ),
-        )
-      }
-      if (state.phase === 'starting') {
-        body.push(
-          h(
-            'p',
-            { key: 's', style: muted },
-            '正在放行防火墙（Windows 可能弹出 UAC）并启动 IPv6 代理…',
-          ),
-        )
-      }
-      if (waiting || verified) {
-        body.push(
-          h(
-            'div',
-            { key: 'w' },
-            remote.qr
-              ? h('img', {
-                  src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(remote.qr),
-                  alt: '手机配对二维码',
-                  style: { width: '240px', height: '240px', background: '#fff', borderRadius: '12px', padding: '10px' },
-                })
-              : null,
-            h(
-              'code',
-              {
+                'data-auraf-help': mode,
+                'aria-label': title + ' 说明',
+                'aria-expanded': help === mode,
+                onMouseEnter: () => setHelp(mode),
+                onMouseLeave: () => setHelp(''),
+                onFocus: () => setHelp(mode),
+                onBlur: () => setHelp(''),
                 style: {
-                  display: 'block',
-                  margin: '12px 0 6px',
-                  fontSize: '12px',
-                  wordBreak: 'break-all',
+                  width: '24px',
+                  height: '24px',
+                  padding: 0,
+                  borderRadius: '999px',
+                  border: '1px solid var(--dsw-alias-border-l2)',
+                  background: 'transparent',
                   color: 'var(--dsw-alias-label-secondary)',
+                  fontSize: '12px',
+                  lineHeight: '22px',
+                  cursor: 'help',
                 },
               },
-              remote.url || '',
+              '?',
             ),
-            h(
-              'p',
-              { style: { color: verified ? '#5bbf7a' : 'var(--dsw-alias-label-secondary)', margin: '0 0 4px' } },
-              verified ? '已验证：手机已连上；偏好已保存，下次可一键再开。' : '等待手机连接… 还剩 ' + remaining + ' 秒',
-            ),
-            h(
-              'p',
-              { style: { ...muted, margin: '0 0 12px', fontSize: '12px' } },
-              '请用手机蜂窝网络（关闭 Wi-Fi）扫码或打开上面的地址；同一 Wi-Fi 不算公网入站。',
-            ),
-            h(
-              'p',
-              { style: { ...muted, margin: '0 0 12px', fontSize: '12px' } },
-              '已开启 ' +
-                ageText +
-                (remote.lastRequestAt
-                  ? ' · 最近活动 ' + Math.max(0, Math.round((Date.now() - remote.lastRequestAt) / 1000)) + ' 秒前'
-                  : ''),
-            ),
-          ),
-        )
-      }
-      if (state.phase === 'failed') {
-        body.push(
-          h(
-            'div',
-            { key: 'f' },
-            h(
-              'p',
-              { style: { color: '#e0703c', margin: '0 0 10px' } },
-              '测试失败：' + ((failure && failure.message) || '未收到手机请求'),
-            ),
-            failure && failure.hint
-              ? h('p', { style: { ...muted, margin: '0 0 10px', fontSize: '12px' } }, failure.hint)
-              : null,
-            failure && failure.reasons
+            help === mode
               ? h(
-                  'ul',
-                  { style: { margin: '0 0 14px', paddingLeft: '20px', fontSize: '12px', lineHeight: '1.7' } },
-                  failure.reasons.map((reason) =>
-                    h('li', { key: reason.code }, h('strong', null, reason.title), ' — ' + reason.hint),
+                  'div',
+                  {
+                    role: 'tooltip',
+                    'data-auraf-help-card': mode,
+                    style: {
+                      position: 'absolute',
+                      top: '30px',
+                      right: 0,
+                      zIndex: 40,
+                      width: '300px',
+                      maxWidth: '80vw',
+                      padding: '12px 14px',
+                      borderRadius: '10px',
+                      border: '1px solid var(--dsw-alias-border-l1)',
+                      background: 'var(--dsw-alias-bg-overlay, var(--dsw-alias-bg-layer-1))',
+                      boxShadow: '0 18px 40px -24px rgba(0, 0, 0, 0.65)',
+                      fontSize: '12px',
+                      lineHeight: '1.7',
+                    },
+                  },
+                  h(
+                    'div',
+                    { style: { fontWeight: 600, marginBottom: '6px' } },
+                    MODE_LABEL[mode],
+                  ),
+                  HELP_ROWS[mode].map(([key, value]) =>
+                    h(
+                      'div',
+                      { key, style: { display: 'flex', gap: '8px' } },
+                      h('span', { style: { width: '40px', flex: '0 0 auto', color: 'var(--dsw-alias-label-secondary)' } }, key),
+                      h('span', null, value),
+                    ),
                   ),
                 )
               : null,
-            h('button', { type: 'button', className: 'auraf-ghost', onClick: start }, '重试'),
           ),
         )
-      }
-      if (state.phase === 'error') {
-        body.push(
-          h(
-            'div',
-            { key: 'e' },
-            h('p', { style: { color: '#e0703c', margin: '0 0 12px' } }, '失败：' + state.message),
-            h('button', { type: 'button', className: 'auraf-ghost', onClick: refresh }, '重新检测'),
-          ),
-        )
-      }
-      if (waiting || verified) {
-        body.push(
-          h(
-            'button',
-            { key: 'stop', type: 'button', className: 'auraf-ghost', onClick: stop, style: { marginTop: '12px' } },
-            '断开并停止',
-          ),
-        )
-      }
-      // Detection details stay visible through every phase except the first load.
-      if (detection && state.phase !== 'loading') {
-        body.push(
-          h(
-            'div',
-            {
-              key: 'det',
-              style: {
-                marginTop: '18px',
-                padding: '12px 14px',
-                border: '1px solid var(--dsw-alias-border-l1)',
-                borderRadius: '10px',
-                background: 'var(--dsw-alias-bg-layer-1)',
-              },
-            },
-            h('div', { style: { fontWeight: 600, marginBottom: '6px' } }, '检测结果'),
-            h(
-              'div',
-              { style: { ...muted, fontSize: '12px' } },
-              detection.supported
-                ? '全局地址 ' + detection.addresses.length + ' 个'
-                : '不可用' + (detection.reason ? '（' + detection.reason + '）' : ''),
-            ),
-            detection.addresses && detection.addresses.length
-              ? h(
-                  'div',
-                  { style: { ...muted, fontSize: '12px' } },
-                  detection.addresses.map((item) => item.iface + ' · ' + item.address).join('；'),
-                )
-              : null,
-            detection.defaultRoute
-              ? h(
-                  'div',
-                  { style: { ...muted, fontSize: '12px' } },
-                  '默认路由：' +
-                    (detection.defaultRoute.nextHop || detection.defaultRoute.gateway || '') +
-                    (detection.defaultRoute.iface
-                      ? ' · ' + detection.defaultRoute.iface
-                      : detection.defaultRoute.ifIndex
-                        ? ' · ifIndex ' + detection.defaultRoute.ifIndex
-                        : ''),
-                )
-              : null,
-            state.firewall && state.firewall.mode === 'manual' && state.firewall.note
-              ? h('div', { style: { ...muted, fontSize: '12px', marginTop: '6px' } }, state.firewall.note)
-              : null,
-            state.platform === 'win32' && state.phase !== 'starting' && !waiting && !verified
-              ? h(
-                  'button',
-                  { type: 'button', className: 'auraf-ghost', onClick: revoke, style: { marginTop: '10px' } },
-                  '撤销防火墙放行',
-                )
-              : null,
-          ),
-        )
-      }
-      if (notice) {
-        body.push(h('p', { key: 'n', style: { ...muted, marginTop: '10px', fontSize: '12px' } }, notice))
-      }
 
       return h(
         'div',
         {
-          // Verification hooks: the preview harness reads these instead of
-          // judging the panel by eye (declared value vs rendered value).
-          'data-auraf-ipv6': state.phase,
-          'data-supported': detection ? String(Boolean(detection.supported)) : 'unknown',
-          'data-address':
-            detection && detection.addresses && detection.addresses[0] ? detection.addresses[0].address : '',
-          'data-url': remote.url || '',
-          'data-reasons': failure && failure.reasons ? String(failure.reasons.length) : '0',
-          style: { padding: '28px 32px', maxWidth: '760px', color: 'var(--dsw-alias-label-primary)' },
+          'data-auraf-remote': phase,
+          'data-auraf-remote-mode': live.mode || '',
+          'data-auraf-remote-status': statusText,
+          'data-auraf-remote-started': String(live.startedAt || 0),
+          'data-auraf-remote-url': live.url || '',
+          style: { padding: '28px 32px', maxWidth: '860px', color: 'var(--dsw-alias-label-primary)' },
         },
-        h('h2', { style: { margin: '0 0 12px', fontSize: '18px', fontWeight: 600 } }, 'IPv6 直连'),
+        h('h2', { style: { margin: '0 0 6px', fontSize: '18px', fontWeight: 600 } }, '手机远程'),
         h(
           'p',
-          { style: { margin: '0 0 14px', color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' } },
-          '不经过任何隧道或账号：手机通过蜂窝网络直接连这台机器的公网 IPv6。需要公网 IPv6、路由器允许入站。',
+          { style: { margin: '0 0 18px', color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' } },
+          '两种方式二选一；关闭二维码或离开本页都不会断开。',
         ),
-        ...body,
-        h('p', { style: { margin: '18px 0 0' } }, h('button', { type: 'button', className: 'auraf-ghost', onClick: back }, '返回项目栈')),
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '12px' } },
+          modeCard('tunnel', 'Cloudflare 隧道', '任意网络 · 无需公网 IP'),
+          modeCard('direct6', 'IPv6 直连', '公网 IPv6 · 需蜂窝网络'),
+        ),
+        h(
+          'div',
+          {
+            'data-auraf-remote-card': 'status',
+            style: {
+              marginTop: '18px',
+              padding: '14px 16px',
+              border: '1px solid var(--dsw-alias-border-l1)',
+              borderRadius: '12px',
+              background: 'var(--dsw-alias-bg-layer-1)',
+              fontSize: '12px',
+              lineHeight: '1.8',
+            },
+          },
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+            h('span', { style: { fontWeight: 600 } }, '状态：'),
+            h('span', { style: { color: statusColor } }, statusText),
+          ),
+          h(
+            'div',
+            { style: { color: 'var(--dsw-alias-label-secondary)' } },
+            '模式：' +
+              modeText +
+              (connected && duration ? ' · 已连接 ' + duration : '') +
+              ' · 最近活动 ' +
+              activity,
+          ),
+          addressLine
+            ? h('div', { style: { color: 'var(--dsw-alias-label-secondary)' } }, addressLine)
+            : null,
+          prompt
+            ? h(
+                'div',
+                {
+                  'data-auraf-remote-prompt': true,
+                  style: {
+                    color:
+                      reconnecting || disconnected || live.addressChanged || live.urlChanged
+                        ? '#e0703c'
+                        : 'var(--dsw-alias-label-secondary)',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  },
+                },
+                prompt,
+              )
+            : null,
+          h(
+            'div',
+            { style: { display: 'flex', gap: '10px', marginTop: '8px', flexWrap: 'wrap' } },
+            connected || reconnecting
+              ? h(
+                  'button',
+                  { type: 'button', className: 'auraf-ghost', onClick: stop, disabled: Boolean(busy) },
+                  busy === 'stop' ? '正在断开…' : '断开连接',
+                )
+              : null,
+            disconnected || reconnecting
+              ? h(
+                  'button',
+                  { type: 'button', className: 'auraf-ghost', onClick: retry, disabled: Boolean(busy) },
+                  busy === 'retry' ? '正在重试…' : '重试',
+                )
+              : null,
+            isWindowsClient && (live.mode === 'direct6' || live.savedMode === 'direct6')
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'auraf-ghost',
+                    onClick: revokeFirewall,
+                    disabled: Boolean(busy),
+                    style: { fontSize: '11px', marginLeft: 'auto' },
+                  },
+                  busy === 'firewall' ? '正在撤销…' : '撤销 IPv6 防火墙放行',
+                )
+              : null,
+          ),
+        ),
+        h(
+          'p',
+          { style: { margin: '18px 0 0' } },
+          h(
+            'button',
+            { type: 'button', className: 'auraf-ghost', onClick: props && props.openStack ? props.openStack : () => {} },
+            '返回项目栈',
+          ),
+        ),
+        modal
+          ? h(PhoneModal, {
+              key: 'modal',
+              modal,
+              line,
+              live,
+              onClose: () => setModal(null),
+            })
+          : null,
       )
     }
 
@@ -4317,18 +4459,6 @@ const titleStyle = {
           } catch (err) {
             window.__aurafSlots.remote = String((err && err.message) || err)
             console.error('[aurafolio] remote panel registration failed', err)
-          }
-          try {
-            disposers.push(
-              ctx.slots.register(
-                { name: 'main', key: IPV6_PANEL_ID, inject: () => ({ openStack: () => ctx.layout.selectPanel(PANEL_ID) }) },
-                Ipv6Panel,
-              ),
-            )
-            window.__aurafSlots.ipv6 = 'ok'
-          } catch (err) {
-            window.__aurafSlots.ipv6 = String((err && err.message) || err)
-            console.error('[aurafolio] ipv6 panel registration failed', err)
           }
           return () => {
             for (const dispose of disposers) {
@@ -5388,15 +5518,12 @@ const titleStyle = {
         })
 
         // Phone access lives where features are looked for: the left rail, right
-        // under 项目栈 — not in a tray menu. 手机远程 and IPv6 直连 share the
-        // `remotePanel` gate: off disposes both injections, on injects them again
-        // — at most once, so a prefs echo cannot register the same rows twice.
+        // under 项目栈 — not in a tray menu. It is one entry: both connection
+        // modes are a choice inside the panel. The `remotePanel` gate disposes and
+        // reinjects the row at most once, so a prefs echo cannot duplicate it.
         let phoneEntriesDispose = null
         let phoneEntriesMounted = false
-        const phoneEntries = [
-          { id: REMOTE_PANEL_ID, order: 31, label: '手机远程', icon: PhoneIcon },
-          { id: IPV6_PANEL_ID, order: 32, label: 'IPv6 直连', icon: GlobeIcon },
-        ]
+        const phoneEntries = [{ id: REMOTE_PANEL_ID, order: 31, label: '手机远程', icon: PhoneIcon }]
         const mountPhoneEntries = () => {
           if (phoneEntriesMounted) return
           phoneEntriesMounted = true
@@ -5454,7 +5581,7 @@ const titleStyle = {
                 if (remotePanelOn(snapshot)) mountPhoneEntries()
                 else unmountPhoneEntries()
               }),
-            'aurafolio: 手机远程 + IPv6 直连 sidebar gate',
+            'aurafolio: 手机远程 sidebar gate',
           )
         }
       },

@@ -15,15 +15,29 @@ const fs = require('node:fs')
 const http = require('node:http')
 const https = require('node:https')
 const net = require('node:net')
+const os = require('node:os')
 const path = require('node:path')
-const { ipv6Origin } = require('./ipv6')
+const { ipv6Origin, rotationDecision } = require('./ipv6')
 
 const TUNNEL_PATTERN = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i
 // 0 = no automatic expiry: the tunnel lives until the user stops it or the app
 // quits. A hard 30-minute cap raced the user; set AURAFOLIO_REMOTE_TTL_MS to cap it.
 const AUTO_STOP_MS = Math.max(0, Number(process.env.AURAFOLIO_REMOTE_TTL_MS || 0) || 0)
-const MAX_COOKIE_AGE = 30 * 24 * 60 * 60
+// Pairing is a sliding credential: the initial handshake and every paired request
+// re-issue it, so a phone that is used at least once a year never has to rescan.
+const PAIR_COOKIE_MAX_AGE = 365 * 24 * 60 * 60
 const TUNNEL_TIMEOUT_MS = 45000
+// Tunnel guard: cloudflared dying is not the end of the session. Three retries at
+// this schedule, then the panel shows the reason and a manual retry button.
+const RETRY_DELAYS_MS = [5000, 15000, 45000]
+const MAX_RETRIES = RETRY_DELAYS_MS.length
+// A reconnect is not proof of stability: a tunnel that prints a URL and dies a
+// second later must keep escalating through the budget, not restart at 5 s each
+// time. Thirty seconds of life resets the counter.
+const STABLE_RESET_MS = 30000
+// A rotating privacy address changes without the listener dying; polling the
+// interface table is what turns that into a fresh QR instead of a dead link.
+const ADDRESS_WATCH_MS = 10000
 // cloudflared is ~35 MB; anything much smaller is a partial download that Windows
 // would let us keep (and then fail to spawn with EBUSY).
 const MIN_CLOUDFLARED_BYTES = 20 * 1024 * 1024
@@ -81,6 +95,49 @@ function cookieOf(header) {
     if (index > 0) out[part.slice(0, index).trim()] = part.slice(index + 1).trim()
   }
   return out
+}
+
+/**
+ * One pairing cookie, valid for a year. It is re-issued on every request that
+ * already proved the pairing secret (see `renewPairing`), which makes the
+ * credential slide: a phone used at least once a year never needs a rescan.
+ */
+function pairCookieHeader(secret, maxAge = PAIR_COOKIE_MAX_AGE) {
+  const age = Math.max(0, Math.floor(Number(maxAge) || 0))
+  return 'auraf_pair=' + String(secret || '') + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + age
+}
+
+/**
+ * The retry decision for a lost connection, as pure data.
+ *
+ * `failures` counts losses, not attempts: 1 -> wait 5 s and retry once. After
+ * the third retry fails (failures = 4) the budget is exhausted and the panel
+ * must show the reason and ask the user. A test drives this sequence directly,
+ * so the delays and the cap cannot drift from the production loop.
+ */
+function reconnectPlan({ failures = 0, delays = RETRY_DELAYS_MS, maxRetries = delays.length } = {}) {
+  const list = Array.isArray(delays) && delays.length > 0 ? delays : RETRY_DELAYS_MS
+  const limit = Math.max(0, Math.floor(Number(maxRetries) || list.length))
+  const count = Math.max(0, Math.floor(Number(failures) || 0))
+  if (count <= 0) return { action: 'none', delayMs: 0, attempt: 0, failures: count }
+  if (count > limit) return { action: 'exhausted', delayMs: 0, attempt: limit, failures: count }
+  return {
+    action: 'retry',
+    delayMs: Math.max(0, Number(list[Math.min(count, list.length) - 1]) || 0),
+    attempt: count,
+    failures: count,
+  }
+}
+
+/**
+ * Whether a fresh dsh host should bring phone access back by itself. The user
+ * must have left it on (remotePref) and a mode must have been recorded; a state
+ * file written by an older build only has `direct6`, which still counts.
+ */
+function shouldAutoResume(state) {
+  if (!state || state.remotePref !== true) return false
+  if (state.remoteMode === 'tunnel' || state.remoteMode === 'direct6') return true
+  return state.remoteMode === undefined && state.direct6 === true
 }
 
 function withToken(rawUrl, token) {
@@ -269,6 +326,15 @@ function createRemote({
   appDir = __dirname,
   platform = process.platform,
   arch = process.arch,
+  // Test seams: the production defaults are the contract; a test can shorten the
+  // delays and replace the interface table without touching the code under test.
+  retryDelaysMs = RETRY_DELAYS_MS,
+  addressWatchMs = ADDRESS_WATCH_MS,
+  networkInterfaces = os.networkInterfaces,
+  // DDNS seam: a bare hostname that already points at this machine. Empty means
+  // the QR carries the bracket IPv6 literal. No provider is bundled or called.
+  direct6Hostname = '',
+  addressProvider = null,
 }) {
   let proxy = null
   let tunnel = null
@@ -290,6 +356,64 @@ function createRemote({
   // tunnel's DNS resolved.
   let pairedAt = 0
   let lastError = ''
+  // ---- Resilience state -----------------------------------------------------
+  // idle | starting | connected | reconnecting | disconnected
+  let phase = 'idle'
+  // What the guard needs to rebuild the listener and the tunnel without asking
+  // the caller again. Cleared by stop(), kept across reconnect attempts.
+  let lastSession = null
+  let tunnelArgs = []
+  let tunnelBin = ''
+  let failureCount = 0
+  let reconnectAttempt = 0
+  let retryExhausted = false
+  let retryTimer = null
+  let retryAt = 0
+  let stableTimer = null
+  let addressTimer = null
+  let stopping = false
+  // A tunnel restart produces a new quick-tunnel hostname; the panel must say so
+  // instead of pretending the old QR still works. IPv6 rotation is separate and
+  // uses its own flag so the two prompts cannot overwrite each other.
+  let urlChanged = false
+  let addressChanged = false
+  let addressChangedFrom = ''
+  let addressChangedTo = ''
+  let addressTemporary = false
+  let addressReason = ''
+  let addressWarning = ''
+  let addressChecking = false
+  let previousUrl = ''
+
+  // Async so Windows can add Get-NetIPAddress metadata (SuffixOrigin/AddressState)
+  // that os.networkInterfaces() does not expose. A test injects a sequence and a
+  // short addressWatchMs to drive the rotation path deterministically.
+  const probeAddresses =
+    typeof addressProvider === 'function'
+      ? addressProvider
+      : async () => {
+          const { probeAddresses } = require('./ipv6')
+          const result = await probeAddresses({
+            platform,
+            interfaces: networkInterfaces(),
+          })
+          return {
+            addresses: result.addresses,
+            chosen: result.chosen,
+            temporary: result.temporary,
+            reason: result.reason,
+          }
+        }
+
+  /** The phone-facing origin: literal IPv6 by default, a DDNS hostname if set. */
+  function directOrigin(address, port) {
+    const host = String(direct6Hostname || '')
+      .trim()
+      .replace(/^https?:\/\//i, '')
+      .replace(/\/+$/, '')
+    if (host) return 'http://' + host + ':' + port
+    return ipv6Origin(address, port)
+  }
 
   /**
    * dsh thinks it is serving 127.0.0.1, so its redirects and cookie domains point
@@ -491,12 +615,447 @@ function createRemote({
     )
   }
 
+  /**
+   * Re-issue the pairing cookie on a request that already proved the secret.
+   * `forward()` writes through `res.writeHead`, so wrapping that one call keeps
+   * the sliding renewal on every response path (200, 401 re-auth, 502) without
+   * duplicating the header merge in each branch.
+   */
+  function renewPairing(res) {
+    const writeHead = res.writeHead
+    let renewed = false
+    res.writeHead = function (statusCode, statusMessage, headers) {
+      if (renewed) return writeHead.apply(res, arguments)
+      renewed = true
+      const hasMessage = typeof statusMessage === 'string'
+      const source = hasMessage ? headers : statusMessage
+      const next = { ...(source && typeof source === 'object' ? source : {}) }
+      if (pairing) {
+        const list = next['set-cookie']
+          ? Array.isArray(next['set-cookie'])
+            ? [...next['set-cookie']]
+            : [next['set-cookie']]
+          : []
+        list.push(pairCookieHeader(pairing))
+        next['set-cookie'] = list
+      }
+      if (hasMessage) return writeHead.call(res, statusCode, statusMessage, next)
+      return writeHead.call(res, statusCode, next)
+    }
+  }
+
+  /** Bind to one host and turn a listen error into a rejection (not a hang). */
+  function listen(server, host) {
+    return new Promise((resolve, reject) => {
+      const onError = (error) => {
+        server.removeListener('listening', onListening)
+        reject(error)
+      }
+      const onListening = () => {
+        server.removeListener('error', onError)
+        resolve()
+      }
+      server.once('error', onError)
+      server.once('listening', onListening)
+      server.listen(0, host)
+    })
+  }
+
+  function tunnelArgsFor(proxyPort) {
+    if (process.env.AURAFOLIO_TUNNEL_CMD) {
+      const raw = process.env.AURAFOLIO_TUNNEL_ARGS
+      if (!raw) return []
+      try {
+        return JSON.parse(raw)
+      } catch (_badArgs) {
+        return []
+      }
+    }
+    return ['tunnel', '--url', 'http://127.0.0.1:' + proxyPort, '--no-autoupdate']
+  }
+
+  function spawnTunnelProcess(bin, args) {
+    return new Promise((resolve, reject) => {
+      let attempt = 0
+      const launch = () => {
+        let proc = null
+        try {
+          proc = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+        } catch (error) {
+          reject(error)
+          return
+        }
+        proc.once('spawn', () => resolve(proc))
+        proc.once('error', (error) => {
+          // Defender scanning a just-downloaded exe can hold it for a moment.
+          if ((error.code === 'EBUSY' || error.code === 'EPERM') && attempt < 5) {
+            attempt += 1
+            setTimeout(launch, 900)
+            return
+          }
+          reject(error)
+        })
+      }
+      launch()
+    })
+  }
+
+  function readTunnelUrl(proc) {
+    return new Promise((resolve, reject) => {
+      let buffer = ''
+      let settled = false
+      let timerId = null
+      const finish = (error, url) => {
+        if (settled) return
+        settled = true
+        if (timerId) clearTimeout(timerId)
+        proc.stdout.removeListener('data', onData)
+        proc.stderr.removeListener('data', onData)
+        proc.removeListener('exit', onExit)
+        if (error) reject(error)
+        else resolve(url)
+      }
+      const onData = (chunk) => {
+        buffer += String(chunk)
+        const match = TUNNEL_PATTERN.exec(buffer)
+        if (match) finish(null, match[0])
+      }
+      const onExit = (code, signal) =>
+        finish(new Error('cloudflared exited with ' + code + (signal ? ' (' + signal + ')' : '')))
+      timerId = setTimeout(() => finish(new Error('tunnel did not report a URL')), TUNNEL_TIMEOUT_MS)
+      proc.stdout.on('data', onData)
+      proc.stderr.on('data', onData)
+      proc.once('exit', onExit)
+      if (proc.exitCode !== null) onExit(proc.exitCode, null)
+    })
+  }
+
+  async function launchTunnel(bin, args) {
+    const proc = await spawnTunnelProcess(bin, args)
+    try {
+      const url = await readTunnelUrl(proc)
+      return { proc, url }
+    } catch (error) {
+      try {
+        proc.kill()
+      } catch (_gone) {}
+      throw error
+    }
+  }
+
+  /**
+   * A tunnel process that exits is not the end of phone access: the local proxy
+   * and the pairing secret stay up, and only the public hostname is rebuilt. The
+   * process can also die between printing its URL and gaining this listener; the
+   * exitCode check closes that race.
+   */
+  function attachTunnelGuard(proc) {
+    proc.once('exit', (code, signal) => {
+      if (tunnel !== proc) return
+      tunnel = null
+      if (stopping) return
+      const reason = 'cloudflared 已退出（code ' + code + (signal ? '，' + signal : '') + '）'
+      log('remote: ' + reason)
+      scheduleReconnect(reason)
+    })
+    if (proc.exitCode !== null) {
+      queueMicrotask(() => {
+        if (tunnel !== proc || stopping) return
+        tunnel = null
+        scheduleReconnect('cloudflared 已退出（code ' + proc.exitCode + '）')
+      })
+    }
+  }
+
+  function closeProxyOnly() {
+    if (tunnel) {
+      try {
+        tunnel.kill()
+      } catch (_gone) {}
+      tunnel = null
+    }
+    if (addressTimer) {
+      clearInterval(addressTimer)
+      addressTimer = null
+    }
+    const server = proxy
+    proxy = null
+    if (server) {
+      try {
+        server.close()
+      } catch (_closed) {}
+    }
+    publicUrl = ''
+    qrData = ''
+    pairing = null
+  }
+
+  function clearStableTimer() {
+    if (stableTimer) {
+      clearTimeout(stableTimer)
+      stableTimer = null
+    }
+  }
+
+  /**
+   * A reconnect only counts as recovery after it has lived for a while. Without
+   * this, a crash-on-start binary would print a URL, die, and loop forever at
+   * the 5 s rung; with it, the third unstable retry gives up as specified.
+   */
+  function markStableSoon() {
+    clearStableTimer()
+    stableTimer = setTimeout(() => {
+      stableTimer = null
+      failureCount = 0
+      reconnectAttempt = 0
+      log('remote: connection stable; retry budget reset')
+    }, STABLE_RESET_MS)
+    if (stableTimer.unref) stableTimer.unref()
+  }
+
+  /**
+   * One lost connection -> one retry decision. Failure 1 waits 5 s, 2 waits 15 s,
+   * 3 waits 45 s, 4 exhausts the budget and leaves the reason for the panel. The
+   * proxy is torn down only at exhaustion; until then every retry reuses it and
+   * the pairing secret, so a successful restart needs no new proxy.
+   */
+  function scheduleReconnect(reason) {
+    if (stopping || !lastSession) return
+    clearStableTimer()
+    lastError = String(reason || '连接已断开')
+    phase = 'reconnecting'
+    if (publicUrl) previousUrl = publicUrl
+    publicUrl = ''
+    qrData = ''
+    failureCount += 1
+    const plan = reconnectPlan({ failures: failureCount, delays: retryDelaysMs })
+    if (plan.action !== 'retry') {
+      phase = 'disconnected'
+      retryExhausted = true
+      reconnectAttempt = plan.attempt
+      retryAt = 0
+      log('remote: ' + lastError + '; retry budget exhausted')
+      closeProxyOnly()
+      return
+    }
+    reconnectAttempt = plan.attempt
+    retryAt = Date.now() + plan.delayMs
+    log(
+      'remote: ' +
+        lastError +
+        '; retry ' +
+        plan.attempt +
+        '/' +
+        Math.max(1, retryDelaysMs.length) +
+        ' in ' +
+        plan.delayMs +
+        'ms',
+    )
+    if (retryTimer) clearTimeout(retryTimer)
+    retryTimer = setTimeout(() => {
+      retryTimer = null
+      retryAt = 0
+      reconnectNow().catch((error) => scheduleReconnect(String((error && error.message) || error)))
+    }, plan.delayMs)
+    if (retryTimer.unref) retryTimer.unref()
+  }
+
+  /**
+   * Rebuild the public face without asking the caller again. direct6 keeps its
+   * listener (bound to `::`, so every IPv6 address reaches it) and only swaps the
+   * URL/QR; tunnel mode reuses the proxy and spawns a fresh cloudflared.
+   */
+  async function reconnectNow() {
+    if (stopping || !lastSession) return
+    phase = 'reconnecting'
+    if (activeMode === 'direct6') {
+      const probed = await probeAddresses()
+      // Stable-only: no fallback to a temporary address. Without one, the retry
+      // budget keeps the connection in `reconnecting` until a stable address
+      // appears or the panel reports the exhausted reason.
+      const choice = probed.chosen
+      if (!choice || !choice.address) {
+        throw new Error(probed.reason || '没有稳定的 IPv6 地址（no-stable-address）')
+      }
+      if (!proxy) {
+        const old = lastSession.address || directAddress
+        const next = await start({
+          ...lastSession,
+          address: choice.address,
+          temporary: false,
+          addressReason: choice.reason || probed.reason || '',
+        })
+        addressChanged = Boolean(old && old !== choice.address)
+        addressChangedFrom = addressChanged ? old : ''
+        addressChangedTo = addressChanged ? choice.address : ''
+        return next
+      }
+      const old = directAddress
+      directAddress = choice.address
+      addressTemporary = false
+      addressReason = choice.reason || probed.reason || ''
+      addressWarning = ''
+      publicUrl = directOrigin(directAddress, proxy.address().port)
+      qrData = qrSvg(publicUrl + '/?p=' + pairing)
+      if (old && old !== directAddress) {
+        addressChanged = true
+        addressChangedFrom = old
+        addressChangedTo = directAddress
+      }
+      phase = 'connected'
+      markStableSoon()
+      reconnectAttempt = 0
+      retryExhausted = false
+      lastError = ''
+      log('remote: IPv6 rebound ' + old + ' -> ' + directAddress)
+      return
+    }
+    if (!proxy) {
+      // The listener itself died: rebuild proxy + tunnel as one unit.
+      await start(lastSession)
+      return
+    }
+    const bin = tunnelBin || (await ensureCloudflared({ userData, log, resourcesPath, appDir, platform, arch }))
+    const args = tunnelArgs.length > 0 ? tunnelArgs : tunnelArgsFor(proxy ? proxy.address().port : 0)
+    const launched = await launchTunnel(bin, args)
+    if (stopping) {
+      try {
+        launched.proc.kill()
+      } catch (_gone) {}
+      return
+    }
+    tunnel = launched.proc
+    attachTunnelGuard(launched.proc)
+    publicUrl = launched.url
+    qrData = qrSvg(publicUrl + '/?p=' + pairing)
+    urlChanged = Boolean(previousUrl && previousUrl !== publicUrl)
+    phase = 'connected'
+    markStableSoon()
+    reconnectAttempt = 0
+    retryExhausted = false
+    lastError = ''
+    log('remote: tunnel reconnected ' + publicUrl + (urlChanged ? ' (new URL; rescan required)' : ''))
+  }
+
+  /**
+   * A rotating privacy address silently invalidates the QR: the listener is
+   * fine, the address printed in the URL is not. Polling the interface table is
+   * what turns that into a fresh QR instead of a link that fails at the phone.
+   */
+  function startAddressWatch() {
+    if (addressTimer || !(addressWatchMs > 0)) return
+    addressTimer = setInterval(async () => {
+      if (addressChecking || stopping || activeMode !== 'direct6' || phase !== 'connected' || !proxy) return
+      addressChecking = true
+      try {
+        const probed = await probeAddresses()
+        const decision = rotationDecision({
+          current: directAddress,
+          addresses: probed.addresses || [],
+          currentTemporary: addressTemporary,
+        })
+        if (decision.action === 'keep') {
+          addressTemporary = false
+          if (decision.reason) addressReason = decision.reason
+          addressWarning = /元数据不可用/.test(decision.reason || '') ? '地址元数据不可用，无法验证稳定地址' : ''
+          return
+        }
+        if (decision.action === 'vanished') {
+          scheduleReconnect('本机 IPv6 地址已消失')
+          return
+        }
+        if (decision.action === 'unavailable') {
+          // Stable-only policy: never rebind to the temporary address that is
+          // still present. Keep retrying in case the router hands out a stable
+          // one, and surface the reason if the budget runs out.
+          addressWarning = '没有稳定的 IPv6 地址（no-stable-address）'
+          scheduleReconnect(addressWarning)
+          return
+        }
+        const old = directAddress
+        directAddress = decision.address
+        addressTemporary = false
+        addressReason = decision.reason || ''
+        addressWarning = ''
+        publicUrl = directOrigin(directAddress, proxy.address().port)
+        qrData = qrSvg(publicUrl + '/?p=' + pairing)
+        addressChanged = true
+        addressChangedFrom = old
+        addressChangedTo = directAddress
+        lastError = ''
+        log('remote: IPv6 address changed ' + old + ' -> ' + directAddress + '; QR regenerated')
+      } catch (error) {
+        log('remote: IPv6 address probe failed: ' + String((error && error.message) || error))
+      } finally {
+        addressChecking = false
+      }
+    }, addressWatchMs)
+    if (addressTimer.unref) addressTimer.unref()
+  }
+
+  function retry() {
+    if (!lastSession) throw new Error('没有可恢复的连接')
+    if (retryTimer) {
+      clearTimeout(retryTimer)
+      retryTimer = null
+    }
+    retryAt = 0
+    failureCount = 0
+    reconnectAttempt = 0
+    retryExhausted = false
+    lastError = ''
+    phase = 'reconnecting'
+    return reconnectNow()
+      .then(() => snapshot())
+      .catch((error) => {
+        scheduleReconnect(String((error && error.message) || error))
+        return snapshot()
+      })
+  }
+
+  /** The single shape the panel and the tests read. */
+  function snapshot() {
+    let localPort = 0
+    if (proxy) {
+      try {
+        localPort = proxy.address() ? proxy.address().port : 0
+      } catch (_notListening) {
+        localPort = 0
+      }
+    }
+    return {
+      active: Boolean(publicUrl && proxy),
+      phase,
+      mode: activeMode,
+      address: activeMode === 'direct6' ? directAddress : '',
+      url: publicUrl && pairing ? publicUrl + '/?p=' + pairing : '',
+      qr: publicUrl ? qrData : '',
+      expiresAt,
+      startedAt,
+      lastRequestAt,
+      pairedAt,
+      lastError,
+      reconnectAttempt,
+      retryExhausted,
+      retryAt,
+      addressChanged,
+      addressChangedFrom,
+      addressChangedTo,
+      addressTemporary,
+      addressReason,
+      addressWarning,
+      hostname: String(direct6Hostname || ''),
+      urlChanged,
+      localPort,
+    }
+  }
+
   /** Start proxy + tunnel; resolves once the public URL and the QR are ready. */
   /**
    * Start the local proxy. Tunnel mode puts cloudflared in front of it; direct6
    * makes the proxy itself the public face on `::` and never touches cloudflared.
    */
-  async function start({ port, token, mode = 'tunnel', address = '', bindAddress = '' } = {}) {
+  async function start({ port, token, mode = 'tunnel', address = '', bindAddress = '', temporary = false, addressReason = '' } = {}) {
     const wantedMode = mode === 'direct6' ? 'direct6' : 'tunnel'
     const reusable =
       publicUrl &&
@@ -504,26 +1063,41 @@ function createRemote({
       activeMode === wantedMode &&
       (wantedMode !== 'direct6' || !address || address === directAddress)
     if (reusable) {
-      qrData = qrSvg(publicUrl + '/?p=' + pairing)
-      return {
-        url: publicUrl + '/?p=' + pairing,
-        qr: qrData,
-        expiresAt,
-        startedAt,
-        mode: activeMode,
-        address: directAddress,
-        localPort: proxy ? proxy.address().port : 0,
-      }
+      phase = 'connected'
+      return snapshot()
     }
-    // A failed earlier attempt can leave a proxy listening (start() throws after
-    // binding, e.g. on tunnel timeout); a second start would leak it forever.
+    // A failed earlier attempt can leave a proxy listening; a second start would
+    // leak it forever.
     if (proxy || tunnel) stop('restart')
     await assertContract(port)
+    lastSession = {
+      port,
+      token,
+      mode: wantedMode,
+      address: String(address || ''),
+      bindAddress: String(bindAddress || ''),
+      temporary: Boolean(temporary),
+      addressReason: String(addressReason || ''),
+    }
+    stopping = false
     pairing = crypto.randomBytes(18).toString('hex')
     pairedAt = 0
     lastError = ''
     activeMode = wantedMode
     directAddress = wantedMode === 'direct6' ? String(address || '') : ''
+    // Stable-only policy: a temporary/random address never becomes the link.
+    addressTemporary = false
+    addressReason = wantedMode === 'direct6' ? String(addressReason || '') : ''
+    addressChanged = false
+    addressChangedFrom = ''
+    addressChangedTo = ''
+    urlChanged = false
+    previousUrl = ''
+    failureCount = 0
+    reconnectAttempt = 0
+    retryExhausted = false
+    retryAt = 0
+    phase = 'starting'
     // Test hook: a fake tunnel that only prints a URL lets the proxy be exercised
     // without cloudflared (Cloudflare rate-limits quick tunnels from time to time).
     const override = process.env.AURAFOLIO_TUNNEL_CMD || ''
@@ -533,11 +1107,15 @@ function createRemote({
         override !== ''
           ? override
           : await ensureCloudflared({ userData, log, resourcesPath, appDir, platform, arch })
+      tunnelBin = bin
     }
-    proxy = http.createServer((req, res) => {
+    const server = http.createServer((req, res) => {
       const cookie = cookieOf(req.headers.cookie)
       const requestUrl = new URL(req.url, 'http://local')
       if (sameSecret(cookie.auraf_pair, pairing)) {
+        // Sliding renewal: a request that already proved the secret re-issues the
+        // cookie for another year, so an in-use phone is never asked to rescan.
+        renewPairing(res)
         forward(req, res, port, token)
         return
       }
@@ -558,8 +1136,11 @@ function createRemote({
               byName.set(name, String(item).replace(/;\s*Domain=[^;]+/gi, ''))
             }
             const cookies = [...byName.values()]
-            const age = expiresAt > 0 ? Math.max(60, Math.floor((expiresAt - Date.now()) / 1000)) : MAX_COOKIE_AGE
-            cookies.push('auraf_pair=' + pairing + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + age)
+            const age =
+              expiresAt > 0
+                ? Math.max(60, Math.min(PAIR_COOKIE_MAX_AGE, Math.floor((expiresAt - Date.now()) / 1000)))
+                : PAIR_COOKIE_MAX_AGE
+            cookies.push(pairCookieHeader(pairing, age))
             headers['set-cookie'] = cookies
             res.writeHead(page.status, headers)
             res.end(page.body)
@@ -574,7 +1155,8 @@ function createRemote({
       res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' })
       res.end('需要 AuraFolio 生成的配对链接（扫二维码）。')
     })
-    proxy.on('upgrade', (req, socket, head) => {
+    proxy = server
+    server.on('upgrade', (req, socket, head) => {
       const cookie = cookieOf(req.headers.cookie)
       if (!sameSecret(cookie.auraf_pair, pairing)) {
         socket.end('HTTP/1.1 403 Forbidden\r\n\r\n')
@@ -582,113 +1164,112 @@ function createRemote({
       }
       upgrade(req, socket, head, port, '')
     })
+    // A listener that dies takes the phone link with it. The close handler runs
+    // after stop() has already detached `proxy`, so an intentional shutdown never
+    // looks like a crash.
+    server.on('close', () => {
+      if (stopping || proxy !== server) return
+      // Detach first: the retry must build a new listener, not call address() on
+      // a closed server.
+      proxy = null
+      scheduleReconnect('本机代理已退出')
+    })
     let proxyPort = 0
     if (wantedMode === 'direct6') {
       // `::` listens on every IPv6 address of the machine, so a rotating privacy
       // address does not invalidate the listener; the URL still names one address.
       const host = bindAddress || '::'
       try {
-        await new Promise((resolve, reject) => {
-          const onError = (error) => reject(error)
-          proxy.once('error', onError)
-          proxy.listen(0, host, () => {
-            proxy.removeListener('error', onError)
-            resolve()
-          })
-        })
+        await listen(server, host)
       } catch (error) {
         stop('start failed')
         throw error
       }
-      proxyPort = proxy.address().port
+      proxyPort = server.address().port
       log('remote: IPv6 proxy on [' + host + ']:' + proxyPort + ' for ' + (directAddress || '(address pending)'))
-      publicUrl = ipv6Origin(directAddress || '::', proxyPort)
+      publicUrl = directOrigin(directAddress || '::', proxyPort)
+      startAddressWatch()
     } else {
-      await new Promise((resolve) => proxy.listen(0, '127.0.0.1', resolve))
-      proxyPort = proxy.address().port
-      log('remote: proxy on 127.0.0.1:' + proxyPort)
-      tunnel = await new Promise((resolve, reject) => {
-        let attempt = 0
-        const launch = () => {
-          const args =
-            override !== ''
-              ? process.env.AURAFOLIO_TUNNEL_ARGS
-                ? JSON.parse(process.env.AURAFOLIO_TUNNEL_ARGS)
-                : []
-              : ['tunnel', '--url', 'http://127.0.0.1:' + proxyPort, '--no-autoupdate']
-          const proc = spawn(bin, args, {
-            stdio: ['ignore', 'pipe', 'pipe'],
-            windowsHide: true,
-          })
-          proc.once('spawn', () => resolve(proc))
-          proc.once('error', (error) => {
-            // Defender scanning a just-downloaded exe can hold it for a moment.
-            if ((error.code === 'EBUSY' || error.code === 'EPERM') && attempt < 5) {
-              attempt += 1
-              setTimeout(launch, 900)
-              return
-            }
-            reject(error)
-          })
-        }
-        launch()
-      })
-      // A tunnel that dies after start-up must not leave the panel claiming it is up.
-      tunnel.once('exit', (code) => {
-        if (!publicUrl) return
-        lastError = 'cloudflared 已退出（code ' + code + '）'
-        log('remote: ' + lastError)
-        stop('tunnel exited')
-      })
-      publicUrl = await new Promise((resolve, reject) => {
-        let buffer = ''
-        const timerId = setTimeout(() => reject(new Error('tunnel did not report a URL')), TUNNEL_TIMEOUT_MS)
-        const onData = (chunk) => {
-          buffer += String(chunk)
-          const match = TUNNEL_PATTERN.exec(buffer)
-          if (match) {
-            clearTimeout(timerId)
-            resolve(match[0])
-          }
-        }
-        tunnel.stdout.on('data', onData)
-        tunnel.stderr.on('data', onData)
-        tunnel.on('exit', (code) => {
-          clearTimeout(timerId)
-          reject(new Error('cloudflared exited with ' + code))
-        })
-      }).catch((error) => {
+      try {
+        await listen(server, '127.0.0.1')
+      } catch (error) {
         stop('start failed')
         throw error
-      })
+      }
+      proxyPort = server.address().port
+      log('remote: proxy on 127.0.0.1:' + proxyPort)
+      const args = tunnelArgsFor(proxyPort)
+      tunnelArgs = args
+      try {
+        const launched = await launchTunnel(bin, args)
+        if (stopping) {
+          try {
+            launched.proc.kill()
+          } catch (_gone) {}
+          stop('start cancelled')
+          throw new Error('start cancelled')
+        }
+        tunnel = launched.proc
+        attachTunnelGuard(launched.proc)
+        publicUrl = launched.url
+      } catch (error) {
+        // The proxy is already listening, so a retry only has to rebuild the
+        // tunnel. scheduleReconnect owns the 5/15/45 s budget and the panel phase.
+        if (String((error && error.message) || error) !== 'start cancelled') {
+          scheduleReconnect('cloudflared 启动失败：' + String((error && error.message) || error))
+        }
+        return snapshot()
+      }
       log('remote: tunnel up ' + publicUrl)
     }
-    startedAt = Date.now()
+    startedAt = startedAt || Date.now()
     expiresAt = AUTO_STOP_MS > 0 ? startedAt + AUTO_STOP_MS : 0
-    if (AUTO_STOP_MS > 0) timer = setTimeout(() => stop('expired'), AUTO_STOP_MS)
+    if (AUTO_STOP_MS > 0) {
+      timer = setTimeout(() => stop('expired'), AUTO_STOP_MS)
+      if (timer.unref) timer.unref()
+    }
     const url = publicUrl + '/?p=' + pairing
     // localPort is what tests (and diagnostics) use: it proves the proxy without
     // depending on the tunnel's DNS being resolvable from this machine.
     qrData = qrSvg(url)
-    return { url, localPort: proxyPort, qr: qrData, expiresAt, startedAt, mode: wantedMode, address: directAddress }
+    phase = 'connected'
+    clearStableTimer()
+    failureCount = 0
+    reconnectAttempt = 0
+    retryExhausted = false
+    return snapshot()
   }
 
   function stop(reason) {
+    // Any exit during this function is intentional: the close listener checks
+    // `stopping`, so shutdown can never schedule a phantom reconnect.
+    stopping = true
     if (timer) {
       clearTimeout(timer)
       timer = null
     }
-    if (tunnel) {
-      try {
-        tunnel.kill()
-      } catch (_gone) {}
-      tunnel = null
+    if (retryTimer) {
+      clearTimeout(retryTimer)
+      retryTimer = null
     }
-    if (proxy) {
+    clearStableTimer()
+    if (addressTimer) {
+      clearInterval(addressTimer)
+      addressTimer = null
+    }
+    if (tunnel) {
+      const proc = tunnel
+      tunnel = null
       try {
-        proxy.close()
+        proc.kill()
+      } catch (_gone) {}
+    }
+    const server = proxy
+    proxy = null
+    if (server) {
+      try {
+        server.close()
       } catch (_closed) {}
-      proxy = null
     }
     if (publicUrl) log('remote: stopped (' + (reason || 'user') + ')')
     publicUrl = ''
@@ -700,23 +1281,35 @@ function createRemote({
     pairedAt = 0
     activeMode = ''
     directAddress = ''
+    phase = 'idle'
+    lastSession = null
+    tunnelArgs = []
+    tunnelBin = ''
+    failureCount = 0
+    reconnectAttempt = 0
+    retryExhausted = false
+    retryAt = 0
+    addressTemporary = false
+    addressReason = ''
+    addressWarning = ''
+    addressChanged = false
+    addressChangedFrom = ''
+    addressChangedTo = ''
+    urlChanged = false
+    previousUrl = ''
+    stopping = false
   }
 
   return {
     start,
     stop,
-    state: () => ({
-      active: Boolean(publicUrl),
-      mode: publicUrl ? activeMode : '',
-      address: publicUrl && activeMode === 'direct6' ? directAddress : '',
-      url: publicUrl ? publicUrl + '/?p=' + pairing : '',
-      qr: publicUrl ? qrData : '',
-      expiresAt,
-      startedAt,
-      lastRequestAt,
-      pairedAt,
-      lastError,
-    }),
+    retry,
+    /** The panel acknowledges the new QR (not the restart itself) here. */
+    acknowledgeAddressChange() {
+      addressChanged = false
+      addressWarning = ''
+    },
+    state: snapshot,
   }
 }
 
@@ -726,6 +1319,14 @@ module.exports = {
   resolveBundledCloudflared,
   bundledCloudflaredCandidates,
   cloudflaredKey,
+  // Resilience decisions are exported so a test can drive the exact failure
+  // sequence and the exact cookie header without a live tunnel.
+  RETRY_DELAYS_MS,
+  MAX_RETRIES,
+  PAIR_COOKIE_MAX_AGE,
+  reconnectPlan,
+  shouldAutoResume,
+  pairCookieHeader,
   // Build tooling (scripts/prepare-cloudflared.cjs) reuses the URL map and the
   // redirect-following downloader so the two can never drift apart.
   downloadCloudflared: download,

@@ -16,7 +16,7 @@
 const { app, BrowserWindow, Menu, Tray, dialog, nativeImage, session, nativeTheme } = require('electron')
 const { spawn } = require('node:child_process')
 const platform = require('./platform')
-const { createRemote } = require('./remote')
+const { createRemote, shouldAutoResume } = require('./remote')
 const ipv6 = require('./ipv6')
 const fs = require('node:fs')
 const net = require('node:net')
@@ -136,6 +136,10 @@ let attempts = 0
 let quitting = false
 let autoStart = false
 let killingForRestart = false
+// Why a persisted phone-access preference did not come back automatically. The
+// panel reads it through remote-status instead of reporting a silent failure.
+let phoneAccessError = ''
+let phoneResuming = false
 
 // Launcher output used to go to stderr only, which `start` swallows — leaving no
 // record of whether a launch cleared the cache, which URL it loaded, or which
@@ -610,6 +614,45 @@ function stopPhoneAccess(reason) {
   clearDirect6Timers()
   direct6Test = null
   if (remote) remote.stop(reason)
+  if (reason === 'user') {
+    // The explicit stop is the only action that turns persistence off. A host
+    // restart or an app quit keeps the preference so the next host can resume.
+    phoneAccessError = ''
+    writeState({ ...readState(), remotePref: false })
+  } else if (reason === 'host restart') {
+    phoneAccessError = ''
+  }
+}
+
+/** Persist the user's intent; remoteMode is the half that says which way to resume. */
+function markPhoneAccessEnabled(mode) {
+  const nextMode = mode === 'direct6' ? 'direct6' : 'tunnel'
+  writeState({ ...readState(), remotePref: true, remoteMode: nextMode })
+}
+
+/**
+ * The panel's one status read. It merges the live remote state with the saved
+ * preference and the last auto-resume error, so a failed self-heal is visible
+ * instead of looking like "the app forgot my setting".
+ */
+function remoteStatusPayload() {
+  const saved = readState()
+  const state = remote ? remote.state() : { active: false, phase: 'idle' }
+  return {
+    ...state,
+    pref: saved.remotePref === true,
+    savedMode: saved.remoteMode || '',
+    resumeError: phoneAccessError,
+    platform: process.platform,
+  }
+}
+
+/** The stable address a detection chose, with a shape the caller can log. */
+function chosenAddress(detection) {
+  if (!detection) return null
+  if (detection.chosen && detection.chosen.address) return detection.chosen
+  const first = detection.addresses && detection.addresses[0]
+  return first ? { ...first, reason: detection.addressReason || '' } : null
 }
 
 function direct6Snapshot() {
@@ -627,13 +670,15 @@ function direct6Snapshot() {
 }
 
 async function direct6DetectPayload() {
-  const detection = await ipv6.detect()
+  const detection = await ipv6.detect({ addressDetails: process.platform === 'win32' })
   const plan = ipv6.firewallPlan(process.platform, process.execPath)
+  const saved = readState()
   return {
     ok: true,
     detection,
+    chosen: chosenAddress(detection),
     failure: detection.supported ? null : ipv6.detectionFailure(detection),
-    pref: readState().direct6 === true,
+    pref: saved.direct6 === true || saved.remotePref === true,
     platform: process.platform,
     firewall: { mode: plan.mode, rule: plan.rule || '', note: plan.note || '' },
     test: direct6Snapshot(),
@@ -641,7 +686,13 @@ async function direct6DetectPayload() {
 }
 
 function direct6StatusPayload() {
-  return { ok: true, pref: readState().direct6 === true, ...direct6Snapshot() }
+  const saved = readState()
+  return {
+    ok: true,
+    pref: saved.direct6 === true || saved.remotePref === true,
+    ...direct6Snapshot(),
+    remoteStatus: remoteStatusPayload(),
+  }
 }
 
 /**
@@ -653,12 +704,28 @@ async function startDirect6Test() {
   if (!remote) throw new Error('远程模块尚未初始化')
   clearDirect6Timers()
   direct6Test = null
-  const detection = await ipv6.detect()
+  const detection = await ipv6.detect({ addressDetails: process.platform === 'win32' })
   if (!detection.supported) {
     const failure = ipv6.detectionFailure(detection)
+    phoneAccessError = failure.message
     direct6Test = { phase: 'failed', detection, failure, firewall: null }
-    return { ok: false, phase: 'failed', platform: process.platform, detection, failure, pref: readState().direct6 === true }
+    const saved = readState()
+    return {
+      ok: false,
+      phase: 'failed',
+      platform: process.platform,
+      detection,
+      failure,
+      pref: saved.direct6 === true || saved.remotePref === true,
+    }
   }
+  const chosen = chosenAddress(detection)
+  log(
+    'direct6: chosen stable address ' +
+      (chosen ? chosen.address + ' (' + (chosen.originLabel || chosen.suffixOrigin || 'unknown') + ')' : '(none)') +
+      '; ' +
+      ((chosen && chosen.reason) || detection.addressReason || ''),
+  )
   const plan = ipv6.firewallPlan(process.platform, process.execPath)
   let firewall = { mode: plan.mode, rule: plan.rule || '', note: plan.note || '', applied: false }
   if (plan.mode === 'auto') {
@@ -666,6 +733,7 @@ async function startDirect6Test() {
     const allowed = await ipv6.applyFirewall(plan)
     if (!allowed.ok) {
       const failure = ipv6.firewallFailure(allowed)
+      phoneAccessError = failure.message
       direct6Test = { phase: 'failed', detection, failure, firewall }
       return {
         ok: false,
@@ -687,7 +755,9 @@ async function startDirect6Test() {
       port: Number(parsed.port),
       token: parsed.searchParams.get('token') || '',
       mode: 'direct6',
-      address: detection.addresses[0].address,
+      address: chosen ? chosen.address : detection.addresses[0].address,
+      temporary: Boolean(chosen && chosen.temporary),
+      addressReason: (chosen && chosen.reason) || detection.addressReason || '',
     })
   } catch (error) {
     const failure = {
@@ -695,6 +765,7 @@ async function startDirect6Test() {
       message: 'IPv6 代理启动失败：' + error.message,
       hint: '换一个网络/地址重试，或改用隧道模式。',
     }
+    phoneAccessError = failure.message
     direct6Test = { phase: 'failed', detection, failure, firewall }
     return {
       ok: false,
@@ -706,6 +777,10 @@ async function startDirect6Test() {
       pref: readState().direct6 === true,
     }
   }
+  // The proxy is up: this is an enabled connection even before the phone's first
+  // scan. A timeout below explicitly turns the preference back off.
+  markPhoneAccessEnabled('direct6')
+  phoneAccessError = ''
   const startedAt = Date.now()
   direct6Test = {
     phase: 'waiting',
@@ -727,7 +802,9 @@ async function startDirect6Test() {
     }
     clearDirect6Timers()
     remote.stop('direct6 test timeout')
-    log('direct6: test timed out; proxy stopped, preference not saved')
+    phoneAccessError = 'IPv6 测试超时：60 秒内没有收到手机的配对请求'
+    writeState({ ...readState(), remotePref: false })
+    log('direct6: test timed out; proxy stopped, remotePref cleared')
   }, ipv6.TEST_TIMEOUT_MS)
   direct6Test.poll = setInterval(() => {
     const current = direct6Test
@@ -742,11 +819,14 @@ async function startDirect6Test() {
     current.phase = 'verified'
     current.verifiedAt = Date.now()
     clearDirect6Timers()
-    writeState({ ...readState(), direct6: true })
+    writeState({ ...readState(), direct6: true, remotePref: true, remoteMode: 'direct6' })
+    phoneAccessError = ''
+    const chosen = current.detection && current.detection.chosen
     log(
       'direct6: verified by a paired request after ' +
         (current.verifiedAt - current.startedAt) +
-        ' ms; preference saved',
+        ' ms; preference saved' +
+        (chosen ? ' (stable ' + chosen.address + ', ' + (chosen.originLabel || chosen.suffixOrigin) + ')' : ''),
     )
   }, 1000)
   return {
@@ -759,6 +839,71 @@ async function startDirect6Test() {
     deadline: direct6Test.deadline,
     startedAt,
     ...info,
+  }
+}
+
+/**
+ * Host self-heal: a dsh restart (or a fresh app launch) must not silently drop
+ * phone access the user left on. The saved `remotePref + remoteMode` is the
+ * decision; the same detection/start code runs without any UI. IPv6 resume is
+ * stable-only and never adds a firewall rule (an existing rule is reused; the
+ * user's UAC gate stays where it was).
+ */
+async function maybeResumePhoneAccess() {
+  if (!remote || !hostUrl || phoneResuming) return
+  const saved = readState()
+  if (!shouldAutoResume(saved)) return
+  // A fast manual start wins the race: never tear down a connection the panel
+  // already brought up while the resume timer was waiting.
+  const live = remote.state()
+  if (live.active || live.phase === 'reconnecting') return
+  phoneResuming = true
+  const mode = saved.remoteMode === 'direct6' ? 'direct6' : 'tunnel'
+  try {
+    const parsed = new URL(hostUrl)
+    if (mode === 'direct6') {
+      const detection = await ipv6.detect({ addressDetails: process.platform === 'win32' })
+      if (!detection.supported) {
+        phoneAccessError = '自动恢复失败：' + ipv6.detectionFailure(detection).message
+        log('remote: auto-resume direct6 skipped (' + detection.reason + ')')
+        return
+      }
+      const chosen = chosenAddress(detection)
+      if (!chosen) {
+        phoneAccessError = '自动恢复失败：没有稳定的 IPv6 地址'
+        log('remote: auto-resume direct6 skipped (no stable address)')
+        return
+      }
+      const state = await remote.start({
+        port: Number(parsed.port),
+        token: parsed.searchParams.get('token') || '',
+        mode: 'direct6',
+        address: chosen.address,
+        temporary: false,
+        addressReason: chosen.reason || detection.addressReason || '',
+      })
+      phoneAccessError = ''
+      log(
+        'remote: auto-resumed direct6 at ' +
+          state.address +
+          ' (' +
+          (chosen.originLabel || chosen.suffixOrigin || 'stable') +
+          ')',
+      )
+    } else {
+      const state = await remote.start({
+        port: Number(parsed.port),
+        token: parsed.searchParams.get('token') || '',
+        mode: 'tunnel',
+      })
+      phoneAccessError = ''
+      log('remote: auto-resumed tunnel ' + (state.url ? 'up' : '(reconnecting)'))
+    }
+  } catch (error) {
+    phoneAccessError = '自动恢复失败：' + String((error && error.message) || error)
+    log('remote: auto-resume failed: ' + phoneAccessError)
+  } finally {
+    phoneResuming = false
   }
 }
 
@@ -900,9 +1045,15 @@ function watchReloadRequests() {
                 'window.__aurafBridge.settle(' + JSON.stringify(String(item.id)) + ', true, "flashed")',
                 true,
               )
-            } else if (op === 'remote-start' || op === 'remote-stop' || op === 'remote-status') {
+            } else if (
+              op === 'remote-start' ||
+              op === 'remote-stop' ||
+              op === 'remote-status' ||
+              op === 'remote-retry' ||
+              op === 'remote-ack'
+            ) {
               // Phone access is managed from the panel, not from a popup that dies
-              // with a click: start/stop/status are explicit operations.
+              // with a click: start/stop/retry/status are explicit operations.
               let payload = null
               try {
                 if (op === 'remote-start') {
@@ -916,24 +1067,30 @@ function watchReloadRequests() {
                     mode: item.mode === 'direct6' ? 'direct6' : 'tunnel',
                     address: typeof item.address === 'string' ? item.address : '',
                   })
+                  if (payload && payload.mode && payload.phase !== 'disconnected') {
+                    markPhoneAccessEnabled(payload.mode)
+                    phoneAccessError = ''
+                  }
                 } else if (op === 'remote-stop') {
                   stopPhoneAccess('user')
-                  payload = { active: false }
+                  payload = remoteStatusPayload()
+                } else if (op === 'remote-retry') {
+                  payload = await remote.retry()
+                  if (payload && payload.phase === 'connected') {
+                    markPhoneAccessEnabled(payload.mode)
+                    phoneAccessError = ''
+                  }
+                } else if (op === 'remote-ack') {
+                  if (remote) remote.acknowledgeAddressChange()
+                  payload = remoteStatusPayload()
                 } else {
-                  payload = remote.state()
+                  payload = remoteStatusPayload()
                 }
               } catch (remoteError) {
                 log('remote ' + op + ' failed: ' + remoteError.message)
-                payload = { error: remoteError.message }
+                payload = { ...remoteStatusPayload(), error: remoteError.message }
               }
-              await win.webContents.executeJavaScript(
-                'window.__aurafBridge.settle(' +
-                  JSON.stringify(String(item.id)) +
-                  ', true, ' +
-                  JSON.stringify(payload) +
-                  ')',
-                true,
-              )
+              await settleBridge(item.id, payload)
             } else if (op === 'ipv6-detect') {
               let payload = null
               try {
@@ -960,7 +1117,7 @@ function watchReloadRequests() {
               const running = remote ? remote.state().mode : ''
               if (running === 'direct6') stopPhoneAccess('user')
               else cancelDirect6Test()
-              await settleBridge(item.id, { ok: true, phase: 'idle' })
+              await settleBridge(item.id, { ok: true, phase: 'idle', remoteStatus: remoteStatusPayload() })
             } else if (op === 'ipv6-firewall-revoke') {
               let payload = null
               try {
@@ -1322,6 +1479,16 @@ async function startAgent() {
             refreshTrayMenu()
             log('dsh ready; opening window')
             showWindow(url)
+            // Self-heal: a host restart or a fresh app launch brings back the
+            // phone link the user left on. The page is loaded first so its status
+            // poll can report the resumed connection instead of an idle flash.
+            if (shouldAutoResume(readState())) {
+              setTimeout(() => {
+                maybeResumePhoneAccess().catch((error) =>
+                  log('remote: auto-resume error: ' + String((error && error.message) || error)),
+                )
+              }, 1500)
+            }
           }
         }
       }
@@ -1410,7 +1577,15 @@ if (process.argv.includes('--self-check')) {
     } catch (error) {
       log('cache clear failed: ' + error.message)
     }
-    remote = createRemote({ userData: app.getPath('userData'), log })
+    // `remote6.hostname` is the documented DDNS seam: a bare hostname already
+    // pointing at this machine makes the IPv6 QR use it instead of the literal.
+    // No provider is bundled; an empty value keeps the literal bracket URL.
+    const remote6 = readState().remote6
+    remote = createRemote({
+      userData: app.getPath('userData'),
+      log,
+      direct6Hostname: remote6 && typeof remote6.hostname === 'string' ? remote6.hostname : '',
+    })
     watchReloadRequests()
     // Deep link scheme: aurafolio://open?cwd=...
     ensureProtocol()
