@@ -13,7 +13,7 @@ window.__ModuleLoader__.load({
     const NS = 'aurafolio.settings'
     // Visible build marker: bump on every change so a verification run can prove
     // the page is executing the current bundle (see evidence/M4-persistence-defect.md).
-    const BUILD = 251
+    const BUILD = 252
     // Slot order: after the shipped sections, before diagnostics-only plugins.
     const SECTION_ORDER = 40
 
@@ -330,12 +330,10 @@ window.__ModuleLoader__.load({
             h('div', null, 'AuraFolio v' + String(version || '?')),
             h('div', null, t('diag.theme') + ': ' + ((themeSnap && themeSnap.active && themeSnap.active.id) || '?')),
             h('div', null, t('diag.origin') + ': ' + String(window.location.port || '')),
-            h('div', null, '功能: ' + [
-              '续接卡=' + (prefSnap.resumeCard === false ? '关' : '开'),
-              '证据=' + (prefSnap.evidenceReceipts === false ? '关' : '开'),
-              '技能=' + (prefSnap.skillLibrary === false ? '关' : '开'),
-              '计划=' + (prefSnap.planFirst === true ? '开' : '关'),
-            ].join(' · ')),
+            h('div', null, '功能: ' + ((features && typeof features.list === 'function' ? features.list() : []).map((def) => {
+              const value = prefSnap[def.id] === undefined ? def.default : prefSnap[def.id]
+              return def.label + '=' + (value ? '开' : '关')
+            }).join(' · ') || '—')),
             h('div', null, 'build: ' + String(BUILD)),
             h('div', null, '字体: ' +
               ((window.getComputedStyle(document.documentElement).getPropertyValue('--dsw-font-family') || '').trim() ||
@@ -360,14 +358,6 @@ window.__ModuleLoader__.load({
       'rail.layersHint': '文件夹的最多纸边层数；会话越多堆得越厚，这个值封顶',
       'rail.motion': '动效',
       'feat.title': '功能',
-      'feat.resume': '续接卡',
-      'feat.resumeHint': '带档案新开会话时，附上最近决策与未决',
-      'feat.evidence': '证据回执',
-      'feat.evidenceHint': '结论附对象：文件+行、命令+退出码；无对象的完成标为未验证',
-      'feat.skills': '技能库',
-      'feat.skillsHint': '列出 .aurafolio/skills.md 里的流程，一键带进新会话',
-      'feat.plan': '计划先行',
-      'feat.planHint': '新会话先给改动清单（文件+理由+风险），确认后再动手',
       'diag.title': '诊断',
       'diag.theme': '当前主题',
       'diag.origin': '端口',
@@ -387,14 +377,6 @@ window.__ModuleLoader__.load({
       'rail.layersHint': 'Maximum paper edges; fuller drawers stack thicker, up to this cap',
       'rail.motion': 'Motion',
       'feat.title': 'Features',
-      'feat.resume': 'Resume card',
-      'feat.resumeHint': 'Attach recent decisions and open items to a briefed session',
-      'feat.evidence': 'Evidence receipts',
-      'feat.evidenceHint': 'Cite an object per claim; results without one are marked unverified',
-      'feat.skills': 'Skill library',
-      'feat.skillsHint': 'List the flows in .aurafolio/skills.md and send one into a new session',
-      'feat.plan': 'Plan first',
-      'feat.planHint': 'New sessions propose a change list (files, reasons, risks) before writing',
       'diag.title': 'Diagnostics',
       'diag.theme': 'Active theme',
       'diag.origin': 'Port',

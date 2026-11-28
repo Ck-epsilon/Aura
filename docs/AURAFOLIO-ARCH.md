@@ -13,7 +13,7 @@ DSH 的实体是会话，价值单位是项目。这一层给每个工作区一�
 |---|---|---|---|
 | **L0** 状态 | 项目栈每个项目标题行 | session 列表（`running`/`updatedAt`/`parentId`）+ 本地已看时间 + 队列 | 1 个 chip |
 | **L1** 档案 | `⋯ → 项目档案…` / `编辑档案…` | 本地覆盖 → 文件桥读 `dossier.md` | 一屏 |
-| **L2** 注入 | `⋯ → 带档案新开会话` | 档案（优先）或最近会话标题，≤1200 字 | 输入框草稿 + `注入 N 字 · 查看` |
+| **L2** 记忆 | 项目栈面板「记忆（只读）」卡 + 工作区根 `AGENTS.md` | dossier 的派生数字（约定 / 最近决策 / 未决 / 最后更新 / 导入） | 只读，无注入 |
 | **L3** 回执 | 会话头部 `改 N 文件 · 跑 M 命令 · 查看` | `legacy.nodes` 里的 `tool-result` | 折叠面板 |
 | **DAG** 工作图 | `⋯ → 会话谱系…` | session 父子关系 + `state.json` 任务节点 | 可滚动 SVG |
 | **自检** | `⋯ → 副档自检…` | 以上所有来源 + 写盘统计 | 7 行表格 |
@@ -21,7 +21,7 @@ DSH 的实体是会话，价值单位是项目。这一层给每个工作区一�
 ## 关键实现点（都有断言）
 
 1. **L0 状态**：`workspaceStatus()` 只用 `running`/`updatedAt` + `localStorage` 的 seen 时间；没有基线时不谎称“有新会话”。实测：`[运行中, 静默 25 天, 静默 32 天, 静默 34 天, 静默 35 天, 静默 51 天]`。
-2. **注入**：`uiWorkspace.startSession(workspaceId, { prompt })` 把 brief 放进输入框（不静默发送），同一份文本同时写进 `auraf.inject.<workspaceId>` 供 chip 回读。实测：编辑档案后 brief `chars 59`，且包含刚写入的约定行。
+2. **静默记忆（P22）**：`＋` 与菜单项只调用 `startSession(workspaceId)`，不合成 brief、不写 composer；`auraf.inject.*` 在模块加载时清除。`AGENTS.md` 是唯一的协议载体（无则创建、有则幂等追加标记段，追加前备份）。只读卡从 `dossier.md` / `journal.md` 现算。契约见 [MEMORY-LAYOUT.md](./MEMORY-LAYOUT.md)。
 3. **回执**：`useChat` 的 `snapshot.nodes` 是 Map，不能直接遍历；正确来源是 `snapshot.legacy.nodes`（`ConversationNode[]`），且每个 `tool-result` 的 `args` 是 `PartialArguments` 读器（`args.text('file_path')`），不是普通对象。实测：117 节点 / 63 个 tool-result → `改 14 文件 · 跑 29 命令`。
 4. **DAG**：`mergeGraph(sessionNodes, taskNodes)` 统一加命名空间并丢环；Kahn 拓扑排序断言 `acyclic: true`（fixture 4/4；真实 `state.json` 8 节点 7 边 8/8）。
 5. **写档**：本地覆盖立即生效 → 队列 → 写盘。只有确认写成功才显示「已写入」，否则 `待写盘 N`。实测：`flush {attempts:2, written:0}`，界面显示 `待写盘 1`。
@@ -65,7 +65,7 @@ schema、写入链路、agent 工具的细节见 [project-sidecar.md](./project-
 | 档案面板 | 924 字（磁盘上的真实内容） |
 | DAG | 42 节点 / 41 边；合并函数 fixture 4 节点 / 2 边 |
 | 写盘队列 | 1 条（已装 924 字正式档案） |
-| 注入记录 | 1 条 |
+| 注入记录 | 0 条（P22 已删除注入链路） |
 | erify-sidecar.ps1 | dossier PASS / state PASS（8 节点 7 边 无环）/ bridge PASS / 往返测试 PASS / ledger FAIL（预期） |
 
 回归中抓到并修复一个退化：重构 `mergeGraph` 后，无 fork 父节点的会话未连到项目根，DAG 变成 42 节点 0 边；补父节点后恢复 41 边。

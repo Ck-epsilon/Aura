@@ -17,15 +17,12 @@ window.__ModuleLoader__.load({
 // railLayers doubles as the cap on the deck's physical thickness (the rail scales
 // it by the number of files in a drawer); 6 lets a 40-file drawer read as a stack.
 // Feature toggles live here too: the settings page shows them, the other packages
-// read them through prefs. Defaults: the safe/visible ones are on; planFirst
-// changes the agent's first reply, so it starts off.
+// read them through prefs. Only switches that still change behavior are listed;
+// the P22 silent-memory refactor retired resumeCard / evidenceReceipts /
+// skillLibrary / planFirst (they only edited a brief that is no longer composed).
 const DEFAULTS = {
   railLayers: 6,
   motion: true,
-  resumeCard: true,
-  evidenceReceipts: true,
-  skillLibrary: true,
-  planFirst: false,
   remotePanel: true,
 }
 

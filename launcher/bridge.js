@@ -14,10 +14,12 @@ const path = require('node:path')
 const ALLOWED_OPS = new Set(['read', 'write', 'stat', 'organize-scan', 'organize-apply', 'organize-undo'])
 
 // Memory is project-scoped. The page may write a *registered* workspace's
-// `.aurafolio/` sidecar (dossier, journal, skills, ledger, assets) — nothing else.
+// `.aurafolio/` sidecar (dossier, journal, ledger, assets) and exactly one file
+// outside it: `<root>/AGENTS.md`, the silent memory protocol. Nothing else.
 // "Registered" means the dsh workspace registry, never a path the page names.
 const MEMORY_DIR = '.aurafolio'
 const MEMORY_EXT = new Set(['.md', '.json', '.jsonl', '.txt'])
+const PROTOCOL_FILE = 'AGENTS.md'
 const MAX_WRITE_BYTES = 4 * 1024 * 1024
 
 /**
@@ -108,6 +110,27 @@ function memoryTarget(target, roots) {
   if (rest.length === 0) return null
   const isAsset = rest[0] === 'assets' && rest.length > 1
   if (!isAsset && !MEMORY_EXT.has(path.extname(resolved).toLowerCase())) return null
+  return resolved
+}
+
+/**
+ * Resolve `<registered root>/AGENTS.md`, the single writable file outside the
+ * `.aurafolio/` sidecar. Only the workspace root qualifies: a nested
+ * `sub/AGENTS.md` would subscribe DSH instructions for somebody else's tree.
+ * @param {string} target
+ * @param {string[]} roots
+ * @returns {string|null}
+ */
+function protocolTarget(target, roots) {
+  const resolved = path.resolve(String(target))
+  if (path.basename(resolved).toLowerCase() !== PROTOCOL_FILE.toLowerCase()) return null
+  const parent = path.dirname(resolved)
+  if (!roots.some((root) => comparablePath(root) === comparablePath(parent))) return null
+  try {
+    if (!fs.statSync(parent).isDirectory()) return null
+  } catch (_noRoot) {
+    return null
+  }
   return resolved
 }
 
@@ -798,7 +821,7 @@ function drain(ops, options) {
       if (op === 'read') {
         out.push({ id, ok: true, data: fs.readFileSync(target, 'utf8') })
       } else if (op === 'write') {
-        const allowed = memoryTarget(target, roots)
+        const allowed = memoryTarget(target, roots) || protocolTarget(target, roots)
         if (!allowed) {
           out.push({
             id,
@@ -806,7 +829,7 @@ function drain(ops, options) {
             error:
               roots.length === 0
                 ? 'write refused: no registered workspace roots (fail-closed)'
-                : 'path not allowed: only <registered workspace>/.aurafolio memory files',
+                : 'path not allowed: only <registered workspace>/.aurafolio memory files or <workspace>/AGENTS.md',
           })
           continue
         }

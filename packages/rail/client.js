@@ -40,13 +40,20 @@ window.__ModuleLoader__.load({
     const BRIDGE_TIMEOUT_MS = 4000
     const SIDECAR_READ_RETRIES = 10
     const SIDECAR_RETRY_MS = 300
-    const SKILL_ACTION_LIMIT = 6
-    // Budget for the new-session brief. It is a measured number, not a hope: the
-    // card header shows brief/budget and turns accent when the budget is exceeded.
-    const BRIEF_BUDGET = 1600
     const COMMAND_HISTORY_LIMIT = 40
     const COMMAND_TRIM_CHARS = 90
     const SHORT_ID_CHARS = 6
+
+    // P22: session injection is gone. Purge the old receipt keys once per page
+    // load; a stale record must not survive as a second, contradictory memory.
+    try {
+      const storage = window.localStorage
+      for (const key of Object.keys(storage)) {
+        if (key.indexOf('auraf.inject.') === 0) storage.removeItem(key)
+      }
+    } catch (_noStorage) {
+      /* browser-local storage unavailable: nothing to purge */
+    }
 
     // Alignment rule, measured on the running app: the conversation panel's own
     // content starts 31px from the cell's left edge (that inset belongs to the
@@ -95,40 +102,19 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 251
+    const RAIL_BUILD = 252
 
     // The feature registry the settings page renders. The rail owns the list
     // because it is the package that behaves differently per switch; labels and
     // hints are plain Chinese strings in the settings page's voice.
     const FEATURE_DEFS = [
-      { id: 'resumeCard', label: '续接卡', hint: '带档案新开会话时，附上最近决策与未决', default: true },
-      { id: 'evidenceReceipts', label: '证据回执', hint: '结论附对象：文件+行、命令+退出码；无对象的完成标为未验证', default: true },
-      { id: 'skillLibrary', label: '技能库', hint: '列出 .aurafolio/skills.md 里的流程，一键带进新会话', default: true },
-      { id: 'planFirst', label: '计划先行', hint: '新会话先给改动清单（文件+理由+风险），确认后再动手', default: false },
       { id: 'remotePanel', label: '手机远程', hint: '显示手机访问入口（二维码 / 状态）；关闭后不展示该面板', default: true },
       { id: 'organizer', label: '文件整理', hint: '扫描工作区根目录文件，移入分类子目录；只移动、可撤销；默认关闭', default: false },
     ]
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
     // menu item does nothing). Keep the live ones here as the fallback.
-    const runtime = { startSession: null, startSessionWithBrief: null }
-    // Services captured in apply: the conversation-header slot renders with empty
-    // props, so the chips cannot rely on `props.useWorkspaces` the way panels do.
-    let auraServices = null
-
-    /** Subscribe to one of the host stores without needing the host's hook props. */
-    function useStoreSnapshot(store) {
-      const [value, setValue] = React.useState(() => (store && typeof store.getSnapshot === 'function' ? store.getSnapshot() : null))
-      React.useEffect(() => {
-        if (!store || typeof store.getSnapshot !== 'function') return undefined
-        setValue(store.getSnapshot())
-        const dispose = typeof store.subscribe === 'function' ? store.subscribe(() => setValue(store.getSnapshot())) : null
-        return () => {
-          if (typeof dispose === 'function') dispose()
-        }
-      }, [store])
-      return value
-    }
+    const runtime = { startSession: null }
     const CARD_W = 176
     const CARD_H = 104
 
@@ -603,6 +589,10 @@ const titleStyle = {
       window.__aurafAskOf = askDataOf
       window.__aurafWorkspaceStatus = workspaceStatus
       window.__aurafRunningSubagentCount = runningSubagentCount
+      // P22: the memory digest is pure; a fixture proves the counts and the
+      // "newer mtime wins" rule without a browser.
+      window.__aurafMemoryDigest = memoryDigest
+      window.__aurafMemoryStamp = memoryStamp
     } catch (_noWindow) {
       /* non-browser harness */
     }
@@ -786,7 +776,6 @@ const titleStyle = {
         typeof journalText === 'string' && journalText.trim() !== ''
           ? journalText.split(/\r?\n/).filter((line) => line.trim() !== '').length
           : 0
-      const injection = injectionOf(workspace.workspaceId)
       const queue = queuedWrites().filter((item) => String(item.path || '').indexOf(String(workspace.path || '')) >= 0)
       const flush = flushStats()
       const rows = [
@@ -803,7 +792,6 @@ const titleStyle = {
         ['日志 journal.md', journalLines > 0 ? journalLines + ' 行' : '还没有（保存一次档案会建模板）'],
         ['写盘队列', queue.length > 0 ? queue.length + ' 条待写盘' : '空'],
         ['上次写盘', flush.attempts > 0 ? '尝试 ' + flush.attempts + ' 次 / 成功 ' + flush.written + ' 次' + (flush.at > 0 ? ' · ' + Math.max(1, Math.round((Date.now() - flush.at) / 60000)) + ' 分钟前' : '') : '未尝试'],
-        ['上次注入', injection ? injection.chars + ' 字 · ' + Math.max(1, Math.round((Date.now() - Number(injection.at || 0)) / 60000)) + ' 分钟前' : '本次会话还没有注入'],
         ['会话数', String(Array.isArray(sessions) ? sessions.length : 0)],
       ]
       try {
@@ -974,6 +962,98 @@ const titleStyle = {
       index.unshift({ file: fileName, backup: name, at: new Date().toISOString() })
       await sidecarWrite(joinPath(base, '.aurafolio/backups/index.json'), JSON.stringify(index.slice(0, 20), null, 2))
       return name
+    }
+
+    // ── Silent memory protocol: AGENTS.md ─────────────────────────────────────
+    // The project's protocol belongs at the workspace root, where DSH loads it as
+    // workspace instructions. It is the only memory file outside `.aurafolio/`,
+    // and it is written once per project — never into a composer or a session.
+    const PROTOCOL_FILE = 'AGENTS.md'
+    const PROTOCOL_MARK = '<!-- aurafolio:memory -->'
+    const PROTOCOL_END = '<!-- /aurafolio:memory -->'
+    const PROTOCOL_SECTION = [
+      PROTOCOL_MARK,
+      '## 项目记忆（AuraFolio）',
+      '',
+      '- 开工：读 `.aurafolio/dossier.md` 的摘要（约定 / 决策 / 未决），再读 `.aurafolio/journal.md` 最后一条。',
+      '- 收尾：把两行（做了什么 / 为什么）追加到 `.aurafolio/journal.md`；不改写旧行。',
+      '- 导入的历史结论见 `dossier.md` 的 `## 历史（导入）`。',
+      PROTOCOL_END,
+    ].join('\n')
+    const protocolAttempted = new Set()
+    const protocolRunning = new Set()
+
+    function newProtocolDocument() {
+      return '# AGENTS.md — 项目记忆\n\n' + PROTOCOL_SECTION + '\n'
+    }
+
+    /**
+     * Ensure `<root>/AGENTS.md` carries the memory protocol.
+     *
+     * Idempotent by the start marker: a file that already has it is left byte for
+     * byte alone. An existing file without the marker is backed up to
+     * `.aurafolio/backups/` before the section is appended. Projects without a
+     * `.aurafolio/` dossier are skipped — no sidecar, no protocol.
+     */
+    async function ensureMemoryProtocol(workspace) {
+      const base = String((workspace && workspace.path) || '').replace(/[\\/]+$/, '')
+      if (base === '') return { ok: false, reason: 'no-path' }
+      if (protocolRunning.has(base)) return { ok: false, reason: 'busy' }
+      protocolRunning.add(base)
+      try {
+        const dossierStat = await bridge
+          .enqueue({ op: 'stat', path: joinPath(base, SIDECAR + '/dossier.md') })
+          .catch(() => null)
+        if (!dossierStat || !dossierStat.exists) return { ok: false, reason: 'no-sidecar' }
+        const current = await sidecarRead(workspace.path, PROTOCOL_FILE)
+        if (typeof current === 'string' && current.indexOf(PROTOCOL_MARK) >= 0) {
+          return { ok: true, changed: false, mode: 'present' }
+        }
+        if (typeof current === 'string' && current.trim() !== '') {
+          const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+          const backupName = 'AGENTS-' + stamp + '.md'
+          const backup = await sidecarWrite(joinPath(base, SIDECAR + '/backups/' + backupName), current)
+          if (!backup) return { ok: false, reason: 'backup-failed' }
+          const next = current.replace(/\s*$/, '') + '\n\n' + PROTOCOL_SECTION + '\n'
+          const written = await sidecarWrite(joinPath(base, PROTOCOL_FILE), next)
+          return { ok: written, changed: written, mode: 'append', backup: backupName }
+        }
+        const written = await sidecarWrite(joinPath(base, PROTOCOL_FILE), newProtocolDocument())
+        return { ok: written, changed: written, mode: 'create' }
+      } catch (error) {
+        return { ok: false, reason: String((error && error.message) || error) }
+      } finally {
+        protocolRunning.delete(base)
+      }
+    }
+
+    /** One automatic attempt per workspace per page; the panel can retry explicitly. */
+    function ensureMemoryProtocolOnce(workspace) {
+      const base = String((workspace && workspace.path) || '').replace(/[\\/]+$/, '')
+      if (base === '') return null
+      if (protocolAttempted.has(base)) return null
+      protocolAttempted.add(base)
+      return ensureMemoryProtocol(workspace)
+    }
+
+    // P22 migration: the old build left a brief as the blank session's unsent
+    // draft. Clear that draft once per workspace, then leave the user's own
+    // drafts alone (DSH's New Session is supposed to preserve them).
+    const DRAFT_CLEARED_PREFIX = 'auraf.p22.draft-cleared.'
+    function startBlankSession(workspaceId, uiWorkspace) {
+      if (!uiWorkspace || typeof uiWorkspace.startSession !== 'function') return undefined
+      const key = DRAFT_CLEARED_PREFIX + String(workspaceId || '')
+      let migrated = false
+      try {
+        migrated = window.localStorage.getItem(key) !== null
+      } catch (_noStorage) {
+        migrated = false
+      }
+      if (migrated) return uiWorkspace.startSession(workspaceId)
+      try {
+        window.localStorage.setItem(key, String(Date.now()))
+      } catch (_noStorage) {}
+      return uiWorkspace.startSession(workspaceId, { clearPreviousDraft: true })
     }
 
     /** The undo panel: newest backups first, one explicit restore per row. */
@@ -1545,148 +1625,66 @@ const titleStyle = {
       return { sections, lines: lines.length, bytes: dossier.length }
     }
 
-    /**
-     * The brief is a PROTOCOL, not a payload.
-     *
-     * Layered by design:
-     *   L0 this message  — paths + what sections exist (≈300 chars, never truncated)
-     *   L1 dossier.md    — the project's decisions; read by section, never wholesale
-     *   L2 ledger.jsonl  — what changed, one line per recorded turn
-     *   L2 journal.md    — what happened, appended by the agent, never rewritten
-     *
-     * Copying content here would cost context on every session, go stale, and lose
-     * whatever fell past a cap. The files are on disk; the message only points.
-     */
-    function composeBrief(workspace, sessions, dossier) {
-      const base = String(workspace.path || '').replace(/[\\/]+$/, '')
-      const sidecar = joinPath(base, '.aurafolio')
-      const hasDossier = typeof dossier === 'string' && dossier.trim() !== ''
-      const index = dossierIndex(dossier)
-      const lines = ['# 项目：' + projectLabel(workspace), '']
-      if (hasDossier) {
-        const outline = index.sections.length > 0
-          ? index.sections.map((section) => section.title + ' ' + section.lines + ' 行').join(' · ')
-          : '（还没有小节）'
-        lines.push('档案：' + sidecar + '/dossier.md  ' + outline + '（共 ' + index.lines + ' 行）')
-        lines.push('台账：' + sidecar + '/ledger.jsonl  · 日志：' + sidecar + '/journal.md')
-        lines.push('资产：' + sidecar + '/assets.md——新建脚本/工具前先看，能复用的不要再写一份。')
-        lines.push('读法：先看档案的小节标题，只读这次需要的节，不要通读全文；要查"之前改过什么"再 grep 台账。')
-        // Compliance you can see: the first reply names the sections it read, so a
-        // skipped read is visible to the user instead of silently assumed.
-        lines.push('开工前先读档案，并在第一句里说明读了哪几节。')
-        lines.push('写回：有新的约定/决策/未决，写进档案对应小节；每次实质性进展在 journal.md 追加两行（做了什么 / 为什么），不要改写旧行。')
-      } else {
-        lines.push('这个项目还没有档案：' + sidecar + '/dossier.md')
-        lines.push('建它（## 约定 / ## 决策 / ## 未决 三节），之后每次会话会按这个协议读它。')
-      }
-      // Plan-first is a brief-level instruction, not a UI gate: the toggle decides
-      // whether the first reply must be a plan, and the user still confirms it.
-      if (featureOn('planFirst', false)) {
-        lines.push('计划先行：先给出改动清单（文件 + 理由 + 风险），等我确认后再动手；执行中偏离计划要先说明。')
-      }
-      // Evidence receipts are a brief-level contract: the UI already shows tool
-      // results, so the missing half is the agent citing an object per claim.
-      if (featureOn('evidenceReceipts')) {
-        lines.push('证据回执：每条结论附对象（文件 + 行 / 命令 + 退出码）；拿不出对象的完成，标为「未验证」而不是「已完成」。')
-      }
-      const text = lines.join('\n')
-      return {
-        text,
-        chars: text.length,
-        mode: hasDossier ? 'protocol' : 'seed',
-        sections: index.sections.length,
-        sessions: Array.isArray(sessions) ? sessions.length : 0,
-      }
-    }
-
-    /** Read one feature toggle from the same browser-local store core owns. */
-    function featureOn(key, fallback = true) {
-      try {
-        const raw = window.localStorage.getItem('aurafolio.prefs')
-        if (!raw) return fallback
-        const prefs = JSON.parse(raw)
-        return prefs[key] === undefined ? fallback : Boolean(prefs[key])
-      } catch (_noStorage) {
-        return fallback
-      }
-    }
-
-    /** Bullets under one `## heading`, either the first or the last `take`. */
-    function sectionBullets(markdown, title, take, fromEnd) {
-      const lines = String(markdown || '').split(/\r?\n/)
-      let inside = false
+    /** Top-level `- ` items under one `## heading`, in file order. */
+    function sectionItems(markdown, title) {
       const out = []
-      for (const line of lines) {
+      let inside = false
+      for (const line of String(markdown || '').split(/\r?\n/)) {
         const heading = /^##\s+(.+)$/.exec(line)
         if (heading) {
           inside = heading[1].trim() === title
           continue
         }
         if (!inside) continue
-        const text = line.trim()
-        if (text === '' || text.startsWith('#')) continue
-        out.push(text)
+        const item = /^-\s+(.+)$/.exec(line)
+        if (item && item[1].trim() !== '') out.push(item[1].trim())
       }
-      return fromEnd ? out.slice(-take) : out.slice(0, take)
+      return out
     }
 
-    /**
-     * "上次停在哪": the last decisions, the open questions, and the journal's last
-     * line. This is content the protocol brief deliberately does not carry.
-     */
-    function composeResume(dossier, journal) {
-      const decisions = sectionBullets(dossier, '决策', 3, true)
-      const open = sectionBullets(dossier, '未决', 2, false)
-      const journalLines = String(journal || '')
-        .split(/\r?\n/)
-        .filter((line) => line.trim().startsWith('- '))
-      const last = journalLines.length > 0 ? journalLines[journalLines.length - 1].trim() : ''
-      if (decisions.length === 0 && open.length === 0) return ''
-      const lines = ['## 上次停在哪', '']
-      if (decisions.length > 0) {
-        lines.push('最近决策：')
-        for (const item of decisions) lines.push('- ' + item.replace(/^-\s*/, ''))
-        lines.push('')
-      }
-      if (open.length > 0) {
-        lines.push('未决：')
-        for (const item of open) lines.push('- ' + item.replace(/^-\s*/, ''))
-        lines.push('')
-      }
-      if (last) lines.push('最近进展：' + last.replace(/^-\s*/, ''))
-      return lines.join('\n')
-    }
-
-    /** Split a skills file into `## name` sections. */
-    function parseSkills(markdown) {
-      const out = []
-      let current = null
+    /** Number of `来源: session-… · 日期` lines in `## 历史（导入）`. */
+    function importCount(markdown) {
+      let inside = false
+      let count = 0
       for (const line of String(markdown || '').split(/\r?\n/)) {
         const heading = /^##\s+(.+)$/.exec(line)
         if (heading) {
-          current = { name: heading[1].trim(), body: [] }
-          out.push(current)
+          inside = heading[1].trim() === '历史（导入）'
           continue
         }
-        if (current && line.trim() !== '') current.body.push(line.trim())
+        if (inside && /^\s*来源[:：]\s*session-/.test(line)) count += 1
       }
-      return out.map((skill) => ({ name: skill.name, body: skill.body.join('\n') }))
+      return count
     }
 
-    /** Injection receipts, keyed by workspace: what was put into the next conversation. */
-    function rememberInjection(workspaceId, record) {
-      try {
-        window.localStorage.setItem('auraf.inject.' + workspaceId, JSON.stringify(record))
-      } catch (_noStorage) {}
+    /**
+     * The read-only memory card's fields, derived from the files on every read.
+     * An absent file or section means 0 / an empty list — never an inference.
+     * `updatedAt` is the newer mtime of dossier.md and journal.md.
+     */
+    function memoryDigest(dossier, dossierAt, journalAt) {
+      const decisions = sectionItems(dossier, '决策')
+      return {
+        notes: sectionItems(dossier, '约定').length,
+        decisions: decisions.slice(-3),
+        open: sectionItems(dossier, '未决').length,
+        imports: importCount(dossier),
+        updatedAt: Math.max(Number(dossierAt) || 0, Number(journalAt) || 0),
+      }
     }
 
-    function injectionOf(workspaceId) {
-      try {
-        const raw = window.localStorage.getItem('auraf.inject.' + workspaceId)
-        return raw === null ? null : JSON.parse(raw)
-      } catch (_noStorage) {
-        return null
-      }
+    /** Local `YYYY-MM-DD HH:mm`; a missing mtime is a dash, never "now". */
+    function memoryStamp(ms) {
+      const value = Number(ms)
+      if (!Number.isFinite(value) || value <= 0) return '—'
+      const date = new Date(value)
+      return (
+        date.getFullYear() + '-' +
+        String(date.getMonth() + 1).padStart(2, '0') + '-' +
+        String(date.getDate()).padStart(2, '0') + ' ' +
+        String(date.getHours()).padStart(2, '0') + ':' +
+        String(date.getMinutes()).padStart(2, '0')
+      )
     }
 
     /** The dossier's headline: first non-empty line that is not a heading marker. */
@@ -2379,7 +2377,6 @@ const titleStyle = {
         onArchive,
         onRemove,
         onNewSession,
-        onNewSessionWithBrief,
         onRename,
         onUnarchive,
         onMove,
@@ -2460,37 +2457,19 @@ const titleStyle = {
         return () => document.removeEventListener('click', close)
       }, [menu])
       const maxLayers = Math.max(1, Math.min(MAX_LAYERS, layers || MAX_LAYERS))
-      // Memory health: age of the dossier, whether the last session was written
-      // back, and how much the next brief will carry. Without this the state can
-      // rot silently — the failure mode the philosophy calls out.
+      // Memory health: how old the dossier is, shown read-only. The old
+      // "stale → 收尾" action is gone: memory is written in the agent's own loop,
+      // never by handing the next session a prompt from the panel.
       const [health, setHealth] = React.useState(null)
-      // `sessions` is a fresh object on most renders; depending on it made the
-      // effect setState every render (infinite update depth) and took the whole
-      // panel down. Read it through a ref instead.
-      const sessionsRef = React.useRef(sessions)
-      sessionsRef.current = sessions
       React.useEffect(() => {
         let alive = true
-        const statOne = (relative) =>
-          bridge.enqueue({ op: 'stat', path: joinPath(workspace.path, relative) }).catch(() => null)
-        Promise.all([statOne('.aurafolio/dossier.md'), statOne('.aurafolio/journal.md')]).then(([dossierStat, journalStat]) => {
-          if (!alive) return
-          const source = typeof dossier === 'string' ? dossier : ''
-          let brief = 0
-          try {
-            brief = composeBrief(workspace, sessionsRef.current, source).text.length
-          } catch (_noBrief) {}
-          let undecided = 0
-          try {
-            undecided = sectionBullets(source, '未决').length
-          } catch (_noSection) {}
-          setHealth({
-            dossierAt: dossierStat && dossierStat.exists ? dossierStat.mtimeMs || 0 : 0,
-            journalAt: journalStat && journalStat.exists ? journalStat.mtimeMs || 0 : 0,
-            brief,
-            undecided,
+        bridge
+          .enqueue({ op: 'stat', path: joinPath(workspace.path, '.aurafolio/dossier.md') })
+          .catch(() => null)
+          .then((stat) => {
+            if (alive) setHealth({ dossierAt: stat && stat.exists ? stat.mtimeMs || 0 : 0 })
           })
-        })
+        ensureMemoryProtocol(workspace).catch(() => {})
         return () => {
           alive = false
         }
@@ -2583,7 +2562,7 @@ const titleStyle = {
           // The front card already prints its own time; repeating it in the header
           // pushed the page counter past the card edge.
           // Health is a projection of the files, not a stored flag: age comes from
-          // mtime, "not written back" from comparing that to the newest session.
+          // mtime. Read-only on purpose — the panel never starts a session for it.
           health && health.dossierAt > 0
             ? (() => {
                 const ageMs = Date.now() - health.dossierAt
@@ -2592,46 +2571,21 @@ const titleStyle = {
                 // exists to surface.
                 const skew = ageMs < -5 * 60 * 1000
                 const days = Math.floor(ageMs / 86400000)
-                const newest = sorted.length ? updatedAtMs(sorted[0]) : 0
-                const stale = newest > 0 && health.journalAt > 0 && newest - health.journalAt > 60 * 60 * 1000
                 const label = skew ? '时间异常' : days <= 0 ? '今天' : days + ' 天前'
-                const overBudget = health.brief > BRIEF_BUDGET
-                const common = {
-                  className:
-                    'auraf-status ' + (stale || overBudget ? 'auraf-status-running' : 'auraf-status-stale'),
-                  title:
-                    (dossierHeadline(dossier) ? dossierHeadline(dossier) + ' · ' : '') +
-                    '档案更新：' + label +
-                    ' · 未决 ' + health.undecided + ' 条' +
-                    ' · 下次 brief ' + health.brief + '/' + BRIEF_BUDGET + ' 字' +
-                    (overBudget ? '（超出预算）' : '') +
-                    (stale ? ' · 点一下用「收尾」补写回' : ''),
-                }
-                // A stale memory is not just a badge: clicking it starts the close-out
-                // session that writes the missing delta back.
-                if (!stale) return h('span', common, '档案 ' + label)
                 return h(
-                  'button',
+                  'span',
                   {
-                    ...common,
-                    type: 'button',
-                    onClick: (event) => {
-                      event.preventDefault()
-                      event.stopPropagation()
-                      startBriefedSession(
-                        '## 收尾\n上一轮会话结束后，dossier / journal 没有更新。请先读这两个文件，' +
-                          '把上一轮的结论补进 dossier 的对应小节（约定 / 决策 / 未决），' +
-                          '并在 journal 追加两行（做了什么 / 为什么），不要改写旧行。',
-                      )
-                    },
+                    className: 'auraf-status auraf-status-stale',
+                    title:
+                      (dossierHeadline(dossier) ? dossierHeadline(dossier) + ' · ' : '') +
+                      '档案更新：' + label +
+                      ' · 只读；记忆摘要见项目栈面板',
                   },
-                  '档案 ' + label + ' · 未写回',
+                  '档案 ' + label,
                 )
               })()
             : null,
-          // The injection receipt lives in the conversation header (where the ＋
-          // lands); a second copy here overflowed the card header and hid the health
-          // chip, so it was removed rather than competing for the same 170px.
+
 
           pendingWrites > 0
             ? h(
@@ -2700,55 +2654,27 @@ const titleStyle = {
         ),
       )
 
-      /**
-       * One entry point for "new session with this project's memory": the visible
-       * button and the ⋯ menu must compose the same payload, or they drift.
-       */
-      function startBriefedSession(extra) {
-        const tail = extra ? '\n\n' + extra : ''
-        const deliver = (text) => {
-          rememberInjection(workspace.workspaceId, {
-            chars: text.length,
-            text,
-            at: Date.now(),
-            title: projectLabel(workspace),
-          })
-          const start =
-            typeof onNewSessionWithBrief === 'function'
-              ? onNewSessionWithBrief
-              : runtime.startSessionWithBrief
-          if (typeof start === 'function') start(workspace.workspaceId, text)
-        }
-        // Always compose from a fresh disk read: the panel's state can be old (a
-        // stale localStorage override once made a new session carry an outdated
-        // dossier). Disk is the authority; the state is a fallback.
-        void sidecarRead(workspace.path, '.aurafolio/dossier.md').then((fresh) => {
-          const source = typeof fresh === 'string' && fresh.trim() !== '' ? fresh : dossier
-          const brief = composeBrief(workspace, sessions, source)
-          if (!featureOn('resumeCard')) {
-            deliver(brief.text + tail)
-            return
-          }
-          void sidecarRead(workspace.path, '.aurafolio/journal.md').then((journalText) => {
-            const resume = composeResume(source, String(journalText || ''))
-            deliver((resume === '' ? brief.text : brief.text + '\n\n' + resume) + tail)
-          })
-        })
-      }
-
       // The new-session action sits in the corner people actually reach for and is
       // always visible; ⋯ still appears with the pointer, for management only.
+      // P22: it opens an EMPTY session. Memory lives in files, not in a composer.
       const newSessionButton = h(
         'button',
         {
           type: 'button',
           className: 'auraf-new-btn',
-          title: '新建会话（带档案与续接）',
-          'aria-label': '新建会话（带档案与续接）',
+          title: '新建会话',
+          'aria-label': '新建会话',
           onClick: (event) => {
             event.preventDefault()
             event.stopPropagation()
-            startBriefedSession()
+            const start = typeof onNewSession === 'function' ? onNewSession : runtime.startSession
+            if (typeof start === 'function') {
+              try {
+                start(workspace.workspaceId)
+              } catch (error) {
+                console.error('[aurafolio] new session failed:', error)
+              }
+            }
           },
         },
         '＋',
@@ -2900,89 +2826,20 @@ const titleStyle = {
                           '档案是一个普通文件：',
                           '  ' + joinPath(workspace.path, '.aurafolio/dossier.md'),
                           '',
-                          '写它（或让一次会话写它）之后，这里会显示它的内容，',
-                          '「带档案新开会话」也会把它注入为新会话的第一条上下文。',
+                          '写它（或让一次会话写它）之后，这里会显示它的内容；',
+                          '会话按根目录 AGENTS.md 的协议自行读取，不再注入输入框。',
                         ].join('\n')
                   openDossierPanel(
                     projectLabel(workspace) + ' · 项目档案',
                     body,
                     typeof dossier === 'string' && dossier.trim() !== ''
                       ? '档案是普通 markdown 文件，可直接用编辑器修改。'
-                      : '还没有档案：用「带档案新开会话」生成，或直接用编辑器创建。',
+                      : '还没有档案：直接用编辑器创建，或让一次会话写它。',
                   )
                 },
               },
               '项目档案…',
             ),
-            h(
-              'button',
-              {
-                type: 'button',
-                className: 'auraf-menu-item',
-                onClick: (event) => {
-                  event.stopPropagation()
-                  setMenu(null)
-                  startBriefedSession()
-                },
-              },
-              // Say what will actually arrive: the toggle decides whether the resume
-              // block rides along, and the menu should not make the user inspect state.
-              featureOn('resumeCard') ? '带档案新开会话（含续接）' : '带档案新开会话',
-            ),
-            featureOn('skillLibrary')
-              ? h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'auraf-menu-item',
-                    onClick: (event) => {
-                      event.stopPropagation()
-                      setMenu(null)
-                      const base = String(workspace.path || '').replace(/[\\/]+$/, '')
-                      void sidecarRead(workspace.path, '.aurafolio/skills.md').then((text) => {
-                        const skills = parseSkills(String(text || ''))
-                        if (skills.length === 0) {
-                          openDossierPanel(
-                            '技能库',
-                            '# 技能库\n\n还没有技能。\n\n建 `' + joinPath(base, '.aurafolio/skills.md') + '`，用 `## 名字` 分节写步骤。',
-                            '技能库为空',
-                            [],
-                          )
-                          return
-                        }
-                        const lines = ['# 技能库', '']
-                        for (const skill of skills) {
-                          lines.push('## ' + skill.name, '', skill.body.slice(0, 300), '')
-                        }
-                        const actions = skills.slice(0, SKILL_ACTION_LIMIT).map((skill) => ({
-                          label: '带「' + skill.name + '」新开会话',
-                          run: (button) => {
-                            void sidecarRead(workspace.path, '.aurafolio/dossier.md').then((fresh) => {
-                              const source = typeof fresh === 'string' && fresh.trim() !== '' ? fresh : dossier
-                              const brief = composeBrief(workspace, sessions, source)
-                              const payload = brief.text + '\n\n## 执行技能：' + skill.name + '\n' + skill.body
-                              rememberInjection(workspace.workspaceId, {
-                                chars: payload.length,
-                                text: payload,
-                                at: Date.now(),
-                                title: projectLabel(workspace),
-                              })
-                              const start =
-                                typeof onNewSessionWithBrief === 'function'
-                                  ? onNewSessionWithBrief
-                                  : runtime.startSessionWithBrief
-                              if (typeof start === 'function') start(workspace.workspaceId, payload)
-                              button.textContent = '已带入新会话'
-                            })
-                          },
-                        }))
-                        openDossierPanel('技能库', lines.join('\n'), joinPath(base, '.aurafolio/skills.md'), actions)
-                      })
-                    },
-                  },
-                  '技能库…',
-                )
-              : null,
             h(
               'button',
               {
@@ -3326,6 +3183,84 @@ const titleStyle = {
       )
     }
 
+    /**
+     * Read-only memory card: one per project in the stack panel. Counts and the
+     * last three decisions come from dossier.md; the stamp is the newer mtime of
+     * dossier.md and journal.md; imports are the `来源:` lines of the import
+     * section. No buttons, no chips, no editing — that stays in the dossier editor.
+     */
+    function MemoryCard(props) {
+      const { workspace } = props
+      const [digest, setDigest] = React.useState(null)
+      React.useEffect(() => {
+        let alive = true
+        const statOne = (relative) =>
+          bridge.enqueue({ op: 'stat', path: joinPath(workspace.path, relative) }).catch(() => null)
+        Promise.all([
+          sidecarRead(workspace.path, SIDECAR + '/dossier.md'),
+          sidecarRead(workspace.path, SIDECAR + '/journal.md'),
+          statOne(SIDECAR + '/dossier.md'),
+          statOne(SIDECAR + '/journal.md'),
+        ]).then(([dossierText, journalText, dossierStat, journalStat]) => {
+          if (!alive) return
+          setDigest(
+            memoryDigest(
+              typeof dossierText === 'string' ? dossierText : '',
+              dossierStat && dossierStat.exists ? dossierStat.mtimeMs || 0 : 0,
+              journalStat && journalStat.exists ? journalStat.mtimeMs || 0 : 0,
+            ),
+          )
+        })
+        // Opening the panel is also the retry point for the silent protocol.
+        ensureMemoryProtocol(workspace).catch(() => {})
+        return () => {
+          alive = false
+        }
+      }, [workspace.path])
+      const value = digest || { notes: 0, decisions: [], open: 0, imports: 0, updatedAt: 0 }
+      const muted = { color: 'var(--dsw-alias-label-secondary)', fontSize: '11px' }
+      return h(
+        'div',
+        {
+          'data-auraf-memory': String(workspace.workspaceId || ''),
+          'data-notes': String(value.notes),
+          'data-decisions': String(value.decisions.length),
+          'data-open': String(value.open),
+          'data-imports': String(value.imports),
+          'data-updated': memoryStamp(value.updatedAt),
+          style: {
+            flex: '1 1 260px',
+            minWidth: '240px',
+            maxWidth: '380px',
+            padding: '10px 12px',
+            borderRadius: '10px',
+            border: '1px solid var(--dsw-alias-border-l1)',
+            background: 'var(--dsw-alias-bg-layer-1)',
+            color: 'var(--dsw-alias-label-primary)',
+            fontSize: '12px',
+            lineHeight: '1.55',
+          },
+        },
+        h('div', { style: { fontWeight: 600, marginBottom: '3px' } }, '记忆 · ' + projectLabel(workspace)),
+        h(
+          'div',
+          { style: muted },
+          '约定 ' + value.notes + ' 条 · 未决 ' + value.open + ' 条 · 导入 ' + value.imports + ' 条',
+        ),
+        h('div', { style: muted }, '最后更新 ' + memoryStamp(value.updatedAt)),
+        h('div', { style: { marginTop: '6px', fontWeight: 600, fontSize: '11px' } }, '最近决策'),
+        value.decisions.length === 0
+          ? h('div', { style: muted }, '—')
+          : h(
+              'div',
+              { style: { display: 'flex', flexDirection: 'column', gap: '2px' } },
+              value.decisions.map((text, index) =>
+                h('div', { key: 'm' + index, style: muted, title: text }, '· ' + text),
+              ),
+            ),
+      )
+    }
+
     function StackPanel(props) {
       const { useWorkspaces, useSessions, openSession, formatRelative, prefs } = props
       const archive = props.archiveSession
@@ -3660,7 +3595,32 @@ const titleStyle = {
               )
             : null,
         ),
-        h('div', { style: { height: '24px' } }),
+        // Read-only memory: what each project already knows, in one glance. No
+        // controls; the dossier editor is still the only place to change it.
+        h(
+          'div',
+          { 'data-auraf-memory-section': '1', style: { marginBottom: '18px' } },
+          h(
+            'div',
+            {
+              style: {
+                fontSize: '11px',
+                fontWeight: 600,
+                color: 'var(--dsw-alias-label-secondary)',
+                marginBottom: '6px',
+              },
+            },
+            '记忆（只读）',
+          ),
+          h(
+            'div',
+            { style: { display: 'flex', flexWrap: 'wrap', gap: '10px' } },
+            groups.map((group) =>
+              h(MemoryCard, { key: 'mem-' + group.workspace.workspaceId, workspace: group.workspace }),
+            ),
+          ),
+        ),
+        h('div', { style: { height: '8px' } }),
         // A wall of cabinet drawers: each project block is as wide as its slab, so
         // the grid reads as furniture instead of a wide empty tray per row.
         globalNeedle
@@ -3750,7 +3710,6 @@ const titleStyle = {
               onArchive: archive,
               onRemove: remove,
               onNewSession: newSession,
-              onNewSessionWithBrief: props.startSessionWithBrief,
               onMove: moveSession,
               otherWorkspaces: (items || []).filter((item) => item.workspaceId !== group.workspace.workspaceId),
               variant,
@@ -3768,9 +3727,6 @@ const titleStyle = {
       // list the service is simply absent from `ctx` and the click did nothing.
       inject: ['aurafolio', 'slots', 'uiWorkspace', 'workspaces', 'layout', 'remote'],
       apply(ctx) {
-        // Captured once: slot components rendered with empty props read services here.
-        auraServices = { workspaces: ctx.workspaces }
-
         // Declare the display features the settings page offers. The registry keeps
         // one entry per id, so an HMR re-run refreshes a definition instead of
         // stacking a second row; a missing registry (older core) is not fatal.
@@ -3798,9 +3754,31 @@ const titleStyle = {
           // Assertion hook: the DAG merge is a pure function, so the launcher can
           // exercise it on a fixture and read the counts back as data.
           window.__aurafMergeGraph = mergeGraph
+          // P22 hook: the protocol writer is idempotent and can be exercised from
+          // a probe without clicking through the UI.
+          window.__aurafEnsureAgents = (workspacePath) =>
+            ensureMemoryProtocol({ path: String(workspacePath || '') })
         } catch (_noWindow) {
           /* non-browser harness */
         }
+
+        // Silent memory: once per page, give every project that already has a
+        // sidecar the AGENTS.md protocol. No session, composer or chip is involved.
+        try {
+          const workspaceStore = ctx.workspaces && ctx.workspaces.list
+          const sweep = () => {
+            const snapshot =
+              workspaceStore && typeof workspaceStore.getSnapshot === 'function'
+                ? workspaceStore.getSnapshot()
+                : null
+            for (const item of (snapshot && snapshot.items) || []) ensureMemoryProtocolOnce(item)
+          }
+          sweep()
+          if (workspaceStore && typeof workspaceStore.subscribe === 'function') workspaceStore.subscribe(sweep)
+        } catch (_protocolSweepFailed) {
+          /* the read-only card still works when the protocol cannot be ensured */
+        }
+
 
         // Optional Remote namespaces: a child context activates only if the Host really
         // exposes that key, so asking for one that does not exist cannot stall the rail.
@@ -3977,12 +3955,9 @@ const titleStyle = {
           })
         } catch (_noDocument) {}
         // Fill the runtime fallbacks once, from the context that actually owns them.
-        runtime.startSession = (workspaceId) => ctx.uiWorkspace.startSession(workspaceId)
-        // clearPreviousDraft is the difference between "new session with this prompt"
-        // and "new session that keeps the workspace's old draft": without it the
-        // composer silently keeps stale text (observed with an old brief).
-        runtime.startSessionWithBrief = (workspaceId, text) =>
-          ctx.uiWorkspace.startSession(workspaceId, { prompt: text, clearPreviousDraft: true })
+        // P22: a new session is created empty; no prompt is ever composed here.
+        // The first click per workspace also clears a pre-P22 brief draft.
+        runtime.startSession = (workspaceId) => startBlankSession(workspaceId, ctx.uiWorkspace)
         const formatRelative = ctx.aurafolio && ctx.aurafolio.formatRelative
 
         // Temporary crash recorder: a render-time throw in a slot is otherwise silent
@@ -4019,9 +3994,7 @@ const titleStyle = {
                   prefs: ctx.aurafolio.prefs,
                   archiveSession: (sessionId) => ctx.uiWorkspace.archiveSession(sessionId),
                   removeWorkspace: (workspaceId) => ctx.workspaces.delete(workspaceId),
-                  startSession: (workspaceId) => ctx.uiWorkspace.startSession(workspaceId),
-                  startSessionWithBrief: (workspaceId, text) =>
-                    ctx.uiWorkspace.startSession(workspaceId, { prompt: text, clearPreviousDraft: true }),
+                  startSession: (workspaceId) => startBlankSession(workspaceId, ctx.uiWorkspace),
                   moveSession: (sessionId, targetWorkspaceId) => ctx.workspaces.insertSessionBefore(targetWorkspaceId, sessionId),
                   createWorkspace: async () => {
                     const dir = await ctx.uiWorkspace.pickDirectory()
@@ -4601,78 +4574,9 @@ const titleStyle = {
           }
         })
 
-        // What this conversation was handed at birth. A chip, not a banner: it can be
-        // ignored, and clicking it shows the exact text — context must be visible.
-        const InjectionChip = (props) => {
-          let sessionId = (props && props.sessionId) || ''
-          if (!sessionId) {
-            try {
-              sessionId = window.__aurafLastSession || ''
-            } catch (_noWindow) {}
-          }
-          const workspaceList = useStoreSnapshot(auraServices && auraServices.workspaces && auraServices.workspaces.list)
-          const items = (workspaceList && workspaceList.items) || []
-          let workspace = null
-          for (const item of items) {
-            if (Array.isArray(item.sessionIds) && item.sessionIds.indexOf(sessionId) >= 0) {
-              workspace = item
-              break
-            }
-          }
-          let record = workspace ? injectionOf(workspace.workspaceId) : null
-          if (!record) {
-            // The header slot gets no sessionId, and a session started by our own
-            // ＋ never passes through the rail's open(), so fall back to the newest
-            // injection record: the receipt still belongs on this conversation.
-            try {
-              for (const key of Object.keys(window.localStorage)) {
-                if (!key.startsWith('auraf.inject.')) continue
-                const candidate = JSON.parse(window.localStorage.getItem(key) || 'null')
-                if (candidate && typeof candidate.chars === 'number' && (!record || Number(candidate.at || 0) > Number(record.at || 0))) {
-                  record = candidate
-                }
-              }
-            } catch (_noStorage) {}
-          }
-          if (!record || typeof record.chars !== 'number') return null
-          // A record bound to this session stays visible for the whole conversation;
-          // an unbound one is only trusted while it is fresh.
-          const bound = typeof record.sessionId === 'string' && record.sessionId === sessionId
-          const fresh = Date.now() - Number(record.at || 0) < 30 * 60 * 1000
-          if (!bound && !fresh) return null
-          // First sight of an unbound receipt claims it for this conversation, so the
-          // chip keeps telling the truth after the freshness window has passed.
-          if (!bound && sessionId !== '') rememberInjection(workspace.workspaceId, { ...record, sessionId })
-          return h(
-            'button',
-            {
-              type: 'button',
-              className: 'auraf-inject',
-              title: '展开本次注入的上下文',
-              onClick: () =>
-                openDossierPanel(
-                  '本次注入 · ' + record.chars + ' 字',
-                  String(record.text || ''),
-                  '这是新会话收到的第一条上下文（' + (record.title || '') + '）。',
-                ),
-            },
-            '注入 ' + record.chars + ' 字 · 查看',
-          )
-        }
+        // P22: the injection receipt chip is gone. There is no injected context to
+        // show, and the `auraf.inject.*` records are purged when this module loads.
 
-        // `utilities` is the list slot that actually renders in every header layout;
-        // `actions` stayed mounted at zero. Move the receipt where it is seen.
-        ctx.slots.inject('conversation.session.header.utilities', () => {
-          try {
-            return ctx.slots.register(
-              { name: 'conversation.session.header.utilities', id: 'aurafolio-inject', order: -8 },
-              InjectionChip,
-            )
-          } catch (err) {
-            console.error('[aurafolio] injection chip registration failed', err)
-            return () => {}
-          }
-        })
 
         ctx.slots.inject('conversation.session.header.actions', () => {
           try {

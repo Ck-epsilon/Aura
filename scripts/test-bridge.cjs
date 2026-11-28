@@ -68,6 +68,29 @@ try {
   const asset = drain([{ id: 'w7', op: 'write', path: path.join(dir, '.aurafolio', 'assets', 'logo.png'), data: 'png' }], { roots })
   assert.strictEqual(asset[0].ok, true, 'assets under a registered .aurafolio are allowed')
 
+  // The silent memory protocol is the one file outside `.aurafolio/` the page may
+  // write, and only at the registered workspace root.
+  const agents = path.join(dir, 'AGENTS.md')
+  const agentsText = '# 项目记忆\n\n<!-- aurafolio:memory -->\n'
+  const agentsWrite = drain([{ id: 'w9', op: 'write', path: agents, data: agentsText }], { roots })
+  assert.strictEqual(agentsWrite[0].ok, true, 'AGENTS.md at a registered root should be writable')
+  assert.strictEqual(fs.readFileSync(agents, 'utf8'), agentsText, 'AGENTS.md content must round-trip')
+
+  const nestedAgents = path.join(dir, 'sub', 'AGENTS.md')
+  fs.mkdirSync(path.join(dir, 'sub'), { recursive: true })
+  const nestedWrite = drain([{ id: 'w10', op: 'write', path: nestedAgents, data: 'x' }], { roots })
+  assert.strictEqual(nestedWrite[0].ok, false, 'AGENTS.md below the workspace root must be refused')
+  assert.strictEqual(fs.existsSync(nestedAgents), false, 'a refused nested AGENTS.md must not be created')
+
+  const otherRootFile = path.join(dir, 'README.md')
+  const otherWrite = drain([{ id: 'w11', op: 'write', path: otherRootFile, data: 'x' }], { roots })
+  assert.strictEqual(otherWrite[0].ok, false, 'other workspace-root files must stay refused')
+
+  const outsideAgents = path.join(outside, 'AGENTS.md')
+  const outsideAgentsWrite = drain([{ id: 'w12', op: 'write', path: outsideAgents, data: 'x' }], { roots })
+  assert.strictEqual(outsideAgentsWrite[0].ok, false, 'AGENTS.md outside every registered root must be refused')
+  assert.strictEqual(fs.existsSync(outsideAgents), false, 'a refused outside AGENTS.md must not be created')
+
   // Registry parser: the same file shape dsh writes at
   // <DSH_HOME>/storages/workspace.json. Relative entries are not roots.
   const storePath = path.join(dir, 'workspace.json')
@@ -114,6 +137,10 @@ try {
       legacyOutsideRefused: legacy[0].ok === false,
       emptyRegistryRefused: emptyRegistry[0].ok === false,
       assetAllowed: asset[0].ok === true,
+      agentsAllowed: agentsWrite[0].ok === true,
+      nestedAgentsRefused: nestedWrite[0].ok === false,
+      otherRootFileRefused: otherWrite[0].ok === false,
+      outsideAgentsRefused: outsideAgentsWrite[0].ok === false,
       storeParsed: true,
 
     }),

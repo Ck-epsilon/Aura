@@ -34,7 +34,7 @@
 ## 边界
 
 - 不写 `ledger.jsonl`（回执的写入通道尚未设计）；
-- 不注入 prompt（brief 由客户端组合并显式展现）；
+- 不注入 prompt；记忆协议由工作区根 `AGENTS.md` 承担（见 `docs/MEMORY-LAYOUT.md`）；
 - 注册失败只记录日志，不抛给 Host。
 - 零外部 import：只用 `node:` 内置。`link:` 安装的 profile 包没有自己的 `node_modules`，`@deepseek-ai/*` 裸 import 在打包副本里解析不到。
 - 工具定义走 `ctx.tools.register` 的裸形状，`output: { schema, render }` 必填（`defineTool` 在当前 dsh 版本同样要求它）。
