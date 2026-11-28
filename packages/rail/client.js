@@ -95,7 +95,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 237
+    const RAIL_BUILD = 238
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
     // menu item does nothing). Keep the live ones here as the fallback.
@@ -2512,19 +2512,8 @@ const titleStyle = {
                 '待写盘 ' + pendingWrites,
               )
             : null,
-          status.label === ''
-            ? null
-            : h(
-                'span',
-                {
-                  className: 'auraf-status auraf-status-' + status.kind,
-                  title: status.kind === 'running' ? '有会话正在运行' : status.kind === 'new' ? '上次查看后又有新会话' : '最近一段时间没有动过',
-                },
-                status.kind === 'running' || status.kind === 'new'
-                  ? h('span', { className: 'auraf-status-dot', 'aria-hidden': 'true' })
-                  : null,
-                status.label,
-              ),
+          // The card body already shows the running dot and label; repeating the
+          // status here printed "运行中" twice on the same card.
           // Page 1 needs no counter: the "back to newest" affordance is only useful
           // after a flip, and the row is too narrow to carry a constant 1/42.
           total > 1 && !expanded && flip % total !== 0
