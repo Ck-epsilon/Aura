@@ -92,7 +92,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 223
+    const RAIL_BUILD = 224
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
     // menu item does nothing). Keep the live ones here as the fallback.
@@ -2435,17 +2435,33 @@ const titleStyle = {
                 const newest = sorted.length ? updatedAtMs(sorted[0]) : 0
                 const stale = newest > 0 && health.journalAt > 0 && newest - health.journalAt > 60 * 60 * 1000
                 const label = days <= 0 ? '今天' : days + ' 天前'
+                const common = {
+                  className: 'auraf-status ' + (stale ? 'auraf-status-running' : 'auraf-status-stale'),
+                  title:
+                    '档案更新：' + label +
+                    ' · 未决 ' + health.undecided + ' 条' +
+                    ' · 下次 brief 约 ' + health.brief + ' 字' +
+                    (stale ? ' · 点一下用「收尾」补写回' : ''),
+                }
+                // A stale memory is not just a badge: clicking it starts the close-out
+                // session that writes the missing delta back.
+                if (!stale) return h('span', common, '档案 ' + label)
                 return h(
-                  'span',
+                  'button',
                   {
-                    className: 'auraf-status ' + (stale ? 'auraf-status-running' : 'auraf-status-stale'),
-                    title:
-                      '档案更新：' + label +
-                      ' · 未决 ' + health.undecided + ' 条' +
-                      ' · 下次 brief 约 ' + health.brief + ' 字' +
-                      (stale ? ' · 上次会话后没有写回' : ''),
+                    ...common,
+                    type: 'button',
+                    onClick: (event) => {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      startBriefedSession(
+                        '## 收尾\n上一轮会话结束后，dossier / journal 没有更新。请先读这两个文件，' +
+                          '把上一轮的结论补进 dossier 的对应小节（约定 / 决策 / 未决），' +
+                          '并在 journal 追加两行（做了什么 / 为什么），不要改写旧行。',
+                      )
+                    },
                   },
-                  '档案 ' + label + (stale ? ' · 未写回' : ''),
+                  '档案 ' + label + ' · 未写回',
                 )
               })()
             : null,
@@ -2529,7 +2545,8 @@ const titleStyle = {
        * One entry point for "new session with this project's memory": the visible
        * button and the ⋯ menu must compose the same payload, or they drift.
        */
-      function startBriefedSession() {
+      function startBriefedSession(extra) {
+        const tail = extra ? '\n\n' + extra : ''
         const deliver = (text) => {
           rememberInjection(workspace.workspaceId, {
             chars: text.length,
@@ -2550,12 +2567,12 @@ const titleStyle = {
           const source = typeof fresh === 'string' && fresh.trim() !== '' ? fresh : dossier
           const brief = composeBrief(workspace, sessions, source)
           if (!featureOn('resumeCard')) {
-            deliver(brief.text)
+            deliver(brief.text + tail)
             return
           }
           void sidecarRead(workspace.path, '.aurafolio/journal.md').then((journalText) => {
             const resume = composeResume(source, String(journalText || ''))
-            deliver(resume === '' ? brief.text : brief.text + '\n\n' + resume)
+            deliver((resume === '' ? brief.text : brief.text + '\n\n' + resume) + tail)
           })
         })
       }
