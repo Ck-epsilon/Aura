@@ -30,7 +30,7 @@ window.__ModuleLoader__.load({
  * registration turns "did my change load?" into a single console line instead of
  * a guess: bump this whenever the bundle changes.
  */
-const BUILD = '2026-11-28T23:43'
+const BUILD = '2026-11-29T00:07'
 
 const BODY_LIMIT = 4000
 const ITEM_LIMIT = 25
@@ -1196,6 +1196,53 @@ function CategoryRow(props) {
 }
 
 /**
+ * The `cardeaFold` display switch.
+ *
+ * Read through the AuraFolio preference service on every render, and re-read on
+ * every store change, so flipping the switch in Settings reaches every mounted
+ * Turn without a reload. A page without the service (an older core) keeps
+ * folding, exactly as before the feature registry existed.
+ * @param ctx - owning Cordis context (the `aurafolio` service rides on it).
+ * @returns whether intermediate rows should be folded.
+ */
+function useCardeaFold(ctx) {
+	const service = () => {
+		try {
+			const aurafolio = ctx !== undefined && ctx !== null && typeof ctx.get === 'function' ? ctx.get('aurafolio') : undefined
+			return aurafolio !== null && aurafolio !== undefined ? aurafolio : null
+		} catch (_service) {
+			return null
+		}
+	}
+	const read = () => {
+		try {
+			const aurafolio = service()
+			const prefs = aurafolio !== null ? aurafolio.prefs : null
+			if (prefs && typeof prefs.get === 'function') return prefs.get().cardeaFold !== false
+		} catch (_prefs) {
+			/* a broken preference read must not remove the fold */
+		}
+		return true
+	}
+	const [fold, setFold] = React.useState(read)
+	React.useEffect(() => {
+		// Read once more before subscribing: a flip between the render and this
+		// effect would otherwise be missed until the next change.
+		setFold(read())
+		let prefs = null
+		try {
+			const aurafolio = service()
+			prefs = aurafolio !== null ? aurafolio.prefs : null
+		} catch (_prefs) {
+			prefs = null
+		}
+		if (prefs === null || typeof prefs.subscribe !== 'function') return undefined
+		return prefs.subscribe(() => setFold(read()))
+	}, [ctx])
+	return fold
+}
+
+/**
  * Keyed `conversation.chat.node` renderer for `turn-process`.
  *
  * Renders the summary line plus one row per process category, and hides the
@@ -1333,6 +1380,38 @@ function TurnStatusView(props) {
 	}
 	if (rules !== null) children.push(React.createElement('style', { key: 'rules' }, rules))
 	return React.createElement(React.Fragment, null, children)
+}
+
+/**
+ * Build the `turn-process` renderer around the `cardeaFold` switch.
+ *
+ * Off cannot mean "return null and let the Host render its own node": in DSH
+ * 0.2.2 the shipped `turn-process` view is itself a keyed registration, so this
+ * renderer *replaces* it — a null would only blank the summary row while the
+ * Host's own Turn fold kept every intermediate row hidden. Off therefore forces
+ * the Turn open through the owner state the slot hands the renderer
+ * (`turnProcess.setOpen`), and renders neither the fold nor its hide rules; the
+ * Host then paints the original tool / reasoning / context / retry rows.
+ * @param ctx - owning Cordis context (for `aurafolio.prefs`).
+ * @returns the `conversation.chat.node` keyed renderer for `turn-process`.
+ */
+function createTurnStatusView(ctx) {
+	return function CardeaTurnStatus(props) {
+		const fold = useCardeaFold(ctx)
+		const turnProcess = props.turnProcess
+		React.useEffect(() => {
+			if (fold) return
+			if (turnProcess === undefined || turnProcess === null) return
+			if (turnProcess.open !== false || typeof turnProcess.setOpen !== 'function') return
+			try {
+				turnProcess.setOpen(true)
+			} catch (error) {
+				console.warn('aura-cardea: could not unfold Turn; intermediate rows stay folded', error)
+			}
+		}, [fold, turnProcess])
+		if (!fold) return null
+		return React.createElement(TurnStatusView, props)
+	}
 }
 
 /**
@@ -1529,12 +1608,17 @@ function apply(ctx) {
 	})
 
 	console.info('aura-cardea ' + BUILD + ' loaded (apply ran)')
+	// DSH 0.2.2 registers its own keyed `turn-process` view at priority 0. A second
+	// entry at that priority is rejected, and returning null would not fall back to
+	// the shipped view — a keyed slot is replaced, not layered. Shadow it at a
+	// lower priority: the slot contract renders the lowest entry.
+	const TurnStatus = createTurnStatusView(ctx)
 	ctx.inject(['slots'], (slotted) => {
 		try {
-			slotted.slots.inject('conversation.chat.node', () => slotted.slots.register({ name: 'conversation.chat.node', key: 'turn-process', locale: 'chat' }, TurnStatusView))
+			slotted.slots.inject('conversation.chat.node', () => slotted.slots.register({ name: 'conversation.chat.node', key: 'turn-process', locale: 'chat', priority: -1 }, TurnStatus))
 		} catch (error) {
 			console.error('aura-cardea: locale-bound registration failed, retrying without a locale', error)
-			slotted.slots.inject('conversation.chat.node', () => slotted.slots.register({ name: 'conversation.chat.node', key: 'turn-process' }, TurnStatusView))
+			slotted.slots.inject('conversation.chat.node', () => slotted.slots.register({ name: 'conversation.chat.node', key: 'turn-process', priority: -1 }, TurnStatus))
 		}
 	})
 }
