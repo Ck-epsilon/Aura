@@ -95,7 +95,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 235
+    const RAIL_BUILD = 237
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
     // menu item does nothing). Keep the live ones here as the fallback.
@@ -2439,9 +2439,8 @@ const titleStyle = {
           h('span', null, total ? total + ' 个会话' : '空'),
           // The newest timestamp lives in the drawer label, so "which one is the
           // latest" is answerable even when an older file is on top.
-          total
-            ? h('span', null, '· ' + (fmtTime(sorted[0].updatedAt, formatRelative) || '—'))
-            : null,
+          // The front card already prints its own time; repeating it in the header
+          // pushed the page counter past the card edge.
           // Health is a projection of the files, not a stored flag: age comes from
           // mtime, "not written back" from comparing that to the newest session.
           health && health.dossierAt > 0
@@ -2484,30 +2483,10 @@ const titleStyle = {
                 )
               })()
             : null,
-          // Receipt for the last new-session injection: the panel is the trigger, so
-          // the result belongs here — "what did that ＋ actually send" without a log.
-          (() => {
-            const last = injectionOf(workspace.workspaceId)
-            if (!last || !last.at || Date.now() - last.at > 60 * 60 * 1000) return null
-            return h(
-              'button',
-              {
-                type: 'button',
-                className: 'auraf-status auraf-status-new',
-                title: '上次新会话注入的内容（点击查看）',
-                onClick: (event) => {
-                  event.preventDefault()
-                  event.stopPropagation()
-                  openDossierPanel(
-                    '上次注入',
-                    String(last.text || ''),
-                    '注入 ' + (last.chars || 0) + ' 字 · ' + (fmtTime(last.at, formatRelative) || '刚刚') + ' · 只在本机',
-                  )
-                },
-              },
-              '上次注入 ' + (last.chars || 0) + ' 字',
-            )
-          })(),
+          // The injection receipt lives in the conversation header (where the ＋
+          // lands); a second copy here overflowed the card header and hid the health
+          // chip, so it was removed rather than competing for the same 170px.
+
           pendingWrites > 0
             ? h(
                 'button',
@@ -2546,7 +2525,9 @@ const titleStyle = {
                   : null,
                 status.label,
               ),
-          total > 1 && !expanded
+          // Page 1 needs no counter: the "back to newest" affordance is only useful
+          // after a flip, and the row is too narrow to carry a constant 1/42.
+          total > 1 && !expanded && flip % total !== 0
             ? h(
                 'span',
                 {
@@ -2577,7 +2558,7 @@ const titleStyle = {
                     cursor: 'pointer',
                   },
                 },
-                ((flip % total) + 1) + ' / ' + total,
+                ((flip % total) + 1) + '/' + total,
                 flip % total === 0 ? null : ' ⟲',
               )
             : null,
