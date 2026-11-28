@@ -500,6 +500,18 @@ function createWindow() {
   win.once('ready-to-show', () => {
     if (win && !win.isDestroyed()) win.show()
   })
+  // The taskbar dot and the title bullet are attention cues, not a state badge.
+  // The page normally clears them, but a lost message must not leave the dot on
+  // forever: coming back to the window is the user's acknowledgement.
+  win.on('focus', () => {
+    if (!alerting || !win || win.isDestroyed()) return
+    alerting = false
+    try {
+      win.flashFrame(false)
+      platform.clearAttention(win)
+      win.setTitle(baseTitle)
+    } catch (_attentionClearError) {}
+  })
   // The page owns a session title (e.g. "读取会话内容 — DeepSeek Harness"); keep
   // AuraFolio's name in front of it instead of replacing the window title.
   win.on('page-title-updated', (event, pageTitle) => {
