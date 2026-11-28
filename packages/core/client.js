@@ -26,6 +26,7 @@ const DEFAULTS = {
   evidenceReceipts: true,
   skillLibrary: true,
   planFirst: false,
+  remotePanel: true,
 }
 
     /**

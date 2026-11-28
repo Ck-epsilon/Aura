@@ -13,7 +13,7 @@ window.__ModuleLoader__.load({
     const NS = 'aurafolio.settings'
     // Visible build marker: bump on every change so a verification run can prove
     // the page is executing the current bundle (see evidence/M4-persistence-defect.md).
-    const BUILD = 242
+    const BUILD = 243
     // Slot order: after the shipped sections, before diagnostics-only plugins.
     const SECTION_ORDER = 40
 
@@ -94,7 +94,7 @@ window.__ModuleLoader__.load({
             padding: 0,
             border: '1px solid ' + (checked ? 'transparent' : 'rgba(255,255,255,.18)'),
             borderRadius: '999px',
-            background: checked ? 'var(--dsw-alias-accent, #e5533d)' : 'var(--dsw-alias-bg-layer-2, #232327)',
+            background: checked ? 'var(--dsw-alias-success, #34c759)' : 'var(--dsw-alias-bg-layer-2, #232327)',
             cursor: 'pointer',
             transition: 'background ' + duration,
           },
@@ -301,13 +301,11 @@ window.__ModuleLoader__.load({
             'div',
             { style: rowStyle },
             h('div', { style: labelStyle }, t('rail.motion')),
-            h(Choice, {
-              value: prefSnap.motion ? 'on' : 'off',
-              onPick: (value) => prefs.set({ motion: value === 'on' }),
-              options: [
-                { value: 'on', label: t('common.on') },
-                { value: 'off', label: t('common.off') },
-              ],
+            h(Switch, {
+              checked: prefSnap.motion !== false,
+              motionOn: prefSnap.motion !== false,
+              label: t('rail.motion'),
+              onChange: (next) => prefs.set({ motion: next }),
             }),
           ),
         ),
@@ -319,6 +317,7 @@ window.__ModuleLoader__.load({
           featureRow('evidenceReceipts', t('feat.evidence'), t('feat.evidenceHint'), true),
           featureRow('skillLibrary', t('feat.skills'), t('feat.skillsHint'), true),
           featureRow('planFirst', t('feat.plan'), t('feat.planHint'), false),
+          featureRow('remotePanel', '手机远程', '显示手机访问入口（二维码 / 状态）；关闭后不展示该面板', true),
         ),
         // Tool switches are shelved: a profile-level overlay cannot govern
         // preset-mounted tools, so the UI is gone rather than misleading.
