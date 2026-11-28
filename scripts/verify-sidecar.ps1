@@ -1,5 +1,5 @@
 ﻿# AuraFolio 副档验收（重启后运行一次）
-# 只读：检查 sidecar 文件、state.json 的图、启动器日志里的桥错误。
+# 只读：检查 sidecar 文件、计划状态机、state.json 的图、启动器日志里的桥错误。
 # 用法：powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify-sidecar.ps1
 param(
   [string]$Workspace = 'E:\workspace\demo',
@@ -44,6 +44,21 @@ if (Test-Path $ledger) {
   Add-Result 'ledger.jsonl' $true "$lines 条"
 } else {
   Add-Result 'ledger.jsonl' $false '不存在（回执尚未写入，预期）'
+}
+
+# 外置计划状态机：状态/依赖/环/证据都是契约，坏了就不许说“记得做”。
+$plan = Join-Path $sidecar 'plan.json'
+if (Test-Path $plan) {
+  $planRaw = & node (Join-Path $PSScriptRoot 'plan-check.cjs') --plan $plan --json 2>&1
+  try {
+    $planResult = ($planRaw | Select-Object -Last 1) | ConvertFrom-Json
+    $c = $planResult.counts
+    Add-Result 'plan.json' ([bool]$planResult.pass) ("$($c.items) 项 · verified=$($c.verified) doing=$($c.doing) todo=$($c.todo) blocked=$($c.blocked) · 错误=$($c.errors)")
+  } catch {
+    Add-Result 'plan.json' $false ("解析失败: " + ($planRaw -join ' '))
+  }
+} else {
+  Add-Result 'plan.json' $false '不存在'
 }
 
 if (Test-Path $LogPath) {
