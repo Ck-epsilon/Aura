@@ -12,7 +12,7 @@
 //   C5.4  restart with backoff; local reconnect page while dsh is away
 //   C5.5  tray, autostart toggle, window-state memory
 //   C5.6  version gate against launcher/known-good.json
-//   D1    first-run bootstrap: create the profile, install the six packages
+//   D1    first-run bootstrap: create the profile, install the bundle packages
 const { app, BrowserWindow, Menu, Tray, dialog, nativeImage, session, nativeTheme } = require('electron')
 const { spawn } = require('node:child_process')
 const platform = require('./platform')
@@ -52,7 +52,7 @@ const PACKAGES =
   (fs.existsSync(path.join(__dirname, '..', 'packages'))
     ? path.join(__dirname, '..', 'packages')
     : path.join(process.resourcesPath || __dirname, 'packages'))
-const PACKAGE_NAMES = ['core', 'rail', 'tools', 'theme', 'settings', 'context', 'bundle']
+const PACKAGE_NAMES = ['core', 'cardea', 'rail', 'tools', 'theme', 'settings', 'context', 'bundle']
 
 // A fixed port keeps the page origin stable, which is what makes browser-local
 // preferences (theme, rail layers) survive a restart. Fall back to an ephemeral

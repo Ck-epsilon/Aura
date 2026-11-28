@@ -18,6 +18,7 @@
     "icon.svg"
   ],
   "dependencies": {
+    "@aurafolio/cardea": "link:../cardea",
     "@aurafolio/context": "link:../context",
     "@aurafolio/core": "link:../core",
     "@aurafolio/rail": "link:../rail",

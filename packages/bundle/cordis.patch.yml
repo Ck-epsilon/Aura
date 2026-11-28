@@ -6,6 +6,9 @@
     - id: aurafolio-core
       name: '@aurafolio/core'
 
+    - id: aurafolio-cardea
+      name: '@aurafolio/cardea'
+
     - id: aurafolio-rail
       name: '@aurafolio/rail'
 

@@ -14,7 +14,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$packages = @('core', 'rail', 'tools', 'theme', 'settings', 'context', 'bundle')
+$packages = @('core', 'cardea', 'rail', 'tools', 'theme', 'settings', 'context', 'bundle')
 
 Write-Host "== AuraFolio package =="
 Write-Host "root: $Root"
