@@ -95,7 +95,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 245
+    const RAIL_BUILD = 246
 
     // The feature registry the settings page renders. The rail owns the list
     // because it is the package that behaves differently per switch; labels and
@@ -4665,8 +4665,13 @@ const titleStyle = {
               onBlur: () => setOpen(false),
               style: { position: 'relative' },
             },
-            deck.map((row, index) =>
-              h(
+            deck.map((row, index) => {
+              // A capsule is the only thing visible before opening the deck, and several
+              // workspaces can be running at once — each pill carries its own state.
+              const runningCount = (row.workspace.sessionIds || []).filter(
+                (id) => byId[id] && byId[id].running === true,
+              ).length
+              return h(
                 'button',
                 {
                   key: row.workspace.workspaceId,
@@ -4674,8 +4679,12 @@ const titleStyle = {
                   className: 'auraf-mini',
                   'data-current': row.latest.id === current ? 'true' : undefined,
                   style: { zIndex: String(40 - index) },
-                  title: projectLabel(row.workspace) + ' · ' + (row.latest.title || shortTitle(row.latest.session)),
-                  'aria-label': projectLabel(row.workspace) + '：' + (row.latest.title || shortTitle(row.latest.session)),
+                  title:
+                    projectLabel(row.workspace) + ' · ' + (row.latest.title || shortTitle(row.latest.session)) +
+                    (runningCount > 0 ? ' · 运行中' : ''),
+                  'aria-label':
+                    projectLabel(row.workspace) + '：' + (row.latest.title || shortTitle(row.latest.session)) +
+                    (runningCount > 0 ? '，运行中' : ''),
                   onClick: (event) => {
                     const node = event.currentTarget
                     const rect = node && node.getBoundingClientRect ? node.getBoundingClientRect() : null
@@ -4685,8 +4694,19 @@ const titleStyle = {
                 // Every slab names its project: three overlapping pills still have room,
                 // and a switcher you cannot read is a switcher you do not use.
                 h('span', { className: 'auraf-mini-label' }, projectLabel(row.workspace)),
-              ),
-            ),
+                runningCount > 0
+                  ? h(
+                      'span',
+                      {
+                        className: 'auraf-mini-run',
+                        'aria-hidden': 'true',
+                        style: { marginLeft: '4px', fontSize: '9px', lineHeight: 1, color: '#e0703c' },
+                      },
+                      '●',
+                    )
+                  : null,
+              )
+            }),
           )
         }
 
