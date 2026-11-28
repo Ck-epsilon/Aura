@@ -17,6 +17,7 @@ const { app, BrowserWindow, Menu, Tray, dialog, nativeImage, session, nativeThem
 const { spawn } = require('node:child_process')
 const platform = require('./platform')
 const { createRemote } = require('./remote')
+const ipv6 = require('./ipv6')
 const fs = require('node:fs')
 const net = require('node:net')
 const path = require('node:path')
@@ -579,6 +580,196 @@ function failWorkspaceRoots(error) {
   log('workspace roots unavailable (' + message + '); bridge writes refused (fail-closed)')
 }
 
+/* ---- IPv6 direct self-test -------------------------------------------------
+ * One state machine owns "enable and test": detection, firewall, proxy on `::`,
+ * then a 60-second wait for the first paired request. It lives in the main
+ * process so closing the panel does not lose the verdict, and the proxy is
+ * always stopped on timeout.
+ */
+let direct6Test = null
+
+function clearDirect6Timers() {
+  if (!direct6Test) return
+  if (direct6Test.timer) {
+    clearTimeout(direct6Test.timer)
+    direct6Test.timer = null
+  }
+  if (direct6Test.poll) {
+    clearInterval(direct6Test.poll)
+    direct6Test.poll = null
+  }
+}
+
+function cancelDirect6Test() {
+  clearDirect6Timers()
+  direct6Test = null
+}
+
+/** Stop whatever phone access is running and forget the test. */
+function stopPhoneAccess(reason) {
+  clearDirect6Timers()
+  direct6Test = null
+  if (remote) remote.stop(reason)
+}
+
+function direct6Snapshot() {
+  if (!direct6Test) return { phase: 'idle', remote: remote ? remote.state() : { active: false } }
+  return {
+    phase: direct6Test.phase,
+    startedAt: direct6Test.startedAt || 0,
+    deadline: direct6Test.deadline || 0,
+    verifiedAt: direct6Test.verifiedAt || 0,
+    detection: direct6Test.detection || null,
+    failure: direct6Test.failure || null,
+    firewall: direct6Test.firewall || null,
+    remote: remote ? remote.state() : { active: false },
+  }
+}
+
+async function direct6DetectPayload() {
+  const detection = await ipv6.detect()
+  const plan = ipv6.firewallPlan(process.platform, process.execPath)
+  return {
+    ok: true,
+    detection,
+    failure: detection.supported ? null : ipv6.detectionFailure(detection),
+    pref: readState().direct6 === true,
+    platform: process.platform,
+    firewall: { mode: plan.mode, rule: plan.rule || '', note: plan.note || '' },
+    test: direct6Snapshot(),
+  }
+}
+
+function direct6StatusPayload() {
+  return { ok: true, pref: readState().direct6 === true, ...direct6Snapshot() }
+}
+
+/**
+ * "Enable and test": detection -> firewall -> proxy on :: -> wait for a paired
+ * request. Success saves the direct6 preference; a timeout stops the proxy and
+ * leaves the preference untouched.
+ */
+async function startDirect6Test() {
+  if (!remote) throw new Error('远程模块尚未初始化')
+  clearDirect6Timers()
+  direct6Test = null
+  const detection = await ipv6.detect()
+  if (!detection.supported) {
+    const failure = ipv6.detectionFailure(detection)
+    direct6Test = { phase: 'failed', detection, failure, firewall: null }
+    return { ok: false, phase: 'failed', platform: process.platform, detection, failure, pref: readState().direct6 === true }
+  }
+  const plan = ipv6.firewallPlan(process.platform, process.execPath)
+  let firewall = { mode: plan.mode, rule: plan.rule || '', note: plan.note || '', applied: false }
+  if (plan.mode === 'auto') {
+    log('direct6: requesting firewall rule "' + plan.rule + '" for ' + process.execPath)
+    const allowed = await ipv6.applyFirewall(plan)
+    if (!allowed.ok) {
+      const failure = ipv6.firewallFailure(allowed)
+      direct6Test = { phase: 'failed', detection, failure, firewall }
+      return {
+        ok: false,
+        phase: 'failed',
+        platform: process.platform,
+        detection,
+        failure,
+        firewall,
+        pref: readState().direct6 === true,
+      }
+    }
+    firewall = { ...firewall, applied: true }
+  }
+  if (!hostUrl) throw new Error('dsh 还没有就绪，稍后再试')
+  const parsed = new URL(hostUrl)
+  let info = null
+  try {
+    info = await remote.start({
+      port: Number(parsed.port),
+      token: parsed.searchParams.get('token') || '',
+      mode: 'direct6',
+      address: detection.addresses[0].address,
+    })
+  } catch (error) {
+    const failure = {
+      code: 'proxy-start-failed',
+      message: 'IPv6 代理启动失败：' + error.message,
+      hint: '换一个网络/地址重试，或改用隧道模式。',
+    }
+    direct6Test = { phase: 'failed', detection, failure, firewall }
+    return {
+      ok: false,
+      phase: 'failed',
+      platform: process.platform,
+      detection,
+      failure,
+      firewall,
+      pref: readState().direct6 === true,
+    }
+  }
+  const startedAt = Date.now()
+  direct6Test = {
+    phase: 'waiting',
+    startedAt,
+    deadline: startedAt + ipv6.TEST_TIMEOUT_MS,
+    detection,
+    firewall,
+    timer: null,
+    poll: null,
+  }
+  direct6Test.timer = setTimeout(() => {
+    const current = direct6Test
+    if (!current || current.phase !== 'waiting') return
+    current.phase = 'timeout'
+    current.failure = {
+      code: 'timeout',
+      message: ipv6.TEST_TIMEOUT_MS / 1000 + ' 秒内没有收到手机的配对请求',
+      reasons: ipv6.timeoutReasons(),
+    }
+    clearDirect6Timers()
+    remote.stop('direct6 test timeout')
+    log('direct6: test timed out; proxy stopped, preference not saved')
+  }, ipv6.TEST_TIMEOUT_MS)
+  direct6Test.poll = setInterval(() => {
+    const current = direct6Test
+    if (!current || current.phase !== 'waiting' || !remote) return
+    const state = remote.state()
+    const verdict = ipv6.evaluateTest({
+      startedAt: current.startedAt,
+      pairedAt: state.pairedAt,
+      lastRequestAt: state.lastRequestAt,
+    })
+    if (verdict.phase !== 'verified') return
+    current.phase = 'verified'
+    current.verifiedAt = Date.now()
+    clearDirect6Timers()
+    writeState({ ...readState(), direct6: true })
+    log(
+      'direct6: verified by a paired request after ' +
+        (current.verifiedAt - current.startedAt) +
+        ' ms; preference saved',
+    )
+  }, 1000)
+  return {
+    ok: true,
+    phase: 'waiting',
+    platform: process.platform,
+    detection,
+    firewall,
+    pref: readState().direct6 === true,
+    deadline: direct6Test.deadline,
+    startedAt,
+    ...info,
+  }
+}
+
+async function settleBridge(id, payload) {
+  if (!win || win.isDestroyed()) return
+  await win.webContents.executeJavaScript(
+    'window.__aurafBridge.settle(' + JSON.stringify(String(id)) + ', true, ' + JSON.stringify(payload) + ')',
+    true,
+  )
+}
+
 /**
  * Hot reload channel: a file dropped into userData asks the window to clear its
  * cache and reload. Client-plugin changes then need no Host restart — and killing
@@ -715,13 +906,18 @@ function watchReloadRequests() {
               let payload = null
               try {
                 if (op === 'remote-start') {
+                  // The tunnel panel owns the proxy now: a pending IPv6 verdict
+                  // would otherwise read the tunnel's requests as its own success.
+                  cancelDirect6Test()
                   const parsed = new URL(hostUrl)
                   payload = await remote.start({
                     port: Number(parsed.port),
                     token: parsed.searchParams.get('token') || '',
+                    mode: item.mode === 'direct6' ? 'direct6' : 'tunnel',
+                    address: typeof item.address === 'string' ? item.address : '',
                   })
                 } else if (op === 'remote-stop') {
-                  remote.stop('user')
+                  stopPhoneAccess('user')
                   payload = { active: false }
                 } else {
                   payload = remote.state()
@@ -738,6 +934,43 @@ function watchReloadRequests() {
                   ')',
                 true,
               )
+            } else if (op === 'ipv6-detect') {
+              let payload = null
+              try {
+                payload = await direct6DetectPayload()
+              } catch (detectError) {
+                log('ipv6 detect failed: ' + detectError.message)
+                payload = { ok: false, error: detectError.message }
+              }
+              await settleBridge(item.id, payload)
+            } else if (op === 'ipv6-start') {
+              let payload = null
+              try {
+                payload = await startDirect6Test()
+              } catch (startError) {
+                log('ipv6 start failed: ' + startError.message)
+                payload = { ok: false, error: startError.message }
+              }
+              await settleBridge(item.id, payload)
+            } else if (op === 'ipv6-status') {
+              await settleBridge(item.id, direct6StatusPayload())
+            } else if (op === 'ipv6-stop') {
+              // Only stop what this page started; a tunnel started elsewhere keeps
+              // running when the user leaves the IPv6 page.
+              const running = remote ? remote.state().mode : ''
+              if (running === 'direct6') stopPhoneAccess('user')
+              else cancelDirect6Test()
+              await settleBridge(item.id, { ok: true, phase: 'idle' })
+            } else if (op === 'ipv6-firewall-revoke') {
+              let payload = null
+              try {
+                const plan = ipv6.firewallPlan(process.platform, process.execPath)
+                const result = await ipv6.revokeFirewall(plan)
+                payload = { ...result }
+              } catch (revokeError) {
+                payload = { ok: false, error: revokeError.message }
+              }
+              await settleBridge(item.id, payload)
             } else if (op === 'clear') {
               try {
                 alerting = false
@@ -1100,7 +1333,7 @@ async function startAgent() {
   child.on('exit', (code, signal) => {
     child = null
     hostUrl = ''
-    if (remote) remote.stop('host restart')
+    stopPhoneAccess('host restart')
     clearHostState()
     refreshTrayMenu()
     if (splashTicker) {
@@ -1235,7 +1468,7 @@ if (process.argv.includes('--self-check')) {
 
   app.on('before-quit', (event) => {
     quitting = true
-    if (remote) remote.stop('quit')
+    stopPhoneAccess('quit')
     if (restartTimer) {
       clearTimeout(restartTimer)
       restartTimer = null

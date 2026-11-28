@@ -191,6 +191,43 @@ function killTree(pid) {
   })
 }
 
+/* ---- IPv6 direct: detection is automatic, the firewall stays the user's ---- */
+
+function ipv6RouteCommand() {
+  // `netstat -rn -f inet6` lists `default <gateway> <flags> <netif>` on macOS;
+  // the parser only needs the first default line.
+  return { file: 'netstat', args: ['-rn', '-f', 'inet6'] }
+}
+
+function parseDefaultRoute(stdout) {
+  for (const line of String(stdout || '').split(/\r?\n/)) {
+    if (!/^default\s/.test(line)) continue
+    const parts = line.trim().split(/\s+/)
+    if (parts.length < 4) continue
+    return { gateway: parts[1], flags: parts[2], iface: parts[3], nextHop: parts[1] }
+  }
+  return null
+}
+
+/**
+ * macOS never gets an automatic rule: the application firewall lives behind
+ * System Settings, which needs a person. The plan is data-only, so the panel can
+ * show the exact instruction and no command is ever executed here.
+ */
+function ipv6FirewallPlan() {
+  return {
+    platform: 'darwin',
+    mode: 'manual',
+    rule: '',
+    add: null,
+    remove: null,
+    allow: null,
+    revoke: null,
+    note:
+      'macOS 不自动修改防火墙。若「系统设置 → 网络 → 防火墙」已开启，请允许 AuraFolio 接受传入连接；详见 docs/IPV6.md。',
+  }
+}
+
 module.exports = {
   name: 'darwin',
   homeDir,
@@ -213,4 +250,8 @@ module.exports = {
     const { app } = require('electron')
     if (app.dock) app.dock.setBadge('')
   },
+  // IPv6 direct: exported for scripts/test-ipv6.cjs.
+  ipv6RouteCommand,
+  parseDefaultRoute,
+  ipv6FirewallPlan,
 }

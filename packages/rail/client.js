@@ -20,6 +20,7 @@ window.__ModuleLoader__.load({
 
     const PANEL_ID = 'aurafolio'
     const REMOTE_PANEL_ID = 'auraf-remote'
+    const IPV6_PANEL_ID = 'auraf-ipv6'
     // Host file reads, captured when the optional Remote namespace activates.
     let filesRemote = null
     let openSessionById = null
@@ -102,7 +103,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 253
+    const RAIL_BUILD = 254
 
     // The feature registry the settings page renders. The rail owns the list
     // because it is the package that behaves differently per switch; labels and
@@ -1883,6 +1884,38 @@ const titleStyle = {
       )
     }
 
+    /** Sidebar entry icon for IPv6 直连: a globe with the address brackets. */
+    function GlobeIcon(props) {
+      const size = props && typeof props.size === 'number' && props.size > 0 ? props.size : 16
+      const active = Boolean(props && props.active)
+      return h(
+        'svg',
+        {
+          viewBox: '0 0 24 24',
+          width: size,
+          height: size,
+          'aria-hidden': true,
+          focusable: 'false',
+          style: { display: 'block', opacity: active ? 1 : 0.85 },
+        },
+        h('circle', {
+          cx: 12,
+          cy: 12,
+          r: 8.6,
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 1.3,
+        }),
+        h('path', {
+          d: 'M3.6 12h16.8M12 3.4c2.4 2.3 3.6 5.1 3.6 8.6s-1.2 6.3-3.6 8.6c-2.4-2.3-3.6-5.1-3.6-8.6S9.6 5.7 12 3.4Z',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 1.1,
+          opacity: 0.75,
+        }),
+      )
+    }
+
     /**
      * Sidebar entry icon: two stacked paper sheets.
      *
@@ -3184,6 +3217,439 @@ const titleStyle = {
     }
 
     /**
+     * IPv6 直连面板：不经过 cloudflared。检测只读；「启用并测试」在 Windows 上
+     * 提权加一条仅本应用的入站规则，然后让代理监听 ::，60 秒内收到带配对码的
+     * 请求即成功。成功后主进程保存 direct6 偏好，下次可以一键再开。
+     */
+    function Ipv6Panel(props) {
+      const [state, setState] = React.useState({ phase: 'loading' })
+      const [clock, setClock] = React.useState(Date.now())
+      const [notice, setNotice] = React.useState('')
+
+      const applyDetect = (info) => {
+        if (!info || info.error || info.ok === false) {
+          setState({ phase: 'error', message: (info && (info.error || info.message)) || '检测失败' })
+          return
+        }
+        const detection = info.detection || null
+        const test = info.test && info.test.phase ? info.test : { phase: 'idle' }
+        if (test.phase === 'waiting' || test.phase === 'verified') {
+          setState({
+            phase: test.phase,
+            detection,
+            firewall: info.firewall,
+            pref: Boolean(info.pref),
+            platform: info.platform,
+            failure: info.failure || null,
+            remote: test.remote,
+            deadline: test.deadline,
+            startedAt: test.startedAt,
+            verifiedAt: test.verifiedAt,
+          })
+          return
+        }
+        if (test.phase === 'timeout' || test.phase === 'failed') {
+          setState({
+            phase: 'failed',
+            detection,
+            firewall: info.firewall,
+            pref: Boolean(info.pref),
+            platform: info.platform,
+            failure: test.failure || info.failure,
+          })
+          return
+        }
+        setState({
+          phase: 'detected',
+          detection,
+          failure: info.failure || null,
+          firewall: info.firewall,
+          pref: Boolean(info.pref),
+          platform: info.platform,
+        })
+      }
+
+      const refresh = React.useCallback(() => {
+        setState({ phase: 'loading' })
+        try {
+          bridge
+            .enqueue({ op: 'ipv6-detect' }, 20000)
+            .then(applyDetect)
+            .catch((error) => setState({ phase: 'error', message: String((error && error.message) || error) }))
+        } catch (error) {
+          setState({ phase: 'error', message: String((error && error.message) || error) })
+        }
+      }, [])
+
+      React.useEffect(() => {
+        refresh()
+      }, [refresh])
+
+      // Countdown for the 60-second self-test.
+      React.useEffect(() => {
+        if (state.phase !== 'waiting') return undefined
+        const timer = setInterval(() => setClock(Date.now()), 1000)
+        return () => clearInterval(timer)
+      }, [state.phase])
+
+      // Poll the verdict while waiting. The main process evaluates it too, so a
+      // closed panel still saves (or discards) the preference.
+      React.useEffect(() => {
+        if (state.phase !== 'waiting') return undefined
+        let alive = true
+        const poll = setInterval(() => {
+          try {
+            bridge
+              .enqueue({ op: 'ipv6-status' }, 8000)
+              .then((info) => {
+                if (!alive || !info || !info.ok) return
+                if (info.phase === 'verified') {
+                  setState({
+                    phase: 'verified',
+                    detection: info.detection,
+                    firewall: info.firewall,
+                    pref: Boolean(info.pref),
+                    platform: info.platform,
+                    remote: info.remote,
+                    deadline: info.deadline,
+                    startedAt: info.startedAt,
+                    verifiedAt: info.verifiedAt,
+                  })
+                } else if (info.phase === 'timeout' || info.phase === 'failed') {
+                  setState({
+                    phase: 'failed',
+                    detection: info.detection,
+                    firewall: info.firewall,
+                    pref: Boolean(info.pref),
+                    platform: info.platform,
+                    failure: info.failure,
+                  })
+                }
+              })
+              .catch(() => {})
+          } catch (_noBridge) {}
+        }, 1500)
+        return () => {
+          alive = false
+          clearInterval(poll)
+        }
+      }, [state.phase])
+
+      const start = () => {
+        setNotice('')
+        setState((prev) => ({ ...prev, phase: 'starting' }))
+        try {
+          bridge
+            // UAC can wait for a person; give the bridge room.
+            .enqueue({ op: 'ipv6-start' }, 300000)
+            .then((info) => {
+              if (!info || info.error) {
+                setState({ phase: 'error', message: (info && info.error) || '启动失败' })
+                return
+              }
+              if (info.ok === false || info.phase === 'failed') {
+                setState({
+                  phase: 'failed',
+                  detection: info.detection,
+                  failure: info.failure,
+                  firewall: info.firewall,
+                  pref: Boolean(info.pref),
+                  platform: info.platform,
+                })
+                return
+              }
+              if (info.phase === 'verified') {
+                setState({
+                  phase: 'verified',
+                  detection: info.detection,
+                  firewall: info.firewall,
+                  pref: Boolean(info.pref),
+                  platform: info.platform,
+                  remote: info.remote || info,
+                  startedAt: info.startedAt,
+                  verifiedAt: info.verifiedAt,
+                  deadline: info.deadline,
+                })
+                return
+              }
+              setState({
+                phase: 'waiting',
+                detection: info.detection,
+                firewall: info.firewall,
+                pref: Boolean(info.pref),
+                platform: info.platform,
+                remote: info,
+                deadline: info.deadline,
+                startedAt: info.startedAt,
+              })
+            })
+            .catch((error) => setState({ phase: 'error', message: String((error && error.message) || error) }))
+        } catch (error) {
+          setState({ phase: 'error', message: String((error && error.message) || error) })
+        }
+      }
+
+      const stop = () => {
+        try {
+          bridge.enqueue({ op: 'ipv6-stop' }, 10000).catch(() => {})
+        } catch (_noBridge) {}
+        refresh()
+      }
+
+      const revoke = () => {
+        setNotice('正在撤销防火墙规则（可能再次弹出 UAC）…')
+        try {
+          bridge
+            .enqueue({ op: 'ipv6-firewall-revoke' }, 300000)
+            .then((info) => {
+              if (info && info.ok) setNotice('已撤销「AuraFolio IPv6」防火墙规则；下次启用会重新添加。')
+              else setNotice('撤销失败：' + ((info && (info.message || info.error)) || '未知错误'))
+            })
+            .catch((error) => setNotice('撤销失败：' + String((error && error.message) || error)))
+        } catch (error) {
+          setNotice('撤销失败：' + String((error && error.message) || error))
+        }
+      }
+
+      const back = props && typeof props.openStack === 'function' ? props.openStack : () => {}
+      const muted = { color: 'var(--dsw-alias-label-secondary)' }
+      const detection = state.detection
+      const remote = state.remote || {}
+      const failure = state.failure
+      const waiting = state.phase === 'waiting'
+      const verified = state.phase === 'verified'
+      const remaining = state.deadline ? Math.max(0, Math.ceil((state.deadline - clock) / 1000)) : 0
+      const ageSec = remote && remote.startedAt ? Math.max(0, Math.round((Date.now() - remote.startedAt) / 1000)) : 0
+      const ageText = ageSec < 60 ? ageSec + ' 秒' : Math.round(ageSec / 60) + ' 分钟'
+      const body = []
+
+      if (state.phase === 'loading') body.push(h('p', { key: 'l', style: muted }, '正在检测本机 IPv6…'))
+      if (state.phase === 'detected') {
+        body.push(
+          h(
+            'div',
+            { key: 'd' },
+            detection && detection.supported
+              ? h('p', { style: { color: '#5bbf7a', margin: '0 0 10px' } }, '已检测到全局 IPv6，可以开始测试。')
+              : h(
+                  'p',
+                  { style: { color: '#e0703c', margin: '0 0 10px' } },
+                  '不可用：' + ((failure && failure.message) || '未检测到可用的 IPv6'),
+                ),
+            failure && failure.hint
+              ? h('p', { style: { ...muted, margin: '0 0 12px', fontSize: '12px' } }, failure.hint)
+              : null,
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'auraf-ghost',
+                onClick: start,
+                disabled: !(detection && detection.supported),
+              },
+              state.pref ? '一键再开（IPv6 直连）' : '启用并测试',
+            ),
+            h(
+              'button',
+              { type: 'button', className: 'auraf-ghost', onClick: refresh, style: { marginLeft: '10px' } },
+              '重新检测',
+            ),
+            state.pref
+              ? h(
+                  'p',
+                  { style: { ...muted, marginTop: '12px', fontSize: '12px' } },
+                  '上次已验证过：下次点一下即可再开，地址每次重新检测。',
+                )
+              : null,
+          ),
+        )
+      }
+      if (state.phase === 'starting') {
+        body.push(
+          h(
+            'p',
+            { key: 's', style: muted },
+            '正在放行防火墙（Windows 可能弹出 UAC）并启动 IPv6 代理…',
+          ),
+        )
+      }
+      if (waiting || verified) {
+        body.push(
+          h(
+            'div',
+            { key: 'w' },
+            remote.qr
+              ? h('img', {
+                  src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(remote.qr),
+                  alt: '手机配对二维码',
+                  style: { width: '240px', height: '240px', background: '#fff', borderRadius: '12px', padding: '10px' },
+                })
+              : null,
+            h(
+              'code',
+              {
+                style: {
+                  display: 'block',
+                  margin: '12px 0 6px',
+                  fontSize: '12px',
+                  wordBreak: 'break-all',
+                  color: 'var(--dsw-alias-label-secondary)',
+                },
+              },
+              remote.url || '',
+            ),
+            h(
+              'p',
+              { style: { color: verified ? '#5bbf7a' : 'var(--dsw-alias-label-secondary)', margin: '0 0 4px' } },
+              verified ? '已验证：手机已连上；偏好已保存，下次可一键再开。' : '等待手机连接… 还剩 ' + remaining + ' 秒',
+            ),
+            h(
+              'p',
+              { style: { ...muted, margin: '0 0 12px', fontSize: '12px' } },
+              '请用手机蜂窝网络（关闭 Wi-Fi）扫码或打开上面的地址；同一 Wi-Fi 不算公网入站。',
+            ),
+            h(
+              'p',
+              { style: { ...muted, margin: '0 0 12px', fontSize: '12px' } },
+              '已开启 ' +
+                ageText +
+                (remote.lastRequestAt
+                  ? ' · 最近活动 ' + Math.max(0, Math.round((Date.now() - remote.lastRequestAt) / 1000)) + ' 秒前'
+                  : ''),
+            ),
+          ),
+        )
+      }
+      if (state.phase === 'failed') {
+        body.push(
+          h(
+            'div',
+            { key: 'f' },
+            h(
+              'p',
+              { style: { color: '#e0703c', margin: '0 0 10px' } },
+              '测试失败：' + ((failure && failure.message) || '未收到手机请求'),
+            ),
+            failure && failure.hint
+              ? h('p', { style: { ...muted, margin: '0 0 10px', fontSize: '12px' } }, failure.hint)
+              : null,
+            failure && failure.reasons
+              ? h(
+                  'ul',
+                  { style: { margin: '0 0 14px', paddingLeft: '20px', fontSize: '12px', lineHeight: '1.7' } },
+                  failure.reasons.map((reason) =>
+                    h('li', { key: reason.code }, h('strong', null, reason.title), ' — ' + reason.hint),
+                  ),
+                )
+              : null,
+            h('button', { type: 'button', className: 'auraf-ghost', onClick: start }, '重试'),
+          ),
+        )
+      }
+      if (state.phase === 'error') {
+        body.push(
+          h(
+            'div',
+            { key: 'e' },
+            h('p', { style: { color: '#e0703c', margin: '0 0 12px' } }, '失败：' + state.message),
+            h('button', { type: 'button', className: 'auraf-ghost', onClick: refresh }, '重新检测'),
+          ),
+        )
+      }
+      if (waiting || verified) {
+        body.push(
+          h(
+            'button',
+            { key: 'stop', type: 'button', className: 'auraf-ghost', onClick: stop, style: { marginTop: '12px' } },
+            '断开并停止',
+          ),
+        )
+      }
+      // Detection details stay visible through every phase except the first load.
+      if (detection && state.phase !== 'loading') {
+        body.push(
+          h(
+            'div',
+            {
+              key: 'det',
+              style: {
+                marginTop: '18px',
+                padding: '12px 14px',
+                border: '1px solid var(--dsw-alias-border-l1)',
+                borderRadius: '10px',
+                background: 'var(--dsw-alias-bg-layer-1)',
+              },
+            },
+            h('div', { style: { fontWeight: 600, marginBottom: '6px' } }, '检测结果'),
+            h(
+              'div',
+              { style: { ...muted, fontSize: '12px' } },
+              detection.supported
+                ? '全局地址 ' + detection.addresses.length + ' 个'
+                : '不可用' + (detection.reason ? '（' + detection.reason + '）' : ''),
+            ),
+            detection.addresses && detection.addresses.length
+              ? h(
+                  'div',
+                  { style: { ...muted, fontSize: '12px' } },
+                  detection.addresses.map((item) => item.iface + ' · ' + item.address).join('；'),
+                )
+              : null,
+            detection.defaultRoute
+              ? h(
+                  'div',
+                  { style: { ...muted, fontSize: '12px' } },
+                  '默认路由：' +
+                    (detection.defaultRoute.nextHop || detection.defaultRoute.gateway || '') +
+                    (detection.defaultRoute.iface
+                      ? ' · ' + detection.defaultRoute.iface
+                      : detection.defaultRoute.ifIndex
+                        ? ' · ifIndex ' + detection.defaultRoute.ifIndex
+                        : ''),
+                )
+              : null,
+            state.firewall && state.firewall.mode === 'manual' && state.firewall.note
+              ? h('div', { style: { ...muted, fontSize: '12px', marginTop: '6px' } }, state.firewall.note)
+              : null,
+            state.platform === 'win32' && state.phase !== 'starting' && !waiting && !verified
+              ? h(
+                  'button',
+                  { type: 'button', className: 'auraf-ghost', onClick: revoke, style: { marginTop: '10px' } },
+                  '撤销防火墙放行',
+                )
+              : null,
+          ),
+        )
+      }
+      if (notice) {
+        body.push(h('p', { key: 'n', style: { ...muted, marginTop: '10px', fontSize: '12px' } }, notice))
+      }
+
+      return h(
+        'div',
+        {
+          // Verification hooks: the preview harness reads these instead of
+          // judging the panel by eye (declared value vs rendered value).
+          'data-auraf-ipv6': state.phase,
+          'data-supported': detection ? String(Boolean(detection.supported)) : 'unknown',
+          'data-address':
+            detection && detection.addresses && detection.addresses[0] ? detection.addresses[0].address : '',
+          'data-url': remote.url || '',
+          'data-reasons': failure && failure.reasons ? String(failure.reasons.length) : '0',
+          style: { padding: '28px 32px', maxWidth: '760px', color: 'var(--dsw-alias-label-primary)' },
+        },
+        h('h2', { style: { margin: '0 0 12px', fontSize: '18px', fontWeight: 600 } }, 'IPv6 直连'),
+        h(
+          'p',
+          { style: { margin: '0 0 14px', color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' } },
+          '不经过任何隧道或账号：手机通过蜂窝网络直接连这台机器的公网 IPv6。需要公网 IPv6、路由器允许入站。',
+        ),
+        ...body,
+        h('p', { style: { margin: '18px 0 0' } }, h('button', { type: 'button', className: 'auraf-ghost', onClick: back }, '返回项目栈')),
+      )
+    }
+
+    /**
      * Read-only memory card: one per project in the stack panel. Counts and the
      * last three decisions come from dossier.md; the stamp is the newer mtime of
      * dossier.md and journal.md; imports are the `来源:` lines of the import
@@ -3981,7 +4447,7 @@ const titleStyle = {
 
         ctx.slots.inject('main', () => {
           const disposers = []
-          window.__aurafSlots = { stack: 'pending', remote: 'pending' }
+          window.__aurafSlots = { stack: 'pending', remote: 'pending', ipv6: 'pending' }
           try {
             disposers.push(
               ctx.slots.register(
@@ -4021,6 +4487,18 @@ const titleStyle = {
           } catch (err) {
             window.__aurafSlots.remote = String((err && err.message) || err)
             console.error('[aurafolio] remote panel registration failed', err)
+          }
+          try {
+            disposers.push(
+              ctx.slots.register(
+                { name: 'main', key: IPV6_PANEL_ID, inject: () => ({ openStack: () => ctx.layout.selectPanel(PANEL_ID) }) },
+                Ipv6Panel,
+              ),
+            )
+            window.__aurafSlots.ipv6 = 'ok'
+          } catch (err) {
+            window.__aurafSlots.ipv6 = String((err && err.message) || err)
+            console.error('[aurafolio] ipv6 panel registration failed', err)
           }
           return () => {
             for (const dispose of disposers) {
@@ -5080,58 +5558,73 @@ const titleStyle = {
         })
 
         // Phone access lives where features are looked for: the left rail, right
-        // under 项目栈 — not in a tray menu. The 手机远程 feature gates that entry:
-        // off disposes the injection, on injects it again — at most once, so a
-        // prefs echo cannot register the same sidebar row twice.
-        let remoteEntryDispose = null
-        let remoteEntryMounted = false
-        const mountRemoteEntry = () => {
-          if (remoteEntryMounted) return
-          remoteEntryMounted = true
+        // under 项目栈 — not in a tray menu. 手机远程 and IPv6 直连 share the
+        // `remotePanel` gate: off disposes both injections, on injects them again
+        // — at most once, so a prefs echo cannot register the same rows twice.
+        let phoneEntriesDispose = null
+        let phoneEntriesMounted = false
+        const phoneEntries = [
+          { id: REMOTE_PANEL_ID, order: 31, label: '手机远程', icon: PhoneIcon },
+          { id: IPV6_PANEL_ID, order: 32, label: 'IPv6 直连', icon: GlobeIcon },
+        ]
+        const mountPhoneEntries = () => {
+          if (phoneEntriesMounted) return
+          phoneEntriesMounted = true
           try {
-            remoteEntryDispose = ctx.slots.inject('sidebar.panellist', () => {
-              try {
-                return ctx.slots.register(
-                  { name: 'sidebar.panellist', id: REMOTE_PANEL_ID, order: 31, label: () => '手机远程' },
-                  PhoneIcon,
-                )
-              } catch (err) {
-                console.error('[aurafolio] remote sidebar entry failed', err)
-                return () => {}
+            phoneEntriesDispose = ctx.slots.inject('sidebar.panellist', () => {
+              const registered = []
+              for (const entry of phoneEntries) {
+                try {
+                  registered.push(
+                    ctx.slots.register(
+                      { name: 'sidebar.panellist', id: entry.id, order: entry.order, label: () => entry.label },
+                      entry.icon,
+                    ),
+                  )
+                } catch (err) {
+                  console.error('[aurafolio] ' + entry.label + ' sidebar entry failed', err)
+                }
+              }
+              return () => {
+                for (const dispose of registered) {
+                  try {
+                    dispose()
+                  } catch (_disposed) {}
+                }
               }
             })
           } catch (err) {
-            remoteEntryDispose = null
-            remoteEntryMounted = false
-            console.error('[aurafolio] remote sidebar entry inject failed', err)
+            phoneEntriesDispose = null
+            phoneEntriesMounted = false
+            console.error('[aurafolio] phone sidebar entries inject failed', err)
           }
         }
-        const unmountRemoteEntry = () => {
-          if (!remoteEntryMounted) return
-          remoteEntryMounted = false
-          const dispose = remoteEntryDispose
-          remoteEntryDispose = null
+        const unmountPhoneEntries = () => {
+          if (!phoneEntriesMounted) return
+          phoneEntriesMounted = false
+          const dispose = phoneEntriesDispose
+          phoneEntriesDispose = null
           if (typeof dispose !== 'function') return
           try {
             dispose()
           } catch (err) {
-            console.error('[aurafolio] remote sidebar entry dispose failed', err)
+            console.error('[aurafolio] phone sidebar entries dispose failed', err)
           }
         }
-        // Without a preference store there is no gate: keep the entry as it was.
+        // Without a preference store there is no gate: keep the entries as they were.
         const featurePrefs = ctx.aurafolio && ctx.aurafolio.prefs
         const remotePanelOn = (snapshot) => !snapshot || snapshot.remotePanel !== false
         if (!featurePrefs || typeof featurePrefs.get !== 'function' || remotePanelOn(featurePrefs.get())) {
-          mountRemoteEntry()
+          mountPhoneEntries()
         }
         if (featurePrefs && typeof featurePrefs.subscribe === 'function') {
           ctx.effect(
             () =>
               featurePrefs.subscribe((snapshot) => {
-                if (remotePanelOn(snapshot)) mountRemoteEntry()
-                else unmountRemoteEntry()
+                if (remotePanelOn(snapshot)) mountPhoneEntries()
+                else unmountPhoneEntries()
               }),
-            'aurafolio: 手机远程 sidebar gate',
+            'aurafolio: 手机远程 + IPv6 直连 sidebar gate',
           )
         }
       },

@@ -37,6 +37,7 @@ Copy-Item (Join-Path $Root 'launcher\bridge.js') (Join-Path $Dist 'app') -Force
 Copy-Item (Join-Path $Root 'launcher\workspace-scope.js') (Join-Path $Dist 'app') -Force
 Copy-Item (Join-Path $Root 'launcher\platform') (Join-Path $Dist 'app\platform') -Recurse -Force
 Copy-Item (Join-Path $Root 'launcher\remote.js') (Join-Path $Dist 'app') -Force
+Copy-Item (Join-Path $Root 'launcher\ipv6.js') (Join-Path $Dist 'app') -Force
 # The one runtime dependency (dependency-free QR generator); the rest of the
 # launcher runs on Electron built-ins only.
 $vendor = Join-Path $Dist 'app\node_modules'
@@ -87,7 +88,7 @@ foreach ($name in $packages) {
 # the electron-builder zip, so a local dist and a CI artifact carry one docs set.
 $distDocs = Join-Path $Dist 'resources\docs'
 New-Item -ItemType Directory -Force -Path $distDocs | Out-Null
-foreach ($name in 'INSTALL-windows.md', 'INSTALL-macOS.md', 'PRODUCT.md', 'THIRD-PARTY.md') {
+foreach ($name in 'INSTALL-windows.md', 'INSTALL-macOS.md', 'IPV6.md', 'PRODUCT.md', 'THIRD-PARTY.md') {
   $source = Join-Path $Root "docs\$name"
   if (-not (Test-Path $source)) { throw "missing delivery doc: $source" }
   Copy-Item $source (Join-Path $distDocs $name) -Force

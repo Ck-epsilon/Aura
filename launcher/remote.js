@@ -16,6 +16,7 @@ const http = require('node:http')
 const https = require('node:https')
 const net = require('node:net')
 const path = require('node:path')
+const { ipv6Origin } = require('./ipv6')
 
 const TUNNEL_PATTERN = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i
 // 0 = no automatic expiry: the tunnel lives until the user stops it or the app
@@ -277,9 +278,17 @@ function createRemote({
   let publicUrl = ''
   let qrData = ''
   let startedAt = 0
+  // 'tunnel' (cloudflared) or 'direct6' (IPv6, no tunnel). The mode decides the
+  // listener address and how the public origin is formed.
+  let activeMode = ''
+  let directAddress = ''
   // A tunnel with no visible activity is indistinguishable from a dead one; the
   // panel reports this instead of making the user guess.
   let lastRequestAt = 0
+  // First request that carried the pairing code. The IPv6 self-test uses it as
+  // the success signal: it proves the phone reached this proxy, not that the
+  // tunnel's DNS resolved.
+  let pairedAt = 0
   let lastError = ''
 
   /**
@@ -483,24 +492,48 @@ function createRemote({
   }
 
   /** Start proxy + tunnel; resolves once the public URL and the QR are ready. */
-  async function start({ port, token }) {
-    if (publicUrl && (expiresAt === 0 || Date.now() < expiresAt)) {
+  /**
+   * Start the local proxy. Tunnel mode puts cloudflared in front of it; direct6
+   * makes the proxy itself the public face on `::` and never touches cloudflared.
+   */
+  async function start({ port, token, mode = 'tunnel', address = '', bindAddress = '' } = {}) {
+    const wantedMode = mode === 'direct6' ? 'direct6' : 'tunnel'
+    const reusable =
+      publicUrl &&
+      (expiresAt === 0 || Date.now() < expiresAt) &&
+      activeMode === wantedMode &&
+      (wantedMode !== 'direct6' || !address || address === directAddress)
+    if (reusable) {
       qrData = qrSvg(publicUrl + '/?p=' + pairing)
-      return { url: publicUrl + '/?p=' + pairing, qr: qrData, expiresAt, startedAt }
+      return {
+        url: publicUrl + '/?p=' + pairing,
+        qr: qrData,
+        expiresAt,
+        startedAt,
+        mode: activeMode,
+        address: directAddress,
+        localPort: proxy ? proxy.address().port : 0,
+      }
     }
     // A failed earlier attempt can leave a proxy listening (start() throws after
     // binding, e.g. on tunnel timeout); a second start would leak it forever.
     if (proxy || tunnel) stop('restart')
     await assertContract(port)
     pairing = crypto.randomBytes(18).toString('hex')
+    pairedAt = 0
     lastError = ''
+    activeMode = wantedMode
+    directAddress = wantedMode === 'direct6' ? String(address || '') : ''
     // Test hook: a fake tunnel that only prints a URL lets the proxy be exercised
     // without cloudflared (Cloudflare rate-limits quick tunnels from time to time).
     const override = process.env.AURAFOLIO_TUNNEL_CMD || ''
-    const bin =
-      override !== ''
-        ? override
-        : await ensureCloudflared({ userData, log, resourcesPath, appDir, platform, arch })
+    let bin = ''
+    if (wantedMode === 'tunnel') {
+      bin =
+        override !== ''
+          ? override
+          : await ensureCloudflared({ userData, log, resourcesPath, appDir, platform, arch })
+    }
     proxy = http.createServer((req, res) => {
       const cookie = cookieOf(req.headers.cookie)
       const requestUrl = new URL(req.url, 'http://local')
@@ -509,6 +542,8 @@ function createRemote({
         return
       }
       if (requestUrl.searchParams.get('p') === pairing) {
+        // The self-test's success signal: a phone actually reached this process.
+        pairedAt = Date.now()
         // Pair and authenticate in one response: no redirect the browser must win.
         fetchWithToken(port, withToken('/', token), 0)
           .then((page) => {
@@ -547,65 +582,87 @@ function createRemote({
       }
       upgrade(req, socket, head, port, '')
     })
-    await new Promise((resolve) => proxy.listen(0, '127.0.0.1', resolve))
-    const proxyPort = proxy.address().port
-    log('remote: proxy on 127.0.0.1:' + proxyPort)
-
-    tunnel = await new Promise((resolve, reject) => {
-      let attempt = 0
-      const launch = () => {
-        const args =
-          override !== ''
-            ? process.env.AURAFOLIO_TUNNEL_ARGS
-              ? JSON.parse(process.env.AURAFOLIO_TUNNEL_ARGS)
-              : []
-            : ['tunnel', '--url', 'http://127.0.0.1:' + proxyPort, '--no-autoupdate']
-        const proc = spawn(bin, args, {
-          stdio: ['ignore', 'pipe', 'pipe'],
-          windowsHide: true,
+    let proxyPort = 0
+    if (wantedMode === 'direct6') {
+      // `::` listens on every IPv6 address of the machine, so a rotating privacy
+      // address does not invalidate the listener; the URL still names one address.
+      const host = bindAddress || '::'
+      try {
+        await new Promise((resolve, reject) => {
+          const onError = (error) => reject(error)
+          proxy.once('error', onError)
+          proxy.listen(0, host, () => {
+            proxy.removeListener('error', onError)
+            resolve()
+          })
         })
-        proc.once('spawn', () => resolve(proc))
-        proc.once('error', (error) => {
-          // Defender scanning a just-downloaded exe can hold it for a moment.
-          if ((error.code === 'EBUSY' || error.code === 'EPERM') && attempt < 5) {
-            attempt += 1
-            setTimeout(launch, 900)
-            return
-          }
-          reject(error)
-        })
+      } catch (error) {
+        stop('start failed')
+        throw error
       }
-      launch()
-    })
-    // A tunnel that dies after start-up must not leave the panel claiming it is up.
-    tunnel.once('exit', (code) => {
-      if (!publicUrl) return
-      lastError = 'cloudflared 已退出（code ' + code + '）'
-      log('remote: ' + lastError)
-      stop('tunnel exited')
-    })
-    publicUrl = await new Promise((resolve, reject) => {
-      let buffer = ''
-      const timerId = setTimeout(() => reject(new Error('tunnel did not report a URL')), TUNNEL_TIMEOUT_MS)
-      const onData = (chunk) => {
-        buffer += String(chunk)
-        const match = TUNNEL_PATTERN.exec(buffer)
-        if (match) {
-          clearTimeout(timerId)
-          resolve(match[0])
+      proxyPort = proxy.address().port
+      log('remote: IPv6 proxy on [' + host + ']:' + proxyPort + ' for ' + (directAddress || '(address pending)'))
+      publicUrl = ipv6Origin(directAddress || '::', proxyPort)
+    } else {
+      await new Promise((resolve) => proxy.listen(0, '127.0.0.1', resolve))
+      proxyPort = proxy.address().port
+      log('remote: proxy on 127.0.0.1:' + proxyPort)
+      tunnel = await new Promise((resolve, reject) => {
+        let attempt = 0
+        const launch = () => {
+          const args =
+            override !== ''
+              ? process.env.AURAFOLIO_TUNNEL_ARGS
+                ? JSON.parse(process.env.AURAFOLIO_TUNNEL_ARGS)
+                : []
+              : ['tunnel', '--url', 'http://127.0.0.1:' + proxyPort, '--no-autoupdate']
+          const proc = spawn(bin, args, {
+            stdio: ['ignore', 'pipe', 'pipe'],
+            windowsHide: true,
+          })
+          proc.once('spawn', () => resolve(proc))
+          proc.once('error', (error) => {
+            // Defender scanning a just-downloaded exe can hold it for a moment.
+            if ((error.code === 'EBUSY' || error.code === 'EPERM') && attempt < 5) {
+              attempt += 1
+              setTimeout(launch, 900)
+              return
+            }
+            reject(error)
+          })
         }
-      }
-      tunnel.stdout.on('data', onData)
-      tunnel.stderr.on('data', onData)
-      tunnel.on('exit', (code) => {
-        clearTimeout(timerId)
-        reject(new Error('cloudflared exited with ' + code))
+        launch()
       })
-    }).catch((error) => {
-      stop('start failed')
-      throw error
-    })
-    log('remote: tunnel up ' + publicUrl)
+      // A tunnel that dies after start-up must not leave the panel claiming it is up.
+      tunnel.once('exit', (code) => {
+        if (!publicUrl) return
+        lastError = 'cloudflared 已退出（code ' + code + '）'
+        log('remote: ' + lastError)
+        stop('tunnel exited')
+      })
+      publicUrl = await new Promise((resolve, reject) => {
+        let buffer = ''
+        const timerId = setTimeout(() => reject(new Error('tunnel did not report a URL')), TUNNEL_TIMEOUT_MS)
+        const onData = (chunk) => {
+          buffer += String(chunk)
+          const match = TUNNEL_PATTERN.exec(buffer)
+          if (match) {
+            clearTimeout(timerId)
+            resolve(match[0])
+          }
+        }
+        tunnel.stdout.on('data', onData)
+        tunnel.stderr.on('data', onData)
+        tunnel.on('exit', (code) => {
+          clearTimeout(timerId)
+          reject(new Error('cloudflared exited with ' + code))
+        })
+      }).catch((error) => {
+        stop('start failed')
+        throw error
+      })
+      log('remote: tunnel up ' + publicUrl)
+    }
     startedAt = Date.now()
     expiresAt = AUTO_STOP_MS > 0 ? startedAt + AUTO_STOP_MS : 0
     if (AUTO_STOP_MS > 0) timer = setTimeout(() => stop('expired'), AUTO_STOP_MS)
@@ -613,7 +670,7 @@ function createRemote({
     // localPort is what tests (and diagnostics) use: it proves the proxy without
     // depending on the tunnel's DNS being resolvable from this machine.
     qrData = qrSvg(url)
-    return { url, localPort: proxyPort, qr: qrData, expiresAt, startedAt }
+    return { url, localPort: proxyPort, qr: qrData, expiresAt, startedAt, mode: wantedMode, address: directAddress }
   }
 
   function stop(reason) {
@@ -640,6 +697,9 @@ function createRemote({
     qrData = ''
     startedAt = 0
     lastRequestAt = 0
+    pairedAt = 0
+    activeMode = ''
+    directAddress = ''
   }
 
   return {
@@ -647,11 +707,14 @@ function createRemote({
     stop,
     state: () => ({
       active: Boolean(publicUrl),
+      mode: publicUrl ? activeMode : '',
+      address: publicUrl && activeMode === 'direct6' ? directAddress : '',
       url: publicUrl ? publicUrl + '/?p=' + pairing : '',
       qr: publicUrl ? qrData : '',
       expiresAt,
       startedAt,
       lastRequestAt,
+      pairedAt,
       lastError,
     }),
   }

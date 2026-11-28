@@ -89,6 +89,101 @@ function killTree(pid) {
   })
 }
 
+/* ---- IPv6 direct: one program-scoped firewall rule, one elevation ---- */
+
+const IPV6_FIREWALL_RULE = 'AuraFolio IPv6'
+
+function ipv6RouteCommand() {
+  // `ConvertTo-Json` keeps the parser honest: a localized `Get-NetRoute` table
+  // would make the detection depend on the display language.
+  return {
+    file: 'powershell.exe',
+    args: [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      "Get-NetRoute -DestinationPrefix '::/0' -ErrorAction SilentlyContinue | Select-Object -First 1 | ConvertTo-Json -Compress",
+    ],
+  }
+}
+
+function parseDefaultRoute(stdout) {
+  const text = String(stdout || '').trim()
+  if (text === '') return null
+  let data = null
+  try {
+    data = JSON.parse(text)
+  } catch (_badJson) {
+    return null
+  }
+  const route = Array.isArray(data) ? data[0] : data
+  if (!route || typeof route !== 'object') return null
+  const prefix = String(route.DestinationPrefix || route.destinationPrefix || '')
+  if (prefix !== '::/0') return null
+  return {
+    nextHop: String(route.NextHop || route.nextHop || ''),
+    ifIndex: Number(route.InterfaceIndex || route.interfaceIndex) || 0,
+    metric: Number(route.RouteMetric || route.routeMetric) || 0,
+  }
+}
+
+function psLiteral(value) {
+  return "'" + String(value).replace(/'/g, "''") + "'"
+}
+
+/**
+ * One UAC prompt, two netsh calls: deleting the same-name rule first makes the
+ * add idempotent (netsh refuses a duplicate name), and `exit $LASTEXITCODE`
+ * reports the add's result, not the cleanup's.
+ */
+function ipv6ElevationCommand(calls) {
+  const lines = ["$ErrorActionPreference = 'SilentlyContinue'"]
+  for (const args of calls) {
+    lines.push('& netsh.exe @(' + args.map(psLiteral).join(',') + ') | Out-Null')
+  }
+  lines.push('exit $LASTEXITCODE')
+  const script = lines.join('\r\n')
+  const encoded = Buffer.from(script, 'utf16le').toString('base64')
+  const elevation =
+    "try { $p = Start-Process -FilePath 'powershell.exe' -ArgumentList @(" +
+    "'-NoProfile','-NonInteractive','-EncodedCommand','" +
+    encoded +
+    "') -Verb RunAs -Wait -PassThru -ErrorAction Stop; exit $p.ExitCode } catch { exit 1223 }"
+  return {
+    file: 'powershell.exe',
+    args: ['-NoProfile', '-NonInteractive', '-Command', elevation],
+    script,
+  }
+}
+
+function ipv6FirewallPlan(appPath) {
+  // Program-scoped, not port-scoped: the rule follows this executable (the app
+  // listens on an ephemeral proxy port), and it can never open a port for
+  // unrelated processes.
+  const add = [
+    'advfirewall',
+    'firewall',
+    'add',
+    'rule',
+    'name=' + IPV6_FIREWALL_RULE,
+    'dir=in',
+    'action=allow',
+    'program=' + String(appPath || ''),
+    'protocol=TCP',
+  ]
+  const remove = ['advfirewall', 'firewall', 'delete', 'rule', 'name=' + IPV6_FIREWALL_RULE]
+  return {
+    platform: 'win32',
+    mode: 'auto',
+    rule: IPV6_FIREWALL_RULE,
+    add: { file: 'netsh.exe', args: add },
+    remove: { file: 'netsh.exe', args: remove },
+    allow: ipv6ElevationCommand([remove, add]),
+    revoke: ipv6ElevationCommand([remove]),
+    note: '',
+  }
+}
+
 module.exports = {
   name: 'win32',
   homeDir,
@@ -106,4 +201,11 @@ module.exports = {
   clearAttention(win) {
     win.setOverlayIcon(null, '')
   },
+  // IPv6 direct: exported so the test can assert the exact route probe, parsers
+  // and firewall commands without ever executing them.
+  IPV6_FIREWALL_RULE,
+  ipv6RouteCommand,
+  parseDefaultRoute,
+  ipv6FirewallPlan,
+  ipv6ElevationCommand,
 }

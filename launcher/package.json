@@ -26,6 +26,7 @@
       "bridge.js",
       "workspace-scope.js",
       "remote.js",
+      "ipv6.js",
       "platform/**/*",
       "ui/**/*",
       "assets/**/*",
@@ -48,6 +49,7 @@
         "to": "docs",
         "filter": [
           "INSTALL-*.md",
+          "IPV6.md",
           "PRODUCT.md",
           "THIRD-PARTY.md"
         ]
