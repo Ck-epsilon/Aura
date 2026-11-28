@@ -95,7 +95,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 238
+    const RAIL_BUILD = 240
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
     // menu item does nothing). Keep the live ones here as the fallback.
@@ -2445,10 +2445,15 @@ const titleStyle = {
           // mtime, "not written back" from comparing that to the newest session.
           health && health.dossierAt > 0
             ? (() => {
-                const days = Math.max(0, Math.floor((Date.now() - health.dossierAt) / 86400000))
+                const ageMs = Date.now() - health.dossierAt
+                // A future mtime means clock skew or a restored backup. Math.max(0)
+                // used to turn that into "今天", which hid the very anomaly the chip
+                // exists to surface.
+                const skew = ageMs < -5 * 60 * 1000
+                const days = Math.floor(ageMs / 86400000)
                 const newest = sorted.length ? updatedAtMs(sorted[0]) : 0
                 const stale = newest > 0 && health.journalAt > 0 && newest - health.journalAt > 60 * 60 * 1000
-                const label = days <= 0 ? '今天' : days + ' 天前'
+                const label = skew ? '时间异常' : days <= 0 ? '今天' : days + ' 天前'
                 const overBudget = health.brief > BRIEF_BUDGET
                 const common = {
                   className:
