@@ -16,6 +16,7 @@
 const { app, BrowserWindow, Menu, Tray, dialog, nativeImage, session, nativeTheme } = require('electron')
 const { spawn } = require('node:child_process')
 const platform = require('./platform')
+const { createRemote } = require('./remote')
 const fs = require('node:fs')
 const net = require('node:net')
 const path = require('node:path')
@@ -98,6 +99,10 @@ const TRAY_ICON = path.join(__dirname, 'assets', 'folio-plate-32.png')
 
 let win = null
 let tray = null
+let remote = null
+// The URL dsh printed, token included: the remote proxy appends that token itself so
+// it never appears in the QR code.
+let hostUrl = ''
 // Attention state: a finished turn marks the taskbar and the title until focus returns.
 let baseTitle = 'AuraFolio'
 let alerting = false
@@ -677,6 +682,55 @@ function applyAutoStart(enabled) {
   refreshTrayMenu()
 }
 
+/**
+ * One window that shows the pairing QR. Closing it is the stop switch, so the
+ * public tunnel cannot outlive the thing the user is looking at.
+ */
+function openRemoteWindow() {
+  if (!hostUrl) {
+    log('remote: host not ready')
+    return
+  }
+  let parsed = null
+  try {
+    parsed = new URL(hostUrl)
+  } catch (_badUrl) {
+    log('remote: host url unreadable')
+    return
+  }
+  const port = Number(parsed.port)
+  const token = parsed.searchParams.get('token') || ''
+  remote
+    .start({ port, token })
+    .then((info) => {
+      const html =
+        '<!doctype html><meta charset="utf-8"><title>手机远程</title>' +
+        '<style>body{margin:0;background:#141416;color:#e8e6e0;font:14px/1.6 -apple-system,"Segoe UI",sans-serif;padding:22px;text-align:center}' +
+        'img{width:340px;height:340px;image-rendering:pixelated;background:#fff;border-radius:12px;padding:10px}' +
+        'code{display:block;margin:14px 0 6px;font:12px/1.5 Consolas,monospace;color:#9ad;word-break:break-all}' +
+        '.warn{color:#e0703c;font-size:12px;margin-top:14px}' +
+        '.hint{color:#9a9890;font-size:12px}</style>' +
+        '<img src="' + info.qr + '" alt="pairing QR">' +
+        '<code>' + info.url + '</code>' +
+        '<div class="hint">手机扫码打开；' +
+        Math.round((info.expiresAt - Date.now()) / 60000) +
+        ' 分钟后自动断开。</div>' +
+        '<div class="warn">任何拿到这个链接的人都能操作这台机器。关掉本窗口即断开。</div>'
+      const panel = new BrowserWindow({
+        width: 420,
+        height: 640,
+        title: '手机远程',
+        parent: win && !win.isDestroyed() ? win : undefined,
+        icon: APP_ICON,
+        webPreferences: { contextIsolation: true, nodeIntegration: false },
+      })
+      panel.setMenuBarVisibility(false)
+      panel.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
+      panel.on('closed', () => remote.stop('window closed'))
+    })
+    .catch((error) => log('remote failed: ' + error.message))
+}
+
 function refreshTrayMenu() {
   if (!tray) return
   tray.setContextMenu(
@@ -689,6 +743,11 @@ function refreshTrayMenu() {
           showStarting()
           tryStart()
         },
+      },
+      {
+        label: '手机远程…',
+        enabled: hostUrl !== '',
+        click: () => openRemoteWindow(),
       },
       { type: 'separator' },
       {
@@ -883,6 +942,7 @@ async function startAgent() {
             }
             splashStep('host', 'done')
             splashStep('window', 'active')
+            hostUrl = url
             log('dsh ready; opening window')
             showWindow(url)
           }
@@ -895,6 +955,8 @@ async function startAgent() {
   child.on('error', (error) => log('spawn failed: ' + error.message))
   child.on('exit', (code, signal) => {
     child = null
+    hostUrl = ''
+    if (remote) remote.stop('host restart')
     clearHostState()
     refreshTrayMenu()
     if (splashTicker) {
@@ -971,6 +1033,7 @@ if (process.argv.includes('--self-check')) {
     } catch (error) {
       log('cache clear failed: ' + error.message)
     }
+    remote = createRemote({ userData: app.getPath('userData'), log })
     watchReloadRequests()
     // Deep link scheme: aurafolio://open?cwd=...
     ensureProtocol()
@@ -1028,6 +1091,7 @@ if (process.argv.includes('--self-check')) {
 
   app.on('before-quit', (event) => {
     quitting = true
+    if (remote) remote.stop('quit')
     if (restartTimer) {
       clearTimeout(restartTimer)
       restartTimer = null

@@ -37,13 +37,20 @@
       }
     ],
     "win": {
-      "target": ["zip"],
+      "target": [
+        "zip"
+      ],
       "icon": "assets/folio-plate-1024.png"
     },
     "mac": {
-      "target": ["zip"],
+      "target": [
+        "zip"
+      ],
       "category": "public.app-category.productivity",
       "icon": "assets/folio-plate-1024.png"
     }
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4"
   }
 }
