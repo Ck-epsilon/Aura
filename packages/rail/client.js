@@ -92,7 +92,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 228
+    const RAIL_BUILD = 229
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
     // menu item does nothing). Keep the live ones here as the fallback.
@@ -4398,7 +4398,7 @@ const titleStyle = {
         // even when the stack panel and the conversation are both off-screen.
         ctx.slots.inject('shell.overlay', () => {
           try {
-            return ctx.slots.register({ name: 'shell.overlay', id: 'auraf olio-attn', order: 1000 }, AttentionWatcher)
+            return ctx.slots.register({ name: 'shell.overlay', id: 'aurafolio-attn', order: 1000 }, AttentionWatcher)
           } catch (err) {
             console.error('[aurafolio] attention watcher registration failed', err)
             return () => {}
@@ -4407,7 +4407,7 @@ const titleStyle = {
         ctx.slots.inject('conversation.session.header.actions', () => {
           try {
             return ctx.slots.register(
-              { name: 'conversation.session.header.actions', id: 'auraf olio-receipt', order: -10 },
+              { name: 'conversation.session.header.actions', id: 'aurafolio-receipt', order: -10 },
               ReceiptChip,
             )
           } catch (err) {
@@ -4478,7 +4478,7 @@ const titleStyle = {
         ctx.slots.inject('conversation.session.header.actions', () => {
           try {
             return ctx.slots.register(
-              { name: 'conversation.session.header.actions', id: 'auraf olio-inject', order: -8 },
+              { name: 'conversation.session.header.actions', id: 'aurafolio-inject', order: -8 },
               InjectionChip,
             )
           } catch (err) {
@@ -4490,7 +4490,7 @@ const titleStyle = {
         ctx.slots.inject('conversation.session.header.actions', () => {
           try {
             return ctx.slots.register(
-              { name: 'conversation.session.header.actions', id: 'auraf olio-chip', order: -4 },
+              { name: 'conversation.session.header.actions', id: 'aurafolio-chip', order: -4 },
               SessionChip,
             )
           } catch (err) {
@@ -4671,7 +4671,7 @@ const titleStyle = {
         ctx.slots.inject('conversation.session.header.actions', () => {
           try {
             return ctx.slots.register(
-              { name: 'conversation.session.header.actions', id: 'auraf olio-prev', order: -6 },
+              { name: 'conversation.session.header.actions', id: 'aurafolio-prev', order: -6 },
               MiniWorkspaceSwitch,
             )
           } catch (err) {
