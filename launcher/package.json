@@ -35,6 +35,14 @@
       {
         "from": "../packages",
         "to": "packages"
+      },
+      {
+        "from": "../docs",
+        "to": "docs",
+        "filter": [
+          "INSTALL-*.md",
+          "PRODUCT.md"
+        ]
       }
     ],
     "win": {

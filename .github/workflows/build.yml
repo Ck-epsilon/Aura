@@ -2,7 +2,12 @@ name: build
 
 # Two jobs, one seam: the launcher code is the same on both hosts and the only
 # per-OS input is the Electron runner. Packaging, not signing: artifacts are
-# unsigned on purpose (see docs/INSTALL-macOS.md for the recipient steps).
+# unsigned on purpose (recipient steps in docs/INSTALL-*.md).
+#
+# Every zip ships resources/docs/{INSTALL-<os>.md,PRODUCT.md} via
+# launcher/package.json -> build.extraResources. The gate below verifies that
+# from the zip's own index before upload, so a release never points a receiver
+# at a package without instructions.
 on:
   push:
     branches: [main]
@@ -16,18 +21,30 @@ jobs:
         include:
           - os: windows-latest
             target: win
+            install_doc: INSTALL-windows.md
           - os: macos-latest
             target: mac
+            install_doc: INSTALL-macOS.md
     runs-on: ${{ matrix.os }}
     defaults:
       run:
         shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      INSTALL_DOC: ${{ matrix.install_doc }}
     steps:
       - uses: actions/checkout@v5
 
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
+
+      - name: Read product version
+        # Single source of truth for every artifact name: launcher/package.json.
+        run: |
+          version="$(node -p 'require("./launcher/package.json").version')"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "packaging AuraFolio $version for $TARGET"
 
       - name: Install launcher deps
         working-directory: launcher
@@ -53,16 +70,115 @@ jobs:
         # A mac receiver may be on Apple Silicon or Intel; both zips come from one
         # runner because Electron cross-packs the other arch.
         run: |
-          if [ "${{ matrix.target }}" = "mac" ]; then
+          if [ "$TARGET" = "mac" ]; then
             npx electron-builder --mac --arm64 --x64 --publish never
           else
             npx electron-builder --win --publish never
           fi
 
+      - name: Rename artifacts to the release names
+        run: |
+          set -euo pipefail
+          cd dist/installers
+          shopt -s nullglob
+          if [ "$TARGET" = "mac" ]; then
+            # The arm64 zip is renamed first: afterwards *-mac.zip names only the
+            # Intel build, so no shell exclusion pattern is needed.
+            arm64=(*-arm64-mac.zip)
+            if [ "${#arm64[@]}" -ne 1 ]; then
+              echo "::error::expected exactly one *-arm64-mac.zip, found ${#arm64[@]}"
+              ls -la
+              exit 1
+            fi
+            mv "${arm64[0]}" "AuraFolio-$VERSION-mac-arm64.zip"
+            x64=(*-mac.zip)
+            if [ "${#x64[@]}" -ne 1 ]; then
+              echo "::error::expected exactly one *-mac.zip after the arm64 rename, found ${#x64[@]}"
+              ls -la
+              exit 1
+            fi
+            mv "${x64[0]}" "AuraFolio-$VERSION-mac-x64.zip"
+          else
+            win=(*-win.zip)
+            if [ "${#win[@]}" -ne 1 ]; then
+              echo "::error::expected exactly one *-win.zip, found ${#win[@]}"
+              ls -la
+              exit 1
+            fi
+            mv "${win[0]}" "AuraFolio-$VERSION-win-x64.zip"
+          fi
+          ls -lh ./*.zip
+
+      - name: Verify docs are inside every zip
+        # unzip exists on macOS runners; 7z on Windows runners. Either index is
+        # enough — unpacking 100+ MB just to look for three files is waste.
+        # Failures print the matching entries (or the error) and exit non-zero.
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          zips=(dist/installers/AuraFolio-"$VERSION"-*.zip)
+          expected=1
+          if [ "$TARGET" = "mac" ]; then
+            expected=2
+          fi
+          if [ "${#zips[@]}" -ne "$expected" ]; then
+            echo "::error::expected $expected release zip(s), found ${#zips[@]}"
+            ls -la dist/installers
+            exit 1
+          fi
+
+          list_zip() {
+            if command -v unzip >/dev/null 2>&1; then
+              unzip -l "$1"
+            elif command -v 7z >/dev/null 2>&1; then
+              7z l "$1"
+            else
+              echo "::error::neither unzip nor 7z is available to inspect $1"
+              return 1
+            fi
+          }
+
+          failed=0
+          for zip in "${zips[@]}"; do
+            echo "::group::docs in $(basename "$zip")"
+            if ! listing="$(list_zip "$zip")"; then
+              echo "::error::cannot list $zip"
+              failed=1
+              echo "::endgroup::"
+              continue
+            fi
+            # 7z prints Windows separators for paths in some versions; treat both.
+            listing="$(printf '%s\n' "$listing" | tr '\\' '/')"
+            printf '%s\n' "$listing" | grep -qiE '(^|[[:space:]/])resources/docs/INSTALL-[^/]+\.md' \
+              || { echo "::error::$zip is missing resources/docs/INSTALL-*.md"; failed=1; }
+            printf '%s\n' "$listing" | grep -qiF "resources/docs/$INSTALL_DOC" \
+              || { echo "::error::$zip is missing resources/docs/$INSTALL_DOC"; failed=1; }
+            printf '%s\n' "$listing" | grep -qiF 'resources/docs/PRODUCT.md' \
+              || { echo "::error::$zip is missing resources/docs/PRODUCT.md"; failed=1; }
+            printf '%s\n' "$listing" | grep -i 'resources/docs/' || true
+            echo "::endgroup::"
+          done
+          exit "$failed"
+
       - uses: actions/upload-artifact@v4
         with:
           name: aurafolio-${{ matrix.target }}
-          # Only the distributable zip: win-unpacked/ and mac-*/ are intermediate
+          # Only the release-named zips: win-unpacked/ and mac-*/ are intermediate
           # and would multiply the artifact size.
-          path: dist/installers/*.zip
+          path: dist/installers/AuraFolio-*.zip
           if-no-files-found: error
+
+      - name: Diagnostics on failure
+        # Keeps the failure legible: the directory and the zip index are printed
+        # in the same log, instead of a bare "step failed".
+        if: failure()
+        run: |
+          echo "::group::dist/installers"
+          ls -lah dist/installers || true
+          echo "::endgroup::"
+          shopt -s nullglob
+          for zip in dist/installers/*.zip; do
+            echo "::group::zip listing: $(basename "$zip")"
+            (unzip -l "$zip" || 7z l "$zip") 2>&1 | head -200 || true
+            echo "::endgroup::"
+          done

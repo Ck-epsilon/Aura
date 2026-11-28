@@ -15,10 +15,13 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $packages = @('core', 'cardea', 'rail', 'tools', 'theme', 'settings', 'context', 'bundle', 'organizer')
+# Product version: one source of truth, the same field CI reads to name the zips.
+$ProductVersion = (Get-Content (Join-Path $Root 'launcher\package.json') -Raw | ConvertFrom-Json).version
 
 Write-Host "== AuraFolio package =="
 Write-Host "root: $Root"
 Write-Host "dist: $Dist"
+Write-Host "version: $ProductVersion"
 
 New-Item -ItemType Directory -Force -Path (Join-Path $Dist 'app'), (Join-Path $Dist 'runtime'), (Join-Path $Dist 'packages') | Out-Null
 # Replace only the parts that are ours; never delete runtime/ (may be in use).
@@ -64,6 +67,16 @@ foreach ($name in $packages) {
   Copy-Item (Join-Path $Root "packages\$name") (Join-Path $Dist "packages\$name") -Recurse -Force
 }
 
+# 3b. receiver docs: same files (and same relative path) as resources/docs inside
+# the electron-builder zip, so a local dist and a CI artifact carry one docs set.
+$distDocs = Join-Path $Dist 'resources\docs'
+New-Item -ItemType Directory -Force -Path $distDocs | Out-Null
+foreach ($name in 'INSTALL-windows.md', 'INSTALL-macOS.md', 'PRODUCT.md') {
+  $source = Join-Path $Root "docs\$name"
+  if (-not (Test-Path $source)) { throw "missing delivery doc: $source" }
+  Copy-Item $source (Join-Path $distDocs $name) -Force
+}
+
 # 4. entry point
 $cmd = @'
 @echo off
@@ -78,6 +91,7 @@ $settingsClient = Join-Path $Dist 'packages\settings\client.js'
 $build = (Select-String -Path $settingsClient -Pattern 'const BUILD = (\d+)' | Select-Object -First 1).Matches.Groups[1].Value
 $info = [ordered]@{
   product   = 'AuraFolio'
+  version   = $ProductVersion
   builtAt   = (Get-Date).ToString('s')
   build     = $build
   dsh       = (Get-Content (Join-Path $Dist 'app\known-good.json') -Raw | ConvertFrom-Json).dsh
