@@ -45,6 +45,10 @@ const USER_HOME = path.join(platform.homeDir(), '.dsh')
 const HOME =
   process.env.AURAFOLIO_HOME ||
   (fs.existsSync(USER_HOME) ? USER_HOME : path.join(platform.appDataDir(), 'AuraFolio', 'dsh-home'))
+// dsh persists its workspace registry as the `workspace` storage-json unit under
+// this home. It is the file bridge's only trusted source of writable roots.
+const WORKSPACE_STORE = path.join(HOME, 'storages', 'workspace.json')
+
 // Packaged builds carry the packages as resources; the portable dist keeps them
 // beside app/; the env var wins for a hand-wired install.
 const PACKAGES =
@@ -103,6 +107,12 @@ let remote = null
 // The URL dsh printed, token included: the remote proxy appends that token itself so
 // it never appears in the QR code.
 let hostUrl = ''
+// Workspace roots cached from dsh's persisted registry; null means no trusted
+// list has been read yet, which refuses every bridge write (fail-closed).
+let workspaceRoots = null
+let workspaceRootsMtime = 0
+let workspaceRootsFailure = ''
+
 // Attention state: a finished turn marks the taskbar and the title until focus returns.
 let baseTitle = 'AuraFolio'
 let alerting = false
@@ -515,6 +525,51 @@ function createWindow() {
 }
 
 /**
+ * Workspace roots for the file bridge. dsh persists its registry as the
+ * `workspace` storage-json unit at <DSH_HOME>/storages/workspace.json; that is
+ * the trusted list of projects whose `.aurafolio/` sidecars may be written. The
+ * page never supplies a root: it only names a path, and bridge.js checks it
+ * against this list. If the list cannot be read, every write is refused.
+ * @param {boolean} [force] read even when the cache and store mtime agree
+ */
+function ensureWorkspaceRoots(force) {
+  let storeStat = null
+  try {
+    storeStat = fs.statSync(WORKSPACE_STORE)
+  } catch (error) {
+    // No readable registry means no trusted roots: drop the cache and refuse.
+    failWorkspaceRoots(error)
+    return
+  }
+
+  if (!force && workspaceRoots !== null && storeStat.mtimeMs === workspaceRootsMtime) return
+  try {
+    const roots = loadBridge().readWorkspaceRoots(WORKSPACE_STORE)
+    const changed =
+      workspaceRoots === null ||
+      workspaceRoots.length !== roots.length ||
+      workspaceRoots.some((root, index) => root !== roots[index])
+    workspaceRoots = roots
+    workspaceRootsMtime = storeStat.mtimeMs
+    workspaceRootsFailure = ''
+    if (changed) {
+      log('workspace roots: ' + roots.length + ' registered' + (roots.length > 0 ? ' (' + roots.join('; ') + ')' : ''))
+    }
+  } catch (error) {
+    failWorkspaceRoots(error)
+  }
+}
+
+/** Record why no trusted roots are available, once per distinct reason. */
+function failWorkspaceRoots(error) {
+  workspaceRoots = null
+  const message = String((error && error.message) || error)
+  if (message === workspaceRootsFailure) return
+  workspaceRootsFailure = message
+  log('workspace roots unavailable (' + message + '); bridge writes refused (fail-closed)')
+}
+
+/**
  * Hot reload channel: a file dropped into userData asks the window to clear its
  * cache and reload. Client-plugin changes then need no Host restart — and killing
  * the Host mid-turn is exactly what aborted a running task once.
@@ -690,7 +745,10 @@ function watchReloadRequests() {
               fsOps.push(item)
             }
           }
-          for (const result of loadBridge().drain(fsOps)) {
+          // Refreshing on a write batch is what lets a workspace created after
+          // launch become writable without a restart; a read-only batch needs none.
+          if (fsOps.some((item) => item && item.op === 'write')) ensureWorkspaceRoots(false)
+          for (const result of loadBridge().drain(fsOps, { roots: workspaceRoots || [] })) {
             await win.webContents.executeJavaScript(
               'window.__aurafBridge.settle(' + JSON.stringify(result.id) + ', ' + (result.ok ? 'true' : 'false') + ', ' + JSON.stringify(result.ok ? result.data : result.error) + ')',
               true,
@@ -1007,6 +1065,9 @@ async function startAgent() {
             splashStep('host', 'done')
             splashStep('window', 'active')
             hostUrl = url
+            // Read the persisted workspace registry before the page can ask to
+            // write anything; unreadable means every write is refused.
+            ensureWorkspaceRoots(true)
             // Perf budget: the only number that matters to a user is time-to-first-usable
             // window, measured from spawn to the ready line.
             log('dsh ready in ' + (Date.now() - spawnStartedAt) + 'ms')
