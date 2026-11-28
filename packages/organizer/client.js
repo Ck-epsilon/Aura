@@ -1,7 +1,7 @@
 /**
  * AuraFolio organizer — Client half.
  *
- * Scans a registered workspace root, groups its top-level files, and asks the
+ * Scans a registered workspace root, groups its files (root and nested), and asks the
  * desktop shell to move the selected ones into category folders. The page has no
  * filesystem of its own: every operation goes through the launcher's file bridge
  * (`organize-scan` / `organize-apply` / `organize-undo`, implemented in
@@ -11,9 +11,10 @@
  * The safety rules are enforced by the launcher; this panel repeats them so the
  * person knows what will happen before clicking:
  *   - move only, never delete or overwrite (collisions become "name (1).ext");
- *   - only ordinary files directly under a registered workspace root;
+ *   - ordinary files under a registered workspace root, recursing at most three
+ *     directory levels; project directories are never entered;
  *   - skip .git, .aurafolio, node_modules, hidden entries and symlinks;
- *   - at most 200 files per scan / apply;
+ *   - at most 500 files per scan / apply; a scan has an 8-second time budget;
  *   - every successful run writes .aurafolio/organize/<ts>.json for undo.
  *
  * The sidebar entry registers only while the `organizer` feature is on. The
@@ -99,6 +100,33 @@ window.__ModuleLoader__.load({
       const root = String(base || '').replace(/[\\/]+$/, '')
       const tail = parts.map((part) => String(part || '').replace(/^[\\/]+/, '')).join('/')
       return root + '/' + tail
+    }
+
+    /** The scan's root-relative directory, with one separator spelling. */
+    function sourceDirOf(file) {
+      return String((file && file.sourceDir) || '')
+        .replace(/\\/g, '/')
+        .replace(/^\/+|\/+$/g, '')
+    }
+
+    /** Visible/picked identity of a scan row: relative path, not just basename. */
+    function fileKey(file) {
+      const directory = sourceDirOf(file)
+      const name = String((file && file.name) || '')
+      return directory ? directory + '/' + name : name
+    }
+
+    function comparablePath(value) {
+      return String(value || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+    }
+
+    /** Map an absolute path the bridge returned back to a scan-relative key. */
+    function sourceRelativeKey(root, absolute) {
+      const base = comparablePath(root)
+      const target = comparablePath(absolute)
+      if (target === base) return ''
+      if (target.indexOf(base + '/') === 0) return target.slice(base.length + 1)
+      return target
     }
 
     function formatBytes(bytes) {
@@ -273,14 +301,22 @@ window.__ModuleLoader__.load({
             groups,
             skipped: data && Array.isArray(data.skipped) ? data.skipped : [],
             capped: Boolean(data && data.capped),
+            truncated: Boolean(data && data.truncated),
             skippedCapped: Boolean(data && data.skippedCapped),
           })
-          setPicked({})
+          // Root files are the safe default; nested files are opt-in.
+          const defaultPicked = {}
+          for (const group of groups) {
+            for (const file of group.files) {
+              if (file && file.nested !== true) defaultPicked[fileKey(file)] = true
+            }
+          }
+          setPicked(defaultPicked)
           setBusy('')
           if (groups.length === 0) {
             setNotice({
               tone: 'info',
-              text: '根目录没有可整理的文件（已跳过 .git、.aurafolio、node_modules、隐藏项、目录与符号链接）。',
+              text: '工作区里没有可整理的文件（递归 3 层；已跳过项目目录、保留目录、隐藏项与符号链接）。',
             })
           }
           return true
@@ -297,9 +333,10 @@ window.__ModuleLoader__.load({
         const moves = []
         for (const group of scan.groups) {
           for (const file of group.files) {
-            if (picked[file.name]) {
+            if (picked[fileKey(file)]) {
+              const directory = sourceDirOf(file)
               moves.push({
-                from: joinPath(scan.root, file.name),
+                from: joinPath(scan.root, ...(directory ? directory.split('/') : []), file.name),
                 to: joinPath(scan.root, group.label, file.name),
               })
             }
@@ -318,15 +355,15 @@ window.__ModuleLoader__.load({
             rememberManifest(scan.root, data.manifest)
             bumpManifestTick((value) => value + 1)
           }
-          const movedNames = new Map()
-          for (const entry of moved) {
-            const parts = String(entry.from || '').split(/[\\/]/)
-            movedNames.set(parts[parts.length - 1], true)
-          }
+          const movedKeys = new Set()
+          for (const entry of moved) movedKeys.add(sourceRelativeKey(scan.root, entry.from))
           setScan((current) => {
             if (!current) return current
             const groups = current.groups
-              .map((group) => ({ ...group, files: group.files.filter((file) => !movedNames.has(file.name)) }))
+              .map((group) => ({
+                ...group,
+                files: group.files.filter((file) => !movedKeys.has(fileKey(file).toLowerCase())),
+              }))
               .filter((group) => group.files.length > 0)
             return { ...current, groups }
           })
@@ -392,23 +429,25 @@ window.__ModuleLoader__.load({
       if (scan) {
         for (const group of scan.groups) for (const file of group.files) allFiles.push(file)
       }
-      const pickedCount = allFiles.filter((file) => picked[file.name]).length
+      const pickedCount = allFiles.filter((file) => picked[fileKey(file)]).length
       const allSelected = allFiles.length > 0 && pickedCount === allFiles.length
+      const nestedCount = allFiles.filter((file) => file.nested === true).length
 
       const toggleGroup = (group) => {
-        const selected = group.files.every((file) => picked[file.name])
+        const selected = group.files.every((file) => picked[fileKey(file)])
         const next = { ...picked }
         for (const file of group.files) {
-          if (selected) delete next[file.name]
-          else next[file.name] = true
+          const key = fileKey(file)
+          if (selected) delete next[key]
+          else next[key] = true
         }
         setPicked(next)
       }
 
-      const toggleFile = (name) => {
+      const toggleFile = (key) => {
         const next = { ...picked }
-        if (next[name]) delete next[name]
-        else next[name] = true
+        if (next[key]) delete next[key]
+        else next[key] = true
         setPicked(next)
       }
 
@@ -418,7 +457,7 @@ window.__ModuleLoader__.load({
           return
         }
         const next = {}
-        for (const file of allFiles) next[file.name] = true
+        for (const file of allFiles) next[fileKey(file)] = true
         setPicked(next)
       }
 
@@ -451,7 +490,12 @@ window.__ModuleLoader__.load({
               'div',
               { key: 'head', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
               h('h3', { style: { fontSize: '13px', fontWeight: 600, margin: 0 } }, '可整理文件'),
-              h('span', { style: hintStyle }, allFiles.length + ' 个 · ' + scan.groups.length + ' 组'),
+              h(
+                'span',
+                { style: hintStyle },
+                allFiles.length + ' 个 · ' + scan.groups.length + ' 组' +
+                  (nestedCount > 0 ? ' · 嵌套 ' + nestedCount + ' 个（默认不选）' : ''),
+              ),
               h('span', { style: { flex: '1 1 auto' } }),
               h(
                 'button',
@@ -460,12 +504,15 @@ window.__ModuleLoader__.load({
               ),
             ),
             scan.capped
-              ? h('p', { key: 'cap', style: { ...hintStyle, fontSize: '12px' } }, '根目录文件超过 200 个；本次只列出前 200 个，整理后可以再扫描。')
+              ? h('p', { key: 'cap', style: { ...hintStyle, fontSize: '12px' } }, '文件超过 500 个；本次只列出前 500 个，整理后可以再扫描。')
+              : null,
+            scan.truncated
+              ? h('p', { key: 'truncated', style: { ...hintStyle, fontSize: '12px' } }, '扫描超过 8 秒，已返回完成部分；可以重新扫描继续。')
               : null,
             scan.groups.length === 0
-              ? h('p', { key: 'empty', style: { ...hintStyle, fontSize: '12px' } }, '根目录没有可整理的文件。')
+              ? h('p', { key: 'empty', style: { ...hintStyle, fontSize: '12px' } }, '工作区里没有可整理的文件。')
               : scan.groups.map((group) => {
-                  const selected = group.files.every((file) => picked[file.name])
+                  const selected = group.files.every((file) => picked[fileKey(file)])
                   return h(
                     'div',
                     {
@@ -479,27 +526,28 @@ window.__ModuleLoader__.load({
                       h('strong', { style: { fontSize: '13px' } }, group.label),
                       h('span', { style: { ...hintStyle, fontSize: '11px' } }, group.files.length + ' 个'),
                     ),
-                    group.files.map((file) =>
-                      h(
+                    group.files.map((file) => {
+                      const key = fileKey(file)
+                      return h(
                         'label',
                         {
-                          key: file.name,
+                          key,
                           style: { ...rowStyle, paddingLeft: '24px', cursor: blocked ? 'not-allowed' : 'pointer' },
                         },
                         h(Checkbox, {
-                          checked: Boolean(picked[file.name]),
+                          checked: Boolean(picked[key]),
                           disabled: blocked,
-                          label: file.name,
-                          onChange: () => toggleFile(file.name),
+                          label: key,
+                          onChange: () => toggleFile(key),
                         }),
-                        h('span', { style: labelStyle, title: file.name }, file.name),
+                        h('span', { style: labelStyle, title: key }, key),
                         h(
                           'span',
                           { style: { ...hintStyle, flex: '0 0 auto', fontSize: '11px', marginTop: 0 } },
                           (file.ext || '无扩展名') + ' · ' + formatBytes(file.size),
                         ),
-                      ),
-                    ),
+                      )
+                    }),
                   )
                 }),
             h(
@@ -515,7 +563,7 @@ window.__ModuleLoader__.load({
                 },
                 busy === 'apply' ? '整理中…' : '整理所选（' + pickedCount + '）',
               ),
-              h('span', { style: { ...hintStyle, fontSize: '11px' } }, '移动到按类型命名的子目录；重名自动加 (1)，绝不覆盖。'),
+              h('span', { style: { ...hintStyle, fontSize: '11px' } }, '移动到工作区根下的分类目录；重名自动加 (1)，绝不覆盖。'),
             ),
             scan.skipped.length > 0
               ? h(
@@ -524,7 +572,7 @@ window.__ModuleLoader__.load({
                   h(
                     'summary',
                     { style: { cursor: 'pointer', color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' } },
-                    '已跳过 ' + scan.skipped.length + ' 项' + (scan.skippedCapped ? '（仅显示前 200 项）' : ''),
+                    '已跳过 ' + scan.skipped.length + ' 项' + (scan.skippedCapped ? '（仅显示前 500 项）' : ''),
                   ),
                   h(
                     'ul',
@@ -566,7 +614,7 @@ window.__ModuleLoader__.load({
           h(
             'p',
             { style: { margin: '0 0 16px', color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' } },
-            '只移动工作区根目录的普通文件，不递归；跳过 .git、.aurafolio、node_modules、隐藏项、目录和符号链接。每次整理都会写一条撤销记录。',
+            '递归 3 层，跳过项目目录与保留目录（.git、.aurafolio、node_modules）、隐藏项和符号链接；只移动不删除，重名加 (1)，每次整理都会写一条撤销记录。根目录文件默认勾选，子目录文件默认不勾选。',
           ),
           h(
             'section',
@@ -583,7 +631,7 @@ window.__ModuleLoader__.load({
                   disabled: blocked || !root,
                   onClick: () => runScan(root),
                 },
-                busy === 'scan' ? '扫描中…' : scan ? '重新扫描' : '扫描根目录',
+                busy === 'scan' ? '扫描中…' : scan ? '重新扫描' : '扫描工作区',
               ),
               scan ? h('span', { style: { ...hintStyle, fontSize: '11px' } }, '整理后可以再扫描，或直接撤销。') : null,
             ),

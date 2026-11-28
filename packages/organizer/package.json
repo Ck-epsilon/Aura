@@ -4,7 +4,7 @@
   "engines": { "dsh": "0.2.2-rc.5" },
   "private": true,
   "type": "module",
-  "description": "AuraFolio workspace file organizer: scans a registered workspace root and moves top-level files into category folders, with a manifest-backed undo.",
+  "description": "AuraFolio workspace file organizer: scans a registered workspace recursively (3 levels, project directories skipped) and moves files into category folders, with a manifest-backed undo.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

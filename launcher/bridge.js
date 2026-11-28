@@ -114,16 +114,25 @@ function memoryTarget(target, roots) {
 // ── workspace file organizer ────────────────────────────────────────────────
 // Moving a user's files is the one bridge operation that can lose something, so
 // the rules are deliberately narrow and enforced here, not in the page:
-//   * only ordinary files directly under a *registered* workspace root;
+//   * only ordinary files under a *registered* workspace root, recursively down
+//     to three directory levels (root files are depth 0);
 //   * skip .git, .aurafolio, node_modules, hidden entries and symlinks;
+//   * do not enter a project directory (package.json, pyproject.toml,
+//     Cargo.toml, go.mod or .git inside it) — the workspace root itself is the
+//     one exception, since every project root has such a marker;
 //   * never delete and never overwrite — a taken name gets " (1)";
-//   * at most 200 entries per scan / apply;
-//   * every successful run writes .aurafolio/organize/<ts>.json for undo.
+//   * at most 500 entries per scan / apply, and a scan stops after 8 seconds
+//     returning the part it finished plus `truncated:true`;
+//   * every successful run writes .aurafolio/organize/<ts>.json for undo, with
+//     each `from` the original absolute path (nested source included).
 const ORGANIZE_SIDECAR = '.aurafolio'
 const ORGANIZE_MANIFEST_DIR = 'organize'
 const ORGANIZE_RESERVED = new Set(['.git', '.aurafolio', 'node_modules'])
-const ORGANIZE_LIMIT = 200
-const ORGANIZE_SKIPPED_LIMIT = 200
+const ORGANIZE_LIMIT = 500
+const ORGANIZE_SKIPPED_LIMIT = 500
+const ORGANIZE_MAX_DEPTH = 3
+const ORGANIZE_SCAN_BUDGET_MS = 8000
+const ORGANIZE_PROJECT_MARKERS = ['package.json', 'pyproject.toml', 'Cargo.toml', 'go.mod', '.git']
 // Order is the panel's order; the label doubles as the destination folder name.
 const ORGANIZE_GROUPS = [
   {
@@ -172,11 +181,26 @@ function comparablePath(value) {
   return process.platform === 'win32' ? String(value).toLowerCase() : String(value)
 }
 
-/** Why a top-level entry is invisible to the organizer, or '' when it is not. */
+/** Why an entry name is invisible to the organizer, or '' when it is not. */
 function organizeSkipReason(name) {
   if (ORGANIZE_RESERVED.has(String(name).toLowerCase())) return '保留名称'
   if (String(name).startsWith('.')) return '隐藏项'
   return ''
+}
+
+/**
+ * A directory that carries a project marker is somebody's code tree, so the
+ * organizer never descends into it. `.git` is both a marker and a reserved name;
+ * checking it here makes a checkout without package.json still protected.
+ */
+function isProjectDirectory(directory) {
+  for (const marker of ORGANIZE_PROJECT_MARKERS) {
+    try {
+      fs.lstatSync(path.join(directory, marker))
+      return true
+    } catch (_missing) {}
+  }
+  return false
 }
 
 /**
@@ -235,9 +259,12 @@ function ensureSafeDirectory(root, directory) {
 }
 
 /**
- * Structural half of a source check: a direct child of the root that is not a
- * reserved or hidden name. Existence is checked only when applying, so the same
- * shape can validate an undo manifest entry whose source is currently gone.
+ * Structural half of a source check: a file inside the root, no deeper than the
+ * recursion limit, whose existing ancestors are real directories outside a
+ * project tree. The file itself is checked only when applying, so the same shape
+ * can validate an undo manifest entry whose file is currently gone. A missing
+ * ancestor is allowed for undo: the rename will then fail into the conflict path
+ * instead of the manifest being rejected wholesale.
  */
 function sourcePath(root, input) {
   if (typeof input !== 'string' || input === '') return { error: 'from is required' }
@@ -245,9 +272,27 @@ function sourcePath(root, input) {
   const relative = relativeInside(root, resolved)
   if (relative === null || relative === '') return { error: 'from must be a file inside the workspace root' }
   const parts = relative.split(path.sep)
-  if (parts.length !== 1) return { error: 'from must be a file directly under the workspace root: ' + resolved }
-  const reason = organizeSkipReason(parts[0])
-  if (reason) return { error: 'from is a skipped entry (' + reason + '): ' + parts[0] }
+  if (parts.length > ORGANIZE_MAX_DEPTH + 1) {
+    return { error: 'from is nested deeper than the organizer limit (' + ORGANIZE_MAX_DEPTH + ' levels): ' + resolved }
+  }
+  for (const part of parts) {
+    if (part === '' || part === '.' || part === '..') return { error: 'from is not a normal path: ' + resolved }
+    const reason = organizeSkipReason(part)
+    if (reason) return { error: 'from is a skipped entry (' + reason + '): ' + part }
+  }
+  let current = root
+  for (const part of parts.slice(0, -1)) {
+    current = path.join(current, part)
+    let stat = null
+    try {
+      stat = fs.lstatSync(current)
+    } catch (_missing) {
+      break
+    }
+    if (stat.isSymbolicLink()) return { error: 'from crosses a symbolic link: ' + current }
+    if (!stat.isDirectory()) return { error: 'from path is not a directory: ' + current }
+    if (isProjectDirectory(current)) return { error: 'from enters a project directory: ' + current }
+  }
   return { path: resolved }
 }
 
@@ -396,66 +441,120 @@ function readOrganizeManifest(root, manifest) {
 }
 
 /**
- * Scan: group the root's ordinary files by extension. `skipped` says what the
- * safety rules ignored, so the panel can explain why a file is not offered.
+ * The default scan budget bounds one call's wall time. The optional
+ * `timeLimitMs` lets a caller (the test, or a future panel setting) use a
+ * shorter budget; it can only lower the default, never extend it.
+ */
+function organizeScanBudget(item) {
+  const raw = item && item.timeLimitMs
+  if (raw === undefined || raw === null || raw === '') return ORGANIZE_SCAN_BUDGET_MS
+  const value = Number(raw)
+  if (!Number.isFinite(value)) return ORGANIZE_SCAN_BUDGET_MS
+  return Math.max(0, Math.min(ORGANIZE_SCAN_BUDGET_MS, Math.floor(value)))
+}
+
+/**
+ * Scan: group ordinary files under the root by extension, walking at most
+ * `ORGANIZE_MAX_DEPTH` directory levels. `skipped` says what the safety rules
+ * ignored (root-relative names once nested), so the panel can explain why a
+ * file is not offered. Reaching the file limit sets `capped` (collection stops,
+ * skip accounting continues); a stop at the wall-clock deadline sets
+ * `truncated` and returns whatever was collected.
  */
 function organizeScan(item, roots) {
   const root = requireRegisteredRoot(item && item.root, roots)
-  let dirents = []
-  try {
-    dirents = fs.readdirSync(root, { withFileTypes: true })
-  } catch (error) {
-    throw new Error('could not read workspace root: ' + ((error && error.message) || error))
-  }
-  dirents.sort((left, right) => String(left.name).localeCompare(String(right.name)))
+  const deadline = Date.now() + organizeScanBudget(item)
   const groups = new Map(ORGANIZE_GROUPS.map((group) => [group.key, { key: group.key, label: group.label, files: [] }]))
   const skipped = []
   let skippedCapped = false
   let capped = false
+  let truncated = false
   let count = 0
   const skip = (name, reason) => {
     if (skipped.length < ORGANIZE_SKIPPED_LIMIT) skipped.push({ name, reason })
     else skippedCapped = true
   }
-  for (const dirent of dirents) {
-    const name = String(dirent.name)
-    const reason = organizeSkipReason(name)
-    if (reason) {
-      skip(name, reason)
-      continue
+  const outOfTime = () => {
+    if (Date.now() > deadline) {
+      truncated = true
+      return true
     }
-    if (dirent.isSymbolicLink()) {
-      skip(name, '符号链接')
-      continue
-    }
-    if (dirent.isDirectory()) {
-      skip(name, '目录（不递归）')
-      continue
-    }
-    if (!dirent.isFile()) {
-      skip(name, '不是普通文件')
-      continue
-    }
-    if (count >= ORGANIZE_LIMIT) {
-      capped = true
-      continue
-    }
-    let stat = null
-    try {
-      stat = fs.statSync(path.join(root, name))
-    } catch (_unreadable) {
-      skip(name, '读取失败')
-      continue
-    }
-    const extension = path.extname(name).toLowerCase()
-    const group = ORGANIZE_GROUP_BY_EXT.get(extension) || ORGANIZE_OTHER_GROUP
-    groups.get(group.key).files.push({ name, size: stat.size, ext: extension })
-    count += 1
+    return false
   }
+  const walk = (directory, depth, prefix) => {
+    if (truncated || outOfTime()) return
+    let dirents = []
+    try {
+      dirents = fs.readdirSync(directory, { withFileTypes: true })
+    } catch (error) {
+      if (depth === 0) {
+        throw new Error('could not read workspace root: ' + ((error && error.message) || error))
+      }
+      skip(prefix, '读取失败')
+      return
+    }
+    dirents.sort((left, right) => String(left.name).localeCompare(String(right.name)))
+    if (outOfTime()) return
+    const subdirectories = []
+    for (const dirent of dirents) {
+      if (truncated || outOfTime()) return
+      const name = String(dirent.name)
+      const relative = prefix === '' ? name : prefix + '/' + name
+      const reason = organizeSkipReason(name)
+      if (reason) {
+        skip(relative, reason)
+        continue
+      }
+      if (dirent.isSymbolicLink()) {
+        skip(relative, '符号链接')
+        continue
+      }
+      if (dirent.isDirectory()) {
+        subdirectories.push({ name, relative })
+        continue
+      }
+      if (!dirent.isFile()) {
+        skip(relative, '不是普通文件')
+        continue
+      }
+      if (count >= ORGANIZE_LIMIT) {
+        // Keep walking (cheaply) after the file cap so `skipped` still explains
+        // the directories the rules rejected; no further file is stat'ed.
+        capped = true
+        continue
+      }
+      let stat = null
+      try {
+        stat = fs.statSync(path.join(directory, name))
+      } catch (_unreadable) {
+        skip(relative, '读取失败')
+        continue
+      }
+      const extension = path.extname(name).toLowerCase()
+      const group = ORGANIZE_GROUP_BY_EXT.get(extension) || ORGANIZE_OTHER_GROUP
+      groups.get(group.key).files.push({ name, size: stat.size, ext: extension, sourceDir: prefix, nested: depth > 0 })
+      count += 1
+    }
+    for (const entry of subdirectories) {
+      if (truncated || outOfTime()) return
+      if (depth + 1 > ORGANIZE_MAX_DEPTH) {
+        skip(entry.relative, '超出递归深度（' + ORGANIZE_MAX_DEPTH + ' 层）')
+        continue
+      }
+      const child = path.join(directory, entry.name)
+      if (isProjectDirectory(child)) {
+        skip(entry.relative, '项目目录')
+        continue
+      }
+      walk(child, depth + 1, entry.relative)
+    }
+  }
+  walk(root, 0, '')
   return {
     groups: ORGANIZE_GROUPS.map((group) => groups.get(group.key)).filter((group) => group.files.length > 0),
     skipped,
     capped,
+    truncated,
     skippedCapped,
   }
 }
@@ -546,6 +645,11 @@ function organizeUndo(item, roots) {
     const directoryError = checkSafeDirectory(root, path.dirname(entry.to))
     if (directoryError) {
       conflict = { from: entry.from, to: entry.to, reason: directoryError }
+      break
+    }
+    const sourceDirectoryError = checkSafeDirectory(root, path.dirname(entry.from))
+    if (sourceDirectoryError) {
+      conflict = { from: entry.from, to: entry.to, reason: sourceDirectoryError }
       break
     }
     let toStat = null

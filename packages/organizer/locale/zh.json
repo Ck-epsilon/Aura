@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "AuraFolio 文件整理",
-    "description": "扫描注册工作区根目录的普通文件，按类型移入子目录；只移动不删除，目标重名自动加 (1)，每次整理都能按 manifest 撤销。",
+    "description": "递归扫描注册工作区（最多 3 层，跳过项目目录）的普通文件，按类型移入子目录；只移动不删除，目标重名自动加 (1)，每次整理都能按 manifest 撤销。",
     "detail": "docs/DETAIL.md"
   }
 }
