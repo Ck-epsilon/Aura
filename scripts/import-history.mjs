@@ -9,11 +9,18 @@
  *   --workspace <abs> --batch <id>     write `.aurafolio/imports/<id>.json`
  *                                      and append `.aurafolio/imports.jsonl`
  *   --workspace <abs> --rollback <id>  delete that batch file and its ledger line
+ *   --workspace <abs> --apply --batch <id> --extraction <json>
+ *                                      append the extraction to
+ *                                      `.aurafolio/dossier.md` (backup + atomic)
+ *   --workspace <abs> --unapply <id>   remove that batch block, restoring the
+ *                                      exact pre-apply bytes (hash-checked)
  *
  * Phase 1 does NOT extract semantics. Each batch entry carries
- * `extraction: null` / `extractionStatus: "pending"`; the stage-2 pass fills
- * `{ decisions, openQuestions, conclusions, files }` in place
- * (see docs/MEMORY-IMPORT.md).
+ * `extraction: null` / `extractionStatus: "pending"`; a stage-2 agent fills
+ * `{ decisions, openQuestions, conclusions, files }`. This CLI then consumes a
+ * standalone extraction JSON (`--apply`) and writes the conclusions into the
+ * dossier's `## 历史（导入）` section, wrapped in per-batch HTML markers so the
+ * whole block can be removed again (`--unapply`). See docs/MEMORY-IMPORT.md §12.
  *
  * Storage facts this file relies on (verified against DSH 0.2.2-rc.5):
  *   - sessions live at `$DSH_HOME/sessions/<projectKey(cwd)>/<encodeSegment(id)>/`;
@@ -38,6 +45,7 @@
  *        node scripts/import-history.mjs --workspace E:\path\to\project --batch pilot-1
  *        node scripts/import-history.mjs --workspace E:\path\to\project --rollback pilot-1
  */
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -52,13 +60,20 @@ const TITLE_MAX_CHARS = 120
 const BATCH_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 const WINDOWS_RESERVED_NAMES = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
 const GENERATION_PATTERN = /^session(?:\.v(\d+))?\.jsonl(\.zstd)?$/
+const IMPORT_SECTION = '## 历史（导入）'
+const APPLIED_RECORD = 'aurafolio.history-import-applied'
+const UNAPPLIED_RECORD = 'aurafolio.history-import-unapplied'
+const EXTRACTION_FIELDS = ['decisions', 'openQuestions', 'conclusions', 'files']
+const HASH_PATTERN = /^[0-9a-f]{64}$/
 
-const USAGE = `import-history — P21 phase 1 (read-only inventory, candidate batches, rollback)
+const USAGE = `import-history — P21 history import (inventory, batches, dossier write-back)
 
 Usage:
   node scripts/import-history.mjs --workspace <abs path> [--preview]
   node scripts/import-history.mjs --workspace <abs path> --batch <batchId>
   node scripts/import-history.mjs --workspace <abs path> --rollback <batchId>
+  node scripts/import-history.mjs --workspace <abs path> --apply --batch <batchId> --extraction <json>
+  node scripts/import-history.mjs --workspace <abs path> --unapply <batchId>
 
 Options:
   --workspace <path>       target workspace (required; must exist)
@@ -67,10 +82,13 @@ Options:
   --page N                 1-based page for the listing (default 1)
   --dsh-home <path>        DSH home (default: $DSH_HOME or ~/.dsh)
   --time-budget-ms N       wall-clock ceiling for the scan (default ${DEFAULT_TIME_BUDGET_MS})
-  --preview                explicit read-only mode; refuses --batch/--rollback
+  --preview                explicit read-only mode; refuses every write mode
+  --apply                  write the extraction into dossier.md (needs --batch/--extraction)
+  --extraction <json>      extraction file for --apply
+  --unapply <batchId>      remove that batch's dossier block (hash-checked)
   --help                   show this text
 
-Output: JSON on stdout. Errors: JSON on stderr, exit 2 (usage), 3 (state), 1 (unexpected).
+Output: JSON on stdout. Errors: JSON on stderr, exit 2 (usage/input), 3 (state), 1 (unexpected).
 `
 
 /** A usage/validation failure (exit 2) or a state conflict (exit 3). */
@@ -140,8 +158,8 @@ export function projectKey(cwd) {
 /* CLI                                                                 */
 /* ------------------------------------------------------------------ */
 
-const BOOLEAN_FLAGS = new Set(['preview', 'help'])
-const VALUE_FLAGS = new Set(['workspace', 'since', 'limit', 'page', 'batch', 'rollback', 'dsh-home', 'time-budget-ms'])
+const BOOLEAN_FLAGS = new Set(['preview', 'help', 'apply'])
+const VALUE_FLAGS = new Set(['workspace', 'since', 'limit', 'page', 'batch', 'rollback', 'extraction', 'unapply', 'dsh-home', 'time-budget-ms'])
 
 function parseArgv(argv) {
   const args = { preview: false, help: false }
@@ -469,6 +487,8 @@ function sidecarPaths(workspace) {
     sidecar,
     ledger: path.join(sidecar, 'imports.jsonl'),
     importsDir: path.join(sidecar, 'imports'),
+    dossier: path.join(sidecar, 'dossier.md'),
+    backupsDir: path.join(sidecar, 'backups'),
   }
 }
 
@@ -528,6 +548,262 @@ function existingBatches(records) {
     sessionCount: Array.isArray(record.sessionIds) ? record.sessionIds.length : finiteNumber(record.sessionCount) ?? null,
     file: record.file ?? null,
   }))
+}
+
+/* ------------------------------------------------------------------ */
+/* dossier write-back (P21 phase 2: apply / unapply)                   */
+/* ------------------------------------------------------------------ */
+
+const digest = (data) => crypto.createHash('sha256').update(data).digest('hex')
+
+function readDossierFile(workspace) {
+  const { dossier } = sidecarPaths(workspace)
+  let buffer
+  try {
+    buffer = fs.readFileSync(dossier)
+  } catch (error) {
+    if (error.code === 'ENOENT') return { path: dossier, exists: false, buffer: Buffer.alloc(0), text: '' }
+    throw error
+  }
+  const text = buffer.toString('utf8')
+  if (!Buffer.from(text, 'utf8').equals(buffer)) {
+    throw stateError('dossier-not-utf8', 'dossier.md is not valid UTF-8; refusing to rewrite it', { dossier })
+  }
+  return { path: dossier, exists: true, buffer, text }
+}
+
+function detectEol(text) {
+  return text.includes('\r\n') ? '\r\n' : '\n'
+}
+
+/** Locate `## 历史（导入）`; bodyEnd is the next level-2 heading or EOF. */
+function findImportSection(text) {
+  const header = /^##[ \t]+历史（导入）[ \t]*(?=\r?$)/gm
+  const match = header.exec(text)
+  if (match === null) return null
+  const bodyStart = match.index + match[0].length
+  const heading = /^##(?!#)[ \t]/gm
+  heading.lastIndex = bodyStart
+  const next = heading.exec(text)
+  return { headerStart: match.index, bodyStart, bodyEnd: next === null ? text.length : next.index }
+}
+
+function stripTrailingNewlines(text, limit = 2) {
+  let out = text
+  let removed = 0
+  while (removed < limit) {
+    if (out.endsWith('\r\n')) {
+      out = out.slice(0, -2)
+      removed++
+    } else if (out.endsWith('\n')) {
+      out = out.slice(0, -1)
+      removed++
+    } else {
+      break
+    }
+  }
+  return { text: out, removed }
+}
+
+function renderImportBlock({ batchId, entries, importDate, eol }) {
+  const lines = [`<!-- import:${batchId} -->`]
+  for (const entry of entries) {
+    lines.push(`- ${entry.content}`)
+    lines.push(`  来源: ${entry.sessionId} · ${importDate}`)
+  }
+  lines.push(`<!-- /import:${batchId} -->`)
+  return lines.join(eol) + eol
+}
+
+/** Append one block at the end of `## 历史（导入）`, creating that section at EOF. */
+function appendImportBlock(text, block) {
+  const eol = detectEol(text)
+  const section = findImportSection(text)
+  if (section !== null) {
+    let cut = section.bodyEnd
+    while (cut > section.bodyStart && /\s/u.test(text[cut - 1])) cut--
+    return {
+      text: text.slice(0, cut) + eol + eol + block + text.slice(cut),
+      createdSection: false,
+    }
+  }
+  let separator = ''
+  if (text !== '') {
+    const double = text.endsWith(`${eol}${eol}`)
+    const single = double || text.endsWith(eol) || text.endsWith('\n')
+    separator = double ? '' : single ? eol : eol + eol
+  }
+  return {
+    text: text + separator + IMPORT_SECTION + eol + eol + block,
+    createdSection: true,
+  }
+}
+
+/** Find the batch block; apply always writes its markers at line starts. */
+function locateImportBlock(text, batchId) {
+  const startMarker = `<!-- import:${batchId} -->`
+  const endMarker = `<!-- /import:${batchId} -->`
+  const start = text.indexOf(startMarker)
+  if (start < 0) return null
+  if (text.indexOf(startMarker, start + startMarker.length) >= 0) {
+    throw stateError('block-duplicate', `dossier contains more than one <!-- import:${batchId} --> block`)
+  }
+  const startLineOk = start === 0 || text[start - 1] === '\n'
+  const end = text.indexOf(endMarker, start + startMarker.length)
+  if (!startLineOk || end < 0) {
+    throw stateError('block-malformed', `dossier has an incomplete or misplaced import block for ${batchId}`)
+  }
+  let blockEnd = end + endMarker.length
+  if (text.startsWith('\r\n', blockEnd)) blockEnd += 2
+  else if (text[blockEnd] === '\n') blockEnd += 1
+  return { start, end: blockEnd }
+}
+
+function collectSourceIds(text) {
+  const ids = new Set()
+  const pattern = /^[ \t]*来源:[ \t]*(.+?)[ \t]*·[ \t]*\d{4}-\d{2}-\d{2}[ \t]*\r?$/gm
+  let match
+  while ((match = pattern.exec(text)) !== null) ids.add(match[1])
+  return ids
+}
+
+function countSourceLines(text) {
+  return (text.match(/^[ \t]*来源:/gm) ?? []).length
+}
+
+function writeFileAtomic(file, data) {
+  const temp = `${file}.${process.pid}.${Date.now()}.tmp`
+  try {
+    fs.writeFileSync(temp, data)
+    fs.renameSync(temp, file)
+  } finally {
+    fs.rmSync(temp, { force: true })
+  }
+}
+
+function backupDossier(workspace, buffer) {
+  const { backupsDir } = sidecarPaths(workspace)
+  fs.mkdirSync(backupsDir, { recursive: true })
+  const stamp = new Date().toISOString().replace(/[:.]/gu, '-').slice(0, 23)
+  const base = `dossier-${stamp}`
+  for (let counter = 0; ; counter++) {
+    const name = counter === 0 ? `${base}.md` : `${base}-${counter}.md`
+    const file = path.join(backupsDir, name)
+    try {
+      fs.writeFileSync(file, buffer, { flag: 'wx' })
+      return file
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error
+    }
+  }
+}
+
+function appendLedgerRecord(ledgerFile, record) {
+  fs.mkdirSync(path.dirname(ledgerFile), { recursive: true })
+  fs.appendFileSync(ledgerFile, `${JSON.stringify(record)}\n`)
+}
+
+function importInputError(code, message, details = {}) {
+  return new CliError(code, message, details, 2)
+}
+
+function normalizeExtractionStrings(value, field, index) {
+  if (!Array.isArray(value)) {
+    throw importInputError('extraction-invalid', `entries[${index}].${field} must be an array`, { field, index })
+  }
+  return value.map((item) => {
+    if (typeof item !== 'string') {
+      throw importInputError('extraction-invalid', `entries[${index}].${field} contains a non-string`, { field, index })
+    }
+    const text = item.replace(/\s+/gu, ' ').trim()
+    if (text === '') {
+      throw importInputError('extraction-invalid', `entries[${index}].${field} contains an empty string`, { field, index })
+    }
+    return text
+  })
+}
+
+function loadExtraction(file, expectedBatchId) {
+  let raw
+  try {
+    raw = fs.readFileSync(file, 'utf8')
+  } catch (error) {
+    throw importInputError('extraction-invalid', `cannot read extraction file: ${file}`, { file, cause: String(error.code ?? error.message) })
+  }
+  let data
+  try {
+    data = JSON.parse(raw)
+  } catch (error) {
+    throw importInputError('extraction-invalid', `extraction file is not valid JSON: ${error.message}`, { file })
+  }
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) {
+    throw importInputError('extraction-invalid', 'extraction must be a JSON object', { file })
+  }
+  if (typeof data.batchId !== 'string' || data.batchId === '') {
+    throw importInputError('extraction-invalid', 'extraction.batchId must be a non-empty string', { file })
+  }
+  if (data.batchId !== expectedBatchId) {
+    throw importInputError(
+      'extraction-batch-mismatch',
+      `extraction batchId ${JSON.stringify(data.batchId)} does not match --batch ${expectedBatchId}`,
+      { file, expectedBatchId, batchId: data.batchId },
+    )
+  }
+  if (!Array.isArray(data.entries)) {
+    throw importInputError('extraction-invalid', 'extraction.entries must be an array', { file })
+  }
+  const seen = new Set()
+  const entries = data.entries.map((entry, index) => {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw importInputError('extraction-invalid', `entries[${index}] must be an object`, { index })
+    }
+    const sessionId = entry.sessionId
+    if (typeof sessionId !== 'string' || sessionId.trim() === '' || /[\r\n]/u.test(sessionId)) {
+      throw importInputError('extraction-invalid', `entries[${index}].sessionId must be a non-empty single-line string`, { index })
+    }
+    if (seen.has(sessionId)) {
+      throw importInputError('extraction-duplicate-session', `session ${sessionId} appears more than once in entries`, { sessionId })
+    }
+    seen.add(sessionId)
+    const fields = {}
+    for (const field of EXTRACTION_FIELDS) fields[field] = normalizeExtractionStrings(entry[field], field, index)
+    const contentParts = fields.conclusions.length > 0
+      ? fields.conclusions
+      : [...fields.decisions, ...fields.openQuestions]
+    if (contentParts.length === 0) {
+      throw importInputError(
+        'extraction-empty-entry',
+        `entries[${index}] (${sessionId}) has no conclusions, decisions or openQuestions to write`,
+        { index, sessionId },
+      )
+    }
+    return { sessionId, ...fields, content: contentParts.join('；') }
+  })
+  return { batchId: data.batchId, entries, synthetic: data.synthetic === true }
+}
+
+function batchFileSessionIds(importsDir, batchId, warnings) {
+  const file = path.join(importsDir, `${batchId}.json`)
+  if (!fs.existsSync(file)) {
+    warnings.push(`batch file not found (${file}); applying an extraction without phase-1 session check`)
+    return null
+  }
+  let batch
+  try {
+    batch = JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch {
+    throw stateError('batch-file-malformed', `batch file is not valid JSON: ${file}`, { batchId, file })
+  }
+  if (!Array.isArray(batch.sessions)) {
+    throw stateError('batch-file-malformed', `batch file has no sessions array: ${file}`, { batchId, file })
+  }
+  return new Set(batch.sessions.map((session) => session?.sessionId).filter((id) => typeof id === 'string'))
+}
+
+function latestImportRecord(records, batchId) {
+  return records.filter((record) =>
+    record.batchId === batchId && (record.type === APPLIED_RECORD || record.type === UNAPPLIED_RECORD),
+  ).at(-1) ?? null
 }
 
 /* ------------------------------------------------------------------ */
@@ -745,6 +1021,14 @@ function rollbackCommand({ workspace, batchId }) {
       knownBatches: ledger.records.map((record) => record.batchId),
     })
   }
+  if (latestImportRecord(ledger.records, batchId)?.type === APPLIED_RECORD) {
+    throw stateError(
+      'batch-applied',
+      `batch ${batchId} has an applied dossier block; run --unapply ${batchId} before --rollback`,
+      { batchId },
+    )
+  }
+
 
   const batchFile = path.join(importsDir, `${batchId}.json`)
   if (path.dirname(batchFile) !== path.resolve(importsDir)) {
@@ -809,6 +1093,225 @@ function rollbackCommand({ workspace, batchId }) {
   }
 }
 
+function applyCommand({ workspace, batchId, extractionFile }) {
+  const startedAt = performance.now()
+  const paths = sidecarPaths(workspace)
+  const ledger = readLedger(paths.ledger)
+  if (latestImportRecord(ledger.records, batchId)?.type === APPLIED_RECORD) {
+    throw stateError('batch-already-applied', `batch ${batchId} already has an applied dossier record; use --unapply first`, { batchId })
+  }
+
+  const extraction = loadExtraction(extractionFile, batchId)
+  const warnings = []
+  const known = batchFileSessionIds(paths.importsDir, batchId, warnings)
+  if (known !== null) {
+    for (const entry of extraction.entries) {
+      if (!known.has(entry.sessionId)) {
+        throw importInputError(
+          'extraction-session-unknown',
+          `session ${entry.sessionId} is not part of batch ${batchId}`,
+          { batchId, sessionId: entry.sessionId },
+        )
+      }
+    }
+  }
+
+  const dossier = readDossierFile(workspace)
+  if (locateImportBlock(dossier.text, batchId) !== null) {
+    throw stateError('batch-marker-exists', `dossier already contains a <!-- import:${batchId} --> block`, { batchId })
+  }
+  if (extraction.synthetic) warnings.push('extraction is marked synthetic; its contents are not real history')
+
+  const existing = collectSourceIds(dossier.text)
+  const skippedSessionIds = []
+  const selected = []
+  for (const entry of extraction.entries) {
+    if (existing.has(entry.sessionId)) skippedSessionIds.push(entry.sessionId)
+    else selected.push(entry)
+  }
+
+  const importDate = localDateString(Date.now())
+  const dossierBefore = digest(dossier.buffer)
+  let afterText = dossier.text
+  let createdSection = false
+  if (selected.length > 0) {
+    const block = renderImportBlock({ batchId, entries: selected, importDate, eol: detectEol(dossier.text) })
+    const appended = appendImportBlock(dossier.text, block)
+    afterText = appended.text
+    createdSection = appended.createdSection
+  }
+  const afterBytes = Buffer.from(afterText, 'utf8')
+  const dossierAfter = digest(afterBytes)
+
+  let backup = null
+  if (selected.length > 0) {
+    fs.mkdirSync(paths.sidecar, { recursive: true })
+    backup = dossier.exists ? backupDossier(workspace, dossier.buffer) : null
+    writeFileAtomic(dossier.path, afterBytes)
+    try {
+      appendLedgerRecord(paths.ledger, {
+        type: APPLIED_RECORD,
+        batchId,
+        entries: selected.length,
+        dossierBefore,
+        dossierAfter,
+      })
+    } catch (error) {
+      try {
+        writeFileAtomic(dossier.path, dossier.buffer)
+      } catch (restoreError) {
+        throw new Error(`ledger append failed and dossier restore failed: ${error.message}; ${restoreError.message}`)
+      }
+      throw error
+    }
+  } else {
+    appendLedgerRecord(paths.ledger, {
+      type: APPLIED_RECORD,
+      batchId,
+      entries: 0,
+      dossierBefore,
+      dossierAfter,
+    })
+  }
+
+  return {
+    command: 'apply',
+    batchId,
+    workspace,
+    applied: true,
+    entries: selected.length,
+    skipped: skippedSessionIds.length,
+    skippedSessionIds,
+    importDate,
+    dossier: dossier.path,
+    dossierBefore,
+    dossierAfter,
+    sectionCreated: createdSection,
+    backup,
+    ledger: paths.ledger,
+    synthetic: extraction.synthetic,
+    warnings,
+    durationMs: Math.round(performance.now() - startedAt),
+  }
+}
+
+function unapplyCommand({ workspace, batchId }) {
+  const startedAt = performance.now()
+  const paths = sidecarPaths(workspace)
+  const ledger = readLedger(paths.ledger)
+  const applied = latestImportRecord(ledger.records, batchId)
+  if (applied === null) {
+    throw stateError('batch-not-applied', `batch ${batchId} has no applied dossier record`, { batchId })
+  }
+  if (applied.type === UNAPPLIED_RECORD) {
+    throw stateError('batch-already-unapplied', `batch ${batchId} is already unapplied`, { batchId })
+  }
+  if (!HASH_PATTERN.test(applied.dossierBefore ?? '') || !HASH_PATTERN.test(applied.dossierAfter ?? '')) {
+    throw stateError('applied-record-malformed', `applied record for ${batchId} has no valid dossier hashes`, { batchId })
+  }
+
+  const dossier = readDossierFile(workspace)
+  const currentHash = digest(dossier.buffer)
+  const block = locateImportBlock(dossier.text, batchId)
+  if (block === null) {
+    if (applied.dossierBefore === applied.dossierAfter && currentHash === applied.dossierAfter) {
+      appendLedgerRecord(paths.ledger, {
+        type: UNAPPLIED_RECORD,
+        batchId,
+        entries: 0,
+        dossierBefore: currentHash,
+        dossierAfter: currentHash,
+      })
+      return {
+        command: 'unapply',
+        batchId,
+        workspace,
+        unapplied: true,
+        blockFound: false,
+        entries: 0,
+        dossier: dossier.path,
+        dossierBefore: currentHash,
+        dossierAfter: currentHash,
+        expectedBefore: applied.dossierBefore,
+        restored: true,
+        backup: null,
+        ledger: paths.ledger,
+        warnings: ['applied batch wrote no dossier block (all entries skipped); ledger marked unapplied'],
+        durationMs: Math.round(performance.now() - startedAt),
+      }
+    }
+    throw stateError('block-not-found', `dossier has no <!-- import:${batchId} --> block`, { batchId })
+  }
+
+  const section = findImportSection(dossier.text)
+  if (section === null) {
+    throw stateError('section-not-found', `dossier has no ${IMPORT_SECTION} section`, { batchId })
+  }
+  if (block.start < section.bodyStart || block.start >= section.bodyEnd) {
+    throw stateError('block-outside-section', `block for ${batchId} is not inside ${IMPORT_SECTION}`, { batchId })
+  }
+
+  let candidate = stripTrailingNewlines(dossier.text.slice(0, block.start), 2).text + dossier.text.slice(block.end)
+  let restored = digest(Buffer.from(candidate, 'utf8')) === applied.dossierBefore
+  if (!restored && candidate.endsWith(IMPORT_SECTION)) {
+    const withoutHeader = candidate.slice(0, -IMPORT_SECTION.length)
+    for (let removed = 0; removed <= 2 && !restored; removed++) {
+      let attempt = withoutHeader
+      for (let i = 0; i < removed; i++) attempt = stripTrailingNewlines(attempt, 1).text
+      if (digest(Buffer.from(attempt, 'utf8')) === applied.dossierBefore) {
+        candidate = attempt
+        restored = true
+      }
+    }
+  }
+  if (!restored) {
+    throw stateError(
+      'hash-mismatch',
+      `removing batch ${batchId} would not restore the recorded dossierBefore hash; dossier and ledger left untouched`,
+      { batchId, currentHash, expectedBefore: applied.dossierBefore, candidateHash: digest(Buffer.from(candidate, 'utf8')) },
+    )
+  }
+
+  const candidateBytes = Buffer.from(candidate, 'utf8')
+  const dossierAfter = digest(candidateBytes)
+  const entries = countSourceLines(dossier.text.slice(block.start, block.end))
+  const backup = backupDossier(workspace, dossier.buffer)
+  writeFileAtomic(dossier.path, candidateBytes)
+  try {
+    appendLedgerRecord(paths.ledger, {
+      type: UNAPPLIED_RECORD,
+      batchId,
+      entries,
+      dossierBefore: currentHash,
+      dossierAfter,
+    })
+  } catch (error) {
+    try {
+      writeFileAtomic(dossier.path, dossier.buffer)
+    } catch (restoreError) {
+      throw new Error(`ledger append failed and dossier restore failed: ${error.message}; ${restoreError.message}`)
+    }
+    throw error
+  }
+
+  return {
+    command: 'unapply',
+    batchId,
+    workspace,
+    unapplied: true,
+    blockFound: true,
+    entries,
+    dossier: dossier.path,
+    dossierBefore: currentHash,
+    dossierAfter,
+    expectedBefore: applied.dossierBefore,
+    restored: dossierAfter === applied.dossierBefore,
+    backup,
+    ledger: paths.ledger,
+    durationMs: Math.round(performance.now() - startedAt),
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* Entry point                                                         */
 /* ------------------------------------------------------------------ */
@@ -833,6 +1336,35 @@ function main() {
     return
   }
   const workspace = resolveWorkspace(args.workspace)
+
+  if (args.unapply !== undefined) {
+    if (args.apply) throw usageError('--unapply cannot be combined with --apply')
+    if (args.preview) throw usageError('--unapply cannot be combined with --preview')
+    for (const name of ['batch', 'extraction', 'rollback', 'since', 'limit', 'page', 'dsh-home', 'time-budget-ms']) {
+      if (args[name] !== undefined) throw usageError(`--unapply cannot be combined with --${name}`)
+    }
+    const result = unapplyCommand({ workspace, batchId: validateBatchId(args.unapply) })
+    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`)
+    return
+  }
+
+  if (args.apply) {
+    if (args.batch === undefined) throw usageError('--apply needs --batch <batchId>')
+    if (args.extraction === undefined) throw usageError('--apply needs --extraction <json>')
+    if (args.preview) throw usageError('--apply cannot be combined with --preview')
+    for (const name of ['rollback', 'since', 'limit', 'page', 'dsh-home', 'time-budget-ms']) {
+      if (args[name] !== undefined) throw usageError(`--apply cannot be combined with --${name}`)
+    }
+    const result = applyCommand({
+      workspace,
+      batchId: validateBatchId(args.batch),
+      extractionFile: path.resolve(args.extraction),
+    })
+    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`)
+    return
+  }
+  if (args.extraction !== undefined) throw usageError('--extraction requires --apply')
+
   if (args.batch !== undefined && args.rollback !== undefined) throw usageError('--batch and --rollback are mutually exclusive')
   if (args.preview && (args.batch !== undefined || args.rollback !== undefined)) {
     throw usageError('--preview is read-only and cannot be combined with --batch or --rollback')

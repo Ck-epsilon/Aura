@@ -8,9 +8,12 @@
  *
  * Covered: encoding round-trips, pagination + `truncated`, time-budget
  * truncation, `--since`, batch creation, append-only ledger, cross-batch
- * idempotency, rollback (ledger + file only), duplicate/traversal/usage
- * refusals, missing projection cache, workspace without sessions, and a hash
- * check proving the fake session store is byte-identical afterwards.
+ * idempotency, rollback (ledger + file only), dossier `--apply` (block format,
+ * backup, ledger hashes), idempotent apply refusal, duplicate-source skipping,
+ * `--unapply` byte-identical restore (created and existing section), invalid
+ * extraction refusals, duplicate/traversal/usage refusals, missing projection
+ * cache, workspace without sessions, and a hash check proving the fake session
+ * store is byte-identical afterwards.
  *
  * Usage: node scripts/test-import-history.mjs [--keep]
  */
@@ -41,7 +44,8 @@ function check(name, fn) {
   }
 }
 
-const sha256 = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+const digest = (data) => crypto.createHash('sha256').update(data).digest('hex')
+const sha256 = (file) => digest(fs.readFileSync(file))
 
 function listFiles(root) {
   const out = []
@@ -335,6 +339,189 @@ function main() {
       assert.equal(result.json.error.code, 'batch-not-found')
       assert.equal(fs.readFileSync(path.join(workspace, '.aurafolio', 'imports.jsonl'), 'utf8'), before)
     })
+
+    /* ---------------------------------------------------------------- */
+    /* P21 phase 2: dossier write-back                                  */
+    /* ---------------------------------------------------------------- */
+
+    const dossierWs = path.join(tmpRoot, 'dossier workspace')
+    const dossierDir = path.join(dossierWs, '.aurafolio')
+    const dossierFile = path.join(dossierDir, 'dossier.md')
+    fs.mkdirSync(dossierDir, { recursive: true })
+    const initialDossier = '# 试点 · 项目档案\n\n## 约定\n\n- 已有约定。\n\n## 未决\n\n- 一个未决问题。\n'
+    fs.writeFileSync(dossierFile, initialDossier)
+    const initialHash = digest(initialDossier)
+    const applyArgs = (batchId, extraction) => ['--workspace', dossierWs, '--apply', '--batch', batchId, '--extraction', extraction]
+    const unapplyArgs = (batchId) => ['--workspace', dossierWs, '--unapply', batchId]
+    const writeExtraction = (name, data) => {
+      const file = path.join(tmpRoot, name)
+      fs.writeFileSync(file, JSON.stringify(data, null, 2))
+      return file
+    }
+    const localToday = () => {
+      const date = new Date()
+      return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+    }
+    const extraction1 = writeExtraction('extraction-1.json', {
+      batchId: 'apply-1',
+      entries: [
+        { sessionId: 'session-alpha', decisions: ['决定一'], openQuestions: [], conclusions: ['结论 A', '结论 B'], files: ['scripts/import-history.mjs'] },
+        { sessionId: 'session-beta', decisions: [], openQuestions: ['未决 B'], conclusions: [], files: [] },
+      ],
+    })
+
+    check('apply appends one marked block to a newly created section', () => {
+      const result = JSON.parse(run(applyArgs('apply-1', extraction1)).stdout)
+      assert.equal(result.command, 'apply')
+      assert.equal(result.entries, 2)
+      assert.equal(result.skipped, 0)
+      assert.equal(result.sectionCreated, true)
+      assert.equal(result.dossierBefore, initialHash)
+      const after = fs.readFileSync(dossierFile, 'utf8')
+      assert.equal(result.dossierAfter, digest(after))
+      assert.match(after, /^## 历史（导入）$/m)
+      assert.match(after, /^<!-- import:apply-1 -->$/m)
+      assert.match(after, /^<!-- \/import:apply-1 -->$/m)
+      assert.ok(after.includes(`- 结论 A；结论 B\n  来源: session-alpha · ${localToday()}`))
+      assert.ok(after.includes(`- 未决 B\n  来源: session-beta · ${localToday()}`))
+      assert.ok(after.indexOf('## 历史（导入）') > after.indexOf('## 未决'))
+    })
+
+    check('apply records hashes in the ledger and writes a dossier backup', () => {
+      const applied = readLedger(dossierWs).find((record) => record.type === 'aurafolio.history-import-applied' && record.batchId === 'apply-1')
+      assert.equal(applied.entries, 2)
+      assert.equal(applied.dossierBefore, initialHash)
+      assert.equal(applied.dossierAfter, digest(fs.readFileSync(dossierFile)))
+      const backupsDir = path.join(dossierDir, 'backups')
+      const backups = fs.readdirSync(backupsDir).filter((name) => /^dossier-\d{4}-\d{2}-\d{2}T[\d-]+\.md$/.test(name))
+      assert.equal(backups.length, 1)
+      assert.equal(fs.readFileSync(path.join(backupsDir, backups[0]), 'utf8'), initialDossier)
+    })
+
+    const afterApply1 = digest(fs.readFileSync(dossierFile))
+
+    check('a second apply of the same batch is refused without writes', () => {
+      const before = fs.readFileSync(dossierFile)
+      const result = run(applyArgs('apply-1', extraction1), { expectStatus: 3 })
+      assert.equal(result.json.error.code, 'batch-already-applied')
+      assert.deepEqual(fs.readFileSync(dossierFile), before)
+    })
+
+    const extraction2 = writeExtraction('extraction-2.json', {
+      batchId: 'apply-2',
+      entries: [
+        { sessionId: 'session-alpha', decisions: [], openQuestions: [], conclusions: ['重复结论'], files: [] },
+        { sessionId: 'session-gamma', decisions: ['决定 G'], openQuestions: [], conclusions: [], files: [] },
+      ],
+    })
+
+    check('entries whose 来源 line already exists are skipped', () => {
+      const result = JSON.parse(run(applyArgs('apply-2', extraction2)).stdout)
+      assert.equal(result.entries, 1)
+      assert.equal(result.skipped, 1)
+      assert.deepEqual(result.skippedSessionIds, ['session-alpha'])
+      assert.equal(result.dossierBefore, afterApply1)
+      const after = fs.readFileSync(dossierFile, 'utf8')
+      assert.equal(result.dossierAfter, digest(after))
+      assert.equal((after.match(/来源: session-alpha/g) ?? []).length, 1)
+      assert.equal(after.includes('来源: session-gamma'), true)
+      const applied = readLedger(dossierWs).find((record) => record.type === 'aurafolio.history-import-applied' && record.batchId === 'apply-2')
+      assert.equal(applied.entries, 1)
+    })
+
+    check('unapply restores the exact bytes of the newer block', () => {
+      const before = fs.readFileSync(dossierFile)
+      const result = JSON.parse(run(unapplyArgs('apply-2')).stdout)
+      assert.equal(result.restored, true)
+      assert.equal(result.dossierAfter, afterApply1)
+      assert.equal(digest(fs.readFileSync(dossierFile)), afterApply1)
+      const after = fs.readFileSync(dossierFile, 'utf8')
+      assert.equal(after.includes('<!-- import:apply-2 -->'), false)
+      assert.equal(after.includes('<!-- import:apply-1 -->'), true)
+      assert.equal(fs.existsSync(result.backup), true)
+      assert.deepEqual(fs.readFileSync(result.backup), before)
+      const unapplied = readLedger(dossierWs).find((record) => record.type === 'aurafolio.history-import-unapplied' && record.batchId === 'apply-2')
+      assert.equal(unapplied.dossierAfter, afterApply1)
+      const again = run(unapplyArgs('apply-2'), { expectStatus: 3 })
+      assert.equal(again.json.error.code, 'batch-already-unapplied')
+    })
+
+    check('unapply refuses and writes nothing when the hash cannot be restored', () => {
+      const intact = fs.readFileSync(dossierFile, 'utf8')
+      const tampered = `${intact}\n外部改动。\n`
+      fs.writeFileSync(dossierFile, tampered)
+      const ledgerBefore = fs.readFileSync(path.join(dossierDir, 'imports.jsonl'), 'utf8')
+      const result = run(unapplyArgs('apply-1'), { expectStatus: 3 })
+      assert.equal(result.json.error.code, 'hash-mismatch')
+      assert.equal(fs.readFileSync(dossierFile, 'utf8'), tampered)
+      assert.equal(fs.readFileSync(path.join(dossierDir, 'imports.jsonl'), 'utf8'), ledgerBefore)
+      fs.writeFileSync(dossierFile, intact)
+    })
+
+    check('unapply removes a section created by apply and restores the original hash', () => {
+      const result = JSON.parse(run(unapplyArgs('apply-1')).stdout)
+      assert.equal(result.restored, true)
+      assert.equal(result.dossierAfter, initialHash)
+      assert.equal(fs.readFileSync(dossierFile, 'utf8'), initialDossier)
+      assert.equal(fs.readFileSync(dossierFile, 'utf8').includes('## 历史（导入）'), false)
+    })
+
+    const sectionWs = path.join(tmpRoot, 'section workspace')
+    const sectionDossier = path.join(sectionWs, '.aurafolio', 'dossier.md')
+    fs.mkdirSync(path.dirname(sectionDossier), { recursive: true })
+    const sectionDossierText = '# 已有档案\n\n## 历史（导入）\n\n- 旧结论。\n  来源: session-old · 2026-01-02\n\n## 其他\n\n- 保留。\n'
+    fs.writeFileSync(sectionDossier, sectionDossierText)
+    const sectionExtraction = writeExtraction('extraction-3.json', {
+      batchId: 'apply-3',
+      entries: [{ sessionId: 'session-new', decisions: [], openQuestions: [], conclusions: ['新结论'], files: [] }],
+    })
+
+    check('apply appends inside an existing section without touching old entries', () => {
+      const result = JSON.parse(run(['--workspace', sectionWs, '--apply', '--batch', 'apply-3', '--extraction', sectionExtraction]).stdout)
+      assert.equal(result.sectionCreated, false)
+      const after = fs.readFileSync(sectionDossier, 'utf8')
+      assert.ok(after.includes('- 旧结论。\n  来源: session-old · 2026-01-02'))
+      assert.ok(after.indexOf('<!-- import:apply-3 -->') > after.indexOf('来源: session-old'))
+      assert.ok(after.indexOf('<!-- import:apply-3 -->') < after.indexOf('## 其他'))
+      assert.equal(after.includes('- 新结论'), true)
+      const restored = JSON.parse(run(['--workspace', sectionWs, '--unapply', 'apply-3']).stdout)
+      assert.equal(restored.restored, true)
+      assert.equal(fs.readFileSync(sectionDossier, 'utf8'), sectionDossierText)
+    })
+
+    check('invalid extractions are refused without touching dossier or ledger', () => {
+      const baseline = fs.readFileSync(dossierFile, 'utf8')
+      const ledgerBefore = fs.readFileSync(path.join(dossierDir, 'imports.jsonl'), 'utf8')
+      const cases = [
+        { name: 'bad-json.json', raw: '{ not json', code: 'extraction-invalid' },
+        { name: 'no-batch.json', data: { entries: [] }, code: 'extraction-invalid' },
+        { name: 'mismatch.json', data: { batchId: 'other', entries: [] }, code: 'extraction-batch-mismatch' },
+        { name: 'entries-object.json', data: { batchId: 'apply-bad', entries: {} }, code: 'extraction-invalid' },
+        { name: 'bad-field.json', data: { batchId: 'apply-bad', entries: [{ sessionId: 's', decisions: 'x', openQuestions: [], conclusions: [], files: [] }] }, code: 'extraction-invalid' },
+        { name: 'empty-entry.json', data: { batchId: 'apply-bad', entries: [{ sessionId: 's', decisions: [], openQuestions: [], conclusions: [], files: ['a'] }] }, code: 'extraction-empty-entry' },
+        { name: 'dup-session.json', data: { batchId: 'apply-bad', entries: [{ sessionId: 's', decisions: [], openQuestions: [], conclusions: ['x'], files: [] }, { sessionId: 's', decisions: [], openQuestions: [], conclusions: ['y'], files: [] }] }, code: 'extraction-duplicate-session' },
+      ]
+      for (const item of cases) {
+        const file = path.join(tmpRoot, item.name)
+        fs.writeFileSync(file, item.raw ?? JSON.stringify(item.data))
+        const result = run(applyArgs('apply-bad', file), { expectStatus: 2 })
+        assert.equal(result.json.error.code, item.code, item.name)
+      }
+      const missing = run(applyArgs('apply-bad', path.join(tmpRoot, 'does-not-exist.json')), { expectStatus: 2 })
+      assert.equal(missing.json.error.code, 'extraction-invalid')
+      assert.equal(fs.readFileSync(dossierFile, 'utf8'), baseline)
+      assert.equal(fs.readFileSync(path.join(dossierDir, 'imports.jsonl'), 'utf8'), ledgerBefore)
+    })
+
+    check('apply/unapply argument conflicts are usage errors', () => {
+      const conflict = run([...applyArgs('x', extraction1), '--preview'], { expectStatus: 2 })
+      assert.equal(conflict.json.error.code, 'usage')
+      const missingExtraction = run(['--workspace', dossierWs, '--apply', '--batch', 'x'], { expectStatus: 2 })
+      assert.equal(missingExtraction.json.error.code, 'usage')
+      const unapplyUnknown = run(unapplyArgs('never-applied'), { expectStatus: 3 })
+      assert.equal(unapplyUnknown.json.error.code, 'batch-not-applied')
+    })
+
 
     check('path traversal and read-only conflicts are refused', () => {
       const traversal = run([...baseArgs, '--batch', '../evil'], { expectStatus: 2 })

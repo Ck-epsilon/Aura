@@ -31,7 +31,7 @@
 - 一个条目 = 一个顶层 `- ` 项目 + **恰好一行** `来源: session-… · YYYY-MM-DD`（本地日历日）；
 - `session-` 前缀属于 id；日期是导入判定日，不是会话发生日；
 - 只追加，不改旧条目；同一 session 不重复导入；
-- 阶段一导入脚本仍只写 `imports/` 与 `imports.jsonl`，本段由阶段三合并写入。
+- 阶段一导入脚本只写 `imports/` 与 `imports.jsonl`；阶段二的 `--apply` 写入本段（先备份、临时文件 + rename 原子替换），`--unapply` 按批次标记删除并校验哈希还原，见 [MEMORY-IMPORT.md](./MEMORY-IMPORT.md) §12。
 
 ## 3. 只读摘要的派生字段
 
