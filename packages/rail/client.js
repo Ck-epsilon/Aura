@@ -95,7 +95,18 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 243
+    const RAIL_BUILD = 244
+
+    // The feature registry the settings page renders. The rail owns the list
+    // because it is the package that behaves differently per switch; labels and
+    // hints are plain Chinese strings in the settings page's voice.
+    const FEATURE_DEFS = [
+      { id: 'resumeCard', label: '续接卡', hint: '带档案新开会话时，附上最近决策与未决', default: true },
+      { id: 'evidenceReceipts', label: '证据回执', hint: '结论附对象：文件+行、命令+退出码；无对象的完成标为未验证', default: true },
+      { id: 'skillLibrary', label: '技能库', hint: '列出 .aurafolio/skills.md 里的流程，一键带进新会话', default: true },
+      { id: 'planFirst', label: '计划先行', hint: '新会话先给改动清单（文件+理由+风险），确认后再动手', default: false },
+      { id: 'remotePanel', label: '手机远程', hint: '显示手机访问入口（二维码 / 状态）；关闭后不展示该面板', default: true },
+    ]
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
     // menu item does nothing). Keep the live ones here as the fallback.
@@ -3604,6 +3615,20 @@ const titleStyle = {
       apply(ctx) {
         // Captured once: slot components rendered with empty props read services here.
         auraServices = { workspaces: ctx.workspaces }
+
+        // Declare the display features the settings page offers. The registry keeps
+        // one entry per id, so an HMR re-run refreshes a definition instead of
+        // stacking a second row; a missing registry (older core) is not fatal.
+        const featureRegistry = ctx.aurafolio && ctx.aurafolio.features
+        if (featureRegistry && typeof featureRegistry.register === 'function') {
+          for (const def of FEATURE_DEFS) {
+            try {
+              featureRegistry.register(def)
+            } catch (err) {
+              console.error('[aurafolio] feature registration failed: ' + def.id, err)
+            }
+          }
+        }
         // The work graph opens a forked session on click; keep one entry point.
         openSessionById = (sessionId) => {
           try {
@@ -4681,18 +4706,60 @@ const titleStyle = {
         })
 
         // Phone access lives where features are looked for: the left rail, right
-        // under 项目栈 — not in a tray menu.
-        ctx.slots.inject('sidebar.panellist', () => {
+        // under 项目栈 — not in a tray menu. The 手机远程 feature gates that entry:
+        // off disposes the injection, on injects it again — at most once, so a
+        // prefs echo cannot register the same sidebar row twice.
+        let remoteEntryDispose = null
+        let remoteEntryMounted = false
+        const mountRemoteEntry = () => {
+          if (remoteEntryMounted) return
+          remoteEntryMounted = true
           try {
-            return ctx.slots.register(
-              { name: 'sidebar.panellist', id: REMOTE_PANEL_ID, order: 31, label: () => '手机远程' },
-              PhoneIcon,
-            )
+            remoteEntryDispose = ctx.slots.inject('sidebar.panellist', () => {
+              try {
+                return ctx.slots.register(
+                  { name: 'sidebar.panellist', id: REMOTE_PANEL_ID, order: 31, label: () => '手机远程' },
+                  PhoneIcon,
+                )
+              } catch (err) {
+                console.error('[aurafolio] remote sidebar entry failed', err)
+                return () => {}
+              }
+            })
           } catch (err) {
-            console.error('[aurafolio] remote sidebar entry failed', err)
-            return () => {}
+            remoteEntryDispose = null
+            remoteEntryMounted = false
+            console.error('[aurafolio] remote sidebar entry inject failed', err)
           }
-        })
+        }
+        const unmountRemoteEntry = () => {
+          if (!remoteEntryMounted) return
+          remoteEntryMounted = false
+          const dispose = remoteEntryDispose
+          remoteEntryDispose = null
+          if (typeof dispose !== 'function') return
+          try {
+            dispose()
+          } catch (err) {
+            console.error('[aurafolio] remote sidebar entry dispose failed', err)
+          }
+        }
+        // Without a preference store there is no gate: keep the entry as it was.
+        const featurePrefs = ctx.aurafolio && ctx.aurafolio.prefs
+        const remotePanelOn = (snapshot) => !snapshot || snapshot.remotePanel !== false
+        if (!featurePrefs || typeof featurePrefs.get !== 'function' || remotePanelOn(featurePrefs.get())) {
+          mountRemoteEntry()
+        }
+        if (featurePrefs && typeof featurePrefs.subscribe === 'function') {
+          ctx.effect(
+            () =>
+              featurePrefs.subscribe((snapshot) => {
+                if (remotePanelOn(snapshot)) mountRemoteEntry()
+                else unmountRemoteEntry()
+              }),
+            'aurafolio: 手机远程 sidebar gate',
+          )
+        }
       },
     }
   },

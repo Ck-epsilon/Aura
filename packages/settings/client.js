@@ -13,7 +13,7 @@ window.__ModuleLoader__.load({
     const NS = 'aurafolio.settings'
     // Visible build marker: bump on every change so a verification run can prove
     // the page is executing the current bundle (see evidence/M4-persistence-defect.md).
-    const BUILD = 243
+    const BUILD = 244
     // Slot order: after the shipped sections, before diagnostics-only plugins.
     const SECTION_ORDER = 40
 
@@ -117,7 +117,7 @@ window.__ModuleLoader__.load({
     }
 
     function SettingsPage(props) {
-      const { theme, prefs, version, t } = props
+      const { theme, prefs, version, t, features } = props
       const [themeSnap, setThemeSnap] = React.useState(() =>
         theme && typeof theme.getTheme === 'function' ? theme.getTheme() : null,
       )
@@ -130,13 +130,14 @@ window.__ModuleLoader__.load({
 
       const preference = (themeSnap && themeSnap.preference) || 'system'
 
-      // One row per feature toggle. `prefSnap` may predate a key, so the declared
-      // default decides the initial position instead of "undefined = off".
+      // One row per registered feature. The rail package declares them (id, label,
+      // hint, default), so this page has no feature list of its own to drift. A
+      // `prefSnap` that predates a key falls back to the declared default.
       const featureRow = (key, label, hint, defaultOn) => {
         const value = prefSnap[key] === undefined ? (defaultOn ? 'on' : 'off') : prefSnap[key] ? 'on' : 'off'
         return h(
           'div',
-          { style: rowStyle },
+          { key, style: rowStyle },
           h('div', { style: labelStyle }, label, h('div', { style: hintStyle }, hint)),
           h(Switch, {
             checked: value === 'on',
@@ -313,11 +314,9 @@ window.__ModuleLoader__.load({
           'section',
           { style: sectionStyle },
           h('h3', { style: headingStyle }, t('feat.title')),
-          featureRow('resumeCard', t('feat.resume'), t('feat.resumeHint'), true),
-          featureRow('evidenceReceipts', t('feat.evidence'), t('feat.evidenceHint'), true),
-          featureRow('skillLibrary', t('feat.skills'), t('feat.skillsHint'), true),
-          featureRow('planFirst', t('feat.plan'), t('feat.planHint'), false),
-          featureRow('remotePanel', '手机远程', '显示手机访问入口（二维码 / 状态）；关闭后不展示该面板', true),
+          (features && typeof features.list === 'function' ? features.list() : []).map((def) =>
+            featureRow(def.id, def.label, def.hint, def.default),
+          ),
         ),
         // Tool switches are shelved: a profile-level overlay cannot govern
         // preset-mounted tools, so the UI is gone rather than misleading.
@@ -434,6 +433,7 @@ window.__ModuleLoader__.load({
                 inject: () => ({
                   theme: ctx.theme,
                   prefs: ctx.aurafolio.prefs,
+                  features: ctx.aurafolio.features,
                   version: ctx.aurafolio.version,
                   t,
                 }),

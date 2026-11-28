@@ -61,29 +61,87 @@ const DEFAULTS = {
       return path.length <= max ? path : '…' + path.slice(-(max - 1))
     }
 
-    /** Browser-local display preferences with a tiny subscribe API. */
-    function createPrefs() {
+    /**
+     * Feature registry. Packages declare the display features the settings page
+     * lists, so settings renders the registry instead of hardcoding toggles. A
+     * repeated id keeps its original position and takes the latest definition.
+     */
+    function createFeatures() {
+      const order = []
+      const byId = new Map()
+      return {
+        register(def) {
+          if (!def || typeof def.id !== 'string' || def.id === '') return
+          const entry = {
+            id: def.id,
+            label: typeof def.label === 'string' && def.label !== '' ? def.label : def.id,
+            hint: typeof def.hint === 'string' ? def.hint : '',
+            default: def.default !== false,
+          }
+          if (!byId.has(def.id)) order.push(def.id)
+          byId.set(def.id, entry)
+        },
+        list() {
+          return order.map((id) => ({ ...byId.get(id) }))
+        },
+        /** Fallbacks for feature keys the user never chose, in registration order. */
+        defaults() {
+          const out = {}
+          for (const id of order) out[id] = byId.get(id).default
+          return out
+        },
+      }
+    }
+
+    /**
+     * Browser-local display preferences with a tiny subscribe API. Only values the
+     * user chose are persisted: DEFAULTS and the feature registry supply the rest,
+     * so a registered feature's declared default applies until its switch is used.
+     */
+    function createPrefs(featureDefaults) {
       const listeners = new Set()
-      let current = { ...DEFAULTS }
+      let stored = {}
       try {
         const raw = window.localStorage.getItem(PREFS_KEY)
-        if (raw) current = { ...DEFAULTS, ...JSON.parse(raw) }
+        if (raw) {
+          const parsed = JSON.parse(raw)
+          if (parsed && typeof parsed === 'object') stored = parsed
+        }
       } catch (_read) {
         /* storage unavailable: keep defaults */
       }
-      const snapshot = () => current
+      const registeredDefaults = () => {
+        try {
+          return typeof featureDefaults === 'function' ? featureDefaults() || {} : {}
+        } catch (_defaults) {
+          return {}
+        }
+      }
+      // A stored choice always wins. Otherwise the registry's declaration wins
+      // over DEFAULTS for the keys it owns, and DEFAULTS covers everything else.
+      const snapshot = () => {
+        const registered = registeredDefaults()
+        const base = { ...DEFAULTS }
+        for (const key of Object.keys(registered)) delete base[key]
+        const next = { ...base, ...stored }
+        for (const key of Object.keys(registered)) {
+          if (next[key] === undefined) next[key] = registered[key]
+        }
+        return next
+      }
       return {
         get: snapshot,
         set(patch) {
-          current = { ...current, ...patch }
+          stored = { ...stored, ...patch }
           try {
-            window.localStorage.setItem(PREFS_KEY, JSON.stringify(current))
+            window.localStorage.setItem(PREFS_KEY, JSON.stringify(stored))
           } catch (_write) {
             /* storage unavailable: in-memory only */
           }
+          const next = snapshot()
           for (const listener of listeners) {
             try {
-              listener(current)
+              listener(next)
             } catch (_listener) {
               /* a broken listener must not stop the others */
             }
@@ -98,11 +156,16 @@ const DEFAULTS = {
 
     return {
       apply(ctx) {
+        const features = createFeatures()
         ctx.provide('aurafolio', {
           version: VERSION,
           formatRelative,
           shortPath,
-          prefs: createPrefs(),
+          prefs: createPrefs(() => features.defaults()),
+          features: {
+            register: (def) => features.register(def),
+            list: () => features.list(),
+          },
         })
       },
     }
