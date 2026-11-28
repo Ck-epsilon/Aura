@@ -20,17 +20,27 @@ const { createRemote } = require('./remote')
 const fs = require('node:fs')
 const net = require('node:net')
 const path = require('node:path')
-// Loaded per call, not once at startup: bridge.js is the part that will change
-// most often, and a cached require would make every change need another restart.
+// Loaded per call, not once at startup: bridge.js and workspace-scope.js are the
+// parts that will change most often, and a cached require would make every
+// change need another restart.
 const BRIDGE_PATH = require.resolve('./bridge')
+const SCOPE_PATH = require.resolve('./workspace-scope')
 function loadBridge() {
   try {
+    // bridge.js requires workspace-scope.js; drop both so a page reload picks up
+    // scope edits too, not just bridge edits.
+    delete require.cache[SCOPE_PATH]
     delete require.cache[BRIDGE_PATH]
     return require(BRIDGE_PATH)
   } catch (error) {
     log('bridge load failed: ' + error.message)
     return { drain: () => [] }
   }
+}
+/** The registry parser alone, for the roots cache; same reload rule as the bridge. */
+function loadScope() {
+  delete require.cache[SCOPE_PATH]
+  return require(SCOPE_PATH)
 }
 
 const PROFILE = process.env.AURAFOLIO_PROFILE || 'aurafolio'
@@ -544,7 +554,7 @@ function ensureWorkspaceRoots(force) {
 
   if (!force && workspaceRoots !== null && storeStat.mtimeMs === workspaceRootsMtime) return
   try {
-    const roots = loadBridge().readWorkspaceRoots(WORKSPACE_STORE)
+    const roots = loadScope().loadRoots(WORKSPACE_STORE)
     const changed =
       workspaceRoots === null ||
       workspaceRoots.length !== roots.length ||

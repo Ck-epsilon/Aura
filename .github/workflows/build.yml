@@ -57,6 +57,7 @@ jobs:
           node --check launcher/platform/win32.js
           node --check launcher/platform/darwin.js
           node scripts/test-bridge.cjs
+          node scripts/test-scope.cjs
           node scripts/test-platform.cjs
 
       - name: Phone remote on this platform

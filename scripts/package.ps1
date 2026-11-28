@@ -34,6 +34,7 @@ foreach ($folder in 'app', 'packages') {
 # 1. launcher app
 Copy-Item (Join-Path $Root 'launcher\main.js') (Join-Path $Dist 'app') -Force
 Copy-Item (Join-Path $Root 'launcher\bridge.js') (Join-Path $Dist 'app') -Force
+Copy-Item (Join-Path $Root 'launcher\workspace-scope.js') (Join-Path $Dist 'app') -Force
 Copy-Item (Join-Path $Root 'launcher\platform') (Join-Path $Dist 'app\platform') -Recurse -Force
 Copy-Item (Join-Path $Root 'launcher\remote.js') (Join-Path $Dist 'app') -Force
 # The one runtime dependency (dependency-free QR generator); the rest of the

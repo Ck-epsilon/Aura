@@ -10,129 +10,15 @@
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
+const { assertScope, loadRoots, normalizeRoots } = require('./workspace-scope')
 
 const ALLOWED_OPS = new Set(['read', 'write', 'stat', 'organize-scan', 'organize-apply', 'organize-undo'])
 
-// Memory is project-scoped. The page may write a *registered* workspace's
-// `.aurafolio/` sidecar (dossier, journal, ledger, assets) and exactly one file
-// outside it: `<root>/AGENTS.md`, the silent memory protocol. Nothing else.
-// "Registered" means the dsh workspace registry, never a path the page names.
-const MEMORY_DIR = '.aurafolio'
-const MEMORY_EXT = new Set(['.md', '.json', '.jsonl', '.txt'])
-const PROTOCOL_FILE = 'AGENTS.md'
+// Which paths are writable is not decided here: workspace-scope.js owns the
+// registry parser, the `.aurafolio/` memory rule (plus `<root>/AGENTS.md`) and
+// the organizer's workspace boundary. This module only performs the I/O after a
+// scope decision.
 const MAX_WRITE_BYTES = 4 * 1024 * 1024
-
-/**
- * A path is fully qualified on this platform, not merely "rooted" at the current
- * Windows drive. Mirrors dsh-workspace's `fullyQualifiedWorkspacePath` so a root
- * read from the registry means the same thing here.
- * @param {unknown} candidate
- * @returns {boolean}
- */
-function fullyQualified(candidate) {
-  if (typeof candidate !== 'string' || candidate === '') return false
-  if (process.platform !== 'win32') return path.isAbsolute(candidate)
-  const root = path.win32.parse(candidate).root
-  return path.win32.isAbsolute(candidate) && root !== '\\' && root !== '/'
-}
-
-/**
- * Normalise an allow-list of absolute roots. Blank, relative, or drive-relative
- * entries are dropped; duplicates collapse.
- * @param {unknown} roots
- * @returns {string[]}
- */
-function normalizeRoots(roots) {
-  if (!Array.isArray(roots)) return []
-  const out = []
-  for (const root of roots) {
-    if (!fullyQualified(root)) continue
-    const resolved = path.resolve(root)
-    if (!out.includes(resolved)) out.push(resolved)
-  }
-  return out
-}
-
-/**
- * Is `target` the same directory as `root` or below it?
- * `path.relative` is the lexical check the write itself will use: a `..` escape
- * yields a relative path beginning with `..` (or an absolute path on another
- * drive), never a plain sub-path.
- * @param {string} target absolute path
- * @param {string} root absolute path
- * @returns {boolean}
- */
-function withinRoot(target, root) {
-  const relative = path.relative(root, target)
-  if (relative === '') return true
-  if (relative === '..') return false
-  if (relative.startsWith('..' + path.sep)) return false
-  return !path.isAbsolute(relative)
-}
-
-/**
- * @param {string} target
- * @param {string[]} roots
- * @returns {boolean}
- */
-function withinAnyRoot(target, roots) {
-  for (const root of roots) {
-    if (withinRoot(target, root)) return true
-  }
-  return false
-}
-
-/**
- * Resolve a write target to an allowed memory file, or null.
- * `path.resolve` normalises `..`, so a traversal either lands in a `.aurafolio`
- * directory (checked) or outside one (refused) — there is no bypass by spelling.
- * The `.aurafolio` parent must itself equal or sit below a registered root: that
- * ancestor check is what makes the write belong to a workspace instead of merely
- * looking like one.
- * @param {string} target
- * @param {string[]} roots
- * @returns {string|null}
- */
-function memoryTarget(target, roots) {
-  const resolved = path.resolve(String(target))
-  const parts = resolved.split(path.sep)
-  const index = parts.lastIndexOf(MEMORY_DIR)
-  if (index < 0) return null
-  const root = parts.slice(0, index).join(path.sep)
-  if (root === '' || !path.isAbsolute(root)) return null
-  if (!withinAnyRoot(root, roots)) return null
-  try {
-    if (!fs.statSync(root).isDirectory()) return null
-  } catch (_noRoot) {
-    return null
-  }
-  const rest = parts.slice(index + 1)
-  if (rest.length === 0) return null
-  const isAsset = rest[0] === 'assets' && rest.length > 1
-  if (!isAsset && !MEMORY_EXT.has(path.extname(resolved).toLowerCase())) return null
-  return resolved
-}
-
-/**
- * Resolve `<registered root>/AGENTS.md`, the single writable file outside the
- * `.aurafolio/` sidecar. Only the workspace root qualifies: a nested
- * `sub/AGENTS.md` would subscribe DSH instructions for somebody else's tree.
- * @param {string} target
- * @param {string[]} roots
- * @returns {string|null}
- */
-function protocolTarget(target, roots) {
-  const resolved = path.resolve(String(target))
-  if (path.basename(resolved).toLowerCase() !== PROTOCOL_FILE.toLowerCase()) return null
-  const parent = path.dirname(resolved)
-  if (!roots.some((root) => comparablePath(root) === comparablePath(parent))) return null
-  try {
-    if (!fs.statSync(parent).isDirectory()) return null
-  } catch (_noRoot) {
-    return null
-  }
-  return resolved
-}
 
 // ── workspace file organizer ────────────────────────────────────────────────
 // Moving a user's files is the one bridge operation that can lose something, so
@@ -362,25 +248,16 @@ function unusedDestination(target, reserved) {
   throw new Error('no free destination name for ' + path.basename(target))
 }
 
-/** Require `root` to be exactly one of the registry's cached roots (fail-closed). */
+/**
+ * Require `root` to be exactly one of the registry's cached roots (fail-closed).
+ * The registration, existence and symlink rules live in workspace-scope.js; this
+ * wrapper keeps the organizer call sites readable and converts the scope's
+ * refusal object into the throw that drain() reports per op.
+ */
 function requireRegisteredRoot(input, roots) {
-  if (!Array.isArray(roots) || roots.length === 0) {
-    throw new Error('organize refused: no registered workspace roots (fail-closed)')
-  }
-  if (typeof input !== 'string' || input === '' || !fullyQualified(input)) {
-    throw new Error('organize refused: root must be an absolute workspace path')
-  }
-  const resolved = path.resolve(input)
-  const registered = roots.some((root) => comparablePath(root) === comparablePath(resolved))
-  if (!registered) throw new Error('organize refused: root is not a registered workspace')
-  let stat = null
-  try {
-    stat = fs.lstatSync(resolved)
-  } catch (_missing) {}
-  if (!stat) throw new Error('organize refused: workspace root is missing')
-  if (stat.isSymbolicLink()) throw new Error('organize refused: workspace root is a symbolic link')
-  if (!stat.isDirectory()) throw new Error('organize refused: workspace root is not a directory')
-  return resolved
+  const decision = assertScope({ roots, root: input, scope: 'workspace', target: input })
+  if (!decision.ok) throw new Error(decision.message)
+  return decision.root
 }
 
 function organizeManifestDirectory(root) {
@@ -606,6 +483,13 @@ function organizeApply(item, roots) {
     if (target.error) throw new Error(target.error)
     const directoryError = checkSafeDirectory(root, target.directory)
     if (directoryError) throw new Error(directoryError)
+    // The scope is the last gate. The item rules above keep their specific
+    // refusals; even if they drift, the shared boundary still rejects a reserved
+    // directory, a symlink or an escape.
+    const sourceScope = assertScope({ roots, root, scope: 'workspace', target: source.path })
+    if (!sourceScope.ok) throw new Error(sourceScope.message)
+    const targetScope = assertScope({ roots, root, scope: 'workspace', target: target.path })
+    if (!targetScope.ok) throw new Error(targetScope.message)
     let stat = null
     try {
       stat = fs.lstatSync(source.path)
@@ -727,44 +611,6 @@ function organizeUndo(item, roots) {
   }
 }
 
-const WORKSPACE_UNIT = 'workspace'
-
-/**
- * Read the writable roots out of dsh's own workspace registry.
- *
- * dsh persists the registry as the `workspace` storage-json unit (schema v2):
- * `<DSH_HOME>/storages/workspace.json`, with records under `tables.workspaces`.
- * The paths there are the `fs.realpath` canon stamped by dsh-workspace at create
- * time, so they are absolute and already normalised. A missing, foreign, or
- * malformed store throws — the caller treats that as "no trusted roots" and
- * refuses writes (fail-closed).
- *
- * @param {string} storePath absolute path to workspace.json
- * @returns {string[]} absolute root paths, deduplicated, in registry order
- */
-function readWorkspaceRoots(storePath) {
-  const document = JSON.parse(fs.readFileSync(storePath, 'utf8'))
-  if (!document || typeof document !== 'object' || Array.isArray(document)) {
-    throw new Error('workspace store is not an object')
-  }
-  const unit = document.unit
-  if (!unit || typeof unit !== 'object' || unit.name !== WORKSPACE_UNIT) {
-    throw new Error('workspace store has a foreign unit header')
-  }
-  const table = document.tables && document.tables.workspaces
-  if (!table || typeof table !== 'object' || Array.isArray(table)) {
-    throw new Error('workspace store has no workspaces table')
-  }
-  const roots = []
-  for (const record of Object.values(table)) {
-    const candidate = record && record.path
-    if (!fullyQualified(candidate)) continue
-    const resolved = path.resolve(candidate)
-    if (!roots.includes(resolved)) roots.push(resolved)
-  }
-  return roots
-}
-
 /**
  * Registry roots for a legacy in-process caller that omits `options` entirely.
  * The launcher's main.js passes roots explicitly; this fallback keeps the
@@ -776,7 +622,7 @@ function readWorkspaceRoots(storePath) {
 function legacyWorkspaceRoots() {
   const home = process.env.AURAFOLIO_HOME || process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
   try {
-    return readWorkspaceRoots(path.join(home, 'storages', 'workspace.json'))
+    return loadRoots(path.join(home, 'storages', 'workspace.json'))
   } catch (_unavailable) {
     return []
   }
@@ -821,18 +667,14 @@ function drain(ops, options) {
       if (op === 'read') {
         out.push({ id, ok: true, data: fs.readFileSync(target, 'utf8') })
       } else if (op === 'write') {
-        const allowed = memoryTarget(target, roots) || protocolTarget(target, roots)
-        if (!allowed) {
-          out.push({
-            id,
-            ok: false,
-            error:
-              roots.length === 0
-                ? 'write refused: no registered workspace roots (fail-closed)'
-                : 'path not allowed: only <registered workspace>/.aurafolio memory files or <workspace>/AGENTS.md',
-          })
+        // The scope decision is the only gate: memory files under a registered
+        // `.aurafolio/` (md/json/jsonl/txt or assets) plus the root AGENTS.md.
+        const decision = assertScope({ roots, scope: 'memory', target })
+        if (!decision.ok) {
+          out.push({ id, ok: false, error: decision.message })
           continue
         }
+        const allowed = decision.target
         const data = String(item.data === undefined ? '' : item.data)
         if (Buffer.byteLength(data, 'utf8') > MAX_WRITE_BYTES) {
           out.push({ id, ok: false, error: 'file too large' })
@@ -871,4 +713,6 @@ function drain(ops, options) {
   return out
 }
 
-module.exports = { drain, readWorkspaceRoots, ALLOWED_OPS }
+// `readWorkspaceRoots` stays exported for the existing bridge test; the parser
+// itself lives in workspace-scope.js and is the same function as loadRoots.
+module.exports = { drain, readWorkspaceRoots: loadRoots, ALLOWED_OPS }

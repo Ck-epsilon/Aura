@@ -24,6 +24,7 @@
     "files": [
       "main.js",
       "bridge.js",
+      "workspace-scope.js",
       "remote.js",
       "platform/**/*",
       "ui/**/*",
