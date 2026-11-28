@@ -102,7 +102,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 256
+    const RAIL_BUILD = 257
 
     // The feature registry the settings page renders. The rail owns the list
     // because it is the package that behaves differently per switch; labels and
@@ -3506,7 +3506,7 @@ const titleStyle = {
       const modeCard = (mode, title, subtitle) =>
         h(
           'div',
-          { key: mode, style: { display: 'flex', alignItems: 'stretch', gap: '8px', flex: '1 1 260px' } },
+          { key: mode, style: { position: 'relative', display: 'flex', alignItems: 'stretch', flex: '1 1 260px' } },
           h(
             'button',
             {
@@ -3517,7 +3517,7 @@ const titleStyle = {
               style: {
                 flex: '1 1 auto',
                 minHeight: '88px',
-                padding: '14px 16px',
+                padding: '14px 40px 14px 16px',
                 textAlign: 'left',
                 display: 'flex',
                 flexDirection: 'column',
@@ -3545,7 +3545,7 @@ const titleStyle = {
           ),
           h(
             'div',
-            { style: { position: 'relative', alignSelf: 'center' } },
+            { style: { position: 'absolute', top: '6px', right: '6px' } },
             h(
               'button',
               {
@@ -3558,15 +3558,15 @@ const titleStyle = {
                 onFocus: () => setHelp(mode),
                 onBlur: () => setHelp(''),
                 style: {
-                  width: '24px',
-                  height: '24px',
+                  width: '18px',
+                  height: '18px',
                   padding: 0,
                   borderRadius: '999px',
                   border: '1px solid var(--dsw-alias-border-l2)',
                   background: 'transparent',
                   color: 'var(--dsw-alias-label-secondary)',
-                  fontSize: '12px',
-                  lineHeight: '22px',
+                  fontSize: '11px',
+                  lineHeight: '16px',
                   cursor: 'help',
                 },
               },
