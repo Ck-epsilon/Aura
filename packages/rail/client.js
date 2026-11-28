@@ -88,7 +88,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 207
+    const RAIL_BUILD = 208
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
     // menu item does nothing). Keep the live ones here as the fallback.
@@ -2364,22 +2364,6 @@ const titleStyle = {
                   : null,
                 status.label,
               ),
-          h(
-            'button',
-            {
-              type: 'button',
-              className: 'auraf-ghost',
-              title: '新建会话（带档案与续接）',
-              'aria-label': '新建会话（带档案与续接）',
-              style: { padding: '0 7px', lineHeight: '18px' },
-              onClick: (event) => {
-                event.preventDefault()
-                event.stopPropagation()
-                startBriefedSession()
-              },
-            },
-            '＋',
-          ),
           total > 1 && !expanded
             ? h(
                 'span',
@@ -2452,6 +2436,24 @@ const titleStyle = {
           })
         })
       }
+
+      // The new-session action sits in the corner people actually reach for and is
+      // always visible; ⋯ still appears with the pointer, for management only.
+      const newSessionButton = h(
+        'button',
+        {
+          type: 'button',
+          className: 'auraf-new-btn',
+          title: '新建会话（带档案与续接）',
+          'aria-label': '新建会话（带档案与续接）',
+          onClick: (event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            startBriefedSession()
+          },
+        },
+        '＋',
+      )
 
       // Per-slot lifecycle: ⋯ appears with the pointer, the destructive item needs a
       // second click, and both actions come from the services the shell already owns.
@@ -2783,6 +2785,7 @@ const titleStyle = {
           'div',
           { style: { ...groupStyle, width: '100%', flex: '1 1 100%' } },
           head,
+          newSessionButton,
           menuButton,
           menuPopover,
           total === 0
@@ -2806,6 +2809,7 @@ const titleStyle = {
         // The drawer grows upward for a fat stack, so the paper block never covers
         { style: groupStyle },
         head,
+        newSessionButton,
         menuButton,
         menuPopover,
         total === 0
@@ -3418,7 +3422,11 @@ const titleStyle = {
             '@keyframes auraf-thread-breathe { 0%,100% { opacity:.2; transform: translateY(-2px) } 50% { opacity:.6; transform: translateY(2px) } }',
             '.auraf-menu-btn { position:absolute; top:8px; right:8px; width:20px; height:20px; padding:0; border:none; border-radius:6px; background:transparent; color: var(--dsw-alias-label-secondary); font-size:14px; line-height:18px; cursor:pointer; opacity:0; transition: opacity 120ms }',
             '.auraf-group:hover .auraf-menu-btn, .auraf-menu-btn:focus-visible, .auraf-menu-btn[aria-expanded="true"] { opacity:1 }',
-            '.auraf-menu-btn:hover { background: var(--dsw-alias-bg-layer-2) }',
+'.auraf-menu-btn:hover { background: var(--dsw-alias-bg-layer-2) }',
+            // Always visible: the corner is where a new-session action is expected, and
+            // a hover-only entry point was not found (user report).
+            '.auraf-new-btn { position:absolute; top:8px; right:32px; width:20px; height:20px; padding:0; border:none; border-radius:6px; background:transparent; color: var(--dsw-alias-label-secondary); font-size:14px; line-height:18px; cursor:pointer; opacity:.65; transition: opacity 120ms }',
+            '.auraf-new-btn:hover, .auraf-new-btn:focus-visible { opacity:1; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary) }',
             '.auraf-menu { position:absolute; top:30px; right:8px; z-index:6; min-width:136px; padding:4px; border-radius:10px; border:1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-overlay); box-shadow: 0 14px 28px -18px rgba(0,0,0,.55) }',
             '.auraf-menu-item { display:block; width:100%; text-align:left; padding:5px 8px; border:none; border-radius:6px; background:transparent; color: var(--dsw-alias-label-primary); font-size:12px; line-height:18px; cursor:pointer }',
             '.auraf-menu-item:hover { background: var(--dsw-alias-bg-layer-2) }',
