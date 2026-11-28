@@ -123,11 +123,38 @@ function logPath() {
   return path.join(app.getPath('userData'), 'launcher.log')
 }
 
+// That file only ever grew (150 KB after a few weeks), so it rotates at 5 MB: the
+// old log becomes launcher.log.1 and a fresh one starts. The size is cached and
+// advanced by what is appended, so the normal path costs no stat per line.
+const LOG_MAX_BYTES = 5 * 1024 * 1024
+let logBytes = -1
+
+/** Start a fresh log; a rename the OS refuses must not swallow the line. */
+function rotateLog(file) {
+  try {
+    fs.renameSync(file, file + '.1')
+  } catch (_held) {
+    /* another launcher may hold the file open: keep appending to the big one */
+  }
+  logBytes = 0
+}
+
 function log(message) {
   const line = '[' + new Date().toISOString().slice(11, 19) + '] ' + message
   console.error('[aurafolio] ' + message)
+  const file = logPath()
   try {
-    fs.appendFileSync(logPath(), line + '\n')
+    if (logBytes < 0) {
+      try {
+        logBytes = fs.statSync(file).size
+      } catch (_absent) {
+        logBytes = 0
+      }
+    }
+    if (logBytes > LOG_MAX_BYTES) rotateLog(file)
+    const text = line + '\n'
+    fs.appendFileSync(file, text)
+    logBytes += Buffer.byteLength(text)
   } catch (_unwritable) {
     /* logging must never break the launcher */
   }
@@ -280,6 +307,17 @@ async function checkVersion() {
   }
   if (known && known.dsh && actual !== known.dsh) {
     log('version mismatch: running ' + actual + ', known good ' + known.dsh)
+    // A log line was invisible in a packaged app: the user saw a Host that came up
+    // and had every plugin disabled, with nothing to act on.
+    dialog.showErrorBox(
+      'AuraFolio 版本不匹配',
+      '当前 dsh 版本：' + actual + '\n期望版本：' + known.dsh + '\n\n' +
+        'AuraFolio 的插件是按期望版本构建的。版本不符时插件会被禁用（功能缺失、' +
+        '设置页空白），或 Host 直接启动失败，启动器停在重连页。\n\n' +
+        '怎么改回：\n' +
+        '  npm install -g @deepseek-ai/dsh@' + known.dsh + '\n' +
+        '确实要用当前版本，就更新 launcher/known-good.json（以及 docs/compat.md 的基线）后重启 AuraFolio。',
+    )
   } else {
     log('version ok: ' + actual)
   }

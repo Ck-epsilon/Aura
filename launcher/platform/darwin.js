@@ -85,6 +85,29 @@ function parseKillOrder(stdout, root) {
   return order
 }
 
+/** Parsed from `ps -axo pid=,lstart=`: pid -> start time, the identity to re-check. */
+function parseStartTimes(stdout, pids) {
+  const wanted = new Set(pids)
+  const times = new Map()
+  for (const line of String(stdout).split('\n')) {
+    const match = /^\s*(\d+)\s+(.+?)\s*$/.exec(line)
+    if (!match) continue
+    const pid = Number(match[1])
+    if (!wanted.has(pid)) continue
+    times.set(pid, match[2])
+  }
+  return times
+}
+
+/** Start times of the given pids; an empty map means "unknown", never a match. */
+function startTimes(pids) {
+  return new Promise((resolve) => {
+    execFile('ps', ['-axo', 'pid=,lstart='], { maxBuffer: 8 * 1024 * 1024 }, (error, stdout) => {
+      resolve(error ? new Map() : parseStartTimes(stdout, pids))
+    })
+  })
+}
+
 /** Pids whose command line runs the dsh host (any profile). */
 function listDshPids() {
   return new Promise((resolve) => {
@@ -137,19 +160,33 @@ function killTree(pid) {
     execFile('ps', ['-axo', 'pid=,ppid='], { maxBuffer: 8 * 1024 * 1024 }, (error, stdout) => {
       const order = error ? [] : parseKillOrder(stdout, pid)
       const all = order.concat([pid])
-      const signal = (name) => {
-        for (const id of all) {
+      const signal = (name, ids) => {
+        for (const id of ids) {
           try {
             process.kill(id, name)
           } catch (_gone) {}
         }
       }
-      signal('SIGTERM')
-      resolve()
-      // Escalate like win32's taskkill /F: a wedged dsh ignores SIGTERM, and the
-      // mac path must not be the weaker one.
-      const escalate = setTimeout(() => signal('SIGKILL'), 3000)
-      if (typeof escalate.unref === 'function') escalate.unref()
+      // A pid is not an identity: three seconds is long enough for the OS to hand
+      // this number to a stranger, and SIGKILL cannot be taken back. The start time
+      // is read before the first signal and again before the escalation; only a pid
+      // whose start time is unchanged still belongs to this tree. A pid whose start
+      // time cannot be read is never escalated.
+      startTimes(all).then((before) => {
+        signal('SIGTERM', all)
+        resolve()
+        // Escalate like win32's taskkill /F: a wedged dsh ignores SIGTERM, and the
+        // mac path must not be the weaker one.
+        const escalate = setTimeout(() => {
+          startTimes(all).then((after) => {
+            signal(
+              'SIGKILL',
+              all.filter((id) => before.has(id) && after.get(id) === before.get(id)),
+            )
+          })
+        }, 3000)
+        if (typeof escalate.unref === 'function') escalate.unref()
+      })
     })
   })
 }
@@ -162,11 +199,12 @@ module.exports = {
   findOtherHostPorts,
   killStaleHost,
   killTree,
-  // Exported for the platform test: these three parsers are the whole macOS
+  // Exported for the platform test: these four parsers are the whole macOS
   // logic that cannot be exercised on a Windows developer machine.
   parseDshPids,
   parseListeningPorts,
   parseKillOrder,
+  parseStartTimes,
   showAttention() {
     const { app } = require('electron')
     if (app.dock) app.dock.setBadge('●')
