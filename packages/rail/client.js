@@ -95,7 +95,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 250
+    const RAIL_BUILD = 251
 
     // The feature registry the settings page renders. The rail owns the list
     // because it is the package that behaves differently per switch; labels and
@@ -479,7 +479,13 @@ const titleStyle = {
      */
     function workspaceStatus(sessions, workspaceId) {
       const list = Array.isArray(sessions) ? sessions : []
-      if (list.some((session) => session && session.running === true)) {
+      // A session whose own turn is idle but whose subagents are still working is
+      // running from the user's point of view: the work is happening in this
+      // project right now. `runningSubagents` is attached to the summary by the
+      // stack panel from the Session projection catalogue (the same signal the
+      // sidebar's 子智能体运行中 spinner reads; see runningSubagentCount below).
+      const subagentsRunning = list.some((session) => session && Number(session.runningSubagents) > 0)
+      if (subagentsRunning || list.some((session) => session && session.running === true)) {
         return { kind: 'running', label: '运行中' }
       }
       let latest = 0
@@ -556,11 +562,47 @@ const titleStyle = {
       return fresh
     }
 
+    /**
+     * Running subagents under one session, from the real projection shape the
+     * Workspace browser uses: `useSessions` state has
+     * `projectionsBySession[id].values.subagentCatalog` — the direct children
+     * (`{id, mode, ...}`) materialized from the parent's catalog facts. A child is
+     * running when the Session UI status map says so, falling back to the Host
+     * summary's `running` flag exactly like the sidebar's own runningChildCount.
+     * Loaded catalogs only: a nested catalog the client has not refreshed is
+     * invisible here, as it is to the sidebar.
+     */
+    function runningSubagentCount(projectionsBySession, sessionsById, statusMap, sessionId, visited) {
+      const projections = projectionsBySession || {}
+      const byId = sessionsById || {}
+      const seen = visited || new Set()
+      const root = String(sessionId || '')
+      if (root === '' || seen.has(root)) return 0
+      seen.add(root)
+      const projection = projections[root]
+      const catalog = projection && projection.values ? projection.values.subagentCatalog : undefined
+      if (!Array.isArray(catalog) || catalog.length === 0) return 0
+      let count = 0
+      for (const child of catalog) {
+        const id = child && child.id !== undefined ? String(child.id) : ''
+        if (id === '' || seen.has(id)) continue
+        const status = statusMap && typeof statusMap.get === 'function' ? statusMap.get(id) : undefined
+        const running = status && status.running !== undefined ? status.running : byId[id] && byId[id].running
+        if (running === true) count += 1
+        // Follow nested catalogs when the client has loaded them; the sidebar only
+        // counts what it has, so this is the same contract, one level deeper.
+        count += runningSubagentCount(projections, byId, statusMap, id, seen)
+      }
+      return count
+    }
+
     try {
       // Assertion hooks: the indicator is a pure function, so the launcher can
       // exercise it on a fixture and read the three states back as data.
       window.__aurafIndicatorFor = indicatorFor
       window.__aurafAskOf = askDataOf
+      window.__aurafWorkspaceStatus = workspaceStatus
+      window.__aurafRunningSubagentCount = runningSubagentCount
     } catch (_noWindow) {
       /* non-browser harness */
     }
@@ -2155,7 +2197,9 @@ const titleStyle = {
               },
             },
             h('span', { style: { flex: '0 0 auto' } }, fmtTime(session && session.updatedAt, formatRelative) || '—'),
-            session && session.running
+            // Running means the session's own turn is running OR one of its
+            // subagents is: the work is visible on this sheet either way.
+            session && (session.running === true || Number(session.runningSubagents) > 0)
               ? h(
                   'span',
                   {
@@ -3300,6 +3344,22 @@ const titleStyle = {
       const workspaceOrder = React.useRef(null)
       const items = useWorkspaces((state) => state.items) || []
       const byId = useSessions((state) => state.byId) || {}
+      // A running child keeps its parent session looking active, exactly as the
+      // sidebar's 子智能体运行中 spinner does. The panel reads the same status map
+      // and projection catalogue the rest of the client uses; both are standard
+      // sources, so this needs no new Host call.
+      const useSessionStatus = props.useSessionStatus
+      const statusMap =
+        typeof useSessionStatus === 'function' ? useSessionStatus((snapshot) => snapshot || null) : null
+      const projections = useSessions((state) => state.projectionsBySession) || {}
+      // Verification hook: after a turn the children finish and this must drop to
+      // 0 without a reload — the probe reads exactly the maps this render reads.
+      React.useEffect(() => {
+        try {
+          window.__aurafSubagentCountFor = (sessionId) =>
+            runningSubagentCount(projections, byId, statusMap, sessionId)
+        } catch (_noWindow) {}
+      }, [projections, byId, statusMap])
       const [expandedId, setExpandedId] = React.useState(null)
       const [flips, setFlips] = React.useState({})
       const layers = prefs && typeof prefs.get === 'function' ? prefs.get().railLayers : MAX_LAYERS
@@ -3490,6 +3550,15 @@ const titleStyle = {
           // file confused the stack with the New Session action.
           sessions: (workspace.sessionIds || [])
             .map((id) => byId[id] || { sessionId: id, id })
+            // A session whose own turn is idle but whose subagents are working is
+            // running for the card body and for workspaceStatus too. Attach the
+            // count from the projection catalogue: the same data the sidebar's
+            // 子智能体运行中 spinner reads.
+            .map((session) => {
+              const id = sessionIdOf(session)
+              const runningSubagents = id === '' ? 0 : runningSubagentCount(projections, byId, statusMap, id)
+              return runningSubagents > 0 ? Object.assign({}, session, { runningSubagents }) : session
+            })
             .filter((session) => session.blank !== true && shortTitle(session) !== '新会话' && shortTitle(session) !== ''),
         }))
         .map((group) => {
