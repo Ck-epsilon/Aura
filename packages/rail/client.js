@@ -92,11 +92,28 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 226
+    const RAIL_BUILD = 228
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
     // menu item does nothing). Keep the live ones here as the fallback.
     const runtime = { startSession: null, startSessionWithBrief: null }
+    // Services captured in apply: the conversation-header slot renders with empty
+    // props, so the chips cannot rely on `props.useWorkspaces` the way panels do.
+    let auraServices = null
+
+    /** Subscribe to one of the host stores without needing the host's hook props. */
+    function useStoreSnapshot(store) {
+      const [value, setValue] = React.useState(() => (store && typeof store.getSnapshot === 'function' ? store.getSnapshot() : null))
+      React.useEffect(() => {
+        if (!store || typeof store.getSnapshot !== 'function') return undefined
+        setValue(store.getSnapshot())
+        const dispose = typeof store.subscribe === 'function' ? store.subscribe(() => setValue(store.getSnapshot())) : null
+        return () => {
+          if (typeof dispose === 'function') dispose()
+        }
+      }, [store])
+      return value
+    }
     const CARD_W = 176
     const CARD_H = 104
 
@@ -3608,6 +3625,8 @@ const titleStyle = {
       // list the service is simply absent from `ctx` and the click did nothing.
       inject: ['aurafolio', 'slots', 'uiWorkspace', 'workspaces', 'layout', 'remote'],
       apply(ctx) {
+        // Captured once: slot components rendered with empty props read services here.
+        auraServices = { workspaces: ctx.workspaces }
         // The work graph opens a forked session on click; keep one entry point.
         openSessionById = (sessionId) => {
           try {
@@ -4406,8 +4425,8 @@ const titleStyle = {
               sessionId = window.__aurafLastSession || ''
             } catch (_noWindow) {}
           }
-          const useWorkspaces = props && props.useWorkspaces
-          const items = typeof useWorkspaces === 'function' ? useWorkspaces((state) => state.items) || [] : []
+          const workspaceList = useStoreSnapshot(auraServices && auraServices.workspaces && auraServices.workspaces.list)
+          const items = (workspaceList && workspaceList.items) || []
           let workspace = null
           for (const item of items) {
             if (Array.isArray(item.sessionIds) && item.sessionIds.indexOf(sessionId) >= 0) {
@@ -4415,7 +4434,21 @@ const titleStyle = {
               break
             }
           }
-          const record = workspace ? injectionOf(workspace.workspaceId) : null
+          let record = workspace ? injectionOf(workspace.workspaceId) : null
+          if (!record) {
+            // The header slot gets no sessionId, and a session started by our own
+            // ＋ never passes through the rail's open(), so fall back to the newest
+            // injection record: the receipt still belongs on this conversation.
+            try {
+              for (const key of Object.keys(window.localStorage)) {
+                if (!key.startsWith('auraf.inject.')) continue
+                const candidate = JSON.parse(window.localStorage.getItem(key) || 'null')
+                if (candidate && typeof candidate.chars === 'number' && (!record || Number(candidate.at || 0) > Number(record.at || 0))) {
+                  record = candidate
+                }
+              }
+            } catch (_noStorage) {}
+          }
           if (!record || typeof record.chars !== 'number') return null
           // A record bound to this session stays visible for the whole conversation;
           // an unbound one is only trusted while it is fresh.
