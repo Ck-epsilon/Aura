@@ -95,7 +95,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 246
+    const RAIL_BUILD = 247
 
     // The feature registry the settings page renders. The rail owns the list
     // because it is the package that behaves differently per switch; labels and
@@ -4598,7 +4598,7 @@ const titleStyle = {
                 const dot = document.createElement('span')
                 dot.textContent = '●'
                 dot.title = '运行中'
-                dot.style.cssText = 'flex:none;font-size:10px;line-height:1;color:#e0703c'
+                dot.style.cssText = 'flex:none;font-size:10px;line-height:1;color:#34c759'
                 item.appendChild(dot)
               }
               name.style.cssText =
@@ -4700,7 +4700,7 @@ const titleStyle = {
                       {
                         className: 'auraf-mini-run',
                         'aria-hidden': 'true',
-                        style: { marginLeft: '4px', fontSize: '9px', lineHeight: 1, color: '#e0703c' },
+                        style: { marginLeft: '4px', fontSize: '9px', lineHeight: 1, color: '#34c759' },
                       },
                       '●',
                     )
