@@ -16,16 +16,16 @@ jobs:
         include:
           - os: windows-latest
             target: win
-          - os: macos-14
+          - os: macos-latest
             target: mac
     runs-on: ${{ matrix.os }}
     defaults:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: '24'
 
