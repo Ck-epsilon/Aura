@@ -95,7 +95,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 251
+    const RAIL_BUILD = 252
 
     // The feature registry the settings page renders. The rail owns the list
     // because it is the package that behaves differently per switch; labels and
@@ -3983,20 +3983,13 @@ const titleStyle = {
             '.auraf-minis { display:inline-flex; align-items:center; gap:5px; height:24px; min-height:24px; min-width:44px; box-sizing:border-box; padding:0 6px 0 5px; border:none; border-radius:7px; background:transparent; color:var(--dsw-alias-label-secondary); font:11px/24px ui-monospace, Consolas, monospace; white-space:nowrap; vertical-align:middle; cursor:pointer; transition: background-color 120ms linear, color 120ms linear }',
             '.auraf-minis:hover, .auraf-minis[data-open="true"] { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary) }',
             '.auraf-minis:focus-visible { outline: 1px solid var(--auraf-accent, #e0703c); outline-offset: 1px }',
-            '.auraf-deck { position:relative; flex:none; display:inline-block; width:26px; height:11px }',
-            // A light top edge and a dark underside on every slab: adjacent layers
-            // must not blend into one blob, or the stack reads as a single icon
-            // again (the very complaint this redesign answers).
-            '.auraf-slab { position:absolute; display:block; width:22px; height:7px; box-sizing:border-box; border-radius:3.5px; background-image: linear-gradient(180deg, rgba(255,255,255,.30), rgba(255,255,255,0) 45%, rgba(0,0,0,.28)); box-shadow: 0 1px 1px rgba(0,0,0,.5) }',
-            '.auraf-slab:nth-child(1) { left:4px; top:0 }',
-            '.auraf-slab:nth-child(2) { left:2px; top:2px }',
-            '.auraf-slab:nth-child(3) { left:0; top:4px }',
-            '.auraf-minis[data-kind="running"] .auraf-slab:nth-child(1) { background-color: color-mix(in srgb, var(--auraf-accent, #e0703c) 86%, var(--dsw-alias-bg-layer-1)) }',
-            '.auraf-minis[data-kind="running"] .auraf-slab:nth-child(2) { background-color: color-mix(in srgb, var(--auraf-accent, #e0703c) 64%, var(--dsw-alias-bg-layer-1)) }',
-            '.auraf-minis[data-kind="running"] .auraf-slab:nth-child(3) { background-color: color-mix(in srgb, var(--auraf-accent, #e0703c) 44%, var(--dsw-alias-bg-layer-1)) }',
-            '.auraf-minis[data-kind="ask"] .auraf-slab:nth-child(1) { background-color: color-mix(in srgb, #f2c94c 94%, var(--dsw-alias-bg-layer-1)) }',
-            '.auraf-minis[data-kind="ask"] .auraf-slab:nth-child(2) { background-color: color-mix(in srgb, #f2c94c 72%, var(--dsw-alias-bg-layer-1)) }',
-            '.auraf-minis[data-kind="ask"] .auraf-slab:nth-child(3) { background-color: color-mix(in srgb, #f2c94c 52%, var(--dsw-alias-bg-layer-1)) }',
+            '.auraf-deck { position:relative; flex:none; display:inline-block; height:18px; padding:0 8px }',
+            // The stack is the old idea kept intact: a workspace name in a bordered
+            // pill, repeated twice behind itself. Shape says "stack", text says who.
+            '.auraf-deck-back { position:absolute; left:3px; top:3px; right:-3px; bottom:-3px; box-sizing:border-box; border:1px solid color-mix(in srgb, var(--auraf-accent, #e0703c) 30%, transparent); border-radius:8px; background: color-mix(in srgb, var(--auraf-accent, #e0703c) 9%, var(--dsw-alias-bg-layer-1)) }',
+            '.auraf-deck-back:nth-child(2) { left:1px; top:1px; right:-1px; bottom:-1px; opacity:.85 }',
+            '.auraf-deck-front { position:relative; display:inline-flex; align-items:center; height:18px; padding:0 8px; box-sizing:border-box; border:1px solid color-mix(in srgb, #34c759 55%, transparent); border-radius:7px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font-size:11px; line-height:16px; max-width:132px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }',
+            '.auraf-minis[data-kind="ask"] .auraf-deck-front { border-color: color-mix(in srgb, #f2c94c 80%, transparent); background: color-mix(in srgb, #f2c94c 14%, var(--dsw-alias-bg-layer-1)) }',
             '.auraf-minis-count { flex:none; font:inherit; line-height:inherit; font-variant-numeric: tabular-nums }',
             '.auraf-minis-caret { flex:none; font:9px/1 ui-sans-serif, system-ui, sans-serif; opacity:.7; margin-left:-1px }',
             // P20 — one dot, three meanings. Green must never mean "running" again:
@@ -5206,9 +5199,13 @@ const titleStyle = {
             h(
               'span',
               { className: 'auraf-deck', 'aria-hidden': 'true', key: 'deck' },
-              h('span', { className: 'auraf-slab', key: 'slab-1' }),
-              h('span', { className: 'auraf-slab', key: 'slab-2' }),
-              h('span', { className: 'auraf-slab', key: 'slab-3' }),
+              h('span', { className: 'auraf-deck-back', key: 'back-2' }),
+              h('span', { className: 'auraf-deck-back', key: 'back-1' }),
+              h(
+                'span',
+                { className: 'auraf-deck-front', key: 'front' },
+                (active[0] && active[0].label) || '会话',
+              ),
             ),
             h('span', { className: 'auraf-minis-count', key: 'count' }, String(active.length)),
             h(
