@@ -151,6 +151,90 @@ const DEFAULTS = {
       }
     }
 
+    // ---- 移动端 Enter：换行而不是提交 -----------------------------------------
+    // DSH 的 composer 只有两条 Enter 语义：提交，与 Shift+Enter 换行
+    // （dsh-client-ui-conversation/src/client/input/editor/keymap.ts:258-281）。
+    // 手机软键盘没有 Shift 修饰键，于是它的换行键永远落进提交分支——手机上写不出
+    // 第二行。这里在捕获阶段把那一下按键接管下来，原样改写成一次 Shift+Enter
+    // 交给编辑器自己的换行路径；发送只留 ▶ 按钮，桌面行为一点不动。
+    const COMPOSER_INPUT = '[data-composer-input]'
+    const COMPOSER_OVERLAY = '[data-composer-overlay]'
+    const MOBILE_UA = /Android|iPhone|iPad|iPod/i
+    // Safari 在 compositionend 之后才投递“收尾”的那一次 Enter；多守一会儿，
+    // 免得选词用的回车变成换行（DSH 自己的 keymap 用 10ms，移动端时序更慢）。
+    const COMPOSITION_GRACE_MS = 20
+
+    /** 与 DSH 的 isMobileDevice 同一判据，按每次按键求值（不缓存，便于换机同页）。 */
+    function isMobileDevice() {
+      if (typeof navigator === 'undefined') return false
+      if (MOBILE_UA.test(navigator.userAgent || '')) return true
+      return navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1
+    }
+
+    /** 命令菜单/提及列表打开时 Enter 属于那一层（选中高亮项），不归这里管。 */
+    function composerMenuOpen() {
+      const overlay = document.querySelector(COMPOSER_OVERLAY)
+      if (overlay === null) return false
+      // 槽位本身常驻（里面有个 hidden 占位 span），所以不能按子节点数量判断；
+      // 弹层要么带 listbox/menu 角色，要么至少挂出看得见的文字。
+      if (overlay.querySelector('[role="listbox"], [role="menu"]') !== null) return true
+      return overlay.innerText.trim() !== ''
+    }
+
+    /** 软键盘的“纯换行键”：没有 Shift/Ctrl/Alt/Meta 修饰。 */
+    function isPlainReturn(event) {
+      if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return false
+      // 少数输入法把回车报成 Unidentified，但 keyCode 仍是 13。
+      return event.key === 'Enter' || (event.key === 'Unidentified' && event.keyCode === 13)
+    }
+
+    /**
+     * 把移动设备上的 Enter 改写成 Shift+Enter（DSH 自己的换行手势）。
+     *
+     * 捕获阶段：composer 的 keymap 挂在编辑器根节点的冒泡监听上，冒泡阶段再拦
+     * 就已经提交了。改写出来的事件复用同一个 key，`shiftKey` 置真，让 composer
+     * 沿自己的“Shift+Enter 放行”分支走到 @lexical/plain-text 的换行默认。
+     *
+     * @returns 卸载函数
+     */
+    function installMobileComposerEnter() {
+      if (typeof document === 'undefined') return () => {}
+      let composingUntil = 0
+      let replaying = false
+      const onCompositionEnd = () => { composingUntil = Date.now() + COMPOSITION_GRACE_MS }
+      const onKeyDown = (event) => {
+        if (replaying || event.defaultPrevented) return
+        if (!isPlainReturn(event) || event.isComposing || event.keyCode === 229) return
+        if (Date.now() < composingUntil) return
+        if (!isMobileDevice() || composerMenuOpen()) return
+        const target = event.target
+        if (!(target instanceof HTMLElement) || target.closest(COMPOSER_INPUT) === null) return
+        event.preventDefault()
+        // 同时挡住冒泡路径：编辑器根节点上的 keymap 不能再看到这一下。
+        event.stopImmediatePropagation()
+        replaying = true
+        try {
+          target.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Enter',
+            code: event.code === '' ? 'Enter' : event.code,
+            keyCode: 13,
+            shiftKey: true,
+            bubbles: true,
+            cancelable: true,
+            composed: true,
+          }))
+        } finally {
+          replaying = false
+        }
+      }
+      document.addEventListener('compositionend', onCompositionEnd, true)
+      document.addEventListener('keydown', onKeyDown, true)
+      return () => {
+        document.removeEventListener('compositionend', onCompositionEnd, true)
+        document.removeEventListener('keydown', onKeyDown, true)
+      }
+    }
+
     return {
       apply(ctx) {
         const features = createFeatures()
@@ -164,6 +248,8 @@ const DEFAULTS = {
             list: () => features.list(),
           },
         })
+        // 手机一打开页面就要生效（core 是 immediately 层），不必等任何面板。
+        ctx.effect(() => installMobileComposerEnter())
       },
     }
   },
