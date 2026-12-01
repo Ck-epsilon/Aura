@@ -5313,8 +5313,8 @@ const titleStyle = {
         // showing only that project's newest session. Clicking a slab opens it with
         // the same zoom, starting from the slab itself.
         const MiniWorkspaceSwitch = (props) => {
-          const [open, setOpen] = React.useState(false)
-          const deckRef = React.useRef(null)
+        const [open, setOpen] = React.useState(false)
+        const deckRef = React.useRef(null)
           const closeTimer = React.useRef(null)
           // The ask card is a body-level fixed overlay (the header clips in-flow
           // children), so its lifetime is managed by hand.
@@ -5818,8 +5818,18 @@ menu.addEventListener('mouseenter', () => {
               if (closeTimer.current) clearTimeout(closeTimer.current)
               closeTimer.current = setTimeout(() => setOpen(false), 220)
             })
+            // 触屏没有 mouseleave：点在菜单外的地方必须收起，否则菜单会一直停在屏幕上。
+            const onOutsidePointerDown = (event) => {
+              const target = event.target
+              if (!(target instanceof Node)) return
+              if (menu.contains(target)) return
+              if (deckRef.current && deckRef.current.contains(target)) return
+              setOpen(false)
+            }
+            document.addEventListener('pointerdown', onOutsidePointerDown, true)
             document.body.appendChild(menu)
             return () => {
+              document.removeEventListener('pointerdown', onOutsidePointerDown, true)
               if (closeTimer.current) clearTimeout(closeTimer.current)
               if (menu.parentNode) menu.parentNode.removeChild(menu)
             }
