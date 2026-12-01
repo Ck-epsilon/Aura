@@ -13,7 +13,7 @@ window.__ModuleLoader__.load({
     const NS = 'aurafolio.settings'
     // Visible build marker: bump on every change so a verification run can prove
     // the page is executing the current bundle (see evidence/M4-persistence-defect.md).
-    const BUILD = 294
+    const BUILD = 295
     // Slot order: after the shipped sections, before diagnostics-only plugins.
     const SECTION_ORDER = 40
 
@@ -34,6 +34,11 @@ window.__ModuleLoader__.load({
     function optionStyle(active) {
       return {
         padding: '4px 12px',
+        // 触屏命中区：24px 高的三选一按钮，相邻只隔 6px，手指很容易点错档。
+        minHeight: '32px',
+        display: 'inline-flex',
+        alignItems: 'center',
+        boxSizing: 'border-box',
         borderRadius: '8px',
         fontSize: '12px',
         cursor: 'pointer',
@@ -89,8 +94,9 @@ window.__ModuleLoader__.load({
             display: 'inline-flex',
             alignItems: 'center',
             flex: '0 0 auto',
-            width: '38px',
-            height: '22px',
+            // 触屏命中区：22px 高的开关是设置页最容易“点不动”的地方。
+            width: '44px',
+            height: '26px',
             padding: 0,
             border: '1px solid ' + (checked ? 'transparent' : 'rgba(255,255,255,.18)'),
             borderRadius: '999px',

@@ -102,7 +102,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 264
+    const RAIL_BUILD = 295
 
     // The feature registry the settings page renders. The rail owns the list
     // because it is the package that behaves differently per switch; labels and
@@ -406,6 +406,52 @@ const titleStyle = {
       } catch (_settleFailed) {}
     }
 
+    // ── Unseen results ────────────────────────────────────────────────────────────
+    // Green means: the session went running → completed while you were not looking at
+    // it, and you have not clicked it (or its project) since. A clock window would be
+    // a guess; a click is a fact.
+    const UNSEEN_KEY = 'auraf.unseen'
+
+    function unseenSet() {
+      try {
+        const raw = window.localStorage.getItem(UNSEEN_KEY)
+        const parsed = raw === null ? [] : JSON.parse(raw)
+        return new Set(Array.isArray(parsed) ? parsed.map(String) : [])
+      } catch (_noStorage) {
+        return new Set()
+      }
+    }
+
+    function saveUnseen(set) {
+      try {
+        window.localStorage.setItem(UNSEEN_KEY, JSON.stringify(Array.from(set)))
+      } catch (_noStorage) {}
+    }
+
+    function markUnseen(ids) {
+      const set = unseenSet()
+      let changed = false
+      for (const id of Array.isArray(ids) ? ids : []) {
+        const key = String(id || '')
+        if (key === '' || set.has(key)) continue
+        set.add(key)
+        changed = true
+      }
+      if (changed) saveUnseen(set)
+    }
+
+    function clearUnseen(ids) {
+      const set = unseenSet()
+      let changed = false
+      for (const id of Array.isArray(ids) ? ids : []) {
+        const key = String(id || '')
+        if (key === '' || !set.has(key)) continue
+        set.delete(key)
+        changed = true
+      }
+      if (changed) saveUnseen(set)
+    }
+
     /** Always-mounted watcher for running → stopped transitions (shell.overlay). */
     function AttentionWatcher(props) {
       const useSessions = props && props.useSessions
@@ -420,7 +466,11 @@ const titleStyle = {
         const finished = []
         for (const id of runningRef.current) if (!now.has(id)) finished.push(id)
         runningRef.current = now
-        if (finished.length > 0) notifyAttention('flash', finished.length)
+        if (finished.length > 0) {
+          // The transition itself is the evidence of an unread result; a click clears it.
+          markUnseen(finished)
+          notifyAttention('flash', finished.length)
+        }
       }, [byId])
       React.useEffect(() => {
         window.addEventListener('focus', settleAttention)
@@ -519,6 +569,7 @@ const titleStyle = {
       const at = Number.isFinite(now) ? now : Date.now()
       let ask = null
       let running = false
+      let unread = false
       let latest = 0
       for (const sessionId of ids) {
         const session = byId[sessionId]
@@ -528,6 +579,9 @@ const titleStyle = {
           ask = { sessionId, interaction: pending }
         }
         if ((session && session.running === true) || (status && status.running === true)) running = true
+        // The status map's own completion flag is the real "result you have not
+        // looked at" signal; the timestamp comparison below is only a fallback.
+        if (status && status.completionUnread === true) unread = true
         if (session) latest = Math.max(latest, updatedAtMs(session))
       }
       if (ask !== null) {
@@ -541,11 +595,11 @@ const titleStyle = {
       }
       if (running) return { kind: 'running', label: '运行中' }
       const seen = Number(seenMap && workspace && seenMap[workspace.workspaceId]) || 0
-      const fresh = freshnessStatus(latest, seen, at)
-      // The pill's green state means "there is a result you have not looked at",
-      // not necessarily a brand-new session: say what the dot means.
-      if (fresh.kind === 'new') return { kind: 'new', label: '待查看' }
-      return fresh
+      // Timestamp vs. a real seen baseline is the only honest "unread" here; the
+      // status map's completion flag stays true for sessions nobody ever opened,
+      // which turned the whole deck green with month-old history.
+      void unread
+      return freshnessStatus(latest, seen, at)
     }
 
     /**
@@ -1454,9 +1508,9 @@ const titleStyle = {
       }
       const colorOf = (node) => {
         if (node.kind === 'project') return 'var(--dsw-alias-label-primary)'
-        if (node.kind === 'session') return node.running === true ? '#e0703c' : 'var(--dsw-alias-border-l2)'
+        if (node.kind === 'session') return node.running === true ? '#7cb8ff' : 'var(--dsw-alias-border-l2)'
         if (node.status === 'done') return '#5fa77c'
-        if (node.status === 'running') return '#e0703c'
+        if (node.status === 'running') return '#7cb8ff'
         if (node.ready === true) return '#6f9df0'
         return 'var(--dsw-alias-border-l2)'
       }
@@ -2337,6 +2391,11 @@ const titleStyle = {
       }).length
       const openFromThisSlot = (event, session) => {
         markSeen(workspace.workspaceId)
+        // Opening a card is the click that clears its green dot.
+        try {
+          const id = session && (session.id || session.sessionId)
+          if (id) clearUnseen([String(id)])
+        } catch (_noSession) {}
         if (typeof onOpen === 'function') onOpen(event, session)
       }
       // Project dossier: an ordinary file the client only reads. Its presence is
@@ -2827,13 +2886,25 @@ const titleStyle = {
                     autoFocus: true,
                     value: draft,
                     onChange: (event) => setDraft(event.target.value),
+                    // 手机上「点空白收键盘」是最常见的收尾动作，那一下会把输入框卸掉：
+                    // 不接 onBlur，改好的名字就静默丢了。Enter/Escape 先给自己打标记，
+                    // 同一份草稿不会提交两次。
+                    onBlur: (event) => {
+                      if (event.target.dataset.committed === '1') return
+                      event.target.dataset.committed = '1'
+                      const next = String(event.target.value || '').trim()
+                      if (next && typeof onRename === 'function') onRename(workspace.workspaceId, next)
+                      setMenu(null)
+                    },
                     onKeyDown: (event) => {
                       event.stopPropagation()
                       if (event.key === 'Enter') {
+                        event.currentTarget.dataset.committed = '1'
                         const next = draft.trim()
                         if (next && typeof onRename === 'function') onRename(workspace.workspaceId, next)
                         setMenu(null)
                       } else if (event.key === 'Escape') {
+                        event.currentTarget.dataset.committed = '1'
                         setMenu(null)
                       }
                     },
@@ -3021,11 +3092,35 @@ const titleStyle = {
     // longer advertises them as two sidebar entries: there is one entry and one
     // panel, and the mode is a choice inside it.
     const REMOTE_NOTES = {
+      lan: '手机和电脑连同一个 Wi-Fi；二维码只在这个网络里有效',
+      auto: '一个二维码走三条线路：在家走局域网，出门自动切公网；换网络后页面自己重连',
       tunnel: '扫码后保持页面打开；只要不点断开，连接会一直保持',
       direct6: '手机关闭 Wi-Fi 使用蜂窝网络扫码；地址变化后请重新扫码',
+      relay: '需要自备一台中继服务器和域名；当前版本尚未接入',
     }
-    const MODE_LABEL = { tunnel: 'Cloudflare 隧道', direct6: 'IPv6 直连' }
+    const MODE_LABEL = {
+      lan: '局域网',
+      auto: '自动（局域网 + 隧道）',
+      tunnel: 'Cloudflare 隧道',
+      direct6: 'IPv6 直连',
+      relay: '自建中继 + 域名',
+    }
     const HELP_ROWS = {
+      lan: [
+        ['依赖', '同一个局域网'],
+        ['网络', '手机与电脑在同一 Wi-Fi；离开就打不开'],
+        ['适用', '在家快速连接，零中间人'],
+      ],
+      relay: [
+        ['依赖', '一台中继服务器 + 一个域名'],
+        ['网络', '任意网络（经中继）'],
+        ['状态', '当前版本尚未实现'],
+      ],
+      auto: [
+        ['线路', '局域网 / IPv6 直连 / Cloudflare 隧道，手机自己选最快可达的'],
+        ['二维码', '只有一个；手机换网络后自动重选，不用重扫'],
+        ['适用', '家里 Wi-Fi 与外出共用一个码'],
+      ],
       tunnel: [
         ['依赖', 'Cloudflare 服务（无需账号、无需公网 IP）'],
         ['网络', '任意网络；手机用 Wi-Fi 或蜂窝都可'],
@@ -3089,7 +3184,10 @@ const titleStyle = {
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
-            justifyContent: 'center',
+            // 手机横屏/矮屏时二维码比视口还高：遮罩必须能滚，而且用 safe 居中，
+            // 否则 flex 居中会把顶部推出可滚动区，关闭按钮点不到。
+            justifyContent: 'safe center',
+            overflow: 'auto',
             gap: '10px',
             padding: '24px',
           },
@@ -3123,7 +3221,7 @@ const titleStyle = {
                   width: '300px',
                   height: '300px',
                   maxWidth: '78vw',
-                  maxHeight: '78vw',
+                  maxHeight: 'min(78vw, 46vh)',
                   background: '#fff',
                   borderRadius: '12px',
                   padding: '8px',
@@ -3139,7 +3237,7 @@ const titleStyle = {
                     width: '300px',
                     height: '300px',
                     maxWidth: '78vw',
-                    maxHeight: '78vw',
+                    maxHeight: 'min(78vw, 46vh)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -3302,7 +3400,14 @@ const titleStyle = {
         }
         setBusy(mode)
         openModal(mode, null)
-        const request = mode === 'direct6' ? { op: 'ipv6-start' } : { op: 'remote-start', mode: 'tunnel' }
+        // `auto` is the one-QR mode: LAN + tunnel behind /__aura/smart.
+        const request =
+          mode === 'direct6'
+            ? { op: 'ipv6-start' }
+            : {
+                op: 'remote-start',
+                mode: mode === 'auto' ? 'auto' : mode === 'lan' ? 'lan' : 'tunnel',
+              }
         try {
           bridge
             .enqueue(request, mode === 'direct6' ? 300000 : 90000)
@@ -3320,8 +3425,18 @@ const titleStyle = {
               }
               if (info.phase === 'reconnecting') {
                 setLive(info)
-                setModal((prev) => (prev ? { ...prev, failed: true } : prev))
-                setLine('重连中：' + (info.lastError || 'cloudflared 未就绪'))
+                // The tunnel can be down while the LAN entry is already useful; a
+                // "failed" card would hide a working code.
+                if (info.qr) {
+                  openModal(mode, info)
+                  setLine(
+                    '重连中：' + (info.lastError || 'cloudflared 未就绪') +
+                      (info.lan && info.lan.length > 0 ? ' · 局域网仍可用' : ''),
+                  )
+                } else {
+                  setModal((prev) => (prev ? { ...prev, failed: true } : prev))
+                  setLine('重连中：' + (info.lastError || 'cloudflared 未就绪'))
+                }
                 refresh()
                 return
               }
@@ -3480,7 +3595,20 @@ const titleStyle = {
           : disconnected
             ? '#e0703c'
             : 'var(--dsw-alias-label-secondary)'
-      const modeText = live.mode === 'direct6' ? 'IPv6 直连' : live.mode === 'tunnel' ? 'Cloudflare 隧道' : '—'
+      // The one-QR mode needs the shell process that serves /__aura/smart.
+      const smartReady = Boolean(live && live.capabilities && live.capabilities.auto)
+      const modeText =
+        live.mode === 'lan'
+          ? '局域网'
+          : live.mode === 'relay'
+            ? '自建中继'
+            : live.mode === 'direct6'
+          ? 'IPv6 直连'
+          : live.mode === 'auto'
+            ? '自动（局域网 + 隧道）'
+            : live.mode === 'tunnel'
+              ? 'Cloudflare 隧道'
+              : '—'
       const duration = live.startedAt ? durationText(clock - live.startedAt) : ''
       const activity = live.lastRequestAt ? agoText(clock - live.lastRequestAt) : '暂无'
       const addressLine =
@@ -3503,7 +3631,7 @@ const titleStyle = {
         (live.resumeError ? '自动恢复失败：' + live.resumeError : '') ||
         (disconnected || reconnecting ? live.lastError || '' : '')
 
-      const modeCard = (mode, title, subtitle) =>
+      const modeCard = (mode, title, subtitle, locked) =>
         h(
           'div',
           { key: mode, style: { position: 'relative', display: 'flex', alignItems: 'stretch', flex: '1 1 260px' } },
@@ -3512,8 +3640,19 @@ const titleStyle = {
             {
               type: 'button',
               'data-auraf-mode': mode,
-              disabled: Boolean(busy),
-              onClick: () => chooseMode(mode),
+              disabled: Boolean(busy) || Boolean(locked),
+              title: locked ? '需要重启应用后生效' : undefined,
+              onClick: () => {
+                if (locked) {
+                  setLine(
+                    mode === 'relay'
+                      ? '自建中继需要先部署中继服务器（当前版本未实现）'
+                      : '需要重启应用后生效',
+                  )
+                  return
+                }
+                chooseMode(mode)
+              },
               style: {
                 flex: '1 1 auto',
                 minHeight: '88px',
@@ -3557,6 +3696,8 @@ const titleStyle = {
                 onMouseLeave: () => setHelp(''),
                 onFocus: () => setHelp(mode),
                 onBlur: () => setHelp(''),
+                // 触屏没有 hover：点一下就展开说明（再点一次收起）。
+                onClick: () => setHelp((current) => (current === mode ? '' : mode)),
                 style: {
                   width: '18px',
                   height: '18px',
@@ -3626,11 +3767,13 @@ const titleStyle = {
         h(
           'p',
           { style: { margin: '0 0 18px', color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' } },
-          '两种方式二选一；关闭二维码或离开本页都不会断开。',
+          '四种连接方式各自独立；关闭二维码或离开本页都不会断开。',
         ),
         h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '12px' } },
-          modeCard('tunnel', 'Cloudflare 隧道', '任意网络 · 无需公网 IP'),
-          modeCard('direct6', 'IPv6 直连', '公网 IPv6 · 需蜂窝网络'),
+          modeCard('lan', '局域网', '同一 Wi-Fi · 零中间人'),
+          modeCard('direct6', 'IPv6 直连', '公网 IPv6 · 任意网络'),
+          modeCard('tunnel', 'Cloudflare 隧道', '任意网络 · 免费 quick tunnel'),
+          modeCard('relay', '自建中继 + 域名', '需要自备中继服务器', true),
         ),
         h(
           'div',
@@ -4248,6 +4391,75 @@ const titleStyle = {
           window.__aurafClearTest = () => bridge.enqueue({ op: 'clear', count: 0 })
         } catch (_noWindow) {}
 
+        /**
+         * Double-click a local path in the transcript to open it with the OS default
+         * app (an .html path opens in the browser). The page cannot launch anything
+         * itself, so the request goes through the shell bridge as `op: 'open'`.
+         */
+        /** One-line, self-dismissing confirmation for path actions. */
+        const showPathToast = (message) => {
+          try {
+            const toast = document.createElement('div')
+            toast.setAttribute('data-auraf-toast', 'true')
+            toast.textContent = message
+            toast.style.cssText =
+              'position:fixed;left:50%;bottom:72px;transform:translateX(-50%);z-index:950;' +
+              'padding:6px 12px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);' +
+              'background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);' +
+              'font:12px/1.4 ui-sans-serif,system-ui,"Segoe UI",sans-serif;pointer-events:none'
+            document.body.appendChild(toast)
+            setTimeout(() => {
+              if (toast.parentNode) toast.parentNode.removeChild(toast)
+            }, 2200)
+          } catch (_noToast) {}
+        }
+        const installPathOpener = () => {
+          try {
+            document.addEventListener(
+              'dblclick',
+              (event) => {
+                const target = event.target
+                const code = target && typeof target.closest === 'function' ? target.closest('code') : null
+                if (!code) return
+                let text = String(code.textContent || '').trim()
+                // Strip what prose wraps around a path but the filesystem does not own.
+                text = text.replace(/^[`'"]+|[`'",;]+$/g, '')
+                if (text === '' || text.length > 300 || /[\r\n]/.test(text)) return
+                if (!/^[A-Za-z]:[\\/]/.test(text) && !/^\\\\/.test(text) && !/^file:\/\//i.test(text)) return
+                const path = text.replace(/^file:\/\//i, '')
+                event.preventDefault()
+                event.stopPropagation()
+                const previousOutline = code.style.outline
+                bridge
+                  .enqueue({ op: 'open', path })
+                  .then(() => {
+                    code.style.outline = '1px solid var(--dsw-alias-state-success-primary, #3d7a4a)'
+                    setTimeout(() => {
+                      code.style.outline = previousOutline
+                    }, 700)
+                  })
+                  .catch(() => {
+                    // No shell handler yet (the running main predates `op: open`), or
+                    // the OS refused. Copying is the useful thing a page can still do.
+                    code.style.outline = '1px solid var(--dsw-alias-border-l2)'
+                    setTimeout(() => {
+                      code.style.outline = previousOutline
+                    }, 900)
+                    const copy =
+                      navigator.clipboard && typeof navigator.clipboard.writeText === 'function'
+                        ? navigator.clipboard.writeText(path)
+                        : Promise.reject(new Error('no clipboard'))
+                    copy.then(() => showPathToast('已复制路径 · 粘到浏览器地址栏')).catch(() => {
+                      code.title = '无法打开，也无法复制：' + path
+                    })
+                  })
+              },
+              true,
+            )
+          } catch (_noDocument) {}
+        }
+        installPathOpener()
+
         // Boot sweep: the desktop shell may become ready after this module loads.
         setTimeout(() => {
           flushWrites().catch(() => {})
@@ -4306,7 +4518,17 @@ const titleStyle = {
             '.auraf-thread-glow { position:absolute; width:5px; border-radius:4px; background: #dcefff; filter: blur(7px); opacity: calc(var(--auraf-thread-near, 0) * .55); height: calc(16px + var(--auraf-thread-near, 0) * 18px); animation: auraf-thread-breathe 3.2s ease-in-out infinite }',
             '.auraf-thread[data-armed="true"] { opacity:1 }',
             '.auraf-thread[data-armed="true"] .auraf-thread-bar { height:40px; background: #f4f9ff }',
-            '.auraf-thread[data-armed="true"] .auraf-thread-glow { height:40px; opacity:.8 }',
+	'.auraf-thread[data-armed="true"] .auraf-thread-glow { height:40px; opacity:.8 }',
+	'.auraf-draft-preview { margin:6px 2px 0; padding:8px 11px; max-height:180px; overflow:auto; border-radius:8px; border:1px solid var(--dsw-alias-border-l1); background:color-mix(in srgb, var(--dsw-alias-bg-layer-1) 82%, transparent); color:var(--dsw-alias-label-secondary); font:12.5px/1.6 ui-sans-serif,system-ui,"Segoe UI",sans-serif }',
+	'.auraf-draft-preview > :first-child { margin-top:0 } .auraf-draft-preview > :last-child { margin-bottom:0 }',
+	'.auraf-md-h { font-weight:600; color:var(--dsw-alias-label-primary); margin:4px 0 2px }',
+	'.auraf-md-h[data-level="1"] { font-size:15px } .auraf-md-h[data-level="2"] { font-size:14px }',
+	'.auraf-md-p { margin:2px 0 }',
+	'.auraf-md-list { margin:2px 0; padding-left:18px }',
+	'.auraf-md-quote { margin:2px 0; padding-left:8px; border-left:2px solid var(--dsw-alias-border-l2); color:var(--dsw-alias-label-tertiary, #8b857c) }',
+	'.auraf-md-code { margin:4px 0; padding:6px 8px; border-radius:6px; background:var(--dsw-alias-bg-layer-2); font:11.5px/1.5 ui-monospace,Consolas,monospace; overflow:auto }',
+	'.auraf-draft-preview code { padding:0 3px; border-radius:3px; background:var(--dsw-alias-bg-layer-2); font-family:ui-monospace,Consolas,monospace; font-size:11.5px }',
+	'.auraf-md-link { color:#9dcaff; text-decoration:underline }',
             '.auraf-thread:focus-visible { outline:none }',
             '.auraf-thread:focus-visible .auraf-thread-bar { height:40px; background:#f4f9ff }',
             '@keyframes auraf-thread-breathe { 0%,100% { opacity:.2; transform: translateY(-2px) } 50% { opacity:.6; transform: translateY(2px) } }',
@@ -4338,7 +4560,7 @@ const titleStyle = {
             '.auraf-inject:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-2) }',
 '.auraf-status { margin-left: 2px; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: 999px; font-size: 10px; line-height: 16px; border: 1px solid transparent; flex: 0 0 auto; white-space: nowrap }',
             '.auraf-status-dot { width: 5px; height: 5px; border-radius: 999px; background: currentColor }',
-            '.auraf-status-running { color: var(--auraf-accent, #e0703c); border-color: color-mix(in srgb, var(--auraf-accent, #e0703c) 35%, transparent) }',
+            '.auraf-status-running { color: #7cb8ff; border-color: color-mix(in srgb, #7cb8ff 35%, transparent) }',
             '.auraf-status-new { color: var(--dsw-alias-brand-primary); border-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 30%, transparent) }',
             '.auraf-status-stale { color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)) }',
             '.auraf-dossier-badge { margin-left: 2px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--dsw-alias-border-l1); color: var(--dsw-alias-label-secondary); font-size: 10px; line-height: 16px }',
@@ -4354,7 +4576,7 @@ const titleStyle = {
             '.auraf-mini { position:relative; display:inline-flex; align-items:center; justify-content:center; height:22px; min-width:78px; max-width:104px; margin-left:-10px; padding:0 7px; border-radius:7px; border:1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font: 10px/1 "Sarasa Term SC", ui-monospace, Consolas, monospace; cursor:pointer; box-shadow:-3px 0 0 -1px var(--dsw-alias-border-l1) inset, 2px 0 5px -2px rgba(0,0,0,.35); transition: margin-left 220ms cubic-bezier(.2,.8,.3,1), transform 180ms ease, border-color 160ms, color 160ms, max-width 200ms cubic-bezier(.2,.8,.3,1) }',
             '.auraf-mini:first-child { margin-left:0 }',
             '.auraf-mini:hover { transform: translateY(-1px) }',
-            '.auraf-mini[data-current="true"] { border-color: var(--auraf-accent, #e0703c); color: var(--auraf-accent, #e0703c) }',
+            '.auraf-mini[data-current="true"] { border-color: #9dcaff; color: #9dcaff }',
             '.auraf-mini:active { transform: scale(.94) }',
             '.auraf-minis[data-open="true"] .auraf-mini { margin-left:6px; max-width:150px }',
             '.auraf-minis[data-open="true"] .auraf-mini:first-child { margin-left:0 }',
@@ -4365,16 +4587,63 @@ const titleStyle = {
             // has looked at, yellow is a pending decision.
             '@keyframes auraf-ind-pulse { 0%,100% { opacity:.55; transform:scale(.82) } 50% { opacity:1; transform:scale(1.14) } }',
             '.auraf-ind { display:inline-block; flex:none; width:6px; height:6px; margin-right:4px; border-radius:999px; box-sizing:border-box; vertical-align:middle; background: currentColor }',
-            '.auraf-ind[data-kind="running"] { color: var(--auraf-accent, #e0703c); animation: auraf-ind-pulse 1.8s ease-in-out infinite }',
+	// Running uses light blue, not the warm accent: the accent reads as "selected"
+	// and the two meanings were competing on the same pill.
+	'.auraf-ind[data-kind="running"] { color: #7cb8ff; animation: auraf-ind-pulse 1.8s ease-in-out infinite }',
+	// Running titles copy the compressed-process label: each character jumps in
+	// sequence with a warm-white halo. Pulse is a beat, not a fade — the dot keeps
+	// its own (smaller) pulse and nothing else about it changes.
+	'.auraf-run-title i { display:inline-block; white-space:pre; font-style:inherit; animation: auraf-run-char 2.3s ease-in-out infinite }',
+// Warm white, not blue: the crest is #fff3e2 with an amber halo. The blue in the
+// fold's own labels was inherited from a running-tint experiment and reads cold.
+'@keyframes auraf-run-char { 0%,100% { opacity:.6; transform:translateY(0); text-shadow:0 0 0 rgba(255,214,150,0) } 28% { opacity:1; color:#fff3e2; transform:translateY(-1.5px); text-shadow:0 0 10px rgba(255,214,150,.9) } 52% { opacity:.92; transform:translateY(0); text-shadow:0 0 0 rgba(255,214,150,0) } }',
             '.auraf-ind[data-kind="new"] { color: #34c759 }',
             '.auraf-ind[data-kind="ask"] { color: #f2c94c }',
             // The shape, not the motion, has to carry the state for these users.
-            '@media (prefers-reduced-motion: reduce) { .auraf-ind[data-kind="running"] { animation:none; background:transparent; box-shadow: inset 0 0 0 1.5px currentColor } }',
+// Reduced motion drops the scale pulse but keeps the warm-white glow: the glow is
+// light, not movement, and without it a running session looks identical to idle.
+// The dot respects reduced motion (it becomes a hollow ring); the title keeps the
+// jump. The user asked for this exact gesture and it is the deck's only signal that
+// a row is running, so the motion stays even when the OS asks for less.
+'@media (prefers-reduced-motion: reduce) { .auraf-ind[data-kind="running"] { animation:none; background:transparent; box-shadow: inset 0 0 0 1.5px currentColor } }',
             '.auraf-ind[data-kind="running"][data-motion="off"] { animation:none; background:transparent; box-shadow: inset 0 0 0 1.5px currentColor }',
             // Only rows that carry an indicator lose 16px of label width; idle rows
             // keep the old footprint so the deck does not visibly shift per state.
-            '.auraf-mini .auraf-ind + .auraf-mini-label { max-width: 80px }',
+'.auraf-mini-n { margin:0 4px 0 1px; font-size:10px; line-height:1; color:#7cb8ff; font-variant-numeric:tabular-nums; opacity:.95 }',
+        '.auraf-mini .auraf-ind + .auraf-mini-label { max-width: 80px }',
             '.auraf-minis[data-open="true"] .auraf-mini .auraf-ind + .auraf-mini-label { max-width: 124px }',
+            // 手机/窄行：会话头把这一行塞满，胶囊排在后面会被 titleCluster 的
+            // overflow:clip 裁掉；而“悬停才散开”的设计在触屏上不存在，胶囊永远
+            // 叠着、标签读不全，也没有任何拖动入口。窄行改成：排在动作区最前、
+            // 不再重叠、定宽并可横向拖动（触屏直接滑），溢出靠滚动而不是被裁。
+            // 用容器查询而不是 media：判据是这一行实际分到多宽（手机 390、窄窗
+            // 口都一样），桌面宽行完全不受影响。
+            '@container (max-width: 560px) {',
+            '  .auraf-minis, .auraf-minis[data-open="true"] { order: -1; flex: 0 0 auto; width: min(72vw, 320px); width: min(82cqw, 330px); gap: 4px; padding: 2px 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -ms-overflow-style: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; touch-action: pan-x }',
+            '  .auraf-minis::-webkit-scrollbar { display: none; width: 0; height: 0 }',
+            '  .auraf-minis .auraf-mini, .auraf-minis[data-open="true"] .auraf-mini { flex: 0 0 auto; margin-left: 0; height: 28px; min-width: 0; max-width: 96px; padding: 0 8px }',
+            '  .auraf-minis .auraf-mini .auraf-mini-label, .auraf-minis[data-open="true"] .auraf-mini .auraf-mini-label { max-width: 72px }',
+            '  .auraf-minis .auraf-mini .auraf-ind + .auraf-mini-label, .auraf-minis[data-open="true"] .auraf-mini .auraf-ind + .auraf-mini-label { max-width: 64px }',
+            '}',
+            // 触屏平板/横屏也够不着 hover：同一套布局再挂一条「主输入是触摸」的入口。
+            // 两条入口规则必须一致，改一处就要改另一处。
+            '@media (pointer: coarse) {',
+            '  .auraf-minis, .auraf-minis[data-open="true"] { order: -1; flex: 0 0 auto; width: min(72vw, 320px); width: min(82cqw, 330px); gap: 4px; padding: 2px 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -ms-overflow-style: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; touch-action: pan-x }',
+            '  .auraf-minis::-webkit-scrollbar { display: none; width: 0; height: 0 }',
+            '  .auraf-minis .auraf-mini, .auraf-minis[data-open="true"] .auraf-mini { flex: 0 0 auto; margin-left: 0; height: 28px; min-width: 0; max-width: 96px; padding: 0 8px }',
+            '  .auraf-minis .auraf-mini .auraf-mini-label, .auraf-minis[data-open="true"] .auraf-mini .auraf-mini-label { max-width: 72px }',
+            '  .auraf-minis .auraf-mini .auraf-ind + .auraf-mini-label, .auraf-minis[data-open="true"] .auraf-mini .auraf-ind + .auraf-mini-label { max-width: 64px }',
+            '}',
+            // 触屏命中区与可见性：hover 驱动的线程在手机上要么看不见（却仍可点，
+            // 26px 宽隐身按钮一碰就退出会话），要么永远点不亮；`?` 只有 18px、菜单行
+            // 28px、幽灵按钮 26px，都低于手指能稳点的 34px 底线。
+            '@media (pointer: coarse) {',
+            '  .auraf-thread { opacity: .55; width: 34px }',
+            '  .auraf-thread[data-armed="true"] { opacity: 1 }',
+            '  .auraf-menu-item { padding: 9px 10px; font-size: 13px }',
+            '  .auraf-ghost { min-height: 34px; padding: 6px 14px }',
+            '  [data-auraf-help] { width: 30px !important; height: 30px !important; font-size: 14px !important }',
+            '}',
           ].join('\n')
           document.head.appendChild(style)
           ctx.effect(() => () => style.remove())
@@ -5089,7 +5358,10 @@ const titleStyle = {
           const motionOn = !prefs || typeof prefs.get !== 'function' || prefs.get().motion !== false
           let current = ''
           try {
-            current = (props && props.sessionId) || window.__aurafLastSession || ''
+            // Only a real slot prop counts. A cached "last opened" id marks the wrong
+            // pill as current as soon as the session is switched from the sidebar,
+            // and there is no DOM marker for the active conversation to fall back to.
+            current = (props && props.sessionId) || ''
           } catch (_noWindow) {}
           // One seen baseline per project feeds the green state (a finished result
           // nobody has looked at). Read here, not inside indicatorFor, so the pure
@@ -5097,6 +5369,22 @@ const titleStyle = {
           const seenMap = {}
           for (const workspace of items) seenMap[workspace.workspaceId] = seenAtOf(workspace.workspaceId)
           const seenNow = Date.now()
+          // Looking at a conversation IS looking at its project. Without this the
+          // baseline only moved when the deck was clicked, so every session updated
+          // since then stayed green even though the user was reading it right now.
+          const currentWorkspace = (() => {
+            if (current === '') return null
+            for (const workspace of items) {
+              if ((workspace.sessionIds || []).map(String).includes(String(current))) return workspace
+            }
+            return null
+          })()
+          React.useEffect(() => {
+            if (!currentWorkspace) return
+            if (Date.now() - seenAtOf(currentWorkspace.workspaceId) < 60 * 1000) return
+            markSeen(currentWorkspace.workspaceId)
+          }, [currentWorkspace && currentWorkspace.workspaceId, current])
+          const unseen = unseenSet()
           const rows = items
             .map((workspace) => {
               let latest = null
@@ -5110,7 +5398,78 @@ const titleStyle = {
                 const at = updatedAtMs(session)
                 if (latest === null || at > latest.at) latest = { id: sessionId, at, session, title }
               }
-              return { workspace, latest, indicator: indicatorFor(workspace, byId, statusMap, seenMap, seenNow) }
+              // Level 2 of the switcher: one row per session that deserves a row —
+              // every running one, every finished-but-unread one, and the newest one.
+              // The workspace row itself never carries a session title.
+              const seen = Number(seenMap[workspace.workspaceId]) || 0
+              const children = []
+              for (const sessionId of workspace.sessionIds || []) {
+                const session = byId[sessionId]
+                if (!session) continue
+                const status =
+                  statusMap && typeof statusMap.get === 'function' ? statusMap.get(sessionId) : undefined
+                const pending = status && status.pendingInteraction
+                const isAsk = !!(pending && ASK_KINDS[pending.kind] === true)
+                const isRunning =
+                  (session.running === true) ||
+                  (status && status.running === true) ||
+                  Number(session.runningSubagents) > 0
+                const sessionAt = updatedAtMs(session)
+                const isCurrent = sessionId === current
+                // Green = the client watched this session go running → completed and
+                // nobody has clicked it (or its project) since. Facts, not a time window.
+                // No "current session" exemption: the slot's sessionId turned out to be
+                // the session that last *opened* a conversation, not the one on screen,
+                // so trusting it suppressed the green of unrelated sessions.
+                const unread = unseen.has(String(sessionId))
+                let state = 'idle'
+                if (isAsk) state = 'ask'
+                else if (isRunning) state = 'running'
+                else if (unread) state = 'new'
+                void isCurrent
+                const title = shortTitle(session)
+                const isLatest = latest !== null && latest.id === sessionId
+                // Blank sessions and "新会话" titles are noise in a switcher, but a
+                // running one still belongs here.
+                const blank = session.blank === true || title === '新会话' || title === ''
+                if (blank && state !== 'running' && state !== 'ask') continue
+                if (state === 'idle' && !isLatest) continue
+                children.push({
+                  id: sessionId,
+                  title: title === '' ? sessionId.slice(0, 8) : title,
+                  state,
+                  at: updatedAtMs(session),
+                  current: sessionId === current,
+                })
+              }
+              const STATE_RANK = { ask: 0, running: 1, new: 2, idle: 3 }
+              children.sort(
+                (a, b) => STATE_RANK[a.state] - STATE_RANK[b.state] || b.at - a.at,
+              )
+              const running = children.filter((child) => child.state === 'running')
+              // The pill's state must agree with its own list, and "new" comes only from
+              // the click-cleared unseen set — not from a timestamp guess.
+              const base = indicatorFor(workspace, byId, statusMap, seenMap, seenNow)
+              const childState = children.some((child) => child.state === 'running')
+                ? 'running'
+                : children.some((child) => child.state === 'new')
+                  ? 'new'
+                  : 'idle'
+              const indicator =
+                base.kind === 'ask' || childState === base.kind
+                  ? base
+                  : {
+                      kind: childState,
+                      label: childState === 'running' ? '运行中' : childState === 'new' ? '待查看' : '',
+                      sessionId: base.sessionId,
+                    }
+              return {
+                workspace,
+                latest,
+                running,
+                children: children.slice(0, 5),
+                indicator,
+              }
             })
             .filter((row) => row.latest !== null)
             .sort((a, b) => b.latest.at - a.latest.at)
@@ -5178,6 +5537,15 @@ const titleStyle = {
                   ? { text: row.indicator.ask.text, options: row.indicator.ask.options }
                   : null,
                 current: !!(row.latest && row.latest.id === current),
+                runningCount: row.running ? row.running.length : 0,
+                running: row.running ? row.running.map((entry) => entry.title || entry.id) : [],
+                children: (row.children || []).map((child) => child.state + ':' + child.title),
+                seenAt: seenMap[row.workspace.workspaceId] || 0,
+                childTimes: (row.children || []).map((child) => ({
+                  title: child.title,
+                  state: child.state,
+                  at: child.at,
+                })),
               })),
             }
           } catch (_noWindow) {}
@@ -5185,7 +5553,8 @@ const titleStyle = {
             .map(
               (row) =>
                 row.workspace.workspaceId + ':' + row.latest.id + ':' +
-                ((row.indicator && row.indicator.kind) || 'idle'),
+                ((row.indicator && row.indicator.kind) || 'idle') +
+                ':' + (row.running || []).map((entry) => entry.id).join(','),
             )
             .join('|') + (motionOn ? '|m' : '|s')
           // ── P20 hover card: yellow state only ─────────────────────────────────
@@ -5328,68 +5697,117 @@ const titleStyle = {
             const rect = anchor.getBoundingClientRect()
             const menu = document.createElement('div')
             menu.setAttribute('data-auraf-deck-menu', 'true')
+            // 窄屏夹紧：只夹左边会把右沿推出 390px 视口；下方空间不够时自己缩高度
+            // 并内部滚动，别把最后一行顶到屏幕外。
+            const menuTop = Math.round(rect.bottom + 6)
+            const menuLeft = Math.max(8, Math.min(Math.round(rect.left), window.innerWidth - Math.min(300, window.innerWidth - 16) - 8))
             menu.style.cssText =
-              'position:fixed;left:' + Math.round(rect.left) + 'px;top:' + Math.round(rect.bottom + 6) + 'px;' +
+              'position:fixed;left:' + menuLeft + 'px;top:' + menuTop + 'px;' +
               // Exactly six rows fit; a seventh makes the list scroll inside itself.
-              'z-index:900;min-width:300px;max-height:188px;overflow-y:auto;' +
+              'z-index:900;box-sizing:border-box;width:min(300px,calc(100vw - 16px));min-width:min(300px,calc(100vw - 16px));' +
+              'max-height:min(330px,calc(100vh - ' + menuTop + 'px - 12px));overflow-y:auto;' +
               'overscroll-behavior:contain;scrollbar-gutter:stable;' +
               'padding:4px;border-radius:10px;' +
               'border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);' +
               'box-shadow:0 18px 32px -22px rgba(0,0,0,.7);color:var(--dsw-alias-label-primary)'
-            for (const row of allRows) {
-              const indicator = row.indicator || { kind: 'idle', label: '' }
-              const item = document.createElement('button')
-              item.type = 'button'
-              item.title =
-                projectLabel(row.workspace) + (indicator.label ? ' · ' + indicator.label : '')
-              item.style.cssText =
-                'display:flex;gap:10px;align-items:center;width:100%;height:30px;box-sizing:border-box;' +
-                'padding:0 8px;border:none;border-radius:6px;background:transparent;' +
-                'color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;text-align:left;cursor:pointer'
-              // The switcher carries the same three states as the capsule: a list
-              // that cannot say "this one is working / waiting / new" makes the
-              // user open each session to find out.
+            // Two levels, fixed: the workspace is the row, its sessions hang under it.
+            // A workspace never carries a session title inline — three running sessions
+            // are three parallel rows, not one row plus a remainder.
+            // 触屏行高：30/26px 的手指命中区太窄，且二级会话行还带缩进。
+            const touchRows = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
+            const addRow = (label, state, current, onClick, level) => {
+              const row = document.createElement('button')
+              row.type = 'button'
+              // The parent must read as the parent. Level 1 is the strong row
+              // (12px, 600, primary); the sessions hang under it with a guide line,
+              // lighter type and an indent, so the shape says which is which.
+              row.style.cssText =
+                'display:flex;gap:8px;align-items:center;box-sizing:border-box;' +
+                (level === 0
+                  ? 'width:100%;height:' + (touchRows ? '40' : '30') + 'px;margin-top:2px;padding:0 8px;' +
+                    'border:none;border-radius:6px;background:transparent;' +
+                    'color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;font-weight:600;'
+                  : 'width:calc(100% - 10px);height:' + (touchRows ? '36' : '26') + 'px;margin-left:10px;padding:0 6px 0 14px;' +
+                    'border:none;border-left:1px solid var(--dsw-alias-border-l1);border-radius:0 6px 6px 0;' +
+                    'background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11.5px;') +
+                'text-align:left;cursor:pointer'
               const dot = document.createElement('span')
               dot.className = 'auraf-ind'
-              dot.setAttribute('aria-hidden', 'true')
-              dot.dataset.kind = indicator.kind
+              dot.dataset.kind = state
               dot.dataset.motion = motionOn ? 'on' : 'off'
-              dot.title = indicator.label || ''
-              // Idle/stale rows keep the dot's width (invisible) so the list does
-              // not shift when a state changes while the menu is open.
-              if (indicator.kind !== 'ask' && indicator.kind !== 'running' && indicator.kind !== 'new') {
-                dot.style.visibility = 'hidden'
+              dot.setAttribute('aria-hidden', 'true')
+              if (state !== 'ask' && state !== 'running' && state !== 'new') dot.style.visibility = 'hidden'
+              const text = document.createElement('span')
+              // A running title owns its own colour through the animation; letting the
+              // "current session" tint through made the crest interpolate from blue to
+              // warm white — which is why it still looked blue.
+              text.style.cssText =
+                'flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' +
+                (current && state !== 'running' ? ';color:#9dcaff' : '')
+              // Only the SESSION row pulses: the workspace row is the container, and
+              // its state is an aggregate (it says "this project has work", not "this
+              // row is working"). Animating both made the whole list look alive.
+              if (state === 'running' && level === 1) {
+                // Same gesture as the fold's category labels: characters pressed in
+                // sequence, warm-white halo at the crest.
+                text.className = 'auraf-run-title'
+                const chars = Array.from(String(label))
+                chars.forEach((character, index) => {
+                  const glyph = document.createElement('i')
+                  glyph.textContent = character
+                  glyph.style.animationDelay = index * 300 + 'ms'
+                  text.appendChild(glyph)
+                })
+              } else {
+                text.textContent = label
               }
-              item.appendChild(dot)
-              const name = document.createElement('span')
-              name.textContent = projectLabel(row.workspace)
-              name.style.cssText =
-                'flex:none;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;' +
-                'color:var(--dsw-alias-label-secondary);font-size:11px'
-              const title = document.createElement('span')
-              title.textContent =
-                (indicator.kind === 'ask' ? '待决策 · ' : '') +
-                (row.latest.title || shortTitle(row.latest.session))
-              title.style.cssText =
-                'flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'
-              item.append(name, title)
-              item.addEventListener('mouseenter', () => {
-                item.style.background = 'var(--dsw-alias-bg-layer-2)'
+              row.append(dot, text)
+              row.addEventListener('mouseenter', () => {
+                row.style.background = 'var(--dsw-alias-bg-layer-2)'
               })
-              item.addEventListener('mouseleave', () => {
-                item.style.background = 'transparent'
+              row.addEventListener('mouseleave', () => {
+                row.style.background = 'transparent'
               })
-              item.addEventListener('click', () => {
-                setOpen(false)
-                // A yellow row means "answer this", so it opens the waiting
-                // session; every other row still opens the newest session.
-                const target =
-                  indicator.kind === 'ask' && indicator.sessionId ? indicator.sessionId : row.latest.id
-                flyIntoView(openSession, anchor.getBoundingClientRect(), target)
-              })
-              menu.appendChild(item)
+              row.addEventListener('click', onClick)
+              menu.appendChild(row)
+              return row
             }
-            menu.addEventListener('mouseenter', () => {
+            for (const row of allRows) {
+              const indicator = row.indicator || { kind: 'idle', label: '' }
+              const primary =
+                indicator.kind === 'ask' && indicator.sessionId ? indicator.sessionId : row.latest.id
+              const head = addRow(
+                projectLabel(row.workspace),
+                indicator.kind,
+                row.latest.id === current,
+                () => {
+                  setOpen(false)
+                  // Clicking the project means "I have seen this project": clear every
+                  // green it owns, not just the session this row happens to open.
+                  clearUnseen(row.workspace.sessionIds || [])
+                  flyIntoView(openSession, anchor.getBoundingClientRect(), primary)
+                },
+                0,
+              )
+              if (indicator.label) head.title = projectLabel(row.workspace) + ' · ' + indicator.label
+              for (const child of row.children || []) {
+                const childRow = addRow(
+                  child.title,
+                  child.state,
+                  child.current === true,
+                  () => {
+                    setOpen(false)
+                    clearUnseen([child.id])
+                    flyIntoView(openSession, anchor.getBoundingClientRect(), child.id)
+                  },
+                  1,
+                )
+                childRow.setAttribute('data-auraf-deck-session', child.id)
+                childRow.title =
+                  child.title + (child.state === 'running' ? ' · 运行中' : child.state === 'new' ? ' · 待查看' : '')
+              }
+            }
+menu.addEventListener('mouseenter', () => {
               if (closeTimer.current) {
                 clearTimeout(closeTimer.current)
                 closeTimer.current = null
@@ -5441,7 +5859,7 @@ const titleStyle = {
               },
               style: { position: 'relative' },
             },
-            deck.map((row, index) => {
+          deck.map((row, index) => {
               // A capsule is the only thing visible before opening the deck, and
               // each pill carries its own workspace state.
               const indicator = row.indicator || { kind: 'idle', label: '' }
@@ -5479,10 +5897,19 @@ const titleStyle = {
                   onBlur: () => {
                     if (indicator.kind === 'ask') leaveAsk()
                   },
+                  // 触屏没有 hover：点一枚「在等你回答」的胶囊，第一下必须打开决策卡
+                  // （否则 iPhone 上那张卡永远不出现、Android 上刚出现就被跳转掐掉），
+                  // 再点一次或点卡片里的「去回答 →」才进会话。
                   onClick: (event) => {
                     const node = event.currentTarget
                     const rect = node && node.getBoundingClientRect ? node.getBoundingClientRect() : null
+                    if (indicator.kind === 'ask') {
+                      if (askCardRef.current) closeAskCard()
+                      else openAsk(indicator, event.currentTarget)
+                      return
+                    }
                     closeAskCard()
+                    clearUnseen([row.latest.id])
                     flyIntoView(openSession, rect, row.latest.id)
                   },
                 },
@@ -5497,6 +5924,11 @@ const titleStyle = {
                       title: indicator.label,
                     })
                   : null,
+                // More than one running session in this project: say how many, so the
+                // pill does not look identical to the single-running case.
+                (row.running || []).length > 1
+                  ? h('span', { className: 'auraf-mini-n', 'aria-hidden': 'true' }, '×' + row.running.length)
+                  : null,
                 // Every slab names its project: three overlapping pills still have room,
                 // and a switcher you cannot read is a switcher you do not use.
                 h('span', { className: 'auraf-mini-label' }, projectLabel(row.workspace)),
@@ -5504,6 +5936,152 @@ const titleStyle = {
             }),
           )
         }
+
+        // ── Markdown draft preview (composer dock) ────────────────────────────────
+        // The composer is a Lexical editor owned by the shipped UI; its draft is
+        // readable through this slot's `useInput`. Rendering that text live under the
+        // composer is the WYSIWYG half a plugin can do without replacing the editor.
+        const mdInline = (text) => {
+          const out = []
+          const pattern = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\([^)]+\))/g
+          let last = 0
+          let key = 0
+          let match
+          while ((match = pattern.exec(text)) !== null) {
+            if (match.index > last) out.push(text.slice(last, match.index))
+            const token = match[0]
+            if (token.charAt(0) === '`') out.push(h('code', { key: 'c' + key++ }, token.slice(1, -1)))
+            else if (token.slice(0, 2) === '**') out.push(h('strong', { key: 'b' + key++ }, token.slice(2, -2)))
+            else if (token.charAt(0) === '*') out.push(h('em', { key: 'i' + key++ }, token.slice(1, -1)))
+            else {
+              const link = /\[([^\]]+)\]\(([^)]+)\)/.exec(token)
+              out.push(h('span', { key: 'l' + key++, className: 'auraf-md-link' }, link ? link[1] : token))
+            }
+            last = pattern.lastIndex
+          }
+          if (last < text.length) out.push(text.slice(last))
+          return out
+        }
+        const mdBlocks = (draft) => {
+          const lines = String(draft).split(/\r?\n/)
+          const blocks = []
+          let i = 0
+          while (i < lines.length) {
+            const line = lines[i]
+            if (/^\s*```/.test(line)) {
+              const body = []
+              i += 1
+              while (i < lines.length && !/^\s*```/.test(lines[i])) {
+                body.push(lines[i])
+                i += 1
+              }
+              i += 1
+              blocks.push(h('pre', { key: 'code' + blocks.length, className: 'auraf-md-code' }, body.join('\n')))
+              continue
+            }
+            const heading = /^(#{1,6})\s+(.*)$/.exec(line)
+            if (heading) {
+              blocks.push(
+                h(
+                  'div',
+                  { key: 'h' + blocks.length, className: 'auraf-md-h', 'data-level': heading[1].length },
+                  mdInline(heading[2]),
+                ),
+              )
+              i += 1
+              continue
+            }
+            if (/^\s*>\s?/.test(line)) {
+              const body = []
+              while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+                body.push(lines[i].replace(/^\s*>\s?/, ''))
+                i += 1
+              }
+              blocks.push(h('blockquote', { key: 'q' + blocks.length, className: 'auraf-md-quote' }, mdInline(body.join(' '))))
+              continue
+            }
+            if (/^\s*[-*+]\s+/.test(line)) {
+              const items = []
+              while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+                items.push(lines[i].replace(/^\s*[-*+]\s+/, ''))
+                i += 1
+              }
+              blocks.push(
+                h(
+                  'ul',
+                  { key: 'u' + blocks.length, className: 'auraf-md-list' },
+                  items.map((item, index) => h('li', { key: index }, mdInline(item))),
+                ),
+              )
+              continue
+            }
+            if (/^\s*\d+\.\s+/.test(line)) {
+              const items = []
+              while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+                items.push(lines[i].replace(/^\s*\d+\.\s+/, ''))
+                i += 1
+              }
+              blocks.push(
+                h(
+                  'ol',
+                  { key: 'o' + blocks.length, className: 'auraf-md-list' },
+                  items.map((item, index) => h('li', { key: index }, mdInline(item))),
+                ),
+              )
+              continue
+            }
+            if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) {
+              blocks.push(h('hr', { key: 'hr' + blocks.length }))
+              i += 1
+              continue
+            }
+            if (line.trim() === '') {
+              i += 1
+              continue
+            }
+            const paragraph = []
+            while (
+              i < lines.length &&
+              lines[i].trim() !== '' &&
+              !/^\s*(#{1,6}\s|```|>|[-*+]\s|\d+\.\s)/.test(lines[i])
+            ) {
+              paragraph.push(lines[i])
+              i += 1
+            }
+            blocks.push(h('p', { key: 'p' + blocks.length, className: 'auraf-md-p' }, mdInline(paragraph.join(' '))))
+          }
+          return blocks
+        }
+        const ComposerDraftPreview = (props) => {
+          const useInput = props && props.useInput
+          const draft = typeof useInput === 'function' ? useInput((state) => (state && state.draft) || '') : ''
+          // Test hook: the launcher can set a draft without typing into Lexical.
+          React.useEffect(() => {
+            try {
+              if (props && props.inputActions) window.__aurafDraftActions = props.inputActions
+            } catch (_noWindow) {}
+          }, [props && props.inputActions])
+          if (typeof draft !== 'string' || draft.trim() === '') return null
+          const hasMarkdown =
+            /(^|\n)\s{0,3}(#{1,6}\s|[-*+]\s|\d+\.\s|>|```)/.test(draft) ||
+            /\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\)/.test(draft)
+          if (!hasMarkdown) return null
+          const blocks = mdBlocks(draft)
+          if (blocks.length === 0) return null
+          return h('div', { className: 'auraf-draft-preview', 'data-auraf-draft-preview': 'true' }, blocks)
+        }
+
+        ctx.slots.inject('conversation.composer.dock', () => {
+          try {
+            return ctx.slots.register(
+              { name: 'conversation.composer.dock', id: 'aurafolio-draft', order: 50 },
+              ComposerDraftPreview,
+            )
+          } catch (err) {
+            console.error('[aurafolio] draft preview registration failed', err)
+            return () => {}
+          }
+        })
 
         ctx.slots.inject('conversation.session.header.actions', () => {
           try {

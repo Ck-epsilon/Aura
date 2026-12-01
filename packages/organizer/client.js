@@ -705,8 +705,16 @@ window.__ModuleLoader__.load({
         let entryDispose = null
         let mounted = false
 
+        // 文件整理靠启动器把请求交给「桌面窗口的页面」去执行（桥队列由那边取走）；
+        // 手机浏览器里的队列没人消费，点一次只会干等 20 秒再报「重启 AuraFolio」。
+        // 与其挂一个永远失败的入口，不如在触屏上不挂。
+        const touchOnly = typeof navigator !== 'undefined' && (
+          /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') ||
+          (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+        )
+
         const mount = () => {
-          if (mounted) return
+          if (mounted || touchOnly) return
           mounted = true
           try {
             mainDispose = ctx.slots.inject('main', () => {
