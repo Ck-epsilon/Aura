@@ -38,6 +38,7 @@ Copy-Item (Join-Path $Root 'launcher\workspace-scope.js') (Join-Path $Dist 'app'
 Copy-Item (Join-Path $Root 'launcher\platform') (Join-Path $Dist 'app\platform') -Recurse -Force
 Copy-Item (Join-Path $Root 'launcher\remote.js') (Join-Path $Dist 'app') -Force
 Copy-Item (Join-Path $Root 'launcher\ipv6.js') (Join-Path $Dist 'app') -Force
+Copy-Item (Join-Path $Root 'launcher\lan.js') (Join-Path $Dist 'app') -Force
 # The one runtime dependency (dependency-free QR generator); the rest of the
 # launcher runs on Electron built-ins only.
 $vendor = Join-Path $Dist 'app\node_modules'

@@ -95,6 +95,19 @@ function globalAddresses(interfaces) {
  * is answered by data, not by guessing from the first entry.
  */
 const STABLE_SUFFIX_ORIGINS = new Set(['linklayeraddress', 'dhcp', 'manual', 'wellknown'])
+// `ConvertTo-Json` serializes these two enums as NUMBERS. The CIM numbering is not
+// the .NET one: measured on Windows 11 (2408:… Link → 4, Random → 5). Comparing the
+// raw number against the string names silently classified every address as
+// "unknown" — and unknown was treated as stable, so a rotating privacy address
+// could be advertised as the phone link. Normalize before any comparison.
+const SUFFIX_ORIGIN_NUMBERS = { 0: 'other', 1: 'manual', 2: 'wellknown', 3: 'dhcp', 4: 'linklayeraddress', 5: 'random' }
+const PREFIX_ORIGIN_NUMBERS = { 0: 'other', 1: 'manual', 2: 'wellknown', 3: 'dhcp', 4: 'routeradvertisement' }
+
+function normalizeOrigin(value, table) {
+  const raw = String(value == null ? '' : value).trim().toLowerCase()
+  if (/^\d+$/.test(raw) && table[raw]) return table[raw]
+  return raw
+}
 const VIRTUAL_IFACE_PATTERN = /(vethernet|wsl|docker|hyper-v|vmware|virtualbox|loopback|teredo|isatap|bluetooth|tap-|tun-)/i
 
 function normalizeAddress(address) {
@@ -105,12 +118,13 @@ function normalizeAddress(address) {
 }
 
 function addressMetadata(entry) {
-  const suffix = String((entry && entry.suffixOrigin) || '').toLowerCase()
-  const prefix = String((entry && entry.prefixOrigin) || '').toLowerCase()
+  const suffix = normalizeOrigin(entry && entry.suffixOrigin, SUFFIX_ORIGIN_NUMBERS)
+  const prefix = normalizeOrigin(entry && entry.prefixOrigin, PREFIX_ORIGIN_NUMBERS)
   const state = String((entry && entry.state) || '').toLowerCase()
   const hasMeta = Boolean(suffix || prefix || state)
   const metadataMissing = Boolean(entry && entry.metadataMissing)
   const temporary = suffix === 'random' || suffix === 'randomdhcp'
+  const suffixKnown = STABLE_SUFFIX_ORIGINS.has(suffix) || temporary
   const skipped = Boolean(entry && entry.skipAsSource)
   let score = 0
   const reasons = []
@@ -128,7 +142,8 @@ function addressMetadata(entry) {
     score += 40
     reasons.push('稳定来源（SuffixOrigin=' + entry.suffixOrigin + '）')
   } else {
-    score += 5
+    // Fail closed: an origin this build cannot name might be the rotating one.
+    score -= 20
     reasons.push('来源未知（SuffixOrigin=' + (entry.suffixOrigin || '—') + '）')
   }
   if (state === 'preferred') {
@@ -158,14 +173,16 @@ function addressMetadata(entry) {
     temporary,
     // No metadata is treated as stable: assuming "temporary" on macOS/Linux
     // would show a warning on every connection there.
-    stable: !metadataMissing && (!hasMeta || (!temporary && state !== 'deprecated' && !skipped)),
-    originLabel: originLabelFor(entry && entry.suffixOrigin),
+    // A named-but-temporary origin is stable=false; an unnamed origin is also
+    // stable=false. Only "no metadata at all" keeps the macOS/Linux behaviour.
+    stable: !metadataMissing && (!hasMeta || (suffixKnown && !temporary && state !== 'deprecated' && !skipped)),
+    originLabel: originLabelFor(suffix),
     reason: reasons.join('；'),
   }
 }
 
 function originLabelFor(suffix) {
-  const value = String(suffix || '').toLowerCase()
+  const value = normalizeOrigin(suffix, SUFFIX_ORIGIN_NUMBERS)
   if (value === 'linklayeraddress') return 'EUI-64'
   if (value === 'dhcp') return 'DHCP'
   if (value === 'manual') return '手动'

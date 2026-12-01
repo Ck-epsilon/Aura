@@ -13,7 +13,7 @@
 //   C5.5  tray, autostart toggle, window-state memory
 //   C5.6  version gate against launcher/known-good.json
 //   D1    first-run bootstrap: create the profile, install the bundle packages
-const { app, BrowserWindow, Menu, Tray, dialog, nativeImage, session, nativeTheme } = require('electron')
+const { app, BrowserWindow, Menu, Tray, dialog, nativeImage, session, nativeTheme, shell } = require('electron')
 const { spawn } = require('node:child_process')
 const platform = require('./platform')
 const { createRemote, shouldAutoResume } = require('./remote')
@@ -637,8 +637,22 @@ function stopPhoneAccess(reason) {
 }
 
 /** Persist the user's intent; remoteMode is the half that says which way to resume. */
+/** The phone credential must outlive the process; see remote.start({ pairing }). */
+function persistedPairing() {
+  const value = String(readState().remotePairing || '')
+  return /^[a-f0-9]{36}$/.test(value) ? value : ''
+}
+
+function rememberPairing(state) {
+  const value = String((state && state.pairing) || '')
+  if (!/^[a-f0-9]{36}$/.test(value)) return
+  const saved = readState()
+  if (saved.remotePairing !== value) writeState({ ...saved, remotePairing: value })
+}
+
 function markPhoneAccessEnabled(mode) {
-  const nextMode = mode === 'direct6' ? 'direct6' : 'tunnel'
+  const nextMode =
+    mode === 'direct6' ? 'direct6' : mode === 'auto' ? 'auto' : mode === 'lan' ? 'lan' : 'tunnel'
   writeState({ ...readState(), remotePref: true, remoteMode: nextMode })
 }
 
@@ -770,7 +784,9 @@ async function startDirect6Test() {
       address: chosen ? chosen.address : detection.addresses[0].address,
       temporary: Boolean(chosen && chosen.temporary),
       addressReason: (chosen && chosen.reason) || detection.addressReason || '',
+      pairing: persistedPairing(),
     })
+    rememberPairing(info)
   } catch (error) {
     const failure = {
       code: 'proxy-start-failed',
@@ -870,7 +886,14 @@ async function maybeResumePhoneAccess() {
   const live = remote.state()
   if (live.active || live.phase === 'reconnecting') return
   phoneResuming = true
-  const mode = saved.remoteMode === 'direct6' ? 'direct6' : 'tunnel'
+  const mode =
+    saved.remoteMode === 'direct6'
+      ? 'direct6'
+      : saved.remoteMode === 'auto'
+        ? 'auto'
+        : saved.remoteMode === 'lan'
+          ? 'lan'
+          : 'tunnel'
   try {
     const parsed = new URL(hostUrl)
     if (mode === 'direct6') {
@@ -893,7 +916,9 @@ async function maybeResumePhoneAccess() {
         address: chosen.address,
         temporary: false,
         addressReason: chosen.reason || detection.addressReason || '',
+        pairing: persistedPairing(),
       })
+      rememberPairing(state)
       phoneAccessError = ''
       log(
         'remote: auto-resumed direct6 at ' +
@@ -906,10 +931,12 @@ async function maybeResumePhoneAccess() {
       const state = await remote.start({
         port: Number(parsed.port),
         token: parsed.searchParams.get('token') || '',
-        mode: 'tunnel',
+        mode,
+        pairing: persistedPairing(),
       })
+      rememberPairing(state)
       phoneAccessError = ''
-      log('remote: auto-resumed tunnel ' + (state.url ? 'up' : '(reconnecting)'))
+      log('remote: auto-resumed ' + mode + ' ' + (state.url ? 'up' : '(reconnecting)'))
     }
   } catch (error) {
     phoneAccessError = '自动恢复失败：' + String((error && error.message) || error)
@@ -1076,9 +1103,18 @@ function watchReloadRequests() {
                   payload = await remote.start({
                     port: Number(parsed.port),
                     token: parsed.searchParams.get('token') || '',
-                    mode: item.mode === 'direct6' ? 'direct6' : 'tunnel',
+                    mode:
+                      item.mode === 'direct6'
+                        ? 'direct6'
+                        : item.mode === 'auto'
+                          ? 'auto'
+                          : item.mode === 'lan'
+                            ? 'lan'
+                            : 'tunnel',
                     address: typeof item.address === 'string' ? item.address : '',
+                    pairing: persistedPairing(),
                   })
+                  rememberPairing(payload)
                   if (payload && payload.mode && payload.phase !== 'disconnected') {
                     markPhoneAccessEnabled(payload.mode)
                     phoneAccessError = ''
@@ -1140,6 +1176,22 @@ function watchReloadRequests() {
                 payload = { ok: false, error: revokeError.message }
               }
               await settleBridge(item.id, payload)
+            } else if (op === 'open') {
+              // A path in the transcript, opened with the OS default app. This is the
+              // only way the renderer can hand a local file to the browser.
+              try {
+                const target = String((item && item.path) || '')
+                const failure = target === '' ? 'missing path' : await shell.openPath(target)
+                await win.webContents.executeJavaScript(
+                  'window.__aurafBridge.settle(' + JSON.stringify(String(item.id)) + ', ' + (failure === '' ? 'true' : 'false') + ', ' + JSON.stringify(failure === '' ? 'opened' : failure) + ')',
+                  true,
+                )
+              } catch (openError) {
+                await win.webContents.executeJavaScript(
+                  'window.__aurafBridge.settle(' + JSON.stringify(String(item.id)) + ', false, ' + JSON.stringify(String(openError.message)) + ')',
+                  true,
+                )
+              }
             } else if (op === 'clear') {
               try {
                 alerting = false

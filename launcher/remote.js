@@ -18,6 +18,7 @@ const net = require('node:net')
 const os = require('node:os')
 const path = require('node:path')
 const { ipv6Origin, rotationDecision } = require('./ipv6')
+const lan = require('./lan')
 
 const TUNNEL_PATTERN = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i
 // 0 = no automatic expiry: the tunnel lives until the user stops it or the app
@@ -348,6 +349,51 @@ function createRemote({
   // listener address and how the public origin is formed.
   let activeMode = ''
   let directAddress = ''
+  // `auto` = LAN + IPv6 + tunnel behind one QR: every candidate is a real origin,
+  // and /__aura/smart picks the fastest one the phone can actually reach.
+  let lanList = []
+  let smartEntry = ''
+  // The tunnel reconnect path regenerates the QR without touching the listener, so
+  // the entry is rebuilt from one place.
+  const refreshEntry = () => {
+    if (!pairing) return ''
+    const port = proxy && proxy.address() ? proxy.address().port : 0
+    // Only the auto mode forwards through the smart page. Every standalone mode
+    // (LAN / IPv6 / tunnel) hands the phone a direct pairing link: no probing, no
+    // second hop, and the URL is exactly what the mode promises.
+    const suffix = activeMode === 'auto' ? '/__aura/smart?p=' + pairing : '/?p=' + pairing
+    if (activeMode === 'auto') {
+      const home = lanList.length > 0 ? lanList[0].url : ''
+      // The tunnel is the entry that works away from home; LAN is the fallback
+      // when cloudflared is not up yet.
+      smartEntry = (publicUrl || home) ? (publicUrl || home) + suffix : ''
+    } else if (activeMode === 'direct6' && port > 0 && directAddress) {
+      smartEntry = directOrigin(directAddress, port) + suffix
+    } else {
+      smartEntry = publicUrl ? publicUrl + suffix : ''
+    }
+    return smartEntry
+  }
+  const smartCandidates = () => {
+    const list = []
+    for (const item of lanList) {
+      list.push({ kind: 'lan', label: item.label, url: item.url, priority: item.priority })
+    }
+    if (activeMode === 'direct6' && directAddress) {
+      const port = proxy && proxy.address() ? proxy.address().port : 0
+      if (port > 0) list.push({ kind: 'ipv6', label: 'IPv6 直连', url: directOrigin(directAddress, port), priority: 2 })
+    }
+    if (publicUrl && activeMode !== 'direct6') {
+      list.push({ kind: 'tunnel', label: '公网隧道', url: publicUrl, priority: 1 })
+    }
+    return list
+  }
+  const injectionSnippet = () =>
+    pairing
+      ? '<script>window.__AURAF_SMART__=' +
+        JSON.stringify({ entry: smartEntry || refreshEntry(), pair: pairing, candidates: smartCandidates() }).replace(/</g, '\\u003c') +
+        '</script><script src="/__aura/watch.js"></script>'
+      : ''
   // A tunnel with no visible activity is indistinguishable from a dead one; the
   // panel reports this instead of making the user guess.
   let lastRequestAt = 0
@@ -491,6 +537,10 @@ function createRemote({
     const headers = { ...req.headers }
     headers.host = '127.0.0.1:' + upstreamPort
     headers.origin = 'http://127.0.0.1:' + upstreamPort
+    // Injecting into HTML means reading it; a compressed body cannot be injected
+    // and must not be. Navigation requests therefore ask for identity, exactly like
+    // the token handshake does. Assets keep the phone's own compression.
+    if (/text\/html/i.test(String(headers.accept || ''))) headers['accept-encoding'] = 'identity'
     lastRequestAt = Date.now()
     const upstream = http.request(
       {
@@ -559,6 +609,35 @@ function createRemote({
         if (answer.statusCode >= 300) {
           const clean = String(req.url).replace(/([?&])(token|p)=[^&]*/g, '$1$2=***')
           log('remote: ' + answer.statusCode + ' ' + clean + ' -> ' + String(responseHeaders.location || '').slice(0, 120))
+        }
+        // HTML pages carry the failover watchdog. Only paired pages get it (it
+        // embeds the pair secret), and only HTML is buffered; everything else
+        // still streams.
+        const wantsHtml =
+          String(req.method || 'GET').toUpperCase() !== 'HEAD' &&
+          /text\/html/i.test(String(responseHeaders['content-type'] || ''))
+        // A proxy between us and dsh may ignore identity; never rewrite compressed
+        // bytes — stream the page untouched instead (it still works, minus failover).
+        const encoded = String(responseHeaders['content-encoding'] || '').toLowerCase()
+        const injectable = wantsHtml && pairing && (encoded === '' || encoded === 'identity')
+        if (injectable) {
+          const chunks = []
+          answer.on('data', (chunk) => chunks.push(chunk))
+          answer.on('end', () => {
+            const body = Buffer.concat(chunks).toString('utf8')
+            const injected = lan.injectHtml(body, injectionSnippet())
+            const headers = { ...responseHeaders }
+            delete headers['content-length']
+            delete headers['content-encoding']
+            headers['content-length'] = Buffer.byteLength(injected)
+            res.writeHead(answer.statusCode || 502, headers)
+            res.end(injected)
+          })
+          answer.on('error', () => {
+            if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' })
+            res.end()
+          })
+          return
         }
         res.writeHead(answer.statusCode || 502, responseHeaders)
         answer.pipe(res)
@@ -896,7 +975,7 @@ function createRemote({
       addressReason = choice.reason || probed.reason || ''
       addressWarning = ''
       publicUrl = directOrigin(directAddress, proxy.address().port)
-      qrData = qrSvg(publicUrl + '/?p=' + pairing)
+      qrData = qrSvg(refreshEntry() || publicUrl + '/?p=' + pairing)
       if (old && old !== directAddress) {
         addressChanged = true
         addressChangedFrom = old
@@ -927,7 +1006,7 @@ function createRemote({
     tunnel = launched.proc
     attachTunnelGuard(launched.proc)
     publicUrl = launched.url
-    qrData = qrSvg(publicUrl + '/?p=' + pairing)
+    qrData = qrSvg(refreshEntry() || publicUrl + '/?p=' + pairing)
     urlChanged = Boolean(previousUrl && previousUrl !== publicUrl)
     phase = 'connected'
     markStableSoon()
@@ -978,7 +1057,7 @@ function createRemote({
         addressReason = decision.reason || ''
         addressWarning = ''
         publicUrl = directOrigin(directAddress, proxy.address().port)
-        qrData = qrSvg(publicUrl + '/?p=' + pairing)
+        qrData = qrSvg(refreshEntry() || publicUrl + '/?p=' + pairing)
         addressChanged = true
         addressChangedFrom = old
         addressChangedTo = directAddress
@@ -1024,12 +1103,20 @@ function createRemote({
       }
     }
     return {
-      active: Boolean(publicUrl && proxy),
+      active: Boolean(proxy && (publicUrl || smartEntry)),
       phase,
       mode: activeMode,
       address: activeMode === 'direct6' ? directAddress : '',
-      url: publicUrl && pairing ? publicUrl + '/?p=' + pairing : '',
-      qr: publicUrl ? qrData : '',
+      url: pairing ? smartEntry || (publicUrl ? publicUrl + '/?p=' + pairing : '') : '',
+      // Persisted by the shell so a restart keeps every paired phone signed in.
+      pairing: pairing || '',
+      smart: smartEntry,
+      // The panel reads this instead of guessing from absence: an older main
+      // process has no smart entry and must not be offered the one-QR mode.
+      capabilities: { auto: true, lan: true, smart: true },
+      lan: lanList.map((item) => ({ address: item.address, url: item.url, label: item.label })),
+      candidates: smartCandidates().map((item) => ({ kind: item.kind, url: item.url, label: item.label })),
+      qr: publicUrl || smartEntry ? qrData : '',
       expiresAt,
       startedAt,
       lastRequestAt,
@@ -1055,8 +1142,10 @@ function createRemote({
    * Start the local proxy. Tunnel mode puts cloudflared in front of it; direct6
    * makes the proxy itself the public face on `::` and never touches cloudflared.
    */
-  async function start({ port, token, mode = 'tunnel', address = '', bindAddress = '', temporary = false, addressReason = '' } = {}) {
-    const wantedMode = mode === 'direct6' ? 'direct6' : 'tunnel'
+  async function start({ port, token, mode = 'tunnel', address = '', bindAddress = '', temporary = false, addressReason = '', pairing: requestedPairing = '' } = {}) {
+    // 'auto' = LAN + tunnel behind one QR; 'lan' = LAN only; 'direct6' = IPv6 only.
+    const wantedMode =
+      mode === 'direct6' ? 'direct6' : mode === 'auto' ? 'auto' : mode === 'lan' ? 'lan' : 'tunnel'
     const reusable =
       publicUrl &&
       (expiresAt === 0 || Date.now() < expiresAt) &&
@@ -1080,7 +1169,12 @@ function createRemote({
       addressReason: String(addressReason || ''),
     }
     stopping = false
-    pairing = crypto.randomBytes(18).toString('hex')
+    // The pairing secret is the phone's only credential: a new one on every start
+    // would invalidate every paired phone whenever the app, the tunnel or the host
+    // restarts. Reuse the persisted one; rotate only on an explicit request.
+    pairing = /^[a-f0-9]{36}$/.test(String(requestedPairing || ''))
+      ? String(requestedPairing)
+      : crypto.randomBytes(18).toString('hex')
     pairedAt = 0
     lastError = ''
     activeMode = wantedMode
@@ -1112,6 +1206,32 @@ function createRemote({
     const server = http.createServer((req, res) => {
       const cookie = cookieOf(req.headers.cookie)
       const requestUrl = new URL(req.url, 'http://local')
+      // --- Smart entry (one QR) -------------------------------------------------
+      // Reachable before pairing: the phone must be able to ask "which of your
+      // addresses answers fastest" before it holds any cookie.
+      if (requestUrl.pathname === '/__aura/ping') {
+        res.writeHead(204, { 'cache-control': 'no-store', 'access-control-allow-origin': '*' })
+        res.end()
+        return
+      }
+      if (requestUrl.pathname === '/__aura/watch.js') {
+        res.writeHead(200, {
+          'content-type': 'application/javascript; charset=utf-8',
+          'cache-control': 'no-store',
+        })
+        res.end(lan.watchScript())
+        return
+      }
+      if (requestUrl.pathname === '/__aura/smart') {
+        if (!pairing || requestUrl.searchParams.get('p') !== pairing) {
+          res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' })
+          res.end('需要 AuraFolio 生成的二维码。')
+          return
+        }
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+        res.end(lan.smartPage({ candidates: smartCandidates(), pair: pairing }))
+        return
+      }
       if (sameSecret(cookie.auraf_pair, pairing)) {
         // Sliding renewal: a request that already proved the secret re-issues the
         // cookie for another year, so an in-use phone is never asked to rescan.
@@ -1142,8 +1262,15 @@ function createRemote({
                 : PAIR_COOKIE_MAX_AGE
             cookies.push(pairCookieHeader(pairing, age))
             headers['set-cookie'] = cookies
+            delete headers['content-length']
+            delete headers['content-encoding']
+            const body = String(page.body || '')
+            const injected = /text\/html/i.test(String(headers['content-type'] || ''))
+              ? lan.injectHtml(body, injectionSnippet())
+              : body
+            headers['content-length'] = Buffer.byteLength(injected)
             res.writeHead(page.status, headers)
-            res.end(page.body)
+            res.end(injected)
           })
           .catch((error) => {
             log('remote: handshake failed: ' + error.message)
@@ -1184,7 +1311,23 @@ function createRemote({
       scheduleReconnect('本机代理错误：' + String((error && error.message) || error))
     })
     let proxyPort = 0
-    if (wantedMode === 'direct6') {
+    if (wantedMode === 'lan') {
+      // LAN only: same listener as auto, no tunnel at all. The phone must be on the
+      // same network; the QR carries this machine's LAN address.
+      try {
+        await listen(server, '::')
+      } catch (error) {
+        stop('start failed')
+        throw error
+      }
+      proxyPort = server.address().port
+      lanList = lan.lanCandidates(proxyPort)
+      publicUrl = lanList.length > 0 ? lanList[0].url : ''
+      log('remote: LAN proxy on [::]:' + proxyPort + (publicUrl ? ' for ' + publicUrl : ' (no LAN address)'))
+      if (publicUrl === '') {
+        lastError = '未发现局域网地址'
+      }
+    } else if (wantedMode === 'direct6') {
       // `::` listens on every IPv6 address of the machine, so a rotating privacy
       // address does not invalidate the listener; the URL still names one address.
       const host = bindAddress || '::'
@@ -1196,17 +1339,27 @@ function createRemote({
       }
       proxyPort = server.address().port
       log('remote: IPv6 proxy on [' + host + ']:' + proxyPort + ' for ' + (directAddress || '(address pending)'))
+      // `::` is dual-stack, so this listener already answers on the LAN too; list
+      // those addresses or the smart page can only ever offer IPv6.
+      lanList = lan.lanCandidates(proxyPort)
       publicUrl = directOrigin(directAddress || '::', proxyPort)
       startAddressWatch()
     } else {
+      // `auto` must answer on the LAN as well as on loopback; `::` is dual-stack,
+      // so one listener covers IPv4 LAN, IPv6 and cloudflared's 127.0.0.1 upstream.
+      const host = wantedMode === 'auto' ? '::' : '127.0.0.1'
       try {
-        await listen(server, '127.0.0.1')
+        await listen(server, host)
       } catch (error) {
         stop('start failed')
         throw error
       }
       proxyPort = server.address().port
-      log('remote: proxy on 127.0.0.1:' + proxyPort)
+      log('remote: proxy on ' + host + ':' + proxyPort)
+      if (wantedMode === 'auto') {
+        lanList = lan.lanCandidates(proxyPort)
+        log('remote: LAN candidates ' + (lanList.map((item) => item.url).join(', ') || '(none)'))
+      }
       const args = tunnelArgsFor(proxyPort)
       tunnelArgs = args
       try {
@@ -1227,6 +1380,15 @@ function createRemote({
         if (String((error && error.message) || error) !== 'start cancelled') {
           scheduleReconnect('cloudflared 启动失败：' + String((error && error.message) || error))
         }
+        // The LAN side still works without a tunnel: keep a usable QR instead of
+        // telling the user the whole feature failed.
+        if (wantedMode === 'auto' && lanList.length > 0) {
+          refreshEntry()
+          qrData = qrSvg(smartEntry)
+          log('remote: tunnel unavailable, LAN-only entry ' + smartEntry)
+        } else if (wantedMode === 'auto') {
+          lastError = '未发现局域网地址，且隧道不可用'
+        }
         return snapshot()
       }
       log('remote: tunnel up ' + publicUrl)
@@ -1237,7 +1399,10 @@ function createRemote({
       timer = setTimeout(() => stop('expired'), AUTO_STOP_MS)
       if (timer.unref) timer.unref()
     }
-    const url = publicUrl + '/?p=' + pairing
+    // One QR: auto/direct6 open the smart entry, which picks a reachable transport
+    // on the phone; plain tunnel keeps the direct pairing link it always had.
+    refreshEntry()
+    const url = smartEntry || publicUrl + '/?p=' + pairing
     // localPort is what tests (and diagnostics) use: it proves the proxy without
     // depending on the tunnel's DNS being resolvable from this machine.
     qrData = qrSvg(url)
@@ -1283,6 +1448,8 @@ function createRemote({
     if (publicUrl) log('remote: stopped (' + (reason || 'user') + ')')
     publicUrl = ''
     pairing = null
+    lanList = []
+    smartEntry = ''
     expiresAt = 0
     qrData = ''
     startedAt = 0
