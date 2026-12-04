@@ -21,14 +21,12 @@ window.__ModuleLoader__.load({
     const PANEL_ID = 'aurafolio'
     const REMOTE_PANEL_ID = 'auraf-remote'
     // Host file reads, captured when the optional Remote namespace activates.
-    let filesRemote = null
     let openSessionById = null
     // True between a finished turn (flash) and the acknowledgement (clear). Focus only
     // settles the blink; it must not paint an attention dot when nothing happened.
     let attentionPending = false
-    const SIDECAR = '.aurafolio'
     // One separator for every OS: Windows and macOS both accept '/', so building
-    // sidecar paths with it keeps this file identical on both platforms.
+    // workspace paths with it keeps this file identical on both platforms.
     function joinPath(base, ...parts) {
       const root = String(base || '').replace(/[\\/]+$/, '')
       const tail = parts.map((part) => String(part || '').replace(/^[\\/]+/, '')).join('/')
@@ -98,7 +96,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 296
+    const RAIL_BUILD = 297
 
     // The feature registry the settings page renders. The rail owns the list
     // because it is the package that behaves differently per switch; labels and
@@ -309,48 +307,8 @@ const titleStyle = {
       },
     }
 
-    /** Read one sidecar file (relative to the workspace) through the shell bridge. */
-    async function sidecarRead(workspacePath, relativePath) {
-      if (!workspacePath) return null
-      const target = joinPath(workspacePath, relativePath)
-      try {
-        const result = await bridge.enqueue({ op: 'read', path: target })
-        return typeof result === 'string' ? result : null
-      } catch (_readFailed) {
-        return null
-      }
-    }
 
-    /** Write one file through the shell bridge (the page has no fs of its own). */
-    async function sidecarWrite(absolutePath, text) {
-      if (typeof absolutePath !== 'string' || absolutePath === '') return false
-      try {
-        await bridge.enqueue({ op: 'write', path: absolutePath, data: String(text) })
-        return true
-      } catch (_writeFailed) {
-        return false
-      }
-    }
 
-    /**
-     * Read one file inside a workspace through the Host Remote namespace.
-     * The project state file is an ordinary file in `<workspace>/.aurafolio/`;
-     * the client only ever reads it here.
-     */
-    async function readWorkspaceText(workspace, relativePath, sessionId) {
-      if (!filesRemote || !workspace || !workspace.path) return null
-      try {
-        const scope = {
-          sessionId: sessionId || (workspace.sessionIds && workspace.sessionIds[0]) || '',
-          workspaceRoot: workspace.path,
-        }
-        if (!scope.sessionId) return null
-        const page = await filesRemote.read(scope, relativePath, { offset: 0, limit: 400 }, new AbortController().signal)
-        return page && typeof page.text === 'string' ? page.text : null
-      } catch (_readFailed) {
-        return null
-      }
-    }
 
     /**
      * Window attention: when a turn stops, the taskbar button must say so even if the
@@ -644,31 +602,6 @@ const titleStyle = {
     }
 
 
-    /**
-     * Save a copy of a sidecar file before it is overwritten, and keep an index so the
-     * UI can offer "undo" without listing the directory (the bridge has no list op).
-     */
-    async function backupSidecarFile(workspace, fileName) {
-      const base = String(workspace.path || '').replace(/[\\/]+$/, '')
-      if (base === '') return null
-      const previous = await sidecarRead(workspace.path, SIDECAR + '/' + fileName)
-      if (typeof previous !== 'string' || previous === '') return null
-      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-      const name = fileName + '-' + stamp + '.bak'
-      const written = await sidecarWrite(joinPath(base, '.aurafolio/backups', name), previous)
-      if (!written) return null
-      const indexText = await sidecarRead(workspace.path, SIDECAR + '/backups/index.json')
-      let index = []
-      try {
-        index = indexText ? JSON.parse(indexText) : []
-      } catch (_badIndex) {
-        index = []
-      }
-      if (!Array.isArray(index)) index = []
-      index.unshift({ file: fileName, backup: name, at: new Date().toISOString() })
-      await sidecarWrite(joinPath(base, '.aurafolio/backups/index.json'), JSON.stringify(index.slice(0, 20), null, 2))
-      return name
-    }
 
     // P22 migration: the old build left a brief as the blank session's unsent
     // draft. Clear that draft once per workspace, then leave the user's own
@@ -690,464 +623,9 @@ const titleStyle = {
       return uiWorkspace.startSession(workspaceId, { clearPreviousDraft: true })
     }
 
-    /** The undo panel: newest backups first, one explicit restore per row. */
 
-    /** A plain modal, built in the body: the header clips its overflow, so everything
-     *  that needs to be read lives in a fixed overlay instead of a dropdown. */
-    function openDossierPanel(title, bodyText, note, actions) {
-      try {
-        const overlay = document.createElement('div')
-        overlay.setAttribute('data-auraf-panel-overlay', 'true')
-        overlay.style.cssText =
-          'position:fixed;inset:0;z-index:950;background:rgba(0,0,0,.42);display:grid;place-items:center'
-        const panel = document.createElement('div')
-        panel.style.cssText =
-          'width:min(720px,calc(100vw - 96px));max-height:78vh;display:flex;flex-direction:column;' +
-          'border-radius:14px;border:1px solid var(--dsw-alias-border-l1);' +
-          'background:var(--dsw-alias-bg-layer-1);box-shadow:0 40px 80px -40px rgba(0,0,0,.75)'
-        const head = document.createElement('div')
-        head.style.cssText =
-          'display:flex;align-items:center;justify-content:space-between;gap:12px;' +
-          'padding:14px 18px;border-bottom:1px solid var(--dsw-alias-border-l1)'
-        const heading = document.createElement('div')
-        heading.textContent = title
-        heading.style.cssText = 'font-size:14px;font-weight:600;color:var(--dsw-alias-label-primary)'
-        const close = document.createElement('button')
-        close.type = 'button'
-        close.textContent = '关闭'
-        close.style.cssText =
-          'border:none;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;' +
-          'font-size:12px;cursor:pointer'
-        const headRight = document.createElement('div')
-        headRight.style.cssText = 'display:flex;align-items:center;gap:10px'
-        for (const action of Array.isArray(actions) ? actions : []) {
-          const button = document.createElement('button')
-          button.type = 'button'
-          button.textContent = action.label
-          button.style.cssText =
-            'border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:transparent;' +
-            'color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;padding:3px 10px;cursor:pointer'
-          button.addEventListener('click', () => {
-            try {
-              action.run(button, overlay)
-            } catch (_actionFailed) {}
-          })
-          headRight.append(button)
-        }
-        headRight.append(close)
-        head.append(heading, headRight)
-        const body = document.createElement('pre')
-        body.textContent = bodyText
-        body.style.cssText =
-          'margin:0;padding:16px 18px;overflow:auto;white-space:pre-wrap;word-break:break-word;' +
-          'font:12px/1.7 "Sarasa Term SC", ui-monospace, Consolas, monospace;color:var(--dsw-alias-label-primary)'
-        panel.append(head, body)
-        if (note) {
-          const foot = document.createElement('div')
-          foot.textContent = note
-          foot.style.cssText =
-            'padding:10px 18px;border-top:1px solid var(--dsw-alias-border-l1);' +
-            'font-size:11px;color:var(--dsw-alias-label-secondary)'
-          panel.append(foot)
-        }
-        overlay.append(panel)
-        overlay.addEventListener('click', (event) => {
-          if (event.target === overlay) overlay.remove()
-        })
-        close.addEventListener('click', () => overlay.remove())
-        document.body.append(overlay)
-        return overlay
-      } catch (_overlayFailed) {
-        return null
-      }
-    }
 
-    /** Task nodes from `.aurafolio/state.json`, once the shell bridge can read it. */
-    function sidecarGraphNodes(workspace) {
-      try {
-        if (!workspace || !workspace.workspaceId) return []
-        const cache = window.__aurafStateCache || {}
-        const entry = cache[workspace.workspaceId]
-        if (!entry || !entry.graph || !Array.isArray(entry.graph.nodes)) return []
-        return entry.graph.nodes
-      } catch (_noCache) {
-        return []
-      }
-    }
 
-    /**
-     * Merge the two halves of the project graph:
-     *   sessions (derived from the session list, always available)
-     *   tasks   (from `.aurafolio/state.json` `graph.nodes`, when the shell bridge is live)
-     * A cycle must never blank the view: any edge that closes one is dropped, and the
-     * result stays a DAG by construction.
-     */
-    function mergeGraph(sessionNodes, taskNodes) {
-      const nodes = []
-      const seen = new Set()
-      const push = (node) => {
-        if (!node || typeof node.id !== 'string' || node.id === '' || seen.has(node.id)) return
-        seen.add(node.id)
-        nodes.push(node)
-      }
-      for (const node of Array.isArray(sessionNodes) ? sessionNodes : []) {
-        push({ id: 'session:' + node.id, kind: 'session', title: node.label, parent: node.parent ? 'session:' + node.parent : '', depth: node.depth, running: node.running })
-      }
-      for (const node of Array.isArray(taskNodes) ? taskNodes : []) {
-        if (!node || typeof node.id !== 'string' || node.id === '') continue
-        push({
-          id: 'task:' + node.id,
-          kind: 'task',
-          title: String(node.title || node.id),
-          parent: typeof node.parent === 'string' && node.parent !== '' ? 'task:' + node.parent : 'session:__project__',
-          status: String(node.status || ''),
-        })
-      }
-      const edges = []
-      const children = new Map()
-      for (const node of nodes) {
-        if (node.parent === '') continue
-        if (!seen.has(node.parent)) continue
-        if (!children.has(node.parent)) children.set(node.parent, [])
-        children.get(node.parent).push(node.id)
-      }
-      // Depth-first from every root; anything already on the current path is a cycle.
-      const onPath = new Set()
-      const walked = new Set()
-      const walk = (id) => {
-        if (walked.has(id)) return
-        walked.add(id)
-        onPath.add(id)
-        for (const child of children.get(id) || []) {
-          if (onPath.has(child)) continue
-          edges.push({ from: id, to: child })
-          walk(child)
-        }
-        onPath.delete(id)
-      }
-      for (const node of nodes) {
-        const hasParent = node.parent !== '' && seen.has(node.parent)
-        if (!hasParent) walk(node.id)
-      }
-      for (const node of nodes) walk(node.id)
-      return { nodes, edges }
-    }
-
-    /**
-     * Session lineage as a DAG: a node is a session, an edge is "forked from".
-     * This is the read-only view the architecture asked for — and its data already
-     * exists in the session list (`parentId`), so it needs no Host call.
-     */
-    function lineageOf(sessions) {
-      const list = Array.isArray(sessions) ? sessions : []
-      const byId = new Map()
-      for (const session of list) {
-        const id = sessionIdOf(session)
-        if (id) byId.set(id, session)
-      }
-      const depth = new Map()
-      const depthOf = (id, guard) => {
-        if (depth.has(id)) return depth.get(id)
-        if (guard.has(id) || guard.size > 64) return 0
-        guard.add(id)
-        const session = byId.get(id)
-        const parent = session && session.parentId ? String(session.parentId) : ''
-        const value = parent && byId.has(parent) ? depthOf(parent, guard) + 1 : 0
-        depth.set(id, value)
-        return value
-      }
-      const nodes = []
-      for (const [id, session] of byId) {
-        nodes.push({
-          id,
-          label: shortTitle(session),
-          parent: session.parentId && byId.has(String(session.parentId)) ? String(session.parentId) : '',
-          depth: depthOf(id, new Set()),
-          running: session.running === true,
-          blank: session.blank === true,
-        })
-      }
-      nodes.sort((a, b) => (a.depth - b.depth) || a.label.localeCompare(b.label))
-      return nodes
-    }
-
-    /** Render that DAG into a fixed overlay; read-only, no drag, no editing. */
-    function openLineagePanel(workspace, sessions) {
-      // This graph exists to answer two questions a session list cannot:
-      // "what can I do next" and "what is blocked, and by what".
-      // So it draws the TASK graph from state.json. Sessions appear only as fork
-      // branches (a real parent/child relation), never as a second copy of the list.
-      // Read on demand: the panel must work even if this project's state.json has not
-      // been cached yet (first open after a reload, or a project never visited).
-      const cachedState = (window.__aurafStateCache || {})[workspace.workspaceId]
-      if (!cachedState) {
-        sidecarRead(workspace.path, SIDECAR + '/state.json').then((text) => {
-          const store = (window.__aurafStateCache = window.__aurafStateCache || {})
-          if (typeof text === 'string' && text.trim() !== '') {
-            try {
-              store[workspace.workspaceId] = JSON.parse(text)
-            } catch (_badState) {
-              store[workspace.workspaceId] = { graph: { nodes: [], edges: [] } }
-            }
-          } else {
-            store[workspace.workspaceId] = { graph: { nodes: [], edges: [] } }
-          }
-          openLineagePanel(workspace, sessions)
-        })
-        return
-      }
-      const rawTasks = sidecarGraphNodes(workspace)
-      const forks = lineageOf(sessions).filter((node) => node.parent !== '')
-      if (rawTasks.length === 0 && forks.length === 0) {
-        openDossierPanel(
-          projectLabel(workspace) + ' · 工作图',
-          [
-            '这个项目还没有任务图。',
-            '',
-            '任务来自项目副档：',
-            '  ' + joinPath(workspace.path, '.aurafolio/state.json') + ' 的 graph.nodes',
-            '',
-            '有任务之后，这里会显示依赖关系、「就绪 / 等待」，以及下一步该做什么。',
-          ].join('\n'),
-          '只显示任务与 fork 分支；普通会话不在这里重复列出。',
-        )
-        return
-      }
-      const root = { id: 'root', title: projectLabel(workspace), kind: 'project', parent: '', status: 'done' }
-      const nodes = [root]
-      const taskIds = new Set()
-      for (const task of rawTasks) {
-        if (!task || typeof task.id !== 'string' || task.id === '') continue
-        taskIds.add(task.id)
-        nodes.push({
-          id: 'task:' + task.id,
-          title: String(task.title || task.id),
-          kind: 'task',
-          parent: typeof task.parent === 'string' && taskIds.has(task.parent) ? 'task:' + task.parent : 'root',
-          status: String(task.status || 'pending'),
-        })
-      }
-      for (const fork of forks) {
-        nodes.push({
-          id: 'session:' + fork.id,
-          title: fork.label,
-          kind: 'session',
-          parent: 'root',
-          sessionId: fork.id,
-          running: fork.running === true,
-          status: 'session',
-        })
-      }
-      const byId = new Map(nodes.map((node) => [node.id, node]))
-      for (const node of nodes) {
-        if (node.parent !== '' && !byId.has(node.parent)) node.parent = 'root'
-      }
-      const depthCache = new Map()
-      const depthOf = (id, guard) => {
-        if (depthCache.has(id)) return depthCache.get(id)
-        const node = byId.get(id)
-        if (!node || node.parent === '' || guard.has(id)) {
-          depthCache.set(id, 0)
-          return 0
-        }
-        guard.add(id)
-        const value = depthOf(node.parent, guard) + 1
-        depthCache.set(id, value)
-        return value
-      }
-      for (const node of nodes) node.depth = depthOf(node.id, new Set())
-      const parentsOf = (node) => nodes.filter((other) => other.id === node.parent)
-      for (const node of nodes) {
-        if (node.kind !== 'task') continue
-        node.ready =
-          node.status === 'pending' &&
-          parentsOf(node).every((parent) => parent.kind !== 'task' || parent.status === 'done')
-      }
-      const counts = { done: 0, running: 0, ready: 0, pending: 0 }
-      for (const node of nodes) {
-        if (node.kind !== 'task') continue
-        if (node.status === 'done') counts.done += 1
-        else if (node.status === 'running') counts.running += 1
-        else if (node.ready === true) counts.ready += 1
-        else counts.pending += 1
-      }
-      const nextTask =
-        nodes.find((node) => node.kind === 'task' && node.status === 'running') ||
-        nodes.find((node) => node.kind === 'task' && node.ready === true) ||
-        null
-      const columns = new Map()
-      for (const node of nodes) {
-        if (!columns.has(node.depth)) columns.set(node.depth, [])
-        columns.get(node.depth).push(node)
-      }
-      // Top-down layers: a dependency chain reads as a column of steps, which is
-      // what it is. Siblings spread horizontally inside their layer.
-      const NODE_W = 176
-      const NODE_H = 28
-      const GAP_X = 16
-      const LAYER_H = 46
-      const PAD = 18
-      const widest = Math.max(...Array.from(columns.values(), (list) => list.length))
-      const width = Math.max(widest * (NODE_W + GAP_X) - GAP_X + PAD * 2, 260)
-      const height = Math.max((Math.max(...columns.keys()) + 1) * LAYER_H - LAYER_H + NODE_H + PAD * 2, 110)
-      const position = new Map()
-      for (const [depth, list] of columns) {
-        const layerWidth = list.length * (NODE_W + GAP_X) - GAP_X
-        const startX = PAD + (width - PAD * 2 - layerWidth) / 2
-        list.forEach((node, index) => {
-          position.set(node.id, { x: startX + index * (NODE_W + GAP_X), y: PAD + depth * LAYER_H })
-        })
-      }
-      const colorOf = (node) => {
-        if (node.kind === 'project') return 'var(--dsw-alias-label-primary)'
-        if (node.kind === 'session') return node.running === true ? '#7cb8ff' : 'var(--dsw-alias-border-l2)'
-        if (node.status === 'done') return '#5fa77c'
-        if (node.status === 'running') return '#7cb8ff'
-        if (node.ready === true) return '#6f9df0'
-        return 'var(--dsw-alias-border-l2)'
-      }
-      const svgNs = 'http://www.w3.org/2000/svg'
-      try {
-        const overlay = document.createElement('div')
-        overlay.setAttribute('data-auraf-panel-overlay', 'lineage')
-        overlay.style.cssText =
-          'position:fixed;inset:0;z-index:950;background:rgba(0,0,0,.42);display:grid;place-items:center'
-        const panel = document.createElement('div')
-        panel.style.cssText =
-          'width:min(900px,calc(100vw - 96px));max-height:80vh;display:flex;flex-direction:column;' +
-          'border-radius:14px;border:1px solid var(--dsw-alias-border-l1);' +
-          'background:var(--dsw-alias-bg-layer-1);box-shadow:0 40px 80px -40px rgba(0,0,0,.75)'
-        const head = document.createElement('div')
-        head.style.cssText =
-          'display:flex;align-items:center;justify-content:space-between;gap:12px;' +
-          'padding:14px 18px;border-bottom:1px solid var(--dsw-alias-border-l1)'
-        const title = document.createElement('div')
-        title.textContent = projectLabel(workspace) + ' · 工作图'
-        title.style.cssText = 'font-size:14px;font-weight:600;color:var(--dsw-alias-label-primary)'
-        const right = document.createElement('div')
-        right.style.cssText = 'display:flex;align-items:center;gap:14px'
-        const summary = document.createElement('div')
-        summary.textContent = '完成 ' + counts.done + ' · 进行 ' + counts.running + ' · 就绪 ' + counts.ready + ' · 等待 ' + counts.pending
-        summary.style.cssText = 'font-size:11px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums'
-        const close = document.createElement('button')
-        close.type = 'button'
-        close.textContent = '关闭'
-        close.style.cssText =
-          'border:none;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;' +
-          'font-size:12px;cursor:pointer'
-        right.append(summary, close)
-        head.append(title, right)
-        const body = document.createElement('div')
-        body.style.cssText = 'overflow:auto;padding:14px 18px 18px'
-        const svg = document.createElementNS(svgNs, 'svg')
-        svg.setAttribute('width', String(width))
-        svg.setAttribute('height', String(height))
-        svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height)
-        for (const node of nodes) {
-          if (node.parent === '') continue
-          const from = position.get(node.parent)
-          const to = position.get(node.id)
-          if (!from || !to) continue
-          const path = document.createElementNS(svgNs, 'path')
-          const x1 = from.x + NODE_W / 2
-          const y1 = from.y + NODE_H
-          const x2 = to.x + NODE_W / 2
-          const y2 = to.y
-          const midY = (y1 + y2) / 2
-          path.setAttribute('d', 'M ' + x1 + ' ' + y1 + ' C ' + x1 + ' ' + midY + ', ' + x2 + ' ' + midY + ', ' + x2 + ' ' + y2)
-          path.setAttribute('fill', 'none')
-          path.setAttribute('stroke', node.status === 'done' ? 'rgba(95,167,124,.45)' : 'var(--dsw-alias-border-l2)')
-          path.setAttribute('stroke-width', '1.2')
-          path.setAttribute('data-auraf-edge', node.id)
-          svg.appendChild(path)
-        }
-        for (const node of nodes) {
-          const at = position.get(node.id)
-          const group = document.createElementNS(svgNs, 'g')
-          group.setAttribute('data-auraf-node', node.id)
-          group.setAttribute('data-kind', node.kind)
-          group.setAttribute('data-state', node.kind === 'task' ? (node.ready === true ? 'ready' : node.status) : node.kind)
-          if (node.kind === 'session' || node.kind === 'task') group.style.cursor = 'pointer'
-          const rect = document.createElementNS(svgNs, 'rect')
-          rect.setAttribute('x', String(at.x))
-          rect.setAttribute('y', String(at.y))
-          rect.setAttribute('width', String(NODE_W))
-          rect.setAttribute('height', String(NODE_H))
-          rect.setAttribute('rx', '9')
-          rect.setAttribute('fill', node.kind === 'project' ? 'var(--dsw-alias-bg-layer-2)' : 'transparent')
-          rect.setAttribute('stroke', colorOf(node))
-          rect.setAttribute('stroke-width', '1.2')
-          if (node.status === 'done') rect.setAttribute('opacity', '.75')
-          group.appendChild(rect)
-          const dot = document.createElementNS(svgNs, 'circle')
-          dot.setAttribute('cx', String(at.x + 12))
-          dot.setAttribute('cy', String(at.y + NODE_H / 2))
-          dot.setAttribute('r', '3')
-          dot.setAttribute('fill', colorOf(node))
-          group.appendChild(dot)
-          const text = document.createElementNS(svgNs, 'text')
-          text.setAttribute('x', String(at.x + 22))
-          text.setAttribute('y', String(at.y + NODE_H / 2 + 4))
-          text.setAttribute('fill', node.status === 'done' ? 'var(--dsw-alias-label-secondary)' : 'var(--dsw-alias-label-primary)')
-          text.setAttribute('font-size', node.kind === 'project' ? '11.5' : '11')
-          const labelText = String(node.title || node.id)
-          const limit = node.kind === 'project' ? 18 : node.kind === 'session' ? 20 : 18
-          text.textContent = labelText.length > limit ? labelText.slice(0, limit) + '…' : labelText
-          group.appendChild(text)
-          if (node.kind === 'session') {
-            group.addEventListener('click', () => {
-              try {
-                if (typeof openSessionById === 'function') openSessionById(node.sessionId)
-              } catch (_openFailed) {}
-              overlay.remove()
-            })
-          }
-          if (node.kind === 'task') {
-            // The graph is where the plan is kept: one click flips done/pending and
-            // writes it back, so "next step" is decided here instead of in an editor.
-            group.addEventListener('click', () => {
-              const base = String(workspace.path || '').replace(/[\\/]+$/, '')
-              const cache = (window.__aurafStateCache || {})[workspace.workspaceId]
-              const graph = cache && cache.graph && Array.isArray(cache.graph.nodes) ? cache.graph : null
-              if (graph === null || base === '') return
-              const target = graph.nodes.find((task) => task && 'task:' + task.id === node.id)
-              if (!target) return
-              target.status = target.status === 'done' ? 'pending' : 'done'
-              cache.updatedAt = new Date().toISOString()
-              backupSidecarFile(workspace, 'state.json').catch(() => {})
-              sidecarWrite(joinPath(base, '.aurafolio/state.json'), JSON.stringify(cache, null, 2)).then((ok) => {
-                overlay.remove()
-                if (ok) openLineagePanel(workspace, sessions)
-              })
-            })
-          }
-          svg.appendChild(group)
-        }
-        body.append(svg)
-        const hint = document.createElement('div')
-        hint.textContent = nextTask
-          ? (nextTask.status === 'running' ? '正在做：' : '可以直接做：') + nextTask.title
-          : '没有就绪任务：要么在等依赖，要么该更新 state.json 了。'
-        hint.style.cssText = 'margin-top:12px;font-size:12px;color:var(--dsw-alias-label-secondary)'
-        body.append(hint)
-        panel.append(head, body)
-        const note = document.createElement('div')
-        note.textContent =
-          '点任务切换完成 / 待办（写回 state.json）；颜色：绿=完成，橙=进行，蓝=就绪，灰=等待。只有 fork 出来的会话才作为分支出现，点它打开对话。'
-        note.style.cssText =
-          'padding:10px 18px;border-top:1px solid var(--dsw-alias-border-l1);' +
-          'font-size:11px;color:var(--dsw-alias-label-secondary)'
-        panel.append(note)
-        overlay.append(panel)
-        overlay.addEventListener('click', (event) => {
-          if (event.target === overlay) overlay.remove()
-        })
-        close.addEventListener('click', () => overlay.remove())
-        document.body.append(overlay)
-      } catch (_lineageFailed) {
-        console.error('[aurafolio] lineage panel failed', _lineageFailed)
-      }
-    }
 
 
     /**
@@ -2093,19 +1571,6 @@ const titleStyle = {
                 },
               },
               '归档当前会话',
-            ),
-            h(
-              'button',
-              {
-                type: 'button',
-                className: 'auraf-menu-item',
-                onClick: (event) => {
-                  event.stopPropagation()
-                  setMenu(null)
-                  openLineagePanel(workspace, sessions)
-                },
-              },
-              '工作图…',
             ),
             h(
               'button',
@@ -3619,7 +3084,6 @@ const titleStyle = {
           window.__aurafolioBuild = RAIL_BUILD
           // Assertion hook: the DAG merge is a pure function, so the launcher can
           // exercise it on a fixture and read the counts back as data.
-          window.__aurafMergeGraph = mergeGraph
         } catch (_noWindow) {
           /* non-browser harness */
         }
@@ -3714,23 +3178,6 @@ const titleStyle = {
         }
         installPathOpener()
 
-        // Boot sweep: the desktop shell may become ready after this module loads.
-        setTimeout(() => {
-        }, 6000)
-
-        try {
-          ctx.inject(['remote.workspaceFiles'], (child) => {
-            try {
-              const value = child.remote ? child.remote.workspaceFiles : undefined
-              filesRemote = value || null
-              // Whatever was edited while the app had no file access goes out now.
-            } catch (_noFiles) {
-              filesRemote = null
-            }
-          })
-        } catch (_injectFailed) {
-          filesRemote = null
-        }
 
 
 
