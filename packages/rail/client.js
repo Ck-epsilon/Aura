@@ -38,10 +38,6 @@ window.__ModuleLoader__.load({
     const FLIP_THROTTLE_MS = 140
     const TITLE_BLINK_MS = 900
     const BRIDGE_TIMEOUT_MS = 4000
-    const SIDECAR_READ_RETRIES = 10
-    const SIDECAR_RETRY_MS = 300
-    const COMMAND_HISTORY_LIMIT = 40
-    const COMMAND_TRIM_CHARS = 90
     const SHORT_ID_CHARS = 6
 
     // P22: session injection is gone. Purge the old receipt keys once per page
@@ -102,7 +98,7 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 295
+    const RAIL_BUILD = 296
 
     // The feature registry the settings page renders. The rail owns the list
     // because it is the package that behaves differently per switch; labels and
@@ -338,8 +334,8 @@ const titleStyle = {
 
     /**
      * Read one file inside a workspace through the Host Remote namespace.
-     * The dossier, the ledger and the state file are ordinary files in
-     * `<workspace>/.aurafolio/` — the client only ever reads them here.
+     * The project state file is an ordinary file in `<workspace>/.aurafolio/`;
+     * the client only ever reads it here.
      */
     async function readWorkspaceText(workspace, relativePath, sessionId) {
       if (!filesRemote || !workspace || !workspace.path) return null
@@ -647,346 +643,6 @@ const titleStyle = {
       /* non-browser harness */
     }
 
-    // ── Dossier writes ─────────────────────────────────────────────────────────
-    // Edits take effect locally at once and wait in a queue; the shell bridge drains
-    // the queue into `<workspace>/.aurafolio/dossier.md` as soon as it is live.
-    const OVERRIDE_PREFIX = 'auraf.dossier.'
-    const QUEUE_KEY = 'auraf.writes'
-
-    function dossierOverride(workspaceId) {
-      try {
-        const value = window.localStorage.getItem(OVERRIDE_PREFIX + workspaceId)
-        return typeof value === 'string' && value !== '' ? value : null
-      } catch (_noStorage) {
-        return null
-      }
-    }
-
-    function queueWrite(path, text, scope) {
-      try {
-        const raw = window.localStorage.getItem(QUEUE_KEY)
-        const list = raw === null ? [] : JSON.parse(raw)
-        const next = Array.isArray(list) ? list.filter((item) => item && item.path !== path) : []
-        next.push({
-          path,
-          text,
-          at: Date.now(),
-          workspaceRoot: (scope && scope.workspaceRoot) || '',
-          sessionId: (scope && scope.sessionId) || '',
-        })
-        window.localStorage.setItem(QUEUE_KEY, JSON.stringify(next))
-        return next.length
-      } catch (_noStorage) {
-        return 0
-      }
-    }
-
-    function queuedWrites() {
-      try {
-        const raw = window.localStorage.getItem(QUEUE_KEY)
-        const list = raw === null ? [] : JSON.parse(raw)
-        return Array.isArray(list) ? list : []
-      } catch (_noStorage) {
-        return []
-      }
-    }
-
-    /** Flush counters survive a reload: a number that resets every page load is a lie. */
-    function flushStats() {
-      try {
-        const raw = window.localStorage.getItem('auraf.flush')
-        const parsed = raw === null ? null : JSON.parse(raw)
-        return parsed && typeof parsed.attempts === 'number'
-          ? parsed
-          : { attempts: 0, written: 0, at: 0 }
-      } catch (_noStorage) {
-        return { attempts: 0, written: 0, at: 0 }
-      }
-    }
-
-    function saveFlushStats(stats) {
-      try {
-        window.localStorage.setItem('auraf.flush', JSON.stringify(stats))
-      } catch (_noStorage) {}
-    }
-
-    async function flushWrites() {
-      const list = queuedWrites()
-      const stats = flushStats()
-      stats.attempts += 1
-      if (list.length === 0) return 0
-      const kept = []
-      let written = 0
-      for (const item of list) {
-        // The shell bridge is the writer that actually works: Host Remote
-        // `workspaceFiles.write` never settles from a plugin context.
-        const ok = await sidecarWrite(item.path, item.text)
-        if (ok) written += 1
-        else kept.push(item)
-      }
-      try {
-        window.localStorage.setItem(QUEUE_KEY, JSON.stringify(kept))
-      } catch (_noStorage) {}
-      stats.written += written
-      stats.at = Date.now()
-      saveFlushStats(stats)
-      return written
-    }
-
-    /** Save a dossier edit: local first, disk when the shell can write. */
-    function saveDossier(workspace, text) {
-      try {
-        window.localStorage.setItem(OVERRIDE_PREFIX + workspace.workspaceId, text)
-      } catch (_noStorage) {}
-      const base = String(workspace.path || '').replace(/[\\/]+$/, '')
-      const scope = {
-        workspaceRoot: base,
-        sessionId: (workspace.sessionIds && workspace.sessionIds[0]) || '',
-      }
-      // Keep the previous version before it is replaced, so the save is undoable.
-      backupSidecarFile(workspace, 'dossier.md').catch(() => {})
-      queueWrite(joinPath(base, '.aurafolio/dossier.md'), text, scope)
-      // Keep the derived index beside the dossier: it is what a session reads first,
-      // so it must be rebuilt on every save rather than drifting.
-      // assets.md is the answer to "why did the new session write another script?":
-      // a place that says which scripts already exist, before anyone writes a new one.
-      sidecarRead(workspace.path, SIDECAR + '/assets.md').then((existingAssets) => {
-        if (typeof existingAssets === 'string' && existingAssets.trim() !== '') return
-        const assets =
-          '# 项目资产\n\n' +
-          '新建脚本/工具之前先看这里：能复用的不要再写一份。\n\n' +
-          '| 资产 | 路径 | 用途 |\n' +
-          '|---|---|---|\n' +
-          '| 打包 | scripts/package.ps1 | 同步 packages 到 dist，输出版本号 |\n' +
-          '| 热重载 | scripts/reload-aurafolio.ps1 | 让页面加载新构建 |\n' +
-          '| 延迟重启 | scripts/restart-aurafolio-now.ps1 | 主进程改动后，经计划任务延迟重启 |\n' +
-          '| 切换/重启 | scripts/switch-to-aurafolio.ps1 -Restart | 停宿主并重新拉起应用 |\n' +
-          '| 副档验收 | scripts/verify-sidecar.ps1 | 检查 sidecar、文件桥与往返测试 |\n' +
-          '| 桥往返测试 | scripts/test-bridge.cjs | 写→读→stat→拒绝未知 op |\n' +
-          '| DAG 校验 | scripts/dag-check.cjs | Kahn 拓扑排序判断无环 |\n' +
-          '（脚本在 AuraFolio 仓库的 scripts/ 下，路径相对仓库根。）\n'
-        sidecarWrite(joinPath(base, '.aurafolio/assets.md'), assets).catch(() => {})
-      })
-      const index = dossierIndex(text)
-      const indexText =
-        '# 索引\n\n' +
-        '档案：dossier.md · ' + index.lines + ' 行 · ' + index.bytes + ' 字节\n' +
-        '更新：' + new Date().toISOString() + '\n\n' +
-        (index.sections.length > 0
-          ? index.sections.map((section) => '- ' + section.title + ' · ' + section.lines + ' 行').join('\n')
-          : '- （没有小节）')
-      sidecarWrite(joinPath(base, '.aurafolio/index.md'), indexText).catch(() => {})
-      // journal.md holds the detail the dossier deliberately leaves out. Create it with
-      // a header on first save; the agent appends, never rewrites.
-      sidecarRead(workspace.path, SIDECAR + '/journal.md').then((existing) => {
-        if (typeof existing === 'string' && existing.trim() !== '') return
-        sidecarWrite(
-          joinPath(base, '.aurafolio/journal.md'),
-          '# 项目日志\n\n每次实质性进展追加两行（做了什么 / 为什么）。只追加，不改旧行。\n\n',
-        ).catch(() => {})
-      })
-      return queuedWrites().length
-    }
-
-    /**
-     * Self-check: one panel that answers "is the project's memory actually there?"
-     * Every value states where it came from, and unreadable stays unreadable —
-     * a guess would be worse than a blank.
-     */
-    async function openSidecarCheck(workspace, sessions) {
-      const readOne = (file) => sidecarRead(workspace.path, SIDECAR + '/' + file)
-      const withTimeout = Promise.race([
-        Promise.all([readOne('dossier.md'), readOne('state.json'), readOne('ledger.jsonl')]),
-        new Promise((resolve) => setTimeout(() => resolve([null, null, null]), 2500)),
-      ])
-      const [fileDossier, stateText, ledgerText] = await withTimeout
-      const override = dossierOverride(workspace.workspaceId)
-      let stateSummary = '不可读'
-      if (typeof stateText === 'string' && stateText.trim() !== '') {
-        try {
-          const parsed = JSON.parse(stateText)
-          const graph = parsed && parsed.graph ? parsed.graph : {}
-          stateSummary =
-            (parsed.status || '未知') +
-            ' · ' +
-            (Array.isArray(graph.nodes) ? graph.nodes.length : 0) +
-            ' 节点 / ' +
-            (Array.isArray(graph.edges) ? graph.edges.length : 0) +
-            ' 边'
-        } catch (_badJson) {
-          stateSummary = '存在但不是合法 JSON'
-        }
-      }
-      const ledgerLines =
-        typeof ledgerText === 'string' && ledgerText.trim() !== ''
-          ? ledgerText.split(/\r?\n/).filter((line) => line.trim() !== '').length
-          : 0
-      const journalText = await readOne('journal.md')
-      const journalLines =
-        typeof journalText === 'string' && journalText.trim() !== ''
-          ? journalText.split(/\r?\n/).filter((line) => line.trim() !== '').length
-          : 0
-      const queue = queuedWrites().filter((item) => String(item.path || '').indexOf(String(workspace.path || '')) >= 0)
-      const flush = flushStats()
-      const rows = [
-        [
-          '档案 dossier.md',
-          override !== null
-            ? '本地覆盖 · ' + override.length + ' 字' + (override.length > 8192 ? '（偏大，考虑拆分）' : '')
-            : typeof fileDossier === 'string'
-              ? '文件 · ' + fileDossier.length + ' 字' + (fileDossier.length > 8192 ? '（偏大，考虑拆分）' : '')
-              : '不可读（等文件桥）',
-        ],
-        ['状态 state.json', stateSummary],
-        ['回执 ledger.jsonl', ledgerLines > 0 ? ledgerLines + ' 条' : '不可读或为空'],
-        ['日志 journal.md', journalLines > 0 ? journalLines + ' 行' : '还没有（保存一次档案会建模板）'],
-        ['写盘队列', queue.length > 0 ? queue.length + ' 条待写盘' : '空'],
-        ['上次写盘', flush.attempts > 0 ? '尝试 ' + flush.attempts + ' 次 / 成功 ' + flush.written + ' 次' + (flush.at > 0 ? ' · ' + Math.max(1, Math.round((Date.now() - flush.at) / 60000)) + ' 分钟前' : '') : '未尝试'],
-        ['会话数', String(Array.isArray(sessions) ? sessions.length : 0)],
-      ]
-      try {
-        const overlay = document.createElement('div')
-        overlay.setAttribute('data-auraf-panel-overlay', 'check')
-        overlay.style.cssText =
-          'position:fixed;inset:0;z-index:950;background:rgba(0,0,0,.42);display:grid;place-items:center'
-        const panel = document.createElement('div')
-        panel.style.cssText =
-          'width:min(640px,calc(100vw - 96px));border-radius:14px;border:1px solid var(--dsw-alias-border-l1);' +
-          'background:var(--dsw-alias-bg-layer-1);box-shadow:0 40px 80px -40px rgba(0,0,0,.75);overflow:hidden'
-        const head = document.createElement('div')
-        head.style.cssText =
-          'display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;' +
-          'border-bottom:1px solid var(--dsw-alias-border-l1)'
-        const title = document.createElement('div')
-        title.textContent = projectLabel(workspace) + ' · 副档自检'
-        title.style.cssText = 'font-size:14px;font-weight:600;color:var(--dsw-alias-label-primary)'
-        const close = document.createElement('button')
-        close.type = 'button'
-        close.textContent = '关闭'
-        close.style.cssText = 'border:none;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer'
-        head.append(title, close)
-        const body = document.createElement('div')
-        body.style.cssText = 'padding:10px 18px 16px;display:flex;flex-direction:column'
-        for (const [label, value] of rows) {
-          const row = document.createElement('div')
-          row.style.cssText =
-            'display:flex;justify-content:space-between;gap:16px;padding:8px 0;' +
-            'border-bottom:1px solid var(--dsw-alias-border-l1);font-size:12px'
-          const left = document.createElement('span')
-          left.textContent = label
-          left.style.cssText = 'color:var(--dsw-alias-label-secondary)'
-          const right = document.createElement('span')
-          right.textContent = value
-          right.style.cssText = 'color:var(--dsw-alias-label-primary);text-align:right'
-          row.append(left, right)
-          body.append(row)
-        }
-        panel.append(head, body)
-        overlay.append(panel)
-        overlay.addEventListener('click', (event) => {
-          if (event.target === overlay) overlay.remove()
-        })
-        close.addEventListener('click', () => overlay.remove())
-        document.body.append(overlay)
-      } catch (_checkFailed) {
-        console.error('[aurafolio] sidecar check failed', _checkFailed)
-      }
-    }
-
-    /** A dossier editor: textarea, save, and an honest line about where it went. */
-    function openDossierEditor(workspace, currentText, onSaved) {
-      try {
-        const overlay = document.createElement('div')
-        overlay.setAttribute('data-auraf-panel-overlay', 'editor')
-        overlay.style.cssText =
-          'position:fixed;inset:0;z-index:960;background:rgba(0,0,0,.42);display:grid;place-items:center'
-        const panel = document.createElement('div')
-        panel.style.cssText =
-          'width:min(760px,calc(100vw - 96px));height:min(560px,80vh);display:flex;flex-direction:column;' +
-          'border-radius:14px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);' +
-          'box-shadow:0 40px 80px -40px rgba(0,0,0,.75)'
-        const head = document.createElement('div')
-        head.style.cssText =
-          'display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;' +
-          'border-bottom:1px solid var(--dsw-alias-border-l1)'
-        const title = document.createElement('div')
-        title.textContent = projectLabel(workspace) + ' · 编辑档案'
-        title.style.cssText = 'font-size:14px;font-weight:600;color:var(--dsw-alias-label-primary)'
-        const actions = document.createElement('div')
-        actions.style.cssText = 'display:flex;gap:8px;align-items:center'
-        const note = document.createElement('span')
-        note.style.cssText = 'font-size:11px;color:var(--dsw-alias-label-secondary)'
-        const save = document.createElement('button')
-        save.type = 'button'
-        save.textContent = '保存'
-        save.style.cssText =
-          'border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2);' +
-          'color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;padding:4px 12px;cursor:pointer'
-        const close = document.createElement('button')
-        close.type = 'button'
-        close.textContent = '关闭'
-        close.style.cssText = 'border:none;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer'
-        actions.append(note, save, close)
-        head.append(title, actions)
-        const area = document.createElement('textarea')
-        area.value = currentText
-        area.spellcheck = false
-        area.style.cssText =
-          'flex:1;margin:14px 18px 18px;padding:14px;border-radius:10px;resize:none;' +
-          'border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);' +
-          'color:var(--dsw-alias-label-primary);font:12px/1.7 "Sarasa Term SC", ui-monospace, Consolas, monospace'
-        // Size discipline is part of the design, so the editor says it out loud.
-        const sizeNote = () => {
-          const bytes = area.value.length
-          if (bytes > 16 * 1024) return '档案 ' + Math.round(bytes / 1024) + ' KB：太长了，拆到 journal 或分子节'
-          if (bytes > 8 * 1024) return '档案 ' + Math.round(bytes / 1024) + ' KB：接近上限，考虑精简'
-          return ''
-        }
-        const sizeBadge = document.createElement('span')
-        sizeBadge.style.cssText = 'font-size:11px;color:var(--dsw-alias-label-secondary)'
-        sizeBadge.textContent = sizeNote()
-        area.addEventListener('input', () => {
-          sizeBadge.textContent = sizeNote()
-        })
-        actions.insertBefore(sizeBadge, note)
-        save.addEventListener('click', () => {
-          const count = saveDossier(workspace, area.value)
-          note.textContent = '已存本地（' + count + ' 待写盘）'
-          if (typeof onSaved === 'function') onSaved(area.value)
-          // Try the Host write path for real; only claim "written" when it settles.
-          Promise.race([
-            flushWrites(),
-            new Promise((resolve) => setTimeout(() => resolve(0), 1200)),
-          ]).then((written) => {
-            note.textContent = written > 0 ? '已写入 dossier.md' : '已存本地（' + queuedWrites().length + ' 待写盘）'
-          })
-        })
-        close.addEventListener('click', () => overlay.remove())
-        overlay.addEventListener('click', (event) => {
-          if (event.target === overlay) overlay.remove()
-        })
-        panel.append(head, area)
-        overlay.append(panel)
-        document.body.append(overlay)
-      } catch (editorError) {
-        console.error('[aurafolio] dossier editor failed', editorError)
-      }
-    }
-
-    /**
-     * Append one receipt line to `<workspace>/.aurafolio/ledger.jsonl`.
-     * Append-only by contract: the file is read, one line is added, the whole text is
-     * written back through the shell bridge — no other structure is touched.
-     */
-    async function appendLedger(workspace, entry) {
-      const base = String(workspace.path || '').replace(/[\\/]+$/, '')
-      if (base === '') return false
-      const target = joinPath(base, '.aurafolio/ledger.jsonl')
-      const existing = (await sidecarRead(workspace.path, SIDECAR + '/ledger.jsonl')) || ''
-      const line = JSON.stringify(entry)
-      const next = existing === '' ? line + '\n' : existing.replace(/\s*$/, '\n') + line + '\n'
-      return sidecarWrite(target, next)
-    }
 
     /**
      * Save a copy of a sidecar file before it is overwritten, and keep an index so the
@@ -1035,98 +691,6 @@ const titleStyle = {
     }
 
     /** The undo panel: newest backups first, one explicit restore per row. */
-    async function openUndoPanel(workspace) {
-      const base = String(workspace.path || '').replace(/[\\/]+$/, '')
-      if (base === '') return
-      const indexText = await sidecarRead(workspace.path, SIDECAR + '/backups/index.json')
-      let index = []
-      try {
-        index = indexText ? JSON.parse(indexText) : []
-      } catch (_badIndex) {
-        index = []
-      }
-      const rows = Array.isArray(index) ? index : []
-      if (rows.length === 0) {
-        openDossierPanel(
-          projectLabel(workspace) + ' · 撤销',
-          '还没有备份。\n\n每次在面板里保存档案或切换任务状态之前，旧内容会被复制到\n  ' + joinPath(base, '.aurafolio/backups') + '/',
-          '撤销只覆盖由本面板写入的文件；agent 用工具改的文件不在其中。',
-        )
-        return
-      }
-      try {
-        const overlay = document.createElement('div')
-        overlay.setAttribute('data-auraf-panel-overlay', 'undo')
-        overlay.style.cssText =
-          'position:fixed;inset:0;z-index:960;background:rgba(0,0,0,.42);display:grid;place-items:center'
-        const panel = document.createElement('div')
-        panel.style.cssText =
-          'width:min(680px,calc(100vw - 96px));max-height:76vh;display:flex;flex-direction:column;' +
-          'border-radius:14px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);' +
-          'box-shadow:0 40px 80px -40px rgba(0,0,0,.75)'
-        const head = document.createElement('div')
-        head.style.cssText =
-          'display:flex;align-items:center;justify-content:space-between;padding:14px 18px;' +
-          'border-bottom:1px solid var(--dsw-alias-border-l1)'
-        const title = document.createElement('div')
-        title.textContent = projectLabel(workspace) + ' · 撤销（' + rows.length + ' 个备份）'
-        title.style.cssText = 'font-size:14px;font-weight:600;color:var(--dsw-alias-label-primary)'
-        const close = document.createElement('button')
-        close.type = 'button'
-        close.textContent = '关闭'
-        close.style.cssText = 'border:none;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer'
-        head.append(title, close)
-        const body = document.createElement('div')
-        body.style.cssText = 'overflow:auto;padding:10px 18px 16px'
-        for (const entry of rows) {
-          const row = document.createElement('div')
-          row.style.cssText =
-            'display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;' +
-            'border-bottom:1px solid var(--dsw-alias-border-l1);font-size:12px'
-          const label = document.createElement('span')
-          const when = String(entry.at || '').replace('T', ' ').slice(0, 19)
-          label.textContent = entry.file + ' · ' + when
-          label.style.cssText = 'color:var(--dsw-alias-label-secondary)'
-          const restore = document.createElement('button')
-          restore.type = 'button'
-          restore.textContent = '恢复'
-          restore.style.cssText =
-            'border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:transparent;' +
-            'color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;padding:3px 10px;cursor:pointer'
-          restore.addEventListener('click', () => {
-            restore.textContent = '恢复中…'
-            const backupPath = joinPath(base, '.aurafolio/backups', entry.backup)
-            sidecarRead(workspace.path, SIDECAR + '/backups/' + entry.backup).then((text) => {
-              if (typeof text !== 'string') {
-                restore.textContent = '备份不可读'
-                return
-              }
-              const target = joinPath(base, '.aurafolio', entry.file)
-              sidecarWrite(target, text).then((ok) => {
-                restore.textContent = ok ? '已恢复' : '写入失败'
-                if (ok && entry.file === 'dossier.md') {
-                  try {
-                    window.localStorage.setItem(OVERRIDE_PREFIX + workspace.workspaceId, text)
-                  } catch (_noStorage) {}
-                }
-                void backupPath
-              })
-            })
-          })
-          row.append(label, restore)
-          body.append(row)
-        }
-        panel.append(head, body)
-        overlay.append(panel)
-        overlay.addEventListener('click', (event) => {
-          if (event.target === overlay) overlay.remove()
-        })
-        close.addEventListener('click', () => overlay.remove())
-        document.body.append(overlay)
-      } catch (_undoFailed) {
-        console.error('[aurafolio] undo panel failed', _undoFailed)
-      }
-    }
 
     /** A plain modal, built in the body: the header clips its overflow, so everything
      *  that needs to be read lives in a fixed overlay instead of a dropdown. */
@@ -1585,34 +1149,6 @@ const titleStyle = {
       }
     }
 
-    /** Section index of a dossier: what is in it, without the content. */
-    function dossierIndex(dossier) {
-      if (typeof dossier !== 'string' || dossier.trim() === '') return { sections: [], lines: 0, bytes: 0 }
-      const lines = dossier.split(/\r?\n/)
-      const sections = []
-      let current = null
-      for (const line of lines) {
-        const heading = /^##\s+(.+)$/.exec(line)
-        if (heading) {
-          current = { title: heading[1].trim(), lines: 0 }
-          sections.push(current)
-        } else if (current !== null && line.trim() !== '') {
-          current.lines += 1
-        }
-      }
-      return { sections, lines: lines.length, bytes: dossier.length }
-    }
-
-    /** The dossier's headline: first non-empty line that is not a heading marker. */
-    function dossierHeadline(markdown) {
-      if (typeof markdown !== 'string') return ''
-      for (const raw of markdown.split(/\r?\n/)) {
-        const line = raw.trim()
-        if (line === '' || line.startsWith('#')) continue
-        return line.length > 40 ? line.slice(0, 40) + '…' : line
-      }
-      return ''
-    }
 
     /**
      * The conversation pane's real rectangle, measured from the sidebar's own edge.
@@ -2311,12 +1847,6 @@ const titleStyle = {
       const narrow = useNarrow(720)
       const [exiting, setExiting] = React.useState(false)
       const status = workspaceStatus(sessions, workspace.workspaceId)
-      // Edits can wait for a shell that can write. Saying so is part of the receipt:
-      // "saved" and "will be saved" are different states and must not look alike.
-      const pendingWrites = queuedWrites().filter((item) => {
-        const base = String(workspace.path || '').replace(/[\\/]+$/, '')
-        return base !== '' && String(item.path || '').indexOf(base) === 0
-      }).length
       const openFromThisSlot = (event, session) => {
         markSeen(workspace.workspaceId)
         // Opening a card is the click that clears its green dot.
@@ -2326,51 +1856,6 @@ const titleStyle = {
         } catch (_noSession) {}
         if (typeof onOpen === 'function') onOpen(event, session)
       }
-      // Project dossier: an ordinary file the client only reads. Its presence is
-      // itself the signal that this project has memory beyond its sessions.
-      const [dossier, setDossier] = React.useState(null)
-      React.useEffect(() => {
-        let alive = true
-        let tries = 0
-        // The Remote namespace may activate a moment after this panel mounts; a few
-        // retries are cheaper than a missing badge that never comes back.
-        const override = dossierOverride(workspace.workspaceId)
-        if (override !== null) setDossier(override)
-        // The DAG reads task nodes from here: one read, cached per workspace.
-        sidecarRead(workspace.path, SIDECAR + '/state.json').then((text) => {
-          if (typeof text !== 'string' || text.trim() === '') return
-          try {
-            const parsed = JSON.parse(text)
-            window.__aurafStateCache = window.__aurafStateCache || {}
-            window.__aurafStateCache[workspace.workspaceId] = parsed
-          } catch (_badState) {}
-        })
-        const load = () => {
-          sidecarRead(workspace.path, SIDECAR + '/dossier.md').then((text) => {
-            if (!alive) return
-            if (typeof text === 'string') {
-              setDossier(text)
-              // A successful disk read makes an unsaved local copy obsolete; keeping it
-              // would let a later brief start from old content.
-              try {
-                const pending = queuedWrites().some((item) =>
-                  String((item && item.path) || '').toLowerCase().endsWith('dossier.md'),
-                )
-                if (!pending) window.localStorage.removeItem(OVERRIDE_PREFIX + workspace.workspaceId)
-              } catch (_noStorage) {}
-              return
-            }
-            if (tries < SIDECAR_READ_RETRIES) {
-              tries += 1
-              setTimeout(load, SIDECAR_RETRY_MS)
-            }
-          })
-        }
-        load()
-        return () => {
-          alive = false
-        }
-      }, [workspace.workspaceId, sessions.length])
       const [draft, setDraft] = React.useState(projectLabel(workspace))
       React.useEffect(() => {
         if (!menu) return undefined
@@ -2379,22 +1864,6 @@ const titleStyle = {
         return () => document.removeEventListener('click', close)
       }, [menu])
       const maxLayers = Math.max(1, Math.min(MAX_LAYERS, layers || MAX_LAYERS))
-      // Memory health: how old the dossier is, shown read-only. The old
-      // "stale → 收尾" action is gone: memory is written in the agent's own loop,
-      // never by handing the next session a prompt from the panel.
-      const [health, setHealth] = React.useState(null)
-      React.useEffect(() => {
-        let alive = true
-        bridge
-          .enqueue({ op: 'stat', path: joinPath(workspace.path, '.aurafolio/dossier.md') })
-          .catch(() => null)
-          .then((stat) => {
-            if (alive) setHealth({ dossierAt: stat && stat.exists ? stat.mtimeMs || 0 : 0 })
-          })
-        return () => {
-          alive = false
-        }
-      }, [workspace.path, dossier])
       const sorted = sessions.slice().sort((a, b) => updatedAtMs(b) - updatedAtMs(a))
       const total = sorted.length
       // One folder per project in the collapsed view: the project is the drawer,
@@ -2482,56 +1951,6 @@ const titleStyle = {
           // latest" is answerable even when an older file is on top.
           // The front card already prints its own time; repeating it in the header
           // pushed the page counter past the card edge.
-          // Health is a projection of the files, not a stored flag: age comes from
-          // mtime. Read-only on purpose — the panel never starts a session for it.
-          health && health.dossierAt > 0
-            ? (() => {
-                const ageMs = Date.now() - health.dossierAt
-                // A future mtime means clock skew or a restored backup. Math.max(0)
-                // used to turn that into "今天", which hid the very anomaly the chip
-                // exists to surface.
-                const skew = ageMs < -5 * 60 * 1000
-                const days = Math.floor(ageMs / 86400000)
-                const label = skew ? '时间异常' : days <= 0 ? '今天' : days + ' 天前'
-                return h(
-                  'span',
-                  {
-                    className: 'auraf-status auraf-status-stale',
-                    title:
-                      (dossierHeadline(dossier) ? dossierHeadline(dossier) + ' · ' : '') +
-                      '档案更新：' + label + ' · 只读',
-                  },
-                  '档案 ' + label,
-                )
-              })()
-            : null,
-
-
-          pendingWrites > 0
-            ? h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'auraf-status auraf-status-pending',
-                  title: '本地已保存，等待写入 .aurafolio',
-                  onClick: (event) => {
-                    event.stopPropagation()
-                    Promise.race([
-                      flushWrites(),
-                      new Promise((resolve) => setTimeout(() => resolve(-1), 1500)),
-                    ]).then((written) => {
-                      if (written > 0) setDossier(dossierOverride(workspace.workspaceId) || dossier)
-                      openDossierPanel(
-                        '写盘',
-                        written > 0 ? '已写入 dossier.md（' + written + ' 个文件）' : '当前仍无法写盘：' + queuedWrites().length + ' 个文件在队列里，应用重启后自动写入。',
-                        '队列只在本机，不会上传。',
-                      )
-                    })
-                  },
-                },
-                '待写盘 ' + pendingWrites,
-              )
-            : null,
           // The card body already shows the running dot and label; repeating the
           // status here printed "运行中" twice on the same card.
           // Page 1 needs no counter: the "back to newest" affordance is only useful
@@ -2687,78 +2106,6 @@ const titleStyle = {
                 },
               },
               '工作图…',
-            ),
-            h(
-              'button',
-              {
-                type: 'button',
-                className: 'auraf-menu-item',
-                onClick: (event) => {
-                  event.stopPropagation()
-                  setMenu(null)
-                  openUndoPanel(workspace)
-                },
-              },
-              '撤销上次保存…',
-            ),
-            h(
-              'button',
-              {
-                type: 'button',
-                className: 'auraf-menu-item',
-                onClick: (event) => {
-                  event.stopPropagation()
-                  setMenu(null)
-                  openSidecarCheck(workspace, sessions)
-                },
-              },
-              '副档自检…',
-            ),
-            h(
-              'button',
-              {
-                type: 'button',
-                className: 'auraf-menu-item',
-                onClick: (event) => {
-                  event.stopPropagation()
-                  setMenu(null)
-                  openDossierEditor(workspace, dossier || '', (next) => setDossier(next))
-                },
-              },
-              '编辑档案…',
-            ),
-            h(
-              'button',
-              {
-                type: 'button',
-                className: 'auraf-menu-item',
-                onClick: (event) => {
-                  event.stopPropagation()
-                  setMenu(null)
-                  const body =
-                    typeof dossier === 'string' && dossier.trim() !== ''
-                      ? dossier
-                      : [
-                          '# ' + projectLabel(workspace),
-                          '',
-                          '这个项目还没有档案。',
-                          '',
-                          '档案是一个普通文件：',
-                          '  ' + joinPath(workspace.path, '.aurafolio/dossier.md'),
-                          '',
-                          '写它（或让一次会话写它）之后，这里会显示它的内容；',
-                          '会话按根目录 AGENTS.md 的协议自行读取，不再注入输入框。',
-                        ].join('\n')
-                  openDossierPanel(
-                    projectLabel(workspace) + ' · 项目档案',
-                    body,
-                    typeof dossier === 'string' && dossier.trim() !== ''
-                      ? '档案是普通 markdown 文件，可直接用编辑器修改。'
-                      : '还没有档案：直接用编辑器创建，或让一次会话写它。',
-                  )
-                },
-              },
-              '项目档案…',
             ),
             h(
               'button',
@@ -4369,7 +3716,6 @@ const titleStyle = {
 
         // Boot sweep: the desktop shell may become ready after this module loads.
         setTimeout(() => {
-          flushWrites().catch(() => {})
         }, 6000)
 
         try {
@@ -4378,7 +3724,6 @@ const titleStyle = {
               const value = child.remote ? child.remote.workspaceFiles : undefined
               filesRemote = value || null
               // Whatever was edited while the app had no file access goes out now.
-              if (filesRemote) flushWrites().catch(() => {})
             } catch (_noFiles) {
               filesRemote = null
             }
@@ -4463,14 +3808,10 @@ const titleStyle = {
             '.auraf-ghost:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-2) }',
             '.auraf-chip { font: 10px/1.4 "Sarasa Term SC", ui-monospace, Consolas, monospace; letter-spacing: .6px; color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2); border: 1px solid var(--dsw-alias-border-l1); border-radius: 999px; padding: 2px 8px; cursor: pointer }',
             '.auraf-chip:hover { color: var(--dsw-alias-label-primary) }',
-            '.auraf-inject { padding: 1px 8px; border-radius: 999px; border: 1px solid var(--dsw-alias-border-l1); background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 11px; line-height: 18px; cursor: pointer }',
-            '.auraf-inject:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-2) }',
 '.auraf-status { margin-left: 2px; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: 999px; font-size: 10px; line-height: 16px; border: 1px solid transparent; flex: 0 0 auto; white-space: nowrap }',
             '.auraf-status-dot { width: 5px; height: 5px; border-radius: 999px; background: currentColor }',
             '.auraf-status-running { color: #7cb8ff; border-color: color-mix(in srgb, #7cb8ff 35%, transparent) }',
             '.auraf-status-new { color: var(--dsw-alias-brand-primary); border-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 30%, transparent) }',
-            '.auraf-status-stale { color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)) }',
-            '.auraf-dossier-badge { margin-left: 2px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--dsw-alias-border-l1); color: var(--dsw-alias-label-secondary); font-size: 10px; line-height: 16px }',
             '.auraf-prev { display:inline-flex; align-items:center; gap:6px; max-width:260px; padding:2px 9px; border-radius:999px; border:1px solid var(--dsw-alias-border-l1); background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size:12px; line-height:18px; cursor:pointer; white-space:nowrap; overflow:hidden }',
             '.auraf-prev:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-2) }',
             '.auraf-prev-ws { flex:none; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); max-width:96px; overflow:hidden; text-overflow:ellipsis }',
