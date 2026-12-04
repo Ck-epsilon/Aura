@@ -1014,78 +1014,6 @@ const titleStyle = {
       return name
     }
 
-    // ── Silent memory protocol: AGENTS.md ─────────────────────────────────────
-    // The project's protocol belongs at the workspace root, where DSH loads it as
-    // workspace instructions. It is the only memory file outside `.aurafolio/`,
-    // and it is written once per project — never into a composer or a session.
-    const PROTOCOL_FILE = 'AGENTS.md'
-    const PROTOCOL_MARK = '<!-- aurafolio:memory -->'
-    const PROTOCOL_END = '<!-- /aurafolio:memory -->'
-    const PROTOCOL_SECTION = [
-      PROTOCOL_MARK,
-      '## 项目记忆（AuraFolio）',
-      '',
-      '- 开工：读 `.aurafolio/dossier.md` 的摘要（约定 / 决策 / 未决），再读 `.aurafolio/journal.md` 最后一条。',
-      '- 收尾：把两行（做了什么 / 为什么）追加到 `.aurafolio/journal.md`；不改写旧行。',
-      '- 导入的历史结论见 `dossier.md` 的 `## 历史（导入）`。',
-      PROTOCOL_END,
-    ].join('\n')
-    const protocolAttempted = new Set()
-    const protocolRunning = new Set()
-
-    function newProtocolDocument() {
-      return '# AGENTS.md — 项目记忆\n\n' + PROTOCOL_SECTION + '\n'
-    }
-
-    /**
-     * Ensure `<root>/AGENTS.md` carries the memory protocol.
-     *
-     * Idempotent by the start marker: a file that already has it is left byte for
-     * byte alone. An existing file without the marker is backed up to
-     * `.aurafolio/backups/` before the section is appended. Projects without a
-     * `.aurafolio/` dossier are skipped — no sidecar, no protocol.
-     */
-    async function ensureMemoryProtocol(workspace) {
-      const base = String((workspace && workspace.path) || '').replace(/[\\/]+$/, '')
-      if (base === '') return { ok: false, reason: 'no-path' }
-      if (protocolRunning.has(base)) return { ok: false, reason: 'busy' }
-      protocolRunning.add(base)
-      try {
-        const dossierStat = await bridge
-          .enqueue({ op: 'stat', path: joinPath(base, SIDECAR + '/dossier.md') })
-          .catch(() => null)
-        if (!dossierStat || !dossierStat.exists) return { ok: false, reason: 'no-sidecar' }
-        const current = await sidecarRead(workspace.path, PROTOCOL_FILE)
-        if (typeof current === 'string' && current.indexOf(PROTOCOL_MARK) >= 0) {
-          return { ok: true, changed: false, mode: 'present' }
-        }
-        if (typeof current === 'string' && current.trim() !== '') {
-          const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-          const backupName = 'AGENTS-' + stamp + '.md'
-          const backup = await sidecarWrite(joinPath(base, SIDECAR + '/backups/' + backupName), current)
-          if (!backup) return { ok: false, reason: 'backup-failed' }
-          const next = current.replace(/\s*$/, '') + '\n\n' + PROTOCOL_SECTION + '\n'
-          const written = await sidecarWrite(joinPath(base, PROTOCOL_FILE), next)
-          return { ok: written, changed: written, mode: 'append', backup: backupName }
-        }
-        const written = await sidecarWrite(joinPath(base, PROTOCOL_FILE), newProtocolDocument())
-        return { ok: written, changed: written, mode: 'create' }
-      } catch (error) {
-        return { ok: false, reason: String((error && error.message) || error) }
-      } finally {
-        protocolRunning.delete(base)
-      }
-    }
-
-    /** One automatic attempt per workspace per page; the panel can retry explicitly. */
-    function ensureMemoryProtocolOnce(workspace) {
-      const base = String((workspace && workspace.path) || '').replace(/[\\/]+$/, '')
-      if (base === '') return null
-      if (protocolAttempted.has(base)) return null
-      protocolAttempted.add(base)
-      return ensureMemoryProtocol(workspace)
-    }
-
     // P22 migration: the old build left a brief as the blank session's unsent
     // draft. Clear that draft once per workspace, then leave the user's own
     // drafts alone (DSH's New Session is supposed to preserve them).
@@ -2463,7 +2391,6 @@ const titleStyle = {
           .then((stat) => {
             if (alive) setHealth({ dossierAt: stat && stat.exists ? stat.mtimeMs || 0 : 0 })
           })
-        ensureMemoryProtocol(workspace).catch(() => {})
         return () => {
           alive = false
         }
@@ -4346,30 +4273,10 @@ const titleStyle = {
           // Assertion hook: the DAG merge is a pure function, so the launcher can
           // exercise it on a fixture and read the counts back as data.
           window.__aurafMergeGraph = mergeGraph
-          // P22 hook: the protocol writer is idempotent and can be exercised from
-          // a probe without clicking through the UI.
-          window.__aurafEnsureAgents = (workspacePath) =>
-            ensureMemoryProtocol({ path: String(workspacePath || '') })
         } catch (_noWindow) {
           /* non-browser harness */
         }
 
-        // Silent memory: once per page, give every project that already has a
-        // sidecar the AGENTS.md protocol. No session, composer or chip is involved.
-        try {
-          const workspaceStore = ctx.workspaces && ctx.workspaces.list
-          const sweep = () => {
-            const snapshot =
-              workspaceStore && typeof workspaceStore.getSnapshot === 'function'
-                ? workspaceStore.getSnapshot()
-                : null
-            for (const item of (snapshot && snapshot.items) || []) ensureMemoryProtocolOnce(item)
-          }
-          sweep()
-          if (workspaceStore && typeof workspaceStore.subscribe === 'function') workspaceStore.subscribe(sweep)
-        } catch (_protocolSweepFailed) {
-          /* the read-only card still works when the protocol cannot be ensured */
-        }
 
 
         // Optional Remote namespaces: a child context activates only if the Host really
@@ -5153,123 +5060,6 @@ const titleStyle = {
           )
         }
 
-        /**
-         * L3 v0 — the receipt, read from the conversation the client already has.
-         * No Host call, no ledger file: it walks the Tool calls of THIS session and
-         * reports what they touched. Read-only by design; undo stays out until the
-         * ledger exists.
-         */
-        const ReceiptChip = (props) => {
-          const useChat = props && props.useChat
-          // Hooks run unconditionally, before any early return: resolving the project
-          // inside the click handler threw (hooks cannot be called from an event).
-          const useWorkspaces = props && props.useWorkspaces
-          const items = typeof useWorkspaces === 'function' ? useWorkspaces((state) => state.items) || [] : []
-          const sessionId = (props && props.sessionId) || ''
-          let workspace = null
-          for (const item of items) {
-            if (Array.isArray(item.sessionIds) && item.sessionIds.indexOf(sessionId) >= 0) {
-              workspace = item
-              break
-            }
-          }
-          // `snapshot.legacy.nodes` is the flat ConversationNode[]: each settled tool
-          // carries `{kind:'tool-result', name, args}` with args already parsed.
-          const nodes =
-            typeof useChat === 'function' ? useChat((snapshot) => (snapshot && snapshot.legacy ? snapshot.legacy.nodes : null)) : null
-          if (!Array.isArray(nodes)) return null
-          const files = new Set()
-          const commands = []
-          // `node.args` is a PartialArguments reader, not a plain object: strings come
-          // through text(key). The paired call's argsRaw is the fallback for older rows.
-          const readText = (args, key) => {
-            if (!args) return undefined
-            try {
-              if (typeof args.text === 'function') {
-                const value = args.text(key)
-                return typeof value === 'string' ? value : undefined
-              }
-            } catch (_textFailed) {}
-            if (typeof args[key] === 'string') return args[key]
-            return undefined
-          }
-          for (const node of nodes) {
-            if (!node || node.kind !== 'tool-result') continue
-            const name = String(node.name || '')
-            let args = node.args
-            if ((!args || readText(args, 'file_path') === undefined) && node.call && typeof node.call.argsRaw === 'string') {
-              try {
-                args = JSON.parse(node.call.argsRaw)
-              } catch (_badCall) {}
-            }
-            const path =
-              readText(args, 'file_path') || readText(args, 'path') || readText(args, 'target_file')
-            if (typeof path === 'string' && path !== '') files.add(path)
-            const command = readText(args, 'command') || readText(args, 'cmd')
-            if (typeof command === 'string' && command !== '') {
-              const firstLine = String(command).split(/\r?\n/)[0].trim()
-              // A here-string opener or a bare assignment is source text, not a command:
-              // it made the ledger read like a stack trace of the editor.
-              const noise = /^(\$[A-Za-z_]\w*\s*=\s*@['"]?|@['"]|\}\s*\)?|\)\s*)$/.test(firstLine)
-              if (!noise && firstLine.length >= 3) commands.push({ name, command })
-            }
-          }
-          if (files.size === 0 && commands.length === 0) return null
-          const summary = []
-          if (files.size > 0) summary.push('改 ' + files.size + ' 文件')
-          if (commands.length > 0) summary.push('跑 ' + commands.length + ' 命令')
-          return h(
-            'button',
-            {
-              type: 'button',
-              className: 'auraf-inject',
-              title: '本会话触碰过的文件与命令',
-              onClick: () => {
-                const lines = []
-                lines.push('# 本会话触碰的东西')
-                if (files.size > 0) {
-                  lines.push('', '## 文件（' + files.size + '）')
-                  for (const file of files) lines.push('- ' + file)
-                }
-                if (commands.length > 0) {
-                  lines.push('', '## 命令（' + commands.length + '）')
-                  for (const item of commands.slice(-COMMAND_HISTORY_LIMIT)) {
-                    const one = String(item.command).split(/\r?\n/)[0]
-                    lines.push(
-                      '- ' + (one.length > COMMAND_TRIM_CHARS ? one.slice(0, COMMAND_TRIM_CHARS) + '…' : one),
-                    )
-                  }
-                }
-                lines.push('', '写入后成为项目回执（ledger.jsonl），撤销将以它为据。')
-                openDossierPanel('本会话回执', lines.join('\n'), '从会话事件读取，不是推测。', [
-                  {
-                    label: '写入 ledger',
-                    run: (button) => {
-                      if (!workspace) {
-                        button.textContent = '找不到项目'
-                        return
-                      }
-                      const entry = {
-                        at: new Date().toISOString(),
-                        session: sessionId,
-                        files: Array.from(files),
-                        commands: commands.slice(-COMMAND_HISTORY_LIMIT).map((item) => {
-                          const one = String(item.command).split(/\r?\n/)[0]
-                          return { name: item.name, command: one.slice(0, 160) }
-                        }),
-                      }
-                      button.textContent = '写入中…'
-                      appendLedger(workspace, entry).then((ok) => {
-                        button.textContent = ok ? '已写入' : '写入失败'
-                      })
-                    },
-                  },
-                ])
-              },
-            },
-            summary.join(' · ') + ' · 查看',
-          )
-        }
 
         // Frame-wide, always mounted: this is what makes the end of a turn visible
         // even when the stack panel and the conversation are both off-screen.
@@ -5278,17 +5068,6 @@ const titleStyle = {
             return ctx.slots.register({ name: 'shell.overlay', id: 'aurafolio-attn', order: 1000 }, AttentionWatcher)
           } catch (err) {
             console.error('[aurafolio] attention watcher registration failed', err)
-            return () => {}
-          }
-        })
-        ctx.slots.inject('conversation.session.header.actions', () => {
-          try {
-            return ctx.slots.register(
-              { name: 'conversation.session.header.actions', id: 'aurafolio-receipt', order: -10 },
-              ReceiptChip,
-            )
-          } catch (err) {
-            console.error('[aurafolio] receipt chip registration failed', err)
             return () => {}
           }
         })

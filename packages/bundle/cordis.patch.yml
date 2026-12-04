@@ -18,8 +18,5 @@
     - id: aurafolio-settings
       name: '@aurafolio/settings'
 
-    - id: aurafolio-context
-      name: '@aurafolio/context'
-
     - id: aurafolio-organizer
       name: '@aurafolio/organizer'

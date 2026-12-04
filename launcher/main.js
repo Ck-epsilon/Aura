@@ -67,7 +67,7 @@ const PACKAGES =
   (fs.existsSync(path.join(__dirname, '..', 'packages'))
     ? path.join(__dirname, '..', 'packages')
     : path.join(process.resourcesPath || __dirname, 'packages'))
-const PACKAGE_NAMES = ['core', 'cardea', 'rail', 'tools', 'theme', 'settings', 'context', 'bundle', 'organizer']
+        const PACKAGE_NAMES = ['core', 'cardea', 'rail', 'tools', 'theme', 'settings', 'bundle', 'organizer']
 
 // A fixed port keeps the page origin stable, which is what makes browser-local
 // preferences (theme, rail layers) survive a restart. Fall back to an ephemeral
