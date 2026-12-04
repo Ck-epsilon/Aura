@@ -96,14 +96,14 @@ const titleStyle = {
     // it). Nothing here is a flat fill.
     // Bumped together with the settings panel's build number; shown in the panel
     // subtitle so "which build is this window running" needs no clicking.
-    const RAIL_BUILD = 297
+    const RAIL_BUILD = 298
 
     // The feature registry the settings page renders. The rail owns the list
     // because it is the package that behaves differently per switch; labels and
     // hints are plain Chinese strings in the settings page's voice.
     const FEATURE_DEFS = [
       { id: 'remotePanel', label: '手机远程', hint: '显示手机访问入口（Cloudflare 隧道 / IPv6 直连）；关闭后不展示该面板', default: true },
-      { id: 'organizer', label: '文件整理', hint: '扫描工作区根目录文件，移入分类子目录；只移动、可撤销；默认关闭', default: false },
+      { id: 'organizer', label: '自动整理', hint: '每轮会话结束后，把工作区根目录的散落文件移进分类文件夹（只移动、可撤销；代码与配置、README 这类门面文件不动）', default: false },
     ]
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the

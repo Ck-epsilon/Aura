@@ -36,6 +36,18 @@ window.__ModuleLoader__.load({
     const MANIFESTS_PER_ROOT = 20
     const PANEL_SKIP_LIMIT = 50
 
+    // ── 自动整理 ────────────────────────────────────────────────────────────
+    // 开关的含义是「帮我保持工作区干净」，不是「给我一个面板」。一轮会话结束后，
+    // 根目录的散落文件被移进分类目录；代码与配置永远不自动移，子目录永远不动。
+    const AUTO_THROTTLE_MS = 60 * 1000
+    const AUTO_SAFE_GROUPS = new Set(['documents', 'sheets', 'slides', 'images', 'audio', 'video', 'archives', 'installers', 'other'])
+    // 项目门面不是杂物：这些文件就算被归到文档组也不动。
+    const AUTO_KEEP = /^(readme|license|licence|copying|changelog|changes|agents|contributing|code_of_conduct)(\.[^.]*)?$/i
+    const AUTO_APPLY_TIMEOUT_MS = 30 * 1000
+    let autoEnabled = () => false
+    const autoLastRun = new Map()
+
+
     const pageStyle = {
       height: '100%',
       overflowY: 'auto',
@@ -203,7 +215,54 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** Root files an automatic pass may move: a plan, nothing touched. */
+    async function planAutoMoves(root) {
+      const base = String(root || '').replace(/[\\/]+$/, '')
+      const scan = await enqueue({ op: 'organize-scan', root: base }, BRIDGE_TIMEOUT_MS)
+      const groups = scan && Array.isArray(scan.groups) ? scan.groups : []
+      const moves = []
+      for (const group of groups) {
+        const key = String((group && group.key) || '')
+        if (!AUTO_SAFE_GROUPS.has(key)) continue
+        for (const file of (group && group.files) || []) {
+          if (!file || file.nested === true) continue
+          const name = String(file.name || '')
+          if (name === '' || AUTO_KEEP.test(name)) continue
+          moves.push({ from: joinPath(base, name), to: joinPath(base, group.label, name), group: group.label })
+        }
+      }
+      return { root: base, moves }
+    }
+
+    /**
+     * One automatic pass: plan, then move. Throttled per workspace so a burst of
+     * finished turns cannot scan the same tree four times in a minute.
+     * @param root - workspace root.
+     * @param options - `{ dryRun, force }` for probes and the panel.
+     * @returns summary; never throws.
+     */
+    async function autoOrganize(root, options) {
+      const opts = options || {}
+      const base = String(root || '').replace(/[\\/]+$/, '')
+      if (base === '') return { root: '', moved: [], error: 'no root' }
+      const last = autoLastRun.get(base) || 0
+      if (opts.force !== true && Date.now() - last < AUTO_THROTTLE_MS) return { root: base, moved: [], skipped: 'throttled' }
+      if (opts.dryRun !== true) autoLastRun.set(base, Date.now())
+      try {
+        const plan = await planAutoMoves(base)
+        if (opts.dryRun === true) return { root: base, dryRun: true, moves: plan.moves }
+        if (plan.moves.length === 0) return { root: base, moved: [] }
+        const applied = await enqueue({ op: 'organize-apply', root: base, moves: plan.moves }, AUTO_APPLY_TIMEOUT_MS)
+        const moved = applied && Array.isArray(applied.moved) ? applied.moved : []
+        if (applied && applied.manifest) rememberManifest(base, applied.manifest)
+        return { root: base, moved, manifest: (applied && applied.manifest) || '' }
+      } catch (error) {
+        return { root: base, moved: [], error: readableError(error) }
+      }
+    }
+
     function readableError(error) {
+
       const message = String((error && error.message) || error || '')
       if (message.indexOf('bridge timeout') >= 0) {
         return '桌面文件桥没有响应。文件整理需要重启 AuraFolio（主进程装载 organize-* 操作）后再试。'
@@ -249,7 +308,37 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /**
+     * Always-mounted turn watcher: a session that stops running ends a turn, and
+     * that is the moment the workspace's loose files are safe to move. No UI.
+     */
+    function AutoOrganizer(props) {
+      const useSessions = props && props.useSessions
+      const byId = typeof useSessions === 'function' ? useSessions((state) => state && state.byId) : null
+      const runningRef = React.useRef(new Set())
+      React.useEffect(() => {
+        if (!byId || typeof byId !== 'object') return
+        const now = new Set()
+        for (const session of Object.values(byId)) {
+          if (session && session.running === true) now.add(String(session.sessionId || session.id || ''))
+        }
+        const finished = []
+        for (const id of runningRef.current) if (!now.has(id)) finished.push(id)
+        runningRef.current = now
+        if (finished.length === 0 || !autoEnabled()) return
+        const roots = new Set()
+        for (const id of finished) {
+          const session = byId[id]
+          const cwd = session && session.cwd
+          if (typeof cwd === 'string' && cwd !== '') roots.add(cwd)
+        }
+        for (const root of roots) autoOrganize(root).catch(() => {})
+      }, [byId])
+      return null
+    }
+
     function OrganizerPanel(props) {
+
       // The main slot passes useWorkspaces as a standard prop (the rail panel
       // reads it the same way). The fallback keeps a preview/harness render safe.
       const fallbackHook = () => undefined
@@ -701,6 +790,9 @@ window.__ModuleLoader__.load({
         // Default off: without a registry snapshot (or with `organizer: false`)
         // no sidebar entry and no main panel are registered at all.
         const organizerOn = (snapshot) => Boolean(snapshot && snapshot.organizer === true)
+        autoEnabled = () => organizerOn(prefs && typeof prefs.get === 'function' ? prefs.get() : null)
+
+
         let mainDispose = null
         let entryDispose = null
         let mounted = false
@@ -797,6 +889,20 @@ window.__ModuleLoader__.load({
             subscribe()
           }
         }
+
+        // 自动整理只需要页面在跑：一轮结束 → 扫一次 → 移走。面板不再是入口。
+        ctx.slots.inject('shell.overlay', () => {
+          try {
+            return ctx.slots.register({ name: 'shell.overlay', id: 'auraf-organizer-auto', order: 998 }, AutoOrganizer)
+          } catch (error) {
+            console.error('[aurafolio] auto organizer registration failed', error)
+            return () => {}
+          }
+        })
+        // 探针：dryRun 只看计划不动文件。
+        try {
+          window.__aurafAutoOrganize = (root, options) => autoOrganize(root, options)
+        } catch (_noWindow) {}
       },
     }
   },
