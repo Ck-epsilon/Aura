@@ -11,3 +11,6 @@ launcher-tauri/target/
 # GitHub release (CI or a local packaging run), never committed to git.
 launcher/assets/cloudflared/
 *.log
+# This repo's own sidecar: local memory with absolute machine paths and session
+# journals. It is workspace state, never source.
+.aurafolio/

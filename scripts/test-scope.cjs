@@ -2,12 +2,11 @@
 /**
  * Workspace write-scope matrix.
  *
- * These cases are the contract launcher/workspace-scope.js enforces for both the
- * page's memory writes (`memory`) and the organizer's workspace operations
- * (`workspace`). They run against temp directories: no Electron, no page, no
- * app restart. The existing feature tests (test-bridge.cjs, test-organize.cjs)
- * still prove the accept/refuse sets did not move; this file pins the shared
- * mechanism itself, including the cases those features never spell out
+ * These cases are the contract launcher/workspace-scope.js enforces for the
+ * bridge's write path (`memory`) and for ordinary paths under a registered
+ * root (`workspace`). They run against temp directories: no Electron, no page,
+ * no app restart. test-bridge.cjs proves the bridge round trip; this file pins
+ * the shared mechanism itself, including the cases the bridge never spells out
  * (cross-drive, assets extensions, foreign registry versions).
  */
 const fs = require('node:fs')

@@ -3,21 +3,17 @@
  * Workspace write scopes: the one place that decides whether a desktop feature
  * may touch a path.
  *
- * Two features used to carry their own copies of this rule — the bridge's
- * `.aurafolio/` memory writer and the organizer's root check — and their refusal
- * wording drifted. Both now ask `assertScope`; the registry parser, the lexical
- * boundary and the refusal text live here, so a third writing feature inherits
- * the same contract instead of copying a fourth variant.
+ * Writing features used to carry their own copies of this rule and their refusal
+ * wording drifted. Everything now asks `assertScope`; the registry parser, the
+ * lexical boundary and the refusal text live here, so a new writing feature
+ * inherits the same contract instead of copying another variant.
  *
  * Scopes:
  *   memory     `<registered root>/.aurafolio/**` (md/json/jsonl/txt, or any file
  *              under `.aurafolio/assets/`) plus the single protocol file
  *              `<registered root>/AGENTS.md`. This is what the page may write.
- *   workspace  ordinary paths under an explicitly named registered root. The
- *              organizer uses it for scan/apply/undo; reserved directories,
- *              symlinks and `..` escapes are refused, but the feature's own
- *              rules (depth, hidden entries, project directories) stay with the
- *              feature.
+ *   workspace  ordinary paths under an explicitly named registered root;
+ *              reserved directories, symlinks and `..` escapes are refused.
  *
  * Everything is fail-closed: no readable roots, an unregistered root, or a
  * malformed registry refuses the write. Roots come only from dsh's persisted
@@ -35,8 +31,8 @@ const MEMORY_DIR = '.aurafolio'
 const MEMORY_ASSETS = 'assets'
 const MEMORY_EXT = new Set(['.md', '.json', '.jsonl', '.txt'])
 const PROTOCOL_FILE = 'AGENTS.md'
-// Directories no workspace-scope write may cross. The organizer also skips
-// these; keeping the list here means a future feature cannot forget them.
+// Directories no workspace-scope write may cross. Keeping the list here means a
+// future feature cannot forget them.
 const RESERVED_SEGMENTS = new Set(['.git', '.aurafolio', 'node_modules'])
 
 const MEMORY_HINT =
@@ -238,8 +234,8 @@ function assertMemory(request) {
  * Workspace scope: any ordinary path under an explicitly named registered root.
  * Reserved directories (`.git`, `.aurafolio`, `node_modules`), existing symlink
  * ancestors and `..`/other-drive escapes are refused. The root itself is allowed
- * as the scope anchor (the organizer scans the root); the feature above this
- * layer still decides depth, hidden entries and file-vs-directory.
+ * as the scope anchor; the feature above this layer still decides depth,
+ * hidden entries and file-vs-directory.
  * @param {{roots: string[], root: string, target: string}} request
  */
 function assertWorkspace(request) {
@@ -283,7 +279,7 @@ function assertWorkspace(request) {
 /**
  * Decide whether `target` is inside the requested scope.
  *
- * `root` is required for `workspace` (the organizer names the root it acts on)
+ * `root` is required for `workspace` (the caller names the root it acts on)
  * and optional for `memory` (the bridge only names a path; the owning registered
  * root is derived). When `memory` receives a root, the target must also be
  * inside it.

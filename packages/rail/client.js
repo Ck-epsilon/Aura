@@ -103,7 +103,6 @@ const titleStyle = {
     // hints are plain Chinese strings in the settings page's voice.
     const FEATURE_DEFS = [
       { id: 'remotePanel', label: '手机远程', hint: '显示手机访问入口（Cloudflare 隧道 / IPv6 直连）；关闭后不展示该面板', default: true },
-      { id: 'organizer', label: '自动整理', hint: '每轮会话结束后，把工作区根目录的散落文件移进分类文件夹（只移动、可撤销；代码与配置、README 这类门面文件不动）', default: false },
     ]
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
@@ -3098,9 +3097,9 @@ const titleStyle = {
           window.__aurafBridge = {
             take: () => bridge.take(),
             settle: (id, ok, data) => bridge.settle(id, ok, data),
-            // Another client package (文件整理) has no queue of its own; the shell
-            // already drains this one, so sharing `enqueue` keeps one file-access
-            // channel instead of teaching the launcher a second protocol.
+            // The shell polls this queue and answers each operation by id; sharing
+            // `enqueue` keeps one file-access channel instead of teaching the
+            // launcher a second protocol.
             enqueue: (op, timeoutMs) => bridge.enqueue(op, timeoutMs),
           }
           // Verification hooks: trigger the window-level attention ops on demand so a

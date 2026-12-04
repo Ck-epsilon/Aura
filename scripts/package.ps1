@@ -14,7 +14,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$packages = @('core', 'cardea', 'rail', 'tools', 'theme', 'settings', 'bundle', 'organizer')
+$packages = @('core', 'cardea', 'rail', 'tools', 'theme', 'settings', 'bundle')
 # Product version: one source of truth, the same field CI reads to name the zips.
 $ProductVersion = (Get-Content (Join-Path $Root 'launcher\package.json') -Raw | ConvertFrom-Json).version
 

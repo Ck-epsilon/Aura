@@ -17,6 +17,3 @@
 
     - id: aurafolio-settings
       name: '@aurafolio/settings'
-
-    - id: aurafolio-organizer
-      name: '@aurafolio/organizer'

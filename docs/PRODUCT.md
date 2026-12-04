@@ -1,6 +1,6 @@
 # AuraFolio 产品简介
 
-> 一句话：AuraFolio 是 DeepSeek Harness（DSH）的**桌面使用方式**——一个自带启动器的窗口，加上一组把项目、记忆、文件整理、手机访问和主题做顺手的客户端插件。
+> 一句话：AuraFolio 是 DeepSeek Harness（DSH）的**桌面使用方式**——一个自带启动器的窗口，加上一组把项目、手机访问和主题做顺手的客户端插件。
 
 ## 1 核心能力
 
@@ -8,7 +8,6 @@
 |---|---|
 | **项目栈** | 工作区即项目、会话即卡片。每个项目有状态（运行中 / 静默 N 天 / 待写盘）、档案、会话谱系（DAG）；滚轮/方向键翻卡，单击开顶卡，双击摊开。它是加法式面板，不替换官方侧栏。 |
 | **记忆** | 每个工作区可以有一份 `.aurafolio/` 项目副档：`dossier.md`（约定 / 决策 / 未决）、`journal.md`（append-only 进展）等**人类可读的普通文件**，让结论跨会话延续。工作区根的 `AGENTS.md` 只携带「开工读摘要、收尾写两行」的协议，不做会话级注入。 |
-| **文件整理** | 对已注册工作区递归 3 层扫描，按类别移动文件；只移动不删除，重名加 `(1)`，每次整理写入撤销记录，可一键撤销。项目目录、`.git`、`.aurafolio`、`node_modules`、隐藏项和符号链接会被跳过。 |
 | **手机远程** | 一个面板里选两种走法：Cloudflare 隧道（任意网络）或 IPv6 直连（需稳定的公网 IPv6 与入站放行）。二维码配对，手机浏览器直接操作这台机器；dsh 的 token 不进二维码。可随时断开，退出应用才停止。隧道客户端 `cloudflared` 随包内置，首次开启**不需要下载**。守护会在隧道/代理退出时退避重连，宿主重启后按上次模式自动恢复。 |
 | **主题** | 纸感配色，跟随系统 / 浅色 / 深色；卡片层数、动效等可在「设置 → AuraFolio」调整。 |
 
@@ -29,7 +28,7 @@ Windows zip（`AuraFolio-<ver>-win-x64.zip`，无顶层文件夹）：
 AuraFolio.exe
 resources/
   app/          启动器：main.js / bridge.js / remote.js / platform/ / ui/ / assets/ / known-good.json
-  packages/     客户端插件：core、cardea、rail、tools、theme、settings、context、bundle、organizer
+  packages/     客户端插件：core、cardea、rail、tools、theme、settings、bundle
   cloudflared/win32-x64/cloudflared.exe   手机远程隧道客户端（随包，Apache-2.0）
   docs/         本简介、INSTALL-windows.md、INSTALL-macOS.md、THIRD-PARTY.md
 ```

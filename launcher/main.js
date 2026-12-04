@@ -67,7 +67,7 @@ const PACKAGES =
   (fs.existsSync(path.join(__dirname, '..', 'packages'))
     ? path.join(__dirname, '..', 'packages')
     : path.join(process.resourcesPath || __dirname, 'packages'))
-        const PACKAGE_NAMES = ['core', 'cardea', 'rail', 'tools', 'theme', 'settings', 'bundle', 'organizer']
+        const PACKAGE_NAMES = ['core', 'cardea', 'rail', 'tools', 'theme', 'settings', 'bundle']
 
 // A fixed port keeps the page origin stable, which is what makes browser-local
 // preferences (theme, rail layers) survive a restart. Fall back to an ephemeral
@@ -1209,10 +1209,9 @@ function watchReloadRequests() {
               fsOps.push(item)
             }
           }
-          // Refreshing on a write or an organizer batch is what lets a workspace
-          // created after launch become writable/organizable without a restart; a
-          // read-only batch needs none.
-          if (fsOps.some((item) => item && (item.op === 'write' || String(item.op).startsWith('organize-')))) {
+          // Refreshing on a write is what lets a workspace created after launch
+          // become writable without a restart; a read-only batch needs none.
+          if (fsOps.some((item) => item && item.op === 'write')) {
             ensureWorkspaceRoots(false)
           }
           for (const result of loadBridge().drain(fsOps, { roots: workspaceRoots || [] })) {
