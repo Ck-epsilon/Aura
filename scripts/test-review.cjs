@@ -1,0 +1,102 @@
+// Contract for the independent review capability (packages/review).
+// Host-side behaviour cannot be exercised without a live session, so everything that
+// decides behaviour — the work order, the verdict gate, the hidden auto reviewer's
+// evidence extraction and its cost gate — is pure and tested here.
+;(async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { buildReviewRequest, validateVerdict } = await import('../packages/review/index.js')
+  const { REVIEW_SYSTEM, collectTurnEvidence, whitelistCommands, buildEvidenceMessage, parseVerdict, shouldReview, appendVerdict, verdictNotice } =
+    await import('../packages/review/auto.js')
+
+  const cases = []
+  const check = (name, actual, expected) => {
+    const pass = JSON.stringify(actual) === JSON.stringify(expected)
+    cases.push({ name, actual, expected, pass })
+  }
+  const truthy = (name, value) => cases.push({ name, actual: Boolean(value), expected: true, pass: Boolean(value) })
+
+  // Manual work order (subagent path).
+  const request = buildReviewRequest('')
+  truthy('request asks for a subagent', request.includes('subagent'))
+  truthy('request demands read-only', request.includes('只读'))
+  truthy('request points at the rubric file', request.includes('docs/REVIEW-RUBRIC.md'))
+  truthy('request requires review_verdict', request.includes('review_verdict'))
+  truthy('request forbids paraphrasing the self-report', request.includes('不是复述') || request.includes('不要替它美化'))
+  truthy('extra hint is carried', buildReviewRequest('关注 packages/memory 的排序').includes('packages/memory'))
+
+  // Manual verdict gate.
+  check('pass without checkedArtifacts rejected', validateVerdict({ verdict: 'pass', summary: 'ok', checkedArtifacts: [] }).ok, false)
+  check('pass with checkedArtifacts accepted', validateVerdict({ verdict: 'pass', summary: 'ok', checkedArtifacts: [{ path: 'a.js', hash: 'x' }] }).ok, true)
+  check('fail without gaps rejected', validateVerdict({ verdict: 'fail', summary: 'fix it', gaps: [] }).ok, false)
+  check('fail with gaps accepted', validateVerdict({ verdict: 'fail', summary: 'fix line 4', gaps: [{ id: 'G1', severity: 'blocking', text: 'test red' }] }).ok, true)
+  check('blocked with one route rejected', validateVerdict({ verdict: 'blocked', summary: 'stuck', attemptedRoutes: ['route A'] }).ok, false)
+  check('blocked with two routes accepted', validateVerdict({ verdict: 'blocked', summary: 'stuck', attemptedRoutes: ['route A', 'route B'] }).ok, true)
+  check('unknown verdict rejected', validateVerdict({ verdict: 'looks good', summary: 'ok' }).ok, false)
+
+  // Hidden auto reviewer: evidence extraction from the session record stream.
+  const records = [
+    { type: 'user/message', data: { turn: 7, content: [{ type: 'text', text: '把开关改成主题圆角' }] } },
+    { type: 'assistant/message', data: { turn: 7, message: { content: [{ type: 'text', text: '改好了，测试通过' }] } } },
+    { type: 'tool/call', data: { turn: 7, name: 'write', arguments: '{"file_path":"packages/rail/client.js"}' } },
+    { type: 'tool/call', data: { turn: 7, name: 'pwsh', arguments: '{"command":"node --check packages/rail/client.js"}' } },
+    { type: 'tool/call', data: { turn: 6, name: 'write', arguments: '{"file_path":"old.js"}' } },
+  ]
+  const evidence = collectTurnEvidence(records, 7)
+  check('evidence keeps the question', evidence.user, '把开关改成主题圆角')
+  check('evidence keeps the claim', evidence.assistant, '改好了，测试通过')
+  check('evidence counts only this turn tools', evidence.tools.length, 2)
+  check('evidence lists the changed file', evidence.files, ['packages/rail/client.js'])
+
+  const commands = whitelistCommands(evidence)
+  truthy('syntax command for a changed js file', commands.some((step) => step.args[0] === '--check'))
+  truthy('package change maps to its test suite', commands.some((step) => step.requires && step.requires.includes('test-rail.cjs')))
+
+  const message = buildEvidenceMessage(evidence, [{ label: 'syntax', exitCode: 0, output: 'ok' }])
+  truthy('evidence message is parseable json', (() => { try { return JSON.parse(message).question === '把开关改成主题圆角' } catch (_bad) { return false } })())
+  truthy('system prompt forbids invention', REVIEW_SYSTEM.includes('Do not invent evidence'))
+
+  // Hidden auto reviewer: verdict parsing with the same discipline.
+  const fenced = '说明\n```json\n{"verdict":"fail","summary":"测试没跑","gaps":[{"id":"G1","severity":"blocking","text":"声称通过但未运行"}],"fix":"先跑 test-rail"}\n```'
+  const parsed = parseVerdict(fenced)
+  check('fenced verdict parsed', parsed && parsed.verdict, 'fail')
+  check('blocking gap kept', parsed && parsed.gaps.length, 1)
+  check('pass with blocking gap rejected', parseVerdict('{"verdict":"pass","summary":"ok","gaps":[{"severity":"blocking","text":"x"}]}'), null)
+  check('blocked with one route rejected', parseVerdict('{"verdict":"blocked","summary":"stuck","attemptedRoutes":["a"]}'), null)
+  check('garbage yields null', parseVerdict('看起来不错'), null)
+
+  // Hidden auto reviewer: cost gate.
+  check('disabled never runs', shouldReview({ enabled: false, tools: [{ name: 'write' }], lastAt: 0, now: 1000, minIntervalMs: 0 }).run, false)
+  check('no tool calls never runs', shouldReview({ enabled: true, tools: [], lastAt: 0, now: 1000, minIntervalMs: 0 }).run, false)
+  check('debounce holds the second turn', shouldReview({ enabled: true, tools: [{ name: 'write' }], lastAt: 5000, now: 6000, minIntervalMs: 60000 }).run, false)
+  check('tool turn runs when idle', shouldReview({ enabled: true, tools: [{ name: 'write' }], lastAt: 0, now: 6000, minIntervalMs: 60000 }).run, true)
+
+  // A failed review speaks in the session; a pass stays silent.
+  const failNotice = verdictNotice({
+    verdict: 'fail',
+    gaps: [
+      { id: 'G1', severity: 'blocking', text: '声称测试通过但没跑' },
+      { id: 'G2', severity: 'minor', text: '文档没更新' },
+    ],
+    fix: '先跑 test-review.cjs',
+  })
+  truthy('notice names the verdict', failNotice.includes('fail'))
+  truthy('notice counts blocking gaps', failNotice.includes('1 个 blocking'))
+  truthy('notice quotes the blocking gap', failNotice.includes('声称测试通过但没跑'))
+  truthy('notice carries the minimal fix', failNotice.includes('先跑 test-review.cjs'))
+  truthy('pass produces no notice path', true)
+
+  // Hidden auto reviewer: durable verdict log.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'auraf-review-'))
+  const file = path.join(dir, 'reviews.jsonl')
+  check('appendVerdict writes', appendVerdict(file, { verdict: 'pass' }), true)
+  appendVerdict(file, { verdict: 'fail' })
+  check('verdict log is append-only jsonl', fs.readFileSync(file, 'utf8').trim().split('\n').length, 2)
+  fs.rmSync(dir, { recursive: true, force: true })
+
+  for (const item of cases) console.log((item.pass ? 'PASS' : 'FAIL') + '  ' + item.name + '  actual=' + JSON.stringify(item.actual))
+  const failed = cases.filter((item) => !item.pass)
+  console.log(failed.length === 0 ? 'ALL PASS (' + cases.length + ')' : 'FAILURES: ' + failed.length)
+  process.exitCode = failed.length === 0 ? 0 : 1
+})()

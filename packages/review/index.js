@@ -1,0 +1,411 @@
+/**
+ * AuraFolio review — host half.
+ *
+ * An independent reviewer is only worth something when it (a) runs in a fresh context,
+ * (b) is read-only, and (c) must bind every claim to evidence it re-checked itself.
+ * Research behind the rules: self-correction without external feedback does not work
+ * (Kamoi et al., TACL 2024); step evidence beats final-answer judgement (Lightman et
+ * al., 2023); agents can judge agents with intermediate feedback (Zhuge et al., 2025).
+ *
+ * Files:
+ *   <DSH_HOME>/aurafolio/review.json     { enabled, auto, minIntervalMs }
+ *   <DSH_HOME>/aurafolio/reviews.jsonl   one verdict per line (panel + history)
+ *
+ * Surfaces: `/review` (run), `/review on|off` (switch), `review_verdict` (manual reviewer
+ * verdict), `review_status` (last auto result), and the hidden auto reviewer that runs from
+ * `agent/turn-stopping` on turns that used tools — no session, no message, no notification.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import crypto from 'node:crypto'
+import { execFile } from 'node:child_process'
+import {
+  REVIEW_SYSTEM,
+  collectTurnEvidence,
+  whitelistCommands,
+  buildEvidenceMessage,
+  parseVerdict,
+  shouldReview,
+  appendVerdict,
+  verdictNotice,
+} from './auto.js'
+
+export const name = 'aurafolio-review'
+export const inject = ['commands', 'tools']
+
+const RUBRIC_FILE = 'docs/REVIEW-RUBRIC.md'
+
+function dshHome() {
+  const configured = (process.env.DSH_HOME || '').trim()
+  return configured !== '' ? configured : path.join(process.env.USERPROFILE || process.env.HOME || '.', '.dsh')
+}
+function stateDir() {
+  return path.join(dshHome(), 'aurafolio')
+}
+function switchFile() {
+  return path.join(stateDir(), 'review.json')
+}
+function verdictFile() {
+  return path.join(stateDir(), 'reviews.jsonl')
+}
+
+const AUTO_DEFAULTS = { enabled: true, auto: true, minIntervalMs: 60000 }
+
+function readSwitch() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(switchFile(), 'utf8'))
+    return {
+      enabled: parsed && parsed.enabled === false ? false : true,
+      auto: parsed && parsed.auto === false ? false : true,
+      minIntervalMs: Number(parsed && parsed.minIntervalMs) > 0 ? Number(parsed.minIntervalMs) : AUTO_DEFAULTS.minIntervalMs,
+    }
+  } catch (_absent) {
+    return { ...AUTO_DEFAULTS }
+  }
+}
+function writeSwitch(enabled, current) {
+  try {
+    fs.mkdirSync(stateDir(), { recursive: true })
+    const tmp = switchFile() + '.tmp'
+    fs.writeFileSync(tmp, JSON.stringify({ ...(current || AUTO_DEFAULTS), enabled }, null, 2))
+    fs.renameSync(tmp, switchFile())
+  } catch (_unwritable) {}
+  return { ...(current || AUTO_DEFAULTS), enabled }
+}
+
+function message(text) {
+  return Object.freeze({
+    id: crypto.randomUUID(),
+    role: 'user',
+    content: [{ type: 'text', text: String(text) }],
+    source: { kind: 'user' },
+  })
+}
+
+/** The work order handed to the caller: it must spawn a read-only reviewer subagent. */
+export function buildReviewRequest(hint) {
+  const extra = String(hint || '').trim()
+  return [
+    '请做一次**独立审查**（不是复述，也不是自我感觉）。要求：',
+    '1. 用 subagent 工具启动**一个**审查子代理；它必须是只读的：不修改、不提交、不删除任何文件；',
+    `2. 把 ${RUBRIC_FILE} 的六条规则和复跑清单原样交给它（让它在自己的上下文里读这个文件）；`,
+    '3. 让它先自己复跑本轮的验收命令与相关测试，再逐条核对"完成声明 → 证据"；',
+    '4. 它必须调用 `review_verdict` 工具提交结论（pass/fail/blocked + gaps + checkedArtifacts；',
+    '   pass 时 checkedArtifacts 不能为空，fail 时必须给最小修复指令，blocked 必须列 ≥2 条已尝试路线）；',
+    '5. 审查子代理返回后，把它的 verdict、gaps 与 checkedArtifacts 摘要贴回本会话；不要替它美化。',
+    extra === '' ? '' : '额外关注：' + extra,
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+/** Pure verdict gate: a review is only admitted when it is checkable. */
+export function validateVerdict(args) {
+  const verdict = String((args && args.verdict) || '').trim().toLowerCase()
+  if (verdict !== 'pass' && verdict !== 'fail' && verdict !== 'blocked') {
+    return { ok: false, error: 'verdict must be pass|fail|blocked' }
+  }
+  const summary = String((args && args.summary) || '').trim()
+  const gaps = Array.isArray(args && args.gaps) ? args.gaps : []
+  const checked = Array.isArray(args && args.checkedArtifacts) ? args.checkedArtifacts : []
+  const routes = Array.isArray(args && args.attemptedRoutes) ? args.attemptedRoutes : []
+  if (verdict === 'pass' && checked.length === 0) return { ok: false, error: 'pass requires checkedArtifacts' }
+  if (verdict === 'fail' && (gaps.length === 0 || summary === '')) return { ok: false, error: 'fail requires gaps and a minimal fix instruction' }
+  if (verdict === 'blocked' && routes.length < 2) return { ok: false, error: 'blocked requires at least two attempted routes' }
+  return { ok: true, verdict, summary, gaps, checked, routes }
+}
+
+export function apply(ctx) {
+  // Automatic review state. Buffers are per Session: the event feed hands us the whole
+  // projection, and the current turn is extracted from it when the turn is stopping.
+  const turnLogs = new Map()
+  const lastAt = new Map()
+  const running = new Set()
+  const lastResult = new Map()
+  const controllers = new Set()
+  const counters = { hook: 0, attempts: 0, skipped: 0, recorded: 0, surfaced: 0 }
+
+  function debug(line) {
+    try {
+      fs.mkdirSync(stateDir(), { recursive: true })
+      fs.appendFileSync(path.join(stateDir(), 'review-debug.log'), new Date().toISOString() + ' ' + line + '\\n')
+    } catch (_unwritable) {}
+  }
+
+  ctx.on('session/event', (...args) => {
+    try {
+      const payload = args.find((value) => value && Array.isArray(value.log)) || args[0]
+      const header = payload && payload.header
+      const id = String((header && (header.id || header.sessionId)) || (payload && payload.header && payload.header.sessionId) || '')
+      if (id === '' || !Array.isArray(payload && payload.log)) return
+      turnLogs.set(id, payload.log)
+    } catch (_trackingFailed) {}
+  })
+
+  ctx.on('agent/turn-stopping', (payload) => {
+    try {
+      const agent = payload && payload.agent
+      const turn = Number(payload && payload.turn) || 0
+      if (!agent || turn === 0) return
+      counters.hook += 1
+      debug('hook session=' + String(agent.id) + ' turn=' + turn + ' tracked=' + turnLogs.size)
+      void autoReview(agent, turn)
+    } catch (_hookFailed) {}
+  })
+
+  ctx.effect(() => () => {
+    for (const controller of controllers) {
+      try {
+        controller.abort()
+      } catch (_abortFailed) {}
+    }
+    controllers.clear()
+    running.clear()
+  })
+
+
+  // A failed review stops being a badge and speaks in the session: a system message
+  // with the blocking gaps and the minimal fix, appended without any user action.
+  // A pass stays silent (badge only), and the reviewer process itself never shows up.
+  function surfaceVerdict(agent, record) {
+    try {
+      if (!record || (record.verdict !== 'fail' && record.verdict !== 'blocked')) return
+      const sessions = typeof ctx.get === 'function' ? ctx.get('sessions') : undefined
+      const session = sessions && typeof sessions.get === 'function' ? sessions.get(String(agent.id)) : undefined
+      if (!session || typeof session.append !== 'function') {
+        debug('surface skipped: no live session append')
+        return
+      }
+      session.append(
+        'system/message',
+        {
+          turn: Number(record.turn) || 0,
+          step: 0,
+          message: {
+            id: 'review-' + Date.now(),
+            role: 'system',
+            content: [{ type: 'text', text: verdictNotice(record) }],
+            source: { kind: 'system-prompt' },
+          },
+        },
+        { surfaceOp: 'append' },
+      )
+      counters.surfaced += 1
+      debug('surfaced ' + record.verdict)
+    } catch (error) {
+      debug('surface failed: ' + ((error && error.message) || error))
+    }
+  }
+
+  function runCommand(cwd, step) {
+    return new Promise((resolve) => {
+      const args = step.args.map((arg) => (path.isAbsolute(arg) ? arg : path.resolve(cwd, arg)))
+      execFile(
+        process.execPath,
+        args,
+        { cwd, timeout: 15000, windowsHide: true, maxBuffer: 2 * 1024 * 1024 },
+        (error, stdout, stderr) => {
+          const exitCode = error ? (typeof error.code === 'number' ? error.code : 1) : 0
+          resolve({ label: step.label, exitCode, timedOut: Boolean(error && error.killed), output: String(stdout || '') + String(stderr || '') })
+        },
+      )
+    })
+  }
+
+  async function askModel(llm, selection, messageText, signal) {
+    const chunks = llm.stream({
+      provider: selection.provider,
+      model: selection.model,
+      reasoningEffort: selection.reasoningEffort,
+      system: REVIEW_SYSTEM,
+      messages: [{ role: 'user', content: [{ type: 'text', text: messageText }] }],
+      maxTokens: 2600,
+      signal,
+    })
+    let text = ''
+    const usage = { inputTokens: 0, outputTokens: 0 }
+    for await (const chunk of chunks) {
+      if (chunk && chunk.type === 'text-delta' && typeof chunk.text === 'string') text += chunk.text
+      if (chunk && chunk.type === 'usage' && chunk.usage) {
+        usage.inputTokens = Number(chunk.usage.inputTokens) || usage.inputTokens
+        usage.outputTokens = Number(chunk.usage.outputTokens) || usage.outputTokens
+      }
+      if (chunk && chunk.type === 'block-end' && chunk.block && chunk.block.type === 'text' && typeof chunk.block.text === 'string' && text === '') text = chunk.block.text
+    }
+    return { text, usage }
+  }
+
+  async function autoReview(agent, turn) {
+    const sessionId = String(agent.id)
+    const state = readSwitch()
+    if (!state.auto || !state.enabled) return
+    const log = turnLogs.get(sessionId)
+    if (!Array.isArray(log) || log.length === 0) {
+      counters.skipped += 1
+      debug('skip: no turn log for ' + sessionId)
+      return
+    }
+    const evidence = collectTurnEvidence(log, turn)
+    const gate = shouldReview({
+      enabled: true,
+      tools: evidence.tools,
+      lastAt: lastAt.get(sessionId) || 0,
+      now: Date.now(),
+      minIntervalMs: state.minIntervalMs,
+    })
+    if (!gate.run || running.has(sessionId)) {
+      counters.skipped += 1
+      debug('skip: ' + gate.why + ' tools=' + evidence.tools.length)
+      return
+    }
+    counters.attempts += 1
+    running.add(sessionId)
+    const controller = new AbortController()
+    controllers.add(controller)
+    const base = { ts: Date.now(), kind: 'auto', sessionId, turn }
+    try {
+      const cwd = String((agent.session && agent.session.header && agent.session.header.cwd) || process.cwd())
+      const steps = whitelistCommands(evidence).filter((step) => step.requires === undefined || fs.existsSync(path.resolve(cwd, step.requires)))
+      const results = []
+      for (const step of steps) {
+        if (controller.signal.aborted) break
+        results.push(await runCommand(cwd, step))
+      }
+      const llm = typeof ctx.get === 'function' ? ctx.get('llm') : undefined
+      const defaultModel = typeof ctx.get === 'function' ? ctx.get('agentDefaultModel') : undefined
+      const selection = defaultModel && typeof defaultModel.currentSelection === 'function' ? defaultModel.currentSelection() : undefined
+      if (!llm || !selection || !selection.provider || !selection.model) {
+        appendVerdict(verdictFile(), { ...base, verdict: 'error', summary: 'no llm/default-model service available for auto review' })
+        return
+      }
+      const judged = await askModel(llm, selection, buildEvidenceMessage(evidence, results), controller.signal)
+      const verdict = parseVerdict(judged.text)
+      const record = {
+        ...base,
+        model: selection.provider + '/' + selection.model,
+        ...(verdict || { verdict: 'error', summary: 'model returned no valid verdict', raw: String(judged.text || '').slice(0, 4000) }),
+        checkedArtifacts: evidence.files.slice(0, 30),
+        commands: results.map((run) => ({ label: run.label, exitCode: run.exitCode, timedOut: run.timedOut })),
+        tokens: judged.usage,
+      }
+      if (!appendVerdict(verdictFile(), record)) return
+      counters.recorded += 1
+      surfaceVerdict(agent, record)
+      lastResult.set(sessionId, record)
+      lastAt.set(sessionId, Date.now())
+      debug('recorded ' + record.verdict + ' tokens=' + JSON.stringify(record.tokens || {}))
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        appendVerdict(verdictFile(), { ...base, verdict: 'error', summary: 'auto review failed: ' + ((error && error.message) || error) })
+      }
+    } finally {
+      running.delete(sessionId)
+      controllers.delete(controller)
+    }
+  }
+
+  ctx.commands.register({
+    definitionId: '@aurafolio/review',
+    name: 'review',
+    description: '独立审查：只读子代理复跑验收并核对证据（/review on|off 开关）',
+    input: { hint: '[on|off|<额外关注点>]' },
+    handler: (invocation) => {
+      const raw = String((invocation && invocation.rawInput) || '').trim()
+      if (raw === 'on' || raw === 'off') {
+        const current = readSwitch()
+        const next = writeSwitch(raw === 'on', current)
+        return { kind: 'success', text: `独立审查已${next.enabled ? '开启' : '关闭'}。` }
+      }
+      const state = readSwitch()
+      if (!state.enabled) {
+        return { kind: 'error', text: '独立审查当前是关闭的。用 /review on 打开。' }
+      }
+      const agent = invocation && invocation.agent
+      if (!agent || typeof agent.followup !== 'function') {
+        return { kind: 'error', text: '没有可用的会话上下文，无法发起审查。' }
+      }
+      try {
+        agent.followup(message(buildReviewRequest(raw)))
+      } catch (error) {
+        return { kind: 'error', text: '发起审查失败：' + ((error && error.message) || error) }
+      }
+      return {
+        kind: 'success',
+        text: '已排入独立审查：将启动一个只读子代理，复跑验收并核对证据；结论由 review_verdict 记录。',
+      }
+    },
+  })
+
+  ctx.tools.register({
+    name: 'review_verdict',
+    description: '提交独立审查结论（只有审查子代理该调用）。pass 需 checkedArtifacts 非空；fail 需 gaps 与最小修复指令；blocked 需 ≥2 条已尝试路线。',
+    parameters: {
+      type: 'object',
+      properties: {
+        verdict: { type: 'string', description: 'pass | fail | blocked' },
+        summary: { type: 'string', description: '事实性总结；fail 时含最小修复指令' },
+        gaps: { type: 'array', items: { type: 'object' }, description: '[{id,severity,text}]' },
+        checkedArtifacts: { type: 'array', items: { type: 'object' }, description: '[{path,hash?}]' },
+        attemptedRoutes: { type: 'array', items: { type: 'string' }, description: 'blocked 时必填' },
+      },
+      required: ['verdict', 'summary'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: { type: 'object' },
+      render: (_args, value) => [{ type: 'text', text: JSON.stringify(value || {}) }],
+    },
+    execute(args, exec) {
+      const state = readSwitch()
+      if (!state.enabled) return { ok: false, error: 'review is disabled (/review on)' }
+      const checkedResult = validateVerdict(args)
+      if (!checkedResult.ok) return checkedResult
+      const { verdict, summary, gaps, checked, routes } = checkedResult
+      const record = {
+        ts: Date.now(),
+        sessionId: String((exec && exec.agent && exec.agent.id) || ''),
+        verdict,
+        summary: summary.slice(0, 4000),
+        gaps: gaps.slice(0, 50),
+        checkedArtifacts: checked.slice(0, 50),
+        attemptedRoutes: routes.slice(0, 20),
+      }
+      try {
+        fs.mkdirSync(stateDir(), { recursive: true })
+        const fd = fs.openSync(verdictFile(), 'a')
+        try {
+          fs.writeSync(fd, JSON.stringify(record) + '\n')
+          fs.fsyncSync(fd)
+        } finally {
+          fs.closeSync(fd)
+        }
+      } catch (error) {
+        return { ok: false, error: 'could not record verdict: ' + ((error && error.message) || error) }
+      }
+      return { ok: true, recorded: verdict, file: verdictFile() }
+    },
+  })
+  ctx.tools.register({
+    name: 'review_status',
+    description: '查看独立审查状态：开关、自动模式、每会话上次结论（含 gaps 与 token 成本）。',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    output: {
+      schema: { type: 'object' },
+      render: (_args, value) => [{ type: 'text', text: JSON.stringify(value || {}) }],
+    },
+    execute(args, exec) {
+      const sessionId = String((exec && exec.agent && exec.agent.id) || '')
+      const state = readSwitch()
+      return {
+        enabled: state.enabled,
+        auto: state.auto,
+        minIntervalMs: state.minIntervalMs,
+        file: verdictFile(),
+        running: running.has(sessionId),
+        trackedSessions: turnLogs.size,
+        counters: { ...counters },
+        last: lastResult.get(sessionId) || null,
+      }
+    },
+  })
+}
