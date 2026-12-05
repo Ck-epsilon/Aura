@@ -117,7 +117,7 @@ jobs:
         # gate is what keeps the next module from repeating the incident.
         run: |
           set -euo pipefail
-          app=$(find dist/installers -type d -path "*/resources/app" -print | head -n 1 || true)
+          app=$(find dist/installers -type d -ipath "*/resources/app" -print | head -n 1 || true)
           if [ -z "$app" ]; then
             echo "::error::resources/app is missing from dist/installers"
             find dist/installers -maxdepth 4 -type d | head -40
