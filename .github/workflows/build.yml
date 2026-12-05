@@ -10,6 +10,9 @@ name: build
 # build.extraResources. The gates below verify both from the zip's own index
 # before upload, so a release never points a receiver at a package without
 # instructions or with a broken phone-access dependency.
+permissions:
+  contents: write
+
 on:
   push:
     branches: [main]
@@ -282,13 +285,37 @@ jobs:
           done
           exit "$failed"
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: aurafolio-${{ matrix.target }}
-          # Only the release-named zips: win-unpacked/ and mac-*/ are intermediate
-          # and would multiply the artifact size.
-          path: dist/installers/AuraFolio-*.zip
-          if-no-files-found: error
+      # GitHub's artifact storage for this account is quota-limited (the run fails at
+      # upload with "Artifact storage quota has been hit", 6-12h accounting lag even
+      # after deleting old artifacts). Releases are the durable delivery channel the
+      # receiver actually needs, so the verified zips go there instead: one tag per
+      # target+sha, assets uploaded with --clobber so a re-run replaces them.
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ci-${{ matrix.target }}-${{ github.sha }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          zips=(dist/installers/AuraFolio-*.zip)
+          if [ "${#zips[@]}" -eq 0 ]; then
+            echo "::error::no release zips to publish"
+            ls -la dist/installers || true
+            exit 1
+          fi
+          for attempt in 1 2 3; do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              break
+            fi
+            if gh release create "$TAG" --title "AuraFolio $VERSION (${{ matrix.target }})" \
+                 --notes "Automated package build for $GITHUB_SHA" --prerelease; then
+              break
+            fi
+            echo "release create attempt $attempt failed; retrying"
+            sleep 5
+          done
+          gh release upload "$TAG" "${zips[@]}" --clobber
+          gh release view "$TAG" --json assets --jq '.assets[] | "\(.name) \(.size)"'
 
       - name: Diagnostics on failure
         # Keeps the failure legible: the directory and the zip index are printed
