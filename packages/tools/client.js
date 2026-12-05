@@ -90,6 +90,21 @@ window.__ModuleLoader__.load({
       return (ms / 1000).toFixed(ms < 10000 ? 1 : 0) + ' s'
     }
 
+    /**
+     * Elapsed time of one settled call.
+     *
+     * Both `callTime` and `time` are nullable in the contract: a record restored
+     * from a truncated/recompacted window can carry `callTime: null`, and
+     * `number - null` is the epoch in milliseconds — which printed as
+     * "1738954238 s". A missing edge is not a duration; say nothing instead.
+     */
+    function durationOf(block) {
+      const start = block && block.callTime
+      const end = block && block.time
+      if (typeof start !== 'number' || typeof end !== 'number') return ''
+      return fmtDuration(end - start)
+    }
+
     /** Keep one broken card from blanking the slot for every other card. */
     class Boundary extends React.Component {
       constructor(props) {
@@ -230,7 +245,7 @@ window.__ModuleLoader__.load({
       const failed = settled && block && block.isError === true
       const text = settled ? resultText(block) : ''
       const errorText = failed ? (text || (block && block.error && block.error.reason) || '调用失败') : ''
-      const duration = settled && block ? fmtDuration(block.time - block.callTime) : ''
+      const duration = settled ? durationOf(block) : ''
 
       const dot = failed
         ? 'var(--dsw-alias-state-error-primary)'
@@ -274,7 +289,7 @@ window.__ModuleLoader__.load({
       const settled = phase === 'result'
       const failed = settled && block && block.isError === true
       const text = settled ? resultText(block) : ''
-      const duration = settled && block ? fmtDuration(block.time - block.callTime) : ''
+      const duration = settled ? durationOf(block) : ''
       const meta = failed
         ? '失败'
         : settled
@@ -351,7 +366,7 @@ window.__ModuleLoader__.load({
       const settled = phase === 'result'
       const failed = settled && block && block.isError === true
       const text = settled ? resultText(block) : ''
-      const duration = settled && block ? fmtDuration(block.time - block.callTime) : ''
+      const duration = settled ? durationOf(block) : ''
       const meta = failed ? '失败' : settled ? duration || '完成' : phase === 'preparing' ? '准备参数…' : '写入中…'
       return h(
         Boundary,

@@ -17,6 +17,7 @@ const { app, BrowserWindow, Menu, Tray, dialog, nativeImage, session, nativeThem
 const { spawn } = require('node:child_process')
 const platform = require('./platform')
 const { createRemote, shouldAutoResume } = require('./remote')
+const { createUnreadStore } = require('./unread-store')
 const ipv6 = require('./ipv6')
 const fs = require('node:fs')
 const net = require('node:net')
@@ -49,6 +50,39 @@ const PROFILE = process.env.AURAFOLIO_PROFILE || 'aurafolio'
 // launcher a replacement for the browser rather than a second, empty world
 // (same sessions, same credentials). A machine without dsh gets an app-owned one.
 const USER_HOME = path.join(platform.homeDir(), '.dsh')
+const AURAFOLIO_HOME = path.join(USER_HOME, 'aurafolio')
+
+// 独立审查的读写面（与宿主插件同一份文件）：徽标只读结论，设置页只写开关。
+function reviewRead() {
+  const out = { enabled: true, auto: true, minIntervalMs: 60000, reviews: [] }
+  try {
+    const cfg = JSON.parse(fs.readFileSync(path.join(AURAFOLIO_HOME, 'review.json'), 'utf8'))
+    out.enabled = cfg.enabled !== false
+    out.auto = cfg.auto !== false
+    out.minIntervalMs = Number(cfg.minIntervalMs) > 0 ? Number(cfg.minIntervalMs) : 60000
+  } catch (_noSwitch) {}
+  try {
+    const lines = fs.readFileSync(path.join(AURAFOLIO_HOME, 'reviews.jsonl'), 'utf8').trim().split('\n').filter(Boolean).slice(-20)
+    for (const line of lines) {
+      try { out.reviews.push(JSON.parse(line)) } catch (_badLine) {}
+    }
+  } catch (_noReviews) {}
+  return out
+}
+function reviewSet(enabled) {
+  const current = reviewRead()
+  try {
+    fs.mkdirSync(AURAFOLIO_HOME, { recursive: true })
+    fs.writeFileSync(
+      path.join(AURAFOLIO_HOME, 'review.json'),
+      JSON.stringify({ enabled: Boolean(enabled), auto: current.auto, minIntervalMs: current.minIntervalMs }, null, 2),
+    )
+  } catch (error) {
+    return { ...reviewRead(), error: String((error && error.message) || error) }
+  }
+  return reviewRead()
+}
+
 // Share the user's existing DSH home when there is one: that is what carries the
 // session history over, which is the whole point of replacing the browser. Two
 // Hosts on one machine still collide (session/create answers 403), so the
@@ -67,7 +101,21 @@ const PACKAGES =
   (fs.existsSync(path.join(__dirname, '..', 'packages'))
     ? path.join(__dirname, '..', 'packages')
     : path.join(process.resourcesPath || __dirname, 'packages'))
-        const PACKAGE_NAMES = ['core', 'cardea', 'rail', 'tools', 'theme', 'settings', 'bundle']
+// Derived from the directory, not hand-maintained: this list and package.ps1's used
+// to drift, and a package that exists in source but not here is never linked into the
+// profile (the bundle row then fails to load). `context` is the retired memory tool.
+const PACKAGE_NAMES = (() => {
+  try {
+    return fs
+      .readdirSync(PACKAGES, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name !== 'context')
+      .filter((entry) => fs.existsSync(path.join(PACKAGES, entry.name, 'package.json')))
+      .map((entry) => entry.name)
+      .sort()
+  } catch (_unreadablePackages) {
+    return ['bundle', 'cardea', 'core', 'loop', 'rail', 'settings', 'theme', 'tools']
+  }
+})()
 
 // A fixed port keeps the page origin stable, which is what makes browser-local
 // preferences (theme, rail layers) survive a restart. Fall back to an ephemeral
@@ -339,6 +387,7 @@ async function checkVersion() {
       '当前 dsh 版本：' + actual + '\n期望版本：' + known.dsh + '\n\n' +
         'AuraFolio 的插件是按期望版本构建的。版本不符时插件会被禁用（功能缺失、' +
         '设置页空白），或 Host 直接启动失败，启动器停在重连页。\n\n' +
+        '这是一条提示，不是拦截：本次仍会继续启动。\n\n' +
         '怎么改回：\n' +
         '  npm install -g @deepseek-ai/dsh@' + known.dsh + '\n' +
         '确实要用当前版本，就更新 launcher/known-good.json（以及 docs/compat.md 的基线）后重启 AuraFolio。',
@@ -650,6 +699,68 @@ function rememberPairing(state) {
   if (saved.remotePairing !== value) writeState({ ...saved, remotePairing: value })
 }
 
+/**
+ * The loop plugin's state (`<DSH_HOME>/aurafolio/`), read-only for the clients:
+ * the desk asks through the file bridge, the phone through the LAN proxy. Tasks
+ * are created and stopped by the `/loop` command, never by a click here — the
+ * Host owns scheduling, the UI only reports it.
+ */
+function loopState() {
+  const dir = path.join(HOME, 'aurafolio')
+  const readJson = (file, fallback) => {
+    try {
+      return JSON.parse(fs.readFileSync(file, 'utf8'))
+    } catch (_missingOrBroken) {
+      return fallback
+    }
+  }
+  const raw = readJson(path.join(dir, 'loop-tasks.json'), [])
+  const tasks = (Array.isArray(raw) ? raw : []).slice(0, 200).map((task) => ({
+    id: String(task.id || ''),
+    sessionId: String(task.sessionId || ''),
+    dynamic: task.dynamic === true,
+    intervalMs: Number(task.intervalMs) || 0,
+    nextRunAt: Number(task.nextRunAt) || 0,
+    runs: Number(task.runs) || 0,
+    awaitingDelay: task.awaitingDelay === true,
+    prompt: String(task.prompt || '').slice(0, 120),
+    lastDelayReason: String(task.lastDelayReason || '').slice(0, 120),
+  }))
+  return { tasks }
+}
+
+/**
+ * The shared unread set lives next to the launcher's other state: both the desk
+ * (file bridge) and the phone (LAN proxy) read and write this one file.
+ */
+function unreadStoreFile() {
+  return createUnreadStore(path.join(app.getPath('userData'), 'unread.json'))
+}
+
+/** Revoke: forget the credential so the next start mints a new one. */
+function forgetPairing() {
+  const saved = readState()
+  if (saved.remotePairing === undefined) return
+  writeState({ ...saved, remotePairing: '' })
+}
+
+/**
+ * The LAN port is part of the phone's URL, so it has to outlive the process too: a
+ * fresh random port on every start would strand every handset that already scanned
+ * once, which is exactly what "scan once and stay connected" cannot allow.
+ */
+function persistedLanPort() {
+  const value = Number(readState().remoteLanPort || 0)
+  return Number.isFinite(value) && value > 0 && value < 65536 ? value : 0
+}
+
+function rememberLanPort(port) {
+  const value = Number(port) || 0
+  if (value <= 0) return
+  const saved = readState()
+  if (saved.remoteLanPort !== value) writeState({ ...saved, remoteLanPort: value })
+}
+
 function markPhoneAccessEnabled(mode) {
   const nextMode =
     mode === 'direct6' ? 'direct6' : mode === 'auto' ? 'auto' : mode === 'lan' ? 'lan' : 'tunnel'
@@ -785,8 +896,10 @@ async function startDirect6Test() {
       temporary: Boolean(chosen && chosen.temporary),
       addressReason: (chosen && chosen.reason) || detection.addressReason || '',
       pairing: persistedPairing(),
+      lanPort: persistedLanPort(),
     })
     rememberPairing(info)
+    rememberLanPort(info && info.localPort)
   } catch (error) {
     const failure = {
       code: 'proxy-start-failed',
@@ -965,6 +1078,11 @@ function watchReloadRequests() {
   // code in the page and logs the JSON result. The old path only evaluated while
   // reloading, so a probe raced the reload trigger and sometimes never ran at all.
   const probe = path.join(app.getPath('userData'), 'eval.request')
+  // Trusted input injection: a JSON array of Electron InputEvent objects, applied
+  // through `sendInputEvent` so the page sees `isTrusted: true`. Page-side synthetic
+  // events (eval.request) are enough for most checks, but pointer capture, drags and
+  // keyboard layout only behave for real input.
+  const inputRequest = path.join(app.getPath('userData'), 'input.request')
   // Burst capture: run a snippet, then take `count` PNGs at `interval` ms. Screen
   // automation is unavailable while a person is using the machine, so the app
   // photographs itself instead.
@@ -988,6 +1106,48 @@ function watchReloadRequests() {
       skipTick = 0
     }
     try {
+      // ── input.request: trusted clicks/keys ────────────────────────────────────
+      // Accepted shapes: {type:'mouseDown'|'mouseUp'|'mouseMove', x, y, button?,
+      // clickCount?} and {type:'char'|'keyDown'|'keyUp', keyCode}. Anything else is
+      // dropped rather than forwarded: this channel types into a live app.
+      if (fs.existsSync(inputRequest)) {
+        lastControlSeen = Date.now()
+        let events = []
+        try {
+          events = JSON.parse(fs.readFileSync(inputRequest, 'utf8'))
+        } catch (parseError) {
+          log('input: unreadable request: ' + parseError.message)
+          events = []
+        }
+        try {
+          fs.unlinkSync(inputRequest)
+        } catch (_unlinkFailed) {}
+        if (win && !win.isDestroyed() && Array.isArray(events)) {
+          let applied = 0
+          for (const event of events.slice(0, 64)) {
+            const type = String((event && event.type) || '')
+            if (type === 'mouseDown' || type === 'mouseUp' || type === 'mouseMove') {
+              const x = Math.round(Number(event.x))
+              const y = Math.round(Number(event.y))
+              if (!Number.isFinite(x) || !Number.isFinite(y)) continue
+              win.webContents.sendInputEvent({
+                type,
+                x,
+                y,
+                button: event.button === 'right' ? 'right' : 'left',
+                clickCount: type === 'mouseMove' ? 0 : 1,
+              })
+              applied += 1
+            } else if (type === 'char' || type === 'keyDown' || type === 'keyUp') {
+              const keyCode = typeof event.keyCode === 'string' ? event.keyCode : ''
+              if (keyCode === '') continue
+              win.webContents.sendInputEvent({ type, keyCode })
+              applied += 1
+            }
+          }
+          log('input: applied ' + applied + '/' + events.length + ' event(s)')
+        }
+      }
       if (fs.existsSync(probe)) {
         lastControlSeen = Date.now()
         const code = fs.readFileSync(probe, 'utf8')
@@ -1089,7 +1249,8 @@ function watchReloadRequests() {
               op === 'remote-stop' ||
               op === 'remote-status' ||
               op === 'remote-retry' ||
-              op === 'remote-ack'
+              op === 'remote-ack' ||
+              op === 'remote-revoke'
             ) {
               // Phone access is managed from the panel, not from a popup that dies
               // with a click: start/stop/retry/status are explicit operations.
@@ -1113,8 +1274,10 @@ function watchReloadRequests() {
                             : 'tunnel',
                     address: typeof item.address === 'string' ? item.address : '',
                     pairing: persistedPairing(),
+                    lanPort: persistedLanPort(),
                   })
                   rememberPairing(payload)
+                  rememberLanPort(payload && payload.localPort)
                   if (payload && payload.mode && payload.phase !== 'disconnected') {
                     markPhoneAccessEnabled(payload.mode)
                     phoneAccessError = ''
@@ -1128,6 +1291,13 @@ function watchReloadRequests() {
                     markPhoneAccessEnabled(payload.mode)
                     phoneAccessError = ''
                   }
+                } else if (op === 'remote-revoke') {
+                  // Changing machines, or a phone went missing: drop the credential so
+                  // the next start mints a new one, and take the proxy down now.
+                  forgetPairing()
+                  stopPhoneAccess('revoke')
+                  phoneAccessError = '配对已吊销，下次启动会生成新二维码'
+                  payload = remoteStatusPayload()
                 } else if (op === 'remote-ack') {
                   if (remote) remote.acknowledgeAddressChange()
                   payload = remoteStatusPayload()
@@ -1139,7 +1309,44 @@ function watchReloadRequests() {
                 payload = { ...remoteStatusPayload(), error: remoteError.message }
               }
               await settleBridge(item.id, payload)
+            } else if (op === 'unread-read' || op === 'unread-apply') {
+              // The desk's half of the shared unread set (the phone's half is the LAN
+              // proxy's /__aura/unread route). Same file, same process.
+              let payload = null
+              try {
+                const store = unreadStoreFile()
+                payload =
+                  op === 'unread-read'
+                    ? store.read()
+                    : store.apply({
+                        mark: Array.isArray(item.mark) ? item.mark : [],
+                        ack: Array.isArray(item.ack) ? item.ack : [],
+                      })
+              } catch (unreadError) {
+                log('unread ' + op + ' failed: ' + unreadError.message)
+                payload = { unread: [], updatedAt: 0, error: unreadError.message }
+              }
+              await settleBridge(item.id, payload)
+            } else if (op === 'loop-read') {
+              let payload = null
+              try {
+                payload = loopState()
+              } catch (loopError) {
+                log('loop read failed: ' + loopError.message)
+                payload = { tasks: [], error: loopError.message }
+              }
+              await settleBridge(item.id, payload)
+            } else if (op === 'review-read' || op === 'review-set') {
+              let payload = null
+              try {
+                payload = op === 'review-set' ? reviewSet(item && item.enabled !== false) : reviewRead()
+              } catch (reviewError) {
+                log('review ' + op + ' failed: ' + reviewError.message)
+                payload = { enabled: true, reviews: [], error: reviewError.message }
+              }
+              await settleBridge(item.id, payload)
             } else if (op === 'ipv6-detect') {
+
               let payload = null
               try {
                 payload = await direct6DetectPayload()
@@ -1649,6 +1856,10 @@ if (process.argv.includes('--self-check')) {
       log,
       direct6Hostname: remote6 && typeof remote6.hostname === 'string' ? remote6.hostname : '',
     })
+    // The phone's unread route and the desktop's bridge share this one store.
+    remote.useUnreadStore(unreadStoreFile)
+    // Loop tasks: read-only for both clients (the Host owns scheduling).
+    remote.useLoopStore(loopState)
     watchReloadRequests()
     // Deep link scheme: aurafolio://open?cwd=...
     ensureProtocol()

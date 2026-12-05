@@ -320,6 +320,23 @@ async function ensureCloudflared({
   return bin
 }
 
+/**
+ * The shared stores, injected by the launcher before `start()`. They live at module
+ * scope because `module.exports` exposes the setters: main.js calls
+ * `remote.useUnreadStore(...)` / `remote.useLoopStore(...)`, so a function-scoped
+ * definition would make the whole module throw `ReferenceError` at load time
+ * (which is exactly how the launcher failed to boot).
+ */
+let unreadStoreProvider = null
+function useUnreadStore(provider) {
+  unreadStoreProvider = typeof provider === 'function' ? provider : null
+}
+
+let loopStoreProvider = null
+function useLoopStore(provider) {
+  loopStoreProvider = typeof provider === 'function' ? provider : null
+}
+
 function createRemote({
   userData,
   log,
@@ -723,20 +740,76 @@ function createRemote({
     }
   }
 
-  /** Bind to one host and turn a listen error into a rejection (not a hang). */
-  function listen(server, host) {
-    return new Promise((resolve, reject) => {
-      const onError = (error) => {
-        server.removeListener('listening', onListening)
-        reject(error)
+  /**
+   * Bind to one host and turn a listen error into a rejection (not a hang).
+   *
+   * The preferred port is what makes "scan once, never again" possible: the phone
+   * keeps one URL, so a fresh random port on every start strands every paired
+   * handset. A port already taken by something else falls back to ephemeral instead
+   * of failing the whole start — a working link on a new port beats no link.
+   */
+  function serveLoop(req, res) {
+    if (!loopStoreProvider) return false
+    let payload = null
+    try {
+      payload = loopStoreProvider()
+    } catch (_unreadable) {
+      payload = { enabled: true, tasks: [] }
+    }
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+    res.end(JSON.stringify(payload))
+    return true
+  }
+
+  function serveUnread(req, res, requestUrl) {
+    const store = unreadStoreProvider ? unreadStoreProvider() : null
+    if (!store) return false
+    const reply = (status, body) => {
+      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+      res.end(JSON.stringify(body))
+    }
+    if (req.method === 'GET') {
+      reply(200, store.read())
+      return true
+    }
+    if (req.method !== 'POST') {
+      reply(405, { error: 'method' })
+      return true
+    }
+    let raw = ''
+    req.on('data', (chunk) => {
+      raw += chunk
+      if (raw.length > 64 * 1024) req.destroy()
+    })
+    req.on('end', () => {
+      try {
+        const body = raw === '' ? {} : JSON.parse(raw)
+        reply(200, store.apply({ mark: body.mark, ack: body.ack }))
+      } catch (error) {
+        reply(400, { error: String((error && error.message) || error).slice(0, 100) })
       }
-      const onListening = () => {
-        server.removeListener('error', onError)
-        resolve()
-      }
-      server.once('error', onError)
-      server.once('listening', onListening)
-      server.listen(0, host)
+    })
+    return true
+  }
+
+  function listen(server, host, preferredPort = 0) {
+    const attempt = (port) =>
+      new Promise((resolve, reject) => {
+        const onError = (error) => {
+          server.removeListener('listening', onListening)
+          reject(error)
+        }
+        const onListening = () => {
+          server.removeListener('error', onError)
+          resolve()
+        }
+        server.once('error', onError)
+        server.once('listening', onListening)
+        server.listen(port, host)
+      })
+    return attempt(preferredPort).catch((error) => {
+      if (preferredPort > 0 && error && error.code === 'EADDRINUSE') return attempt(0)
+      throw error
     })
   }
 
@@ -1142,7 +1215,7 @@ function createRemote({
    * Start the local proxy. Tunnel mode puts cloudflared in front of it; direct6
    * makes the proxy itself the public face on `::` and never touches cloudflared.
    */
-  async function start({ port, token, mode = 'tunnel', address = '', bindAddress = '', temporary = false, addressReason = '', pairing: requestedPairing = '' } = {}) {
+  async function start({ port, token, mode = 'tunnel', address = '', bindAddress = '', temporary = false, addressReason = '', pairing: requestedPairing = '', lanPort = 0 } = {}) {
     // 'auto' = LAN + tunnel behind one QR; 'lan' = LAN only; 'direct6' = IPv6 only.
     const wantedMode =
       mode === 'direct6' ? 'direct6' : mode === 'auto' ? 'auto' : mode === 'lan' ? 'lan' : 'tunnel'
@@ -1167,6 +1240,7 @@ function createRemote({
       bindAddress: String(bindAddress || ''),
       temporary: Boolean(temporary),
       addressReason: String(addressReason || ''),
+      lanPort: Number(lanPort) || 0,
     }
     stopping = false
     // The pairing secret is the phone's only credential: a new one on every start
@@ -1236,6 +1310,10 @@ function createRemote({
         // Sliding renewal: a request that already proved the secret re-issues the
         // cookie for another year, so an in-use phone is never asked to rescan.
         renewPairing(res)
+        // One unread set for the desk and the phone: answered here, before the
+        // request is forwarded, because it is launcher state and not Host state.
+        if (requestUrl.pathname === '/__aura/unread' && serveUnread(req, res, requestUrl)) return
+        if (requestUrl.pathname === '/__aura/loop' && serveLoop(req, res)) return
         forward(req, res, port, token)
         return
       }
@@ -1315,7 +1393,9 @@ function createRemote({
       // LAN only: same listener as auto, no tunnel at all. The phone must be on the
       // same network; the QR carries this machine's LAN address.
       try {
-        await listen(server, '::')
+      // The LAN entry keeps one port across restarts, so a paired phone's bookmark
+      // keeps working; a busy port degrades to ephemeral (see listen()).
+      await listen(server, '::', Number(lanPort) || 0)
       } catch (error) {
         stop('start failed')
         throw error
@@ -1480,6 +1560,11 @@ function createRemote({
     start,
     stop,
     retry,
+    // The launcher wires the shared stores on the handle it gets back, so the
+    // setters have to travel with `start`/`stop` (main.js calls
+    // remote.useUnreadStore(...) — module exports alone are not enough).
+    useUnreadStore,
+    useLoopStore,
     /** The panel acknowledges the new QR (not the restart itself) here. */
     acknowledgeAddressChange() {
       addressChanged = false
@@ -1491,6 +1576,8 @@ function createRemote({
 
 module.exports = {
   createRemote,
+  useUnreadStore,
+  useLoopStore,
   ensureCloudflared,
   resolveBundledCloudflared,
   bundledCloudflaredCandidates,

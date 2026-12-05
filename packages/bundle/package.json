@@ -19,9 +19,10 @@
   ],
   "dependencies": {
     "@aurafolio/cardea": "link:../cardea",
-    "@aurafolio/context": "link:../context",
     "@aurafolio/core": "link:../core",
-    "@aurafolio/organizer": "link:../organizer",
+    "@aurafolio/loop": "link:../loop",
+    "@aurafolio/memory": "link:../memory",
+    "@aurafolio/review": "link:../review",
     "@aurafolio/rail": "link:../rail",
     "@aurafolio/settings": "link:../settings",
     "@aurafolio/tools": "link:../tools",

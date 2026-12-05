@@ -1,4 +1,4 @@
-﻿# AuraFolio packaging: source tree -> dist/AuraFolio (portable).
+# AuraFolio packaging: source tree -> dist/AuraFolio (portable).
 #
 # Single source of truth: packages/ is the code; dist is a copy. Running this
 # after every change is what keeps a verification run from testing stale bytes
@@ -14,7 +14,13 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$packages = @('core', 'cardea', 'rail', 'tools', 'theme', 'settings', 'bundle')
+# Derived, never hand-maintained: adding a directory under packages/ used to require
+# editing this list AND the launcher's copy, and forgetting one shipped an app that
+# crashed at load ("Cannot find module './unread-store'" was the launcher-file form
+# of the same bug). `context` stays excluded: it is the retired memory tool package.
+$packages = Get-ChildItem (Join-Path $Root 'packages') -Directory |
+  Where-Object { $_.Name -ne 'context' -and (Test-Path (Join-Path $_.FullName 'package.json')) } |
+  Select-Object -ExpandProperty Name
 # Product version: one source of truth, the same field CI reads to name the zips.
 $ProductVersion = (Get-Content (Join-Path $Root 'launcher\package.json') -Raw | ConvertFrom-Json).version
 
@@ -31,14 +37,13 @@ foreach ($folder in 'app', 'packages') {
   New-Item -ItemType Directory -Force -Path $target | Out-Null
 }
 
-# 1. launcher app
-Copy-Item (Join-Path $Root 'launcher\main.js') (Join-Path $Dist 'app') -Force
-Copy-Item (Join-Path $Root 'launcher\bridge.js') (Join-Path $Dist 'app') -Force
-Copy-Item (Join-Path $Root 'launcher\workspace-scope.js') (Join-Path $Dist 'app') -Force
+# 1. launcher app — every launcher module, not a hand-maintained list: this list
+#    already drifted once (unread-store.js was added but never copied, and the app
+#    crashed at load with "Cannot find module './unread-store'").
+Get-ChildItem (Join-Path $Root 'launcher') -File -Filter '*.js' | ForEach-Object {
+  Copy-Item $_.FullName (Join-Path $Dist 'app') -Force
+}
 Copy-Item (Join-Path $Root 'launcher\platform') (Join-Path $Dist 'app\platform') -Recurse -Force
-Copy-Item (Join-Path $Root 'launcher\remote.js') (Join-Path $Dist 'app') -Force
-Copy-Item (Join-Path $Root 'launcher\ipv6.js') (Join-Path $Dist 'app') -Force
-Copy-Item (Join-Path $Root 'launcher\lan.js') (Join-Path $Dist 'app') -Force
 # The one runtime dependency (dependency-free QR generator); the rest of the
 # launcher runs on Electron built-ins only.
 $vendor = Join-Path $Dist 'app\node_modules'

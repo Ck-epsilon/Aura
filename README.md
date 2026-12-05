@@ -70,7 +70,7 @@ E:\workspaces\aura-folio\dist\AuraFolio\AuraFolio.cmd
 
 ```powershell
 $r = 'E:\workspaces\aura-folio\packages'
-dsh plugin --profile aurafolio add "$r\core" "$r\rail" "$r\tools" "$r\theme" "$r\settings" "$r\bundle"
+dsh plugin --profile aurafolio add "$r\core" "$r\cardea" "$r\rail" "$r\tools" "$r\theme" "$r\settings" "$r\bundle"
 ```
 
 子包必须显式添加（bundle 的 `link:` 依赖不会自动落到 profile 根）；子包不声明 `dsh.bundle`，

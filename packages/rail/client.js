@@ -25,6 +25,9 @@ window.__ModuleLoader__.load({
     // True between a finished turn (flash) and the acknowledgement (clear). Focus only
     // settles the blink; it must not paint an attention dot when nothing happened.
     let attentionPending = false
+    // The one live Escape handler of the ask card (body-level, focus-free); replaced on
+    // every open and removed when it fires, so hovering never stacks listeners.
+    let askKeyHandler = null
     // One separator for every OS: Windows and macOS both accept '/', so building
     // workspace paths with it keeps this file identical on both platforms.
     function joinPath(base, ...parts) {
@@ -101,8 +104,105 @@ const titleStyle = {
     // The feature registry the settings page renders. The rail owns the list
     // because it is the package that behaves differently per switch; labels and
     // hints are plain Chinese strings in the settings page's voice.
+    // 自动审查的静默徽标：读启动器的 review-read（同一份 reviews.jsonl），
+    // 20 秒轮询一次；徽标只是显示，审查本身由宿主插件在回合结束时跑。
+    const REVIEW_STORE = (() => {
+      const state = { enabled: true, reviews: [], updatedAt: 0 }
+      const listeners = new Set()
+      let inFlight = false
+      let started = false
+      const emit = () => {
+        for (const listener of listeners) {
+          try { listener({ ...state }) } catch (_listenerFailed) {}
+        }
+      }
+      const refresh = () => {
+        const bridge = typeof window !== 'undefined' ? window.__aurafBridge : undefined
+        if (!bridge || typeof bridge.enqueue !== 'function' || inFlight) return
+        inFlight = true
+        bridge
+          .enqueue({ op: 'review-read' }, 4000)
+          .then((payload) => {
+            if (payload && Array.isArray(payload.reviews)) {
+              state.enabled = payload.enabled !== false
+              state.reviews = payload.reviews
+              state.updatedAt = Date.now()
+              emit()
+            }
+          })
+          .catch(() => {})
+          .finally(() => { inFlight = false })
+      }
+      return {
+        state,
+        refresh,
+        subscribe(listener) {
+          listeners.add(listener)
+          if (!started) {
+            started = true
+            refresh()
+            try { setInterval(refresh, 20000) } catch (_noTimer) {}
+          }
+          return () => listeners.delete(listener)
+        },
+        setEnabled(enabled) {
+          const bridge = typeof window !== 'undefined' ? window.__aurafBridge : undefined
+          if (!bridge || typeof bridge.enqueue !== 'function') return
+          bridge
+            .enqueue({ op: 'review-set', enabled: Boolean(enabled) }, 4000)
+            .then((payload) => {
+              if (payload) {
+                state.enabled = payload.enabled !== false
+                emit()
+              }
+            })
+            .catch(() => {})
+        },
+      }
+    })()
+
+    function ReviewBadge(props) {
+      const [state, setState] = React.useState(REVIEW_STORE.state)
+      React.useEffect(() => REVIEW_STORE.subscribe(setState), [])
+      const sessionIds = (props && props.workspace && props.workspace.sessionIds) || []
+      // The verdict belongs to the project that owns the reviewed session. A global
+      // "last review" painted on every card was the first version's mistake.
+      const mine = (state.reviews || []).filter((review) => {
+        const id = String(review && review.sessionId ? review.sessionId : '')
+        if (id === '') return false
+        return sessionIds.some((candidate) => String(candidate) === id || String(candidate).endsWith(id) || id.endsWith(String(candidate)))
+      })
+      const last = mine.length > 0 ? mine[mine.length - 1] : null
+      if (!last) return null
+      const gaps = Array.isArray(last.gaps) ? last.gaps.length : 0
+      const failed = last.verdict === 'fail' || last.verdict === 'blocked'
+      const text = last.verdict === 'pass' ? '审查 ✓' : last.verdict === 'error' ? '审查 ⚠' : '审查 ✗' + (gaps > 0 ? gaps : '')
+      return h(
+        'span',
+        {
+          title:
+            '最近一次自动审查：' + String(last.verdict || '') +
+            (gaps > 0 ? '，' + gaps + ' 个缺口' : '') +
+            (last.summary ? '\n' + String(last.summary) : ''),
+          style: {
+            flex: '0 0 auto',
+            marginLeft: '2px',
+            fontSize: '10px',
+            lineHeight: 1,
+            color: failed ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
+            opacity: failed ? 0.95 : 0.7,
+            letterSpacing: '0.02em',
+          },
+        },
+        text,
+      )
+    }
+
     const FEATURE_DEFS = [
       { id: 'remotePanel', label: '手机远程', hint: '显示手机访问入口（Cloudflare 隧道 / IPv6 直连）；关闭后不展示该面板', default: true },
+      { id: 'reviewBadge', label: '审查徽标', hint: '项目栈上静默显示最近一次自动审查的结论（✓ 或 ✗ 缺口数）；只隐藏徽标，审查本身用 /review on|off 开关', default: true },
+      // 循环没有开关（用户 2026-12-05 定）：用就 `/loop`，不用就没有任务，空转什么也不做。
+      // 所以这里没有 loop 的功能行，设置页也不应该出现一个它。
     ]
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
@@ -158,7 +258,7 @@ const titleStyle = {
       backgroundColor: 'var(--auraf-drawer, var(--dsw-alias-bg-layer-1))',
       backgroundImage:
         'linear-gradient(180deg, rgba(0,0,0,0.055) 0%, rgba(0,0,0,0.012) 22%, rgba(255,255,255,0.02) 100%)',
-      borderRadius: '16px',
+      borderRadius: 'var(--auraf-r-card, 16px)',
       padding: '20px 14px 16px',
       boxShadow: [
         '0 1px 0 rgba(255,255,255,0.35) inset',
@@ -191,31 +291,22 @@ const titleStyle = {
       accentSoft: 'var(--auraf-accent-soft, #e08a5e)',
     }
 
+    // Two materials, one component: Apple's white sheet with a soft shadow in light,
+    // xAI's flat plate (hairline outline, no shadow, square) in dark. Shape and depth
+    // are tokens now, so switching the theme changes the object, not just the hue.
     const cardBase = {
       boxSizing: 'border-box',
-      // A modern sheet: a lit top edge, a hairline outline, one solid bottom edge
-      // for thickness and a soft ambient shadow — no fibre texture, no kraft tint.
-      // Edge and light are tokens too: a white top highlight on a dark sheet is
-      // what made dark mode look like light cards glued onto a black panel.
-      borderTop: '1px solid var(--auraf-paper-hi, rgba(255,255,255,0.3))',
-      borderLeft: '1px solid var(--auraf-paper-lo, rgba(0,0,0,0.1))',
-      borderRight: '1px solid var(--auraf-paper-lo, rgba(0,0,0,0.1))',
-      borderBottom: '2px solid var(--auraf-paper-lo, rgba(0,0,0,0.2))',
+      border: '1px solid var(--auraf-paper-edge, rgba(0,0,0,0.10))',
       background: PAPER.sheet,
-      backgroundImage:
-        'linear-gradient(178deg, var(--auraf-paper-face, rgba(255,255,255,0.5)) 0%, transparent 55%, var(--auraf-paper-face-lo, rgba(0,0,0,0.05)) 100%)',
-      borderRadius: '12px',
+      backgroundImage: 'none',
+      borderRadius: 'var(--auraf-r-card, 14px)',
       padding: '20px 12px 9px',
       color: PAPER.ink,
       fontSize: '12px',
       lineHeight: '17px',
       textAlign: 'left',
       cursor: 'pointer',
-      boxShadow: [
-        '0 1px 0 rgba(255,255,255,0.55) inset',
-        '0 2px 0 -1px var(--auraf-paper-shadow, rgba(28,26,22,0.16))',
-        '0 14px 22px -18px var(--auraf-paper-shadow, rgba(28,26,22,0.22))',
-      ].join(', '),
+      boxShadow: 'var(--auraf-shadow-card, 0 4px 24px rgba(0,0,0,0.08))',
       transition: 'transform 120ms cubic-bezier(0.2, 0, 0, 1), box-shadow 120ms',
     }
 
@@ -361,11 +452,211 @@ const titleStyle = {
 
     // ── Unseen results ────────────────────────────────────────────────────────────
     // Green means: the session went running → completed while you were not looking at
-    // it, and you have not clicked it (or its project) since. A clock window would be
-    // a guess; a click is a fact.
-    const UNSEEN_KEY = 'auraf.unseen'
+    // it, and you have not opened it since. A clock window would be a guess; the
+    // main view is the fact — the same `retainedBy.mainView` field DSH's own sidebar
+    // uses, so every way of opening a Session acknowledges it.
+    const UNSEEN_KEY = 'auraf.unread.v2'
+    // v1 (`auraf.unseen`) could only be cleared by four click handlers, so every
+    // Session whose turn ended while the window was open stayed green for good —
+    // 119 records on this machine. It is known-bad data: drop it once, never read it.
+    const LEGACY_UNSEEN_KEY = 'auraf.unseen'
+    try {
+      const storage = window.localStorage
+      storage.removeItem(LEGACY_UNSEEN_KEY)
+      for (const key of Object.keys(storage)) {
+        if (key.indexOf('auraf.seen.') === 0) storage.removeItem(key)
+      }
+    } catch (_noStorage) {
+      /* no storage: the mark simply does not survive a reload */
+    }
 
-    function unseenSet() {
+    // ── Live elapsed ─────────────────────────────────────────────────────────────
+    // A running Turn is the one thing on screen that is genuinely moving, so it gets
+    // a number that moves. "运行中" is a word you read once; a clock is a thing you
+    // can feel.
+    //
+    // The Host exposes no Turn start, so the only honest number is "how long this
+    // client has watched it run". Two rules keep that number from lying:
+    //   1. first sighting wins and is persisted — a reload mid-turn no longer
+    //      restarts the clock at 0:00 (that is what made two projects tick in
+    //      lockstep at the reload moment);
+    //   2. a Turn that was ALREADY running when the page loaded was never seen
+    //      starting, so it gets no number at all (the word 运行中 instead). 0:00
+    //      would be as wrong as any other invented start.
+    const RUN_SINCE_KEY = 'auraf.running.v3'
+    let runningSince = (() => {
+      // v1 stamped whatever was already running on load with "now"; v2 also stamped
+      // on a partial snapshot where `running` was not a boolean yet — both produce
+      // the same lie (two projects ticking in lockstep from the reload moment), so
+      // both are dropped, not migrated.
+      try {
+        window.localStorage.removeItem('auraf.running.v1')
+        window.localStorage.removeItem('auraf.running.v2')
+      } catch (_noStorage) {}
+      try {
+        const raw = window.localStorage.getItem(RUN_SINCE_KEY)
+        const parsed = raw === null ? {} : JSON.parse(raw)
+        const map = new Map()
+        for (const key of Object.keys(parsed || {})) {
+          const value = Number(parsed[key])
+          // A turn older than a day is not still running; that entry is a leftover.
+          if (Number.isFinite(value) && value > 0 && Date.now() - value < 86400000) map.set(String(key), value)
+        }
+        return map
+      } catch (_noStorage) {
+        return new Map()
+      }
+    })()
+
+    function saveRunningSince() {
+      try {
+        const out = {}
+        for (const [id, at] of runningSince) out[id] = at
+        window.localStorage.setItem(RUN_SINCE_KEY, JSON.stringify(out))
+      } catch (_noStorage) {}
+    }
+
+
+    function clockText(ms) {
+      const total = Math.max(0, Math.floor((Number(ms) || 0) / 1000))
+      const seconds = total % 60
+      const minutes = Math.floor(total / 60) % 60
+      const hours = Math.floor(total / 3600)
+      const two = (value) => (value < 10 ? '0' + value : String(value))
+      if (hours > 0) return hours + ':' + two(minutes) + ':' + two(seconds)
+      return minutes + ':' + two(seconds)
+    }
+
+    function runningElapsed(sessionId) {
+      const start = runningSince.get(String(sessionId || ''))
+      return start === undefined ? 0 : Math.max(0, Date.now() - start)
+    }
+
+    /** True only when this client watched the Turn start; otherwise there is no number. */
+    function runningClocked(sessionId) {
+      return runningSince.has(String(sessionId || ''))
+    }
+
+    /**
+     * Which sessions can have just stopped, as data. Only a boolean `false` counts:
+     * a snapshot where `running` is missing (the row arrives in pieces) used to read
+     * as "everything finished", which is how a session that never stopped got a
+     * green dot and a clock from 0:00. Callers still verify 2s later — this only
+     * decides who is worth checking.
+     */
+    function stopsToCheck(previousRunning, byId) {
+      const out = []
+      for (const id of previousRunning || []) {
+        const session = byId ? byId[id] : undefined
+        if (!session) continue
+        if (session.running !== false) continue
+        out.push(id)
+      }
+      return out
+    }
+
+    /**
+     * One pass over a session snapshot, as data: the clock registry this snapshot
+     * justifies, plus the history the next pass needs. Pure, so the shapes that
+     * broke it twice — a row where `running` is not a boolean, a stop that is only
+     * a gap between snapshots — are testable without a browser.
+     *
+     * Rules: only a boolean is evidence; a state must hold for `settledMs`; a start
+     * is stamped at the last snapshot that saw the Turn idle (short by at most one
+     * poll interval, never invented); a Turn already running when first seen keeps
+     * no number at all.
+     */
+    function evolveClock(previousSeen, byId, startedAt, registry, settledMs) {
+      const seen = new Map()
+      const next = new Map(registry || [])
+      let changed = false
+      for (const [rawId, session] of Object.entries(byId || {})) {
+        const id = String((session && (session.sessionId || session.id)) || rawId)
+        const flag =
+          session && session.running === true ? true : session && session.running === false ? false : null
+        if (flag === null) {
+          if (previousSeen.has(id)) seen.set(id, previousSeen.get(id))
+          continue
+        }
+        const before = previousSeen.get(id)
+        const settledBefore = Boolean(before) && before.running !== flag && startedAt - before.first >= settledMs
+        if (flag === false && next.has(id) && settledBefore) {
+          next.delete(id)
+          changed = true
+        }
+        if (flag === true && !next.has(id) && before && before.running === false && settledBefore) {
+          next.set(id, before.last)
+          changed = true
+        }
+        seen.set(id, {
+          running: flag,
+          first: before && before.running === flag ? before.first : startedAt,
+          last: startedAt,
+        })
+      }
+      return { seen, registry: next, changed }
+    }
+
+    /** Re-render once a second while something is running; silent otherwise. */
+    function useSecondTick(active) {
+      const [, bump] = React.useState(0)
+      React.useEffect(() => {
+        if (!active) return undefined
+        const timer = setInterval(() => bump((value) => value + 1), 1000)
+        return () => clearInterval(timer)
+      }, [active])
+    }
+
+    // ── Subagent peek ────────────────────────────────────────────────────────────
+    // DSH 0.2.2 already ships the peek itself: a `subagentchat` tab in the right
+    // sidebar, addressed by a `dsh-resource://` URL. Clicking a subagent in the
+    // shipped catalog navigates the whole page instead; opening the same child in
+    // the sidebar keeps the desk where it is. The address format is copied from
+    // `@deepseek-ai/dsh-client-ui-subagent` (docs/PEEK-DESIGN.md records why).
+    let sidebarRightService = null
+
+    function subagentChatAddress(childId, parentId, mode) {
+      const query = new URLSearchParams({ parent: String(parentId || ''), mode: String(mode || 'one-shot') })
+      return 'dsh-resource://subagentchat/session/' + encodeURIComponent(String(childId || '')) + '?' + query.toString()
+    }
+
+    /** Open one child in the right sidebar. False means "no sidebar here": caller falls back. */
+    function openSubagentAside(child, parentId) {
+      const service = sidebarRightService
+      if (!service || typeof service.openResource !== 'function') return false
+      if (!child || !child.id) return false
+      try {
+        service.openResource(subagentChatAddress(child.id, parentId, child.mode), {
+          kind: 'subagentchat',
+          preferNewPane: true,
+        })
+        return true
+      } catch (_asideFailed) {
+        return false
+      }
+    }
+
+    /** True when this Session is the one the main view is showing. */
+    function isMainView(session) {
+      const retained = session && session.retainedBy
+      if (!retained || typeof retained !== 'object') return false
+      return Number(retained.mainView) > 0
+    }
+
+    // One set for every client of this machine.
+    //
+    // The set used to be browser-local, so the desk and the phone each told their own
+    // story. It now lives on the Host machine (launcher `unread.json`): the desktop
+    // window writes it through the file bridge, the phone through the LAN proxy's
+    // `/__aura/unread` route — one writer, one file, both surfaces read the same fact.
+    // Rendering stays synchronous from `unseenCache`; localStorage keeps working as an
+    // offline mirror (and as the migration source), so a client that cannot reach the
+    // store still shows the last set it knew instead of going blank.
+    const UNREAD_ROUTE = '/__aura/unread'
+    const UNREAD_MIGRATED = 'auraf.unread.shared'
+    let unseenCache = readLocalUnseen()
+
+    function readLocalUnseen() {
       try {
         const raw = window.localStorage.getItem(UNSEEN_KEY)
         const parsed = raw === null ? [] : JSON.parse(raw)
@@ -375,112 +666,330 @@ const titleStyle = {
       }
     }
 
-    function saveUnseen(set) {
+    function writeLocalUnseen(set) {
       try {
         window.localStorage.setItem(UNSEEN_KEY, JSON.stringify(Array.from(set)))
       } catch (_noStorage) {}
     }
 
+    function unseenSet() {
+      return new Set(unseenCache)
+    }
+
+    /** The desktop has the launcher bridge; the phone only has the proxy route. */
+    function unreadTransport(body) {
+      const bridge = window.__aurafBridge
+      if (bridge && typeof bridge.enqueue === 'function') {
+        return body === undefined
+          ? bridge.enqueue({ op: 'unread-read' }, 4000)
+          : bridge.enqueue({ op: 'unread-apply', mark: body.mark || [], ack: body.ack || [] }, 4000)
+      }
+      const init =
+        body === undefined
+          ? { credentials: 'same-origin' }
+          : {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify(body),
+            }
+      return fetch(UNREAD_ROUTE, init).then((res) => {
+        if (!res.ok) throw new Error('unread ' + res.status)
+        return res.json()
+      })
+    }
+
+    /** Adopt a store answer; returns true when the visible set actually changed. */
+    function adoptUnread(payload) {
+      const list = payload && Array.isArray(payload.unread) ? payload.unread : null
+      if (!list) return false
+      const next = new Set(list.map(String))
+      let changed = next.size !== unseenCache.size
+      if (!changed) for (const id of next) if (!unseenCache.has(id)) { changed = true; break }
+      unseenCache = next
+      writeLocalUnseen(next)
+      if (changed) notifyAttentionChanged()
+      return changed
+    }
+
+    // A missing store (older launcher, proxy down) must not turn every write into a
+    // 4s timeout: back off for a while and keep rendering from the local mirror.
+    let unreadRetryAt = 0
+
+    /** Pull the shared set (and push this client's old local one exactly once). */
+    function hydrateUnread() {
+      if (Date.now() < unreadRetryAt) return Promise.resolve(false)
+      return Promise.resolve()
+        .then(() => {
+          let migrated = false
+          try {
+            migrated = window.localStorage.getItem(UNREAD_MIGRATED) === '1'
+          } catch (_noStorage) {}
+          if (migrated || unseenCache.size === 0) return unreadTransport()
+          return unreadTransport({ mark: Array.from(unseenCache) }).then((payload) => {
+            try {
+              window.localStorage.setItem(UNREAD_MIGRATED, '1')
+            } catch (_noStorage) {}
+            return payload
+          })
+        })
+        .then((payload) => adoptUnread(payload))
+        .catch(() => {
+          unreadRetryAt = Date.now() + 30000
+          return false
+        })
+    }
+
+    function pushUnread(body) {
+      if (Date.now() < unreadRetryAt) return
+      Promise.resolve()
+        .then(() => unreadTransport(body))
+        .then((payload) => adoptUnread(payload))
+        .catch(() => {
+          unreadRetryAt = Date.now() + 30000
+        })
+    }
+
+    // The watcher writes marks from an effect and the deck renders in the header:
+    // without this, the dot waits for the next session update to appear. One tiny
+    // subscription keeps the reminder in step with the fact.
+    const attentionListeners = new Set()
+    function notifyAttentionChanged() {
+      for (const listener of Array.from(attentionListeners)) {
+        try {
+          listener()
+        } catch (_listenerFailed) {
+          /* a listener must never break the write */
+        }
+      }
+    }
+
     function markUnseen(ids) {
-      const set = unseenSet()
-      let changed = false
+      const added = []
       for (const id of Array.isArray(ids) ? ids : []) {
         const key = String(id || '')
-        if (key === '' || set.has(key)) continue
-        set.add(key)
-        changed = true
+        if (key === '' || unseenCache.has(key)) continue
+        unseenCache.add(key)
+        added.push(key)
       }
-      if (changed) saveUnseen(set)
+      if (added.length === 0) return
+      writeLocalUnseen(unseenCache)
+      notifyAttentionChanged()
+      pushUnread({ mark: added })
     }
 
     function clearUnseen(ids) {
-      const set = unseenSet()
-      let changed = false
+      const removed = []
       for (const id of Array.isArray(ids) ? ids : []) {
         const key = String(id || '')
-        if (key === '' || !set.has(key)) continue
-        set.delete(key)
-        changed = true
+        if (key === '' || !unseenCache.has(key)) continue
+        unseenCache.delete(key)
+        removed.push(key)
       }
-      if (changed) saveUnseen(set)
+      if (removed.length === 0) return
+      writeLocalUnseen(unseenCache)
+      notifyAttentionChanged()
+      pushUnread({ ack: removed })
     }
 
-    /** Always-mounted watcher for running → stopped transitions (shell.overlay). */
+    // ── Loop tasks (read-only here) ──────────────────────────────────────────────
+    // The Host owns scheduling and the task file; both clients only report it. Same
+    // two transports as the unread set: the desk has the launcher bridge, the phone
+    // has the LAN proxy route.
+    const LOOP_ROUTE = '/__aura/loop'
+    let loopTasks = []
+    let loopRetryAt = 0
+
+    function loopTransport() {
+      const bridge = window.__aurafBridge
+      if (bridge && typeof bridge.enqueue === 'function') return bridge.enqueue({ op: 'loop-read' }, 4000)
+      return fetch(LOOP_ROUTE, { credentials: 'same-origin' }).then((res) => {
+        if (!res.ok) throw new Error('loop ' + res.status)
+        return res.json()
+      })
+    }
+
+    function adoptLoop(payload) {
+      if (!payload || !Array.isArray(payload.tasks)) return false
+      const next = payload.tasks.map((task) => ({
+        id: String(task.id || ''),
+        sessionId: String(task.sessionId || ''),
+        dynamic: task.dynamic === true,
+        intervalMs: Number(task.intervalMs) || 0,
+        nextRunAt: Number(task.nextRunAt) || 0,
+        runs: Number(task.runs) || 0,
+        awaitingDelay: task.awaitingDelay === true,
+        lastDelayReason: String(task.lastDelayReason || ''),
+      }))
+      const changed = next.length !== loopTasks.length || next.some((task, index) => task.id !== (loopTasks[index] || {}).id)
+      loopTasks = next
+      if (changed) notifyAttentionChanged()
+      return changed
+    }
+
+    function hydrateLoop() {
+      if (Date.now() < loopRetryAt) return Promise.resolve(false)
+      return Promise.resolve()
+        .then(() => loopTransport())
+        .then((payload) => adoptLoop(payload))
+        .catch(() => {
+          loopRetryAt = Date.now() + 30000
+          return false
+        })
+    }
+
+    function loopFor(sessionId) {
+      const id = String(sessionId || '')
+      return id === '' ? [] : loopTasks.filter((task) => task.sessionId === id)
+    }
+
+    /** `300000` → `5m`; the Host formats its own receipts, this is for the tooltip. */
+    function formatIntervalForUi(ms) {
+      const minutes = Math.round((Number(ms) || 0) / 60_000)
+      if (minutes < 60) return minutes + 'm'
+      const hours = Math.floor(minutes / 60)
+      const rest = minutes % 60
+      return rest === 0 ? hours + 'h' : hours + 'h' + rest + 'm'
+    }
+
+    // ── Composer paste trim ─────────────────────────────────────────────────────
+    // A pasted markdown tail renders as real blank lines (measured: 5 blank lines =
+    // 84px), so the clipboard payload is rewritten before the composer sees it.
+    // The auto-collapse of the composer and the top chrome was removed by request
+    // (it made reading dizzy), so nothing else about the layout is touched here.
+    function installComposerPasteTrim() {
+      if (window.__aurafPasteTrim) return
+      window.__aurafPasteTrim = true
+      const inComposer = (node) => !!(node && node.closest && node.closest('[class*="composerStack"]'))
+      document.addEventListener(
+        'paste',
+        (event) => {
+          if (!inComposer(event.target) || !event.clipboardData) return
+          const text = event.clipboardData.getData('text/plain')
+          const trimmed = text.replace(/\s+$/, '')
+          if (trimmed === text || trimmed === '') return
+          try {
+            event.clipboardData.setData('text/plain', trimmed)
+          } catch (_readOnlyClipboard) {}
+        },
+        true,
+      )
+    }
+
+    /**
+     * Always-mounted watcher (shell.overlay): it owns both halves of the green dot.
+     *
+     * Set: a Session that stopped while it was NOT the main view produced a result
+     * the user has not seen. A stop observed while the Session is on screen is not
+     * an unread result — the answer is already in front of them — which is the one
+     * condition v1 was missing.
+     *
+     * Clear: being the main view is the acknowledgement. Clearing here, instead of
+     * in a click handler, is what makes the green go away from the deck, the
+     * official sidebar, a deep link or the phone alike.
+     */
     function AttentionWatcher(props) {
       const useSessions = props && props.useSessions
       const byId = typeof useSessions === 'function' ? useSessions((state) => state && state.byId) : null
       const runningRef = React.useRef(new Set())
+      // Watch history per session: { running: boolean, first: ms, last: ms }. A state
+      // must hold for LONG (>= 2s) before it counts as evidence — the session list
+      // arrives in snapshots, and a one-tick `running: undefined` / partial row is
+      // not an idle Turn.
+      const clockSeenRef = React.useRef(new Map())
+      const byIdRef = React.useRef(null)
+      const pendingStopsRef = React.useRef(new Map())
       React.useEffect(() => {
         if (!byId || typeof byId !== 'object') return
         const now = new Set()
+        const main = []
         for (const session of Object.values(byId)) {
-          if (session && session.running === true) now.add(String(session.sessionId || session.id || ''))
+          const id = String((session && (session.sessionId || session.id)) || '')
+          if (id === '') continue
+          if (session.running === true) now.add(id)
+          if (isMainView(session)) main.push(id)
         }
-        const finished = []
-        for (const id of runningRef.current) if (!now.has(id)) finished.push(id)
+        // Own the clock registry here: this effect already walks every Session on
+        // every change, so the start time costs one Map write instead of a second pass.
+        // The first pass after a page load only prunes: everything already running at
+        // that instant has no observed start, and stamping it with "now" is what made
+        // the clock restart at 0:00 on every reload.
+        const startedAt = Date.now()
+        const SETTLED_MS = 2000
+        const evolved = evolveClock(clockSeenRef.current, byId, startedAt, runningSince, SETTLED_MS)
+        clockSeenRef.current = evolved.seen
+        if (evolved.changed) {
+          runningSince = evolved.registry
+          saveRunningSince()
+        }
+        // A stop is only a stop once it holds. The session list arrives in snapshots,
+        // and a partial one (no `running` field) used to read as "every Turn just
+        // finished" — that is how a session that had been running continuously got a
+        // green dot on load. Mark it only if it is STILL not running 2s later, and
+        // only if it is not the view the person is on.
+        byIdRef.current = byId
+        const pending = pendingStopsRef.current
+        for (const id of stopsToCheck(runningRef.current, byId)) {
+          if (now.has(id)) {
+            const timer = pending.get(id)
+            if (timer !== undefined) {
+              clearTimeout(timer)
+              pending.delete(id)
+            }
+            continue
+          }
+          if (pending.has(id)) continue
+          const timer = setTimeout(() => {
+            pending.delete(id)
+            const live = byIdRef.current ? byIdRef.current[id] : undefined
+            if (!live) return
+            if (live.running === true) return
+            if (isMainView(live)) return
+            markUnseen([id])
+            // A result that finished elsewhere still deserves the taskbar blink; the
+            // dot says where to look, the blink says look now.
+            notifyAttention('flash', 1)
+          }, SETTLED_MS)
+          pending.set(id, timer)
+        }
         runningRef.current = now
-        if (finished.length > 0) {
-          // The transition itself is the evidence of an unread result; a click clears it.
-          markUnseen(finished)
-          notifyAttention('flash', finished.length)
-        }
+        if (main.length > 0) clearUnseen(main)
       }, [byId])
       React.useEffect(() => {
         window.addEventListener('focus', settleAttention)
         return () => window.removeEventListener('focus', settleAttention)
       }, [])
+      // The other client can mark or ack while this one is idle: pull the shared set
+      // on mount, on focus, and on a slow tick. One small JSON, no Host call.
+      React.useEffect(() => {
+        hydrateUnread()
+        const timer = setInterval(() => hydrateUnread(), 4000)
+        hydrateLoop()
+        const loopTimer = setInterval(() => hydrateLoop(), 5000)
+        installComposerPasteTrim()
+        const onFocus = () => hydrateUnread()
+        window.addEventListener('focus', onFocus)
+        return () => {
+          clearInterval(timer)
+          clearInterval(loopTimer)
+          window.removeEventListener('focus', onFocus)
+        }
+      }, [])
+      React.useEffect(() => () => {
+        // Pending timers outlive the component otherwise, and a stop decided by a
+        // dead watcher is a green dot nobody can clear.
+        for (const timer of pendingStopsRef.current.values()) clearTimeout(timer)
+        pendingStopsRef.current.clear()
+      }, [])
       return null
     }
 
-    /** When a workspace was last looked at; stored locally, never sent anywhere. */
-    function seenAtOf(workspaceId) {
-      try {
-        return Number(window.localStorage.getItem('auraf.seen.' + workspaceId) || 0)
-      } catch (_noStorage) {
-        return 0
-      }
-    }
+    // There used to be a per-workspace `auraf.seen.<id>` timestamp here, compared
+    // against the newest session's `updatedAt` to guess "有新会话". It cannot tell
+    // "you were reading it" from "it finished while you were away", so it is gone:
+    // unread is a fact this client observed, never a clock comparison.
 
-    function markSeen(workspaceId) {
-      try {
-        window.localStorage.setItem('auraf.seen.' + workspaceId, String(Date.now()))
-      } catch (_noStorage) {}
-    }
 
-    /**
-     * How fresh a project's newest session is. Shared by the stack panel chip and
-     * the header capsule so both read the same seen baseline.
-     */
-    function freshnessStatus(latest, seen, now) {
-      if (latest === 0) return { kind: 'idle', label: '' }
-      // "New" needs a baseline. Without one every project would claim it on first run,
-      // which is noise, not a signal.
-      if (seen > 0 && latest > seen + 60 * 1000) return { kind: 'new', label: '有新会话' }
-      const days = Math.floor((now - latest) / 86400000)
-      if (days >= 7) return { kind: 'stale', label: '静默 ' + days + ' 天' }
-      return { kind: 'idle', label: '' }
-    }
-
-    /**
-     * L0 state — one line per project, answering "does this need me?" instead of
-     * "what changed most recently". Derived only from the session list plus a local
-     * seen timestamp: no extra Host call, no state file required.
-     */
-    function workspaceStatus(sessions, workspaceId) {
-      const list = Array.isArray(sessions) ? sessions : []
-      // A session whose own turn is idle but whose subagents are still working is
-      // running from the user's point of view: the work is happening in this
-      // project right now. `runningSubagents` is attached to the summary by the
-      // stack panel from the Session projection catalogue (the same signal the
-      // sidebar's 子智能体运行中 spinner reads; see runningSubagentCount below).
-      const subagentsRunning = list.some((session) => session && Number(session.runningSubagents) > 0)
-      if (subagentsRunning || list.some((session) => session && session.running === true)) {
-        return { kind: 'running', label: '运行中' }
-      }
-      let latest = 0
-      for (const session of list) latest = Math.max(latest, updatedAtMs(session))
-      return freshnessStatus(latest, seenAtOf(workspaceId), Date.now())
-    }
 
     // ── P20: the header capsule's three-state indicator ────────────────────────
     // Priority is ask (yellow) > running (pulse) > unread result (green), and the
@@ -513,17 +1022,16 @@ const titleStyle = {
 
     /**
      * One indicator per workspace, from pure inputs so it can be tested without a
-     * browser: the workspace, the session summaries, the Session UI status map,
-     * and a `{workspaceId: seenAt}` map. `now` is injectable for the stale boundary.
+     * browser: the workspace, the session summaries, the Session UI status map and
+     * the ids this client currently holds as unread (already filtered by the main
+     * view). Priority, and nothing else: pending decision > work in flight > result
+     * nobody has read. There is no timestamp branch — "unread" is an observed fact.
      */
-    function indicatorFor(workspace, sessionsById, statusMap, seenMap, now) {
+    function indicatorFor(workspace, sessionsById, statusMap, unreadIds) {
       const ids = workspace && Array.isArray(workspace.sessionIds) ? workspace.sessionIds : []
       const byId = sessionsById || {}
-      const at = Number.isFinite(now) ? now : Date.now()
       let ask = null
       let running = false
-      let unread = false
-      let latest = 0
       for (const sessionId of ids) {
         const session = byId[sessionId]
         const status = statusMap && typeof statusMap.get === 'function' ? statusMap.get(sessionId) : undefined
@@ -532,10 +1040,6 @@ const titleStyle = {
           ask = { sessionId, interaction: pending }
         }
         if ((session && session.running === true) || (status && status.running === true)) running = true
-        // The status map's own completion flag is the real "result you have not
-        // looked at" signal; the timestamp comparison below is only a fallback.
-        if (status && status.completionUnread === true) unread = true
-        if (session) latest = Math.max(latest, updatedAtMs(session))
       }
       if (ask !== null) {
         return {
@@ -547,12 +1051,64 @@ const titleStyle = {
         }
       }
       if (running) return { kind: 'running', label: '运行中' }
-      const seen = Number(seenMap && workspace && seenMap[workspace.workspaceId]) || 0
-      // Timestamp vs. a real seen baseline is the only honest "unread" here; the
-      // status map's completion flag stays true for sessions nobody ever opened,
-      // which turned the whole deck green with month-old history.
-      void unread
-      return freshnessStatus(latest, seen, at)
+      let unreadCount = 0
+      if (unreadIds && typeof unreadIds.has === 'function') {
+        for (const sessionId of ids) if (unreadIds.has(String(sessionId))) unreadCount += 1
+      }
+      if (unreadCount > 0) return { kind: 'new', label: '待查看', unreadCount }
+      return { kind: 'idle', label: '' }
+    }
+
+    /**
+     * 待查看的行：收件箱的计数、chip 的标题、点开后的列表行都出自同一个数组，
+     * 所以三处不可能互相矛盾。上一版把标题只拼了前三条、又把 `byId` 里没有的 id
+     * 漏在统计之外，两个毛病都来自"同一事实算了两遍"。
+     *
+     * 纯函数：只认两个已观察事实——这条 id 有 mark，且它不在主视图里。
+     */
+    function unreadRowsFor(items, byId, unreadIds) {
+      const rows = []
+      const known = byId || {}
+      const marked = (id) =>
+        Boolean(unreadIds) && typeof unreadIds.has === 'function' && unreadIds.has(id)
+      for (const workspace of items || []) {
+        const ids = workspace && Array.isArray(workspace.sessionIds) ? workspace.sessionIds : []
+        for (const sessionId of ids) {
+          const id = String(sessionId)
+          const session = known[id]
+          if (!session || !marked(id) || isMainView(session)) continue
+          rows.push({ id, title: shortTitle(session), at: updatedAtMs(session) })
+        }
+      }
+      rows.sort((a, b) => b.at - a.at)
+      return rows
+    }
+
+
+    /** Direct subagent children with their live status, from the parent's catalog. */
+    function subagentChildren(projectionsBySession, sessionsById, statusMap, sessionId) {
+      const projections = projectionsBySession || {}
+      const byId = sessionsById || {}
+      const projection = projections[String(sessionId || '')]
+      const catalog = projection && projection.values ? projection.values.subagentCatalog : undefined
+      if (!Array.isArray(catalog)) return []
+      const out = []
+      for (const entry of catalog.slice(0, 8)) {
+        const id = String((entry && entry.id) || '')
+        if (id === '') continue
+        const status = statusMap && typeof statusMap.get === 'function' ? statusMap.get(id) : undefined
+        const summary = byId[id]
+        out.push({
+          id,
+          mode: (entry && entry.mode) || 'unknown',
+          label:
+            (entry && (entry.label || entry.name)) ||
+            (summary && (summary.displayTitle || summary.title)) ||
+            id.slice(0, 8),
+          running: (status && status.running === true) || (summary && summary.running === true),
+        })
+      }
+      return out
     }
 
     /**
@@ -594,7 +1150,16 @@ const titleStyle = {
       // exercise it on a fixture and read the three states back as data.
       window.__aurafIndicatorFor = indicatorFor
       window.__aurafAskOf = askDataOf
-      window.__aurafWorkspaceStatus = workspaceStatus
+      window.__aurafIsMainView = isMainView
+      window.__aurafUnreadRows = unreadRowsFor
+      window.__aurafEvolveClock = evolveClock
+      window.__aurafUnreadStore = {
+        read: () => unseenSet(),
+        hydrate: () => hydrateUnread(),
+        route: UNREAD_ROUTE,
+        shared: () => Boolean(window.__aurafBridge) || Boolean(window.fetch),
+      }
+      window.__aurafStopsToCheck = stopsToCheck
       window.__aurafRunningSubagentCount = runningSubagentCount
     } catch (_noWindow) {
       /* non-browser harness */
@@ -867,9 +1432,10 @@ const titleStyle = {
     }
 
     function SessionCard(props) {
-      const { session, formatRelative, onOpen, style, hidden, latest, stackCount, animate, animationName, variant, exiting } = props
+      const { session, formatRelative, onOpen, style, hidden, latest, unread, stackCount, animate, animationName, variant, exiting } = props
       // A slab, not a folder: offset plates lie behind the front one (the app mark
-      // in miniature), and the newest slab carries the accent dot.
+      // in miniature). Two marks, two facts, never the same one twice: the accent
+      // rim says "newest sheet", the lamp says "a result you have not looked at".
       
       const width = (style && style.width) || String(CARD_W) + 'px'
       const height = (style && style.height) || String(CARD_H) + 'px'
@@ -917,7 +1483,7 @@ const titleStyle = {
                 background: 'var(--auraf-film, #17181c)',
                 boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.06)',
                 opacity: String(0.5 + (index / Math.max(1, plates)) * 0.4),
-                borderRadius: '9px',
+                borderRadius: 'var(--auraf-r-control, 9px)',
               },
             })
           }),
@@ -940,7 +1506,7 @@ const titleStyle = {
                 height: '100%',
                 padding: '14px 10px',
                 border: '1px solid rgba(0,0,0,0.55)',
-                borderRadius: '9px',
+                borderRadius: 'var(--auraf-r-control, 9px)',
                 background: 'var(--auraf-film, #17181c)',
                 color: PAPER.ink,
                 cursor: 'pointer',
@@ -959,7 +1525,7 @@ const titleStyle = {
                   position: 'relative',
                   flex: '1 1 auto',
                   minHeight: 0,
-                  borderRadius: '5px',
+                  borderRadius: 'var(--auraf-r-control, 5px)',
                   // The frame is the "emulsion": lighter than the strip base, so the
                   // text sits on something that reads as a photographed frame rather
                   // than on the strip itself.
@@ -1034,7 +1600,7 @@ const titleStyle = {
               height: '100%',
               background: PAPER.sheetEdge,
               opacity: String(0.35 + (index / Math.max(1, plates)) * 0.35),
-              borderRadius: '12px',
+              borderRadius: 'var(--auraf-r-card, 12px)',
               border: '1px solid var(--auraf-drawer-edge, rgba(0,0,0,0.1))',
             },
           })
@@ -1063,8 +1629,9 @@ const titleStyle = {
             ...(latest
               ? {
                   borderColor: PAPER.accent,
-                  boxShadow:
-                    '0 0 0 2px ' + PAPER.accentSoft + ', 0 1px 0 rgba(255,255,255,0.55) inset, 0 14px 22px -18px var(--auraf-paper-shadow, rgba(0,0,0,0.5))',
+                  // The newest sheet is a ring, not a shadow or a lit top edge: xAI has
+                  // no highlights, and Apple's depth is already the card shadow below it.
+                  boxShadow: '0 0 0 2px ' + PAPER.accentSoft,
                 }
               : null),
             // Archiving wins over the flip animation: the slab folds into its slot
@@ -1125,6 +1692,25 @@ const titleStyle = {
               },
             },
             h('span', { style: { flex: '0 0 auto' } }, fmtTime(session && session.updatedAt, formatRelative) || '—'),
+            // 这张卡有循环任务：一个 ◔ 而不是一行字，下一次运行时间放 title。
+            (() => {
+              const loops = loopFor(sessionIdOf(session))
+              if (loops.length === 0) return null
+              const next = Math.min.apply(null, loops.map((task) => Number(task.nextRunAt) || 0))
+              const reason = loops.find((task) => task.lastDelayReason)
+              return h(
+                'span',
+                {
+                  key: 'loop-badge',
+                  'data-auraf-loop': 'true',
+                  title:
+                    '循环 ' + loops.length + ' 个 · 下次 ' + (fmtTime(next, formatRelative) || '—') +
+                    (reason ? ' · ' + reason.lastDelayReason : ''),
+                  style: { flex: '0 0 auto', color: 'var(--auraf-state-run, #7cb8ff)', fontWeight: 600 },
+                },
+                '◔',
+              )
+            })(),
             // Running means the session's own turn is running OR one of its
             // subagents is: the work is visible on this sheet either way.
             session && (session.running === true || Number(session.runningSubagents) > 0)
@@ -1134,20 +1720,75 @@ const titleStyle = {
                     style: {
                       marginLeft: 'auto',
                       flex: '0 0 auto',
-                      color: '#3d6b3f',
+                      // 运行是蓝的（与胶囊的 running 点同一个色），不是绿：绿已经被
+                      // 「有结果没看过」占用了，一张卡上不能有两个绿。
+                      color: 'var(--auraf-state-run, #7cb8ff)',
                       fontWeight: 600,
+                      fontVariantNumeric: 'tabular-nums',
                     },
                   },
-                  '运行中',
+                  // 只有“亲眼看见它开跑”的那一轮才有数字；加载页面时就已在跑的，
+                  // 说 运行中 而不编一个从 0 开始的秒表。
+                  session.running === true && runningClocked(sessionIdOf(session))
+                    ? '运行 ' + clockText(runningElapsed(sessionIdOf(session)))
+                    : '运行中',
+                )
+              : null,
+            // 子智能体：点开在右侧栏（不换整页），没有侧栏的组合退回整页。
+            // 只有"有在跑的子智能体"时才出现，避免给每张卡加一行噪音。
+            session && Array.isArray(session.subagentPeek) && session.subagentPeek.some((child) => child.running)
+              ? h(
+                  'span',
+                  {
+                    role: 'button',
+                    tabIndex: 0,
+                    'aria-label': '子智能体：在侧栏打开',
+                    title:
+                      '子智能体：' +
+                      session.subagentPeek
+                        .filter((child) => child.running)
+                        .map((child) => child.label)
+                        .join('、') +
+                      '（点击在侧栏打开）',
+                    style: {
+                      marginLeft: '6px',
+                      flex: '0 0 auto',
+                      color: '#9a7ce0',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    },
+                    onClick: (event) => {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      const first = session.subagentPeek.find((child) => child.running)
+                      if (!first) return
+                      if (!openSubagentAside(first, sessionIdOf(session)) && typeof onOpen === 'function') {
+                        onOpen(event, { sessionId: first.id, id: first.id })
+                      }
+                    },
+                    onKeyDown: (event) => {
+                      if (event.key !== 'Enter' && event.key !== ' ') return
+                      event.preventDefault()
+                      event.stopPropagation()
+                      const first = session.subagentPeek.find((child) => child.running)
+                      if (first && !openSubagentAside(first, sessionIdOf(session)) && typeof onOpen === 'function') {
+                        onOpen(event, { sessionId: first.id, id: first.id })
+                      }
+                    },
+                  },
+                  '◈' + session.subagentPeek.filter((child) => child.running).length,
                 )
               : null,
           ),
         ),
-        // The newest slab carries a small accent dot, not a rubber stamp: the mark
-        // this product uses everywhere (icon included) is a dot on a plate, and a
-        // stamped "最新" was paper-office language the metaphor no longer has.
-        latest
+        // The dot is the one green in the product: "a result nobody has looked at"
+        // (P20). It used to carry "newest" instead, which put a red-orange lamp on
+        // every project's front sheet and meant nothing — the rim already says
+        // newest. Green only ever means 待查看; the moment the sheet is opened its
+        // mark is cleared, so the lamp goes out instead of becoming decoration.
+        unread
           ? h('span', {
+              'data-auraf-unread': 'true',
               'aria-hidden': 'true',
               style: {
                 position: 'absolute',
@@ -1156,8 +1797,11 @@ const titleStyle = {
                 width: '7px',
                 height: '7px',
                 borderRadius: '999px',
-                background: PAPER.accent,
-                boxShadow: '0 0 0 3px var(--auraf-drawer, rgba(0,0,0,0.2))',
+                background: 'var(--auraf-state-new, #34c759)',
+                // 晕圈和辉光都走 token：浅色主题下白晕圈会把绿点溶进奶油纸里，
+                // 深色主题下深晕圈才是那个“洞”。
+                boxShadow:
+                  '0 0 0 3px var(--auraf-lamp-ring, rgba(0,0,0,0.35)), 0 0 9px -1px var(--auraf-lamp-glow, rgba(52,199,89,0.55))',
                 pointerEvents: 'none',
               },
             })
@@ -1212,7 +1856,7 @@ const titleStyle = {
             color: 'var(--dsw-alias-label-primary)',
             background: 'var(--dsw-alias-bg-layer-2)',
             border: '1px solid var(--dsw-alias-border-l1)',
-            borderRadius: '7px',
+            borderRadius: 'var(--auraf-r-control, 7px)',
             outline: 'none',
           },
         }),
@@ -1312,6 +1956,7 @@ const titleStyle = {
         onMove,
         otherWorkspaces,
         layers,
+        unreadIds,
         motion,
         variant,
       } = props
@@ -1323,10 +1968,10 @@ const titleStyle = {
       // as well as StackPanel (which owns the grid).
       const narrow = useNarrow(720)
       const [exiting, setExiting] = React.useState(false)
-      const status = workspaceStatus(sessions, workspace.workspaceId)
       const openFromThisSlot = (event, session) => {
-        markSeen(workspace.workspaceId)
-        // Opening a card is the click that clears its green dot.
+        // Opening a card is the click that clears its green dot; the main-view
+        // watcher clears it too, but doing it here removes the dot on this frame
+        // instead of one render later.
         try {
           const id = session && (session.id || session.sessionId)
           if (id) clearUnseen([String(id)])
@@ -1337,16 +1982,38 @@ const titleStyle = {
       React.useEffect(() => {
         if (!menu) return undefined
         const close = () => setMenu(null)
+        // 键盘同样能收起：点外部之外没有第二条关闭路径，浮层就成了"必须用鼠标"的陷阱。
+        const onKey = (event) => {
+          if (event.key !== 'Escape') return
+          event.preventDefault()
+          event.stopPropagation()
+          setMenu(null)
+        }
         document.addEventListener('click', close)
-        return () => document.removeEventListener('click', close)
+        document.addEventListener('keydown', onKey, true)
+        return () => {
+          document.removeEventListener('click', close)
+          document.removeEventListener('keydown', onKey, true)
+        }
       }, [menu])
       const maxLayers = Math.max(1, Math.min(MAX_LAYERS, layers || MAX_LAYERS))
       const sorted = sessions.slice().sort((a, b) => updatedAtMs(b) - updatedAtMs(a))
       const total = sorted.length
+      // The card face carries the same live clock as the capsule. Subagent-only work
+      // has no observed start, so it keeps the word rather than a fake 0:00.
+      useSecondTick(sorted.some((entry) => entry && entry.running === true))
       // One folder per project in the collapsed view: the project is the drawer,
       // and a drawer shows one file at a time. `layers` is how many papers sit
       // behind that file, not how many files are laid out in a row.
       const front = total ? sorted[flip % total] : null
+      // 项目级的灯：牌堆顶上那张卡不一定是有未读的那张（最多 55 个会话一个牌堆），
+      // 只看卡面的灯，未读就会“时隐时现”。组头这盏灯回答的是“哪个项目有事”，
+      // 与卡面上的灯分工：一个管项目，一个管具体哪张。
+      const unreadCount =
+        unreadIds && typeof unreadIds.has === 'function'
+          ? sorted.reduce((count, entry) => count + (unreadIds.has(sessionIdOf(entry)) ? 1 : 0), 0)
+          : 0
+
       // The deck's physical thickness in pixels. Square-root scaling: 2 files ≈
       // 15px of paper edge, 41 files ≈ 44px — a difference you can see without
       // measuring. The 层数上限 preference scales the whole range.
@@ -1362,7 +2029,10 @@ const titleStyle = {
           role: 'button',
           tabIndex: 0,
           'aria-expanded': expanded ? 'true' : 'false',
-          'aria-label': (expanded ? '收起 ' : '展开 ') + projectLabel(workspace),
+          'aria-label':
+            (expanded ? '收起 ' : '展开 ')
+            + projectLabel(workspace)
+            + (unreadCount > 0 ? '，' + unreadCount + ' 待查看' : ''),
           onClick: () => onToggleGroup(workspace),
           onKeyDown: (event) => {
             if (event.key === 'Enter' || event.key === ' ') {
@@ -1403,6 +2073,16 @@ const titleStyle = {
             },
             projectLabel(workspace),
           ),
+          unreadCount > 0
+            ? h('span', {
+                key: 'lamp',
+                className: 'auraf-group-lamp',
+                title: unreadCount + ' 待查看',
+                'aria-hidden': 'true',
+              })
+            : null,
+          h(ReviewBadge, { key: 'review-badge', workspace }),
+
         ),
         h(
           'span',
@@ -1423,7 +2103,14 @@ const titleStyle = {
               fontVariantNumeric: 'tabular-nums',
             },
           },
-          h('span', null, total ? total + ' 个会话' : '空'),
+          // Unresolved ≠ empty. A client that paints before the summaries arrive (the
+          // phone on a busy host: ~1900 sessions) used to say "空" here while the
+          // workspace clearly has ids — the same lie as the placeholder cards.
+          h(
+            'span',
+            null,
+            total ? total + ' 个会话' : (workspace.sessionIds || []).length > 0 ? '载入中…' : '空',
+          ),
           // The newest timestamp lives in the drawer label, so "which one is the
           // latest" is answerable even when an older file is on top.
           // The front card already prints its own time; repeating it in the header
@@ -1650,7 +2337,7 @@ const titleStyle = {
                       width: '100%',
                       boxSizing: 'border-box',
                       padding: '3px 6px',
-                      borderRadius: '6px',
+                      borderRadius: 'var(--auraf-r-control, 6px)',
                       border: '1px solid var(--dsw-alias-border-l2)',
                       background: 'var(--dsw-alias-bg-layer-2)',
                       color: 'var(--dsw-alias-label-primary)',
@@ -1688,7 +2375,11 @@ const titleStyle = {
           menuButton,
           menuPopover,
           total === 0
-            ? h('div', { style: { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px', marginTop: '8px' } }, '这个项目还没有会话')
+            ? h(
+                'div',
+                { style: { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px', marginTop: '8px' } },
+                (workspace.sessionIds || []).length > 0 ? '载入中…' : '这个项目还没有会话',
+              )
             : h(SessionList, {
                 sessions: sorted,
                 latestId: sorted.length ? sessionIdOf(sorted[0]) : null,
@@ -1712,7 +2403,11 @@ const titleStyle = {
         menuButton,
         menuPopover,
         total === 0
-          ? h('div', { style: { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px', marginTop: '8px' } }, '这个项目还没有会话')
+          ? h(
+              'div',
+              { style: { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px', marginTop: '8px' } },
+              (workspace.sessionIds || []).length > 0 ? '载入中…' : '这个项目还没有会话',
+            )
           : // The stack rises *above* the folder, so its height is reserved here as
             // padding: the header keeps its place and the papers never cover it.
             h(
@@ -1728,6 +2423,7 @@ const titleStyle = {
               variant,
               exiting,
               latestId: sorted.length ? sessionIdOf(sorted[0]) : null,
+              unreadIds,
               formatRelative,
               onOpen: openFromThisSlot,
               onFlip,
@@ -1744,7 +2440,10 @@ const titleStyle = {
      * scrolls instead of flipping — which is exactly the reported bug.
      */
     function StackLayers(props) {
-      const { workspace, front, total, flip, stackCount, motion, latestId, formatRelative, onOpen, onFlip, onReset, variant, exiting } = props
+      // 手机单列：卡片整宽要由这里决定——桌面的 176px 在 411px 视口里会空掉半屏。
+      // （上一轮把这个判断写在牌堆组件外，作用域里没有 narrow，直接把面板打崩了。）
+      const narrow = useNarrow(720)
+      const { workspace, front, total, flip, stackCount, motion, latestId, unreadIds, formatRelative, onOpen, onFlip, onReset, variant, exiting } = props
       const nodeRef = React.useRef(null)
       const flipRef = React.useRef(onFlip)
       flipRef.current = onFlip
@@ -1779,6 +2478,17 @@ const titleStyle = {
           tabIndex: 0,
           'aria-label': projectLabel(workspace) + ' 会话卡，第 ' + ((flip % total) + 1) + '/' + total + ' 张',
           onKeyDown: (event) => {
+            // Alt+↑/↓ 跨组移动：普通方向键是"在抽屉里翻页"，跨项目此前只能靠鼠标。
+            // 用 Alt 而不是单独 ↑/↓，是为了不抢掉组内翻卡。
+            if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+              event.preventDefault()
+              const node = event.currentTarget
+              const all = Array.from(document.querySelectorAll('[data-auraf-panel="stack"] .auraf-group'))
+              const index = all.indexOf(node)
+              const next = all[event.key === 'ArrowUp' ? index - 1 : index + 1]
+              if (next && typeof next.focus === 'function') next.focus()
+              return
+            }
             if (total < 2) return
             if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
               event.preventDefault()
@@ -1804,7 +2514,7 @@ const titleStyle = {
             // preference) give the depth.
             display: 'flex',
             gap: '10px',
-            borderRadius: '10px',
+            borderRadius: 'var(--auraf-r-control, 10px)',
             outlineOffset: '2px',
             overscrollBehavior: 'contain',
           },
@@ -1816,11 +2526,16 @@ const titleStyle = {
               formatRelative,
               onOpen,
               latest: Boolean(latestId) && sessionIdOf(front) === latestId,
+              // The lamp belongs to the sheet on top, not to the drawer: flipping to
+              // an unread sheet lights it, flipping away puts it out.
+              unread: Boolean(unreadIds && typeof unreadIds.has === 'function' && unreadIds.has(sessionIdOf(front))),
               stackCount,
               variant,
               animate,
               animationName,
-              style: { width: String(CARD_W) + 'px', height: String(CARD_H) + 'px' },
+              style: narrow
+                ? { width: '100%', height: String(CARD_H) + 'px' }
+                : { width: String(CARD_W) + 'px', height: String(CARD_H) + 'px' },
             })
           : null,
       )
@@ -1939,7 +2654,7 @@ const titleStyle = {
             style: {
               width: 'min(92vw, 380px)',
               padding: '18px',
-              borderRadius: '16px',
+              borderRadius: 'var(--auraf-r-card, 16px)',
               background: 'var(--dsw-alias-bg-layer-1)',
               color: 'var(--dsw-alias-label-primary)',
               boxShadow: '0 30px 80px -30px rgba(0, 0, 0, 0.8)',
@@ -1961,7 +2676,7 @@ const titleStyle = {
                   maxWidth: '78vw',
                   maxHeight: 'min(78vw, 46vh)',
                   background: '#fff',
-                  borderRadius: '12px',
+                  borderRadius: 'var(--auraf-r-card, 12px)',
                   padding: '8px',
                   boxSizing: 'content-box',
                 },
@@ -1980,7 +2695,7 @@ const titleStyle = {
                     alignItems: 'center',
                     justifyContent: 'center',
                     background: 'var(--dsw-alias-bg-layer-2)',
-                    borderRadius: '12px',
+                    borderRadius: 'var(--auraf-r-card, 12px)',
                     color: 'var(--dsw-alias-label-secondary)',
                     fontSize: '12px',
                   },
@@ -2400,7 +3115,7 @@ const titleStyle = {
                 flexDirection: 'column',
                 justifyContent: 'center',
                 gap: '4px',
-                borderRadius: '12px',
+                borderRadius: 'var(--auraf-r-card, 12px)',
                 border:
                   '1px solid ' +
                   (live.mode === mode && connected ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-border-l1)'),
@@ -2465,7 +3180,7 @@ const titleStyle = {
                       width: '300px',
                       maxWidth: '80vw',
                       padding: '12px 14px',
-                      borderRadius: '10px',
+                      borderRadius: 'var(--auraf-r-control, 10px)',
                       border: '1px solid var(--dsw-alias-border-l1)',
                       background: 'var(--dsw-alias-bg-overlay, var(--dsw-alias-bg-layer-1))',
                       boxShadow: '0 18px 40px -24px rgba(0, 0, 0, 0.65)',
@@ -2521,7 +3236,7 @@ const titleStyle = {
               marginTop: '18px',
               padding: '14px 16px',
               border: '1px solid var(--dsw-alias-border-l1)',
-              borderRadius: '12px',
+              borderRadius: 'var(--auraf-r-card, 12px)',
               background: 'var(--dsw-alias-bg-layer-1)',
               fontSize: '12px',
               lineHeight: '1.8',
@@ -2630,6 +3345,27 @@ const titleStyle = {
       // thing the stack could not do, and hunting a session across slots by eye is
       // exactly the case where flipping does not work.
       const [globalQuery, setGlobalQuery] = React.useState('')
+      const searchRef = React.useRef(null)
+      // `/` 与 Ctrl/Cmd+K 直接落到搜索框：键盘用户要去搜一个会话，眼下得先 Tab 过
+      // 整串停靠点（每组 4 个）。正在输入时不抢键，避免把 `/` 从正文里偷走。
+      React.useEffect(() => {
+        const onKey = (event) => {
+          const target = event.target
+          const typing =
+            Boolean(target) &&
+            (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable === true)
+          const slash = event.key === '/' && !typing && !event.ctrlKey && !event.metaKey && !event.altKey
+          const commandK = (event.ctrlKey || event.metaKey) && String(event.key || '').toLowerCase() === 'k'
+          if (!slash && !commandK) return
+          if (!searchRef.current || typeof searchRef.current.focus !== 'function') return
+          event.preventDefault()
+          event.stopPropagation()
+          searchRef.current.focus()
+          if (typeof searchRef.current.select === 'function') searchRef.current.select()
+        }
+        document.addEventListener('keydown', onKey, true)
+        return () => document.removeEventListener('keydown', onKey, true)
+      }, [])
       const globalNeedle = globalQuery.trim().toLowerCase()
       const workspaceOrder = React.useRef(null)
       const items = useWorkspaces((state) => state.items) || []
@@ -2648,6 +3384,15 @@ const titleStyle = {
         try {
           window.__aurafSubagentCountFor = (sessionId) =>
             runningSubagentCount(projections, byId, statusMap, sessionId)
+          // Assertion surface for the peek: the same list the card renders, plus the
+          // aside opener, so the sidebar path can be exercised without a running child.
+          window.__aurafSubagentListFor = (sessionId) =>
+            subagentChildren(projections, byId, statusMap, sessionId)
+          window.__aurafOpenSubagentAside = (sessionId, index) => {
+            const list = subagentChildren(projections, byId, statusMap, sessionId)
+            const child = list[index === undefined ? 0 : index]
+            return openSubagentAside(child, sessionId)
+          }
         } catch (_noWindow) {}
       }, [projections, byId, statusMap])
       const [expandedId, setExpandedId] = React.useState(null)
@@ -2832,22 +3577,106 @@ const titleStyle = {
         })
       }, [])
 
+      // Read-only probe for clients with no devtools (the phone): `?probe=aur`
+      // renders exactly the numbers this panel just computed, so one screenshot can
+      // answer "is this the new bundle, and where did the sessions go".
+      React.useEffect(() => {
+        try {
+          const read = () => ({
+            narrow,
+            byIdKeys: Object.keys(byId).length,
+            items: items.length,
+            workspaces: groups.map((group) => ({
+              ws: projectLabel(group.workspace),
+              ids: (group.workspace.sessionIds || []).length,
+              resolved: (group.workspace.sessionIds || []).filter((id) => Boolean(byId[String(id)])).length,
+              sessions: group.sessions.length,
+              titled: group.sessions.filter((s) => s && (s.title || s.displayTitle)).length,
+              front: group.sessions[0]
+                ? { t: shortTitle(group.sessions[0]).slice(0, 10), at: group.sessions[0].updatedAt || 0, keys: Object.keys(group.sessions[0]).length }
+                : null,
+            })),
+            running: Object.values(byId).filter((s) => s && s.running === true).length,
+            unread: unseenSet().size,
+            // Is the Host's own "finished while you were not looking" flag available to
+            // this client? If it is, the green dot can read one fact both surfaces
+            // agree on instead of a per-client localStorage set.
+            completion: (() => {
+              const out = { withStatus: 0, completionTrue: 0, samples: [] }
+              for (const group of groups) {
+                for (const session of group.sessions) {
+                  const id = sessionIdOf(session)
+                  const st = statusMap && typeof statusMap.get === 'function' ? statusMap.get(id) : undefined
+                  if (!st) continue
+                  out.withStatus += 1
+                  if (st.completionUnread === true) out.completionTrue += 1
+                  if (out.samples.length < 6) {
+                    out.samples.push({
+                      id: id.slice(8, 14),
+                      keys: Object.keys(st).length,
+                      completionUnread: st.completionUnread === undefined ? 'abs' : st.completionUnread,
+                      run: st.running === undefined ? 'abs' : st.running,
+                    })
+                  }
+                }
+              }
+              return out
+            })(),
+          })
+          window.__aurafStackProbe = read
+          if (new URLSearchParams(window.location.search).get('probe') !== 'aur') return
+          let node = document.querySelector('[data-auraf-probe]')
+          if (!node) {
+            node = document.createElement('pre')
+            node.setAttribute('data-auraf-probe', 'true')
+            node.style.cssText =
+              'position:fixed;left:0;top:0;z-index:9999;max-width:100vw;max-height:72vh;overflow:auto;' +
+              'margin:0;padding:6px;background:rgba(0,0,0,.88);color:#9f9;font:9px/1.25 monospace;white-space:pre-wrap'
+            document.body.appendChild(node)
+          }
+          const view = read()
+          const lines = [
+            'AURPROBE narrow=' + view.narrow + ' byId=' + view.byIdKeys + ' items=' + view.items +
+              ' run=' + view.running + ' unread=' + view.unread,
+            'ws  ids/res/ses/titled  front@time  keys',
+          ]
+          for (const w of view.workspaces) {
+            const front = w.front
+            const at = front && front.at ? new Date(front.at).toLocaleTimeString('zh-CN', { hour12: false }).slice(0, 5) : '0'
+            lines.push(w.ws.slice(0, 14) + '  ' + w.ids + '/' + w.resolved + '/' + w.sessions + '/' + w.titled +
+              '  ' + (front ? front.t : '-') + '@' + at + '  k' + (front ? front.keys : 0))
+          }
+          node.textContent = lines.join('\n')
+        } catch (_noProbe) {}
+      })
+
       const groups = items
         .map((workspace) => ({
           workspace,
           // Blank sessions are DRAFTS, not history: they appear the moment a workspace
           // is connected and carry no content. Showing "新会话" as a project's newest
           // file confused the stack with the New Session action.
+          //
+          // An id whose summary has not arrived yet is NOT a session. It used to become
+          // a placeholder card ("未命名会话 / —") that also escaped the blank filter,
+          // so a client that paints before hydration — the phone on a busy host — showed
+          // a wall of unnamed projects and a count that did not match the desk.
           sessions: (workspace.sessionIds || [])
-            .map((id) => byId[id] || { sessionId: id, id })
+            .map((id) => byId[id])
+            .filter(Boolean)
             // A session whose own turn is idle but whose subagents are working is
-            // running for the card body and for workspaceStatus too. Attach the
-            // count from the projection catalogue: the same data the sidebar's
-            // 子智能体运行中 spinner reads.
+            // still running from the user's point of view. Attach the count from the
+            // projection catalogue: the same data the sidebar's 子智能体运行中
+            // spinner reads.
             .map((session) => {
               const id = sessionIdOf(session)
-              const runningSubagents = id === '' ? 0 : runningSubagentCount(projections, byId, statusMap, id)
-              return runningSubagents > 0 ? Object.assign({}, session, { runningSubagents }) : session
+              if (id === '') return session
+              const children = subagentChildren(projections, byId, statusMap, id)
+              if (children.length === 0) return session
+              // Same projection the header catalog reads; carrying the list lets the
+              // card open one child aside without a second Host call.
+              const runningSubagents = children.filter((child) => child.running).length
+              return Object.assign({}, session, { runningSubagents, subagentPeek: children })
             })
             .filter((session) => session.blank !== true && shortTitle(session) !== '新会话' && shortTitle(session) !== ''),
         }))
@@ -2888,6 +3717,185 @@ const titleStyle = {
       // belongs in the sort order, not in the stamp.
 
 
+      // ── 收件箱 ────────────────────────────────────────────────────────────────
+      // 跨项目的一行：待决策 / 待查看 / 运行中。桌子最该先回答的是"现在有没有事需要我"，
+      // 而不是"最近改了什么"。三样都来自已有信号，没有额外 Host 调用。
+      const unseen = unseenSet()
+      // 待查看的行只算一次：chip 上的计数、chip 的 title、点开后的列表行都读这个数组。
+      const unreadRows = unreadRowsFor(items, byId, unseen)
+      const inbox = (() => {
+        let ask = null
+        let askCount = 0
+        let running = 0
+        // 每类保留"最近一条"作为可点目标，同时记总数：只显示一条会让 N 条待办看起来只有一件。
+        const keepNewest = (current, candidate) => (current === null || candidate.at > current.at ? candidate : current)
+        for (const workspace of items) {
+          for (const sessionId of workspace.sessionIds || []) {
+            const id = String(sessionId)
+            const session = byId[id]
+            if (!session) continue
+            const status = statusMap && typeof statusMap.get === 'function' ? statusMap.get(id) : undefined
+            const pending = status && status.pendingInteraction
+            const at = updatedAtMs(session)
+            if (pending && ASK_KINDS[pending.kind] === true) {
+              askCount += 1
+              ask = keepNewest(ask, { id, title: shortTitle(session), at })
+            }
+            if (session.running === true) running += 1
+          }
+        }
+        return {
+          ask,
+          askCount,
+          unread: unreadRows.length > 0 ? unreadRows[0] : null,
+          unreadCount: unreadRows.length,
+          unreadRows,
+          unreadTitles: unreadRows.slice(0, 3).map((row) => row.title),
+          running,
+        }
+      })()
+      // 绿点数据变了要重绘：watcher 是兄弟组件，它写 mark 的时候不会叫醒这一页。
+      const [, bumpInbox] = React.useState(0)
+      React.useEffect(() => {
+        const listener = () => bumpInbox((value) => value + 1)
+        attentionListeners.add(listener)
+        return () => attentionListeners.delete(listener)
+      }, [])
+      // 收件箱只装"需要我的事"：待决策 / 待查看。运行中是背景状态，不算收件——
+      // 否则任何一轮在跑时这条 band 都会常驻，变成又一行常亮 chrome。
+      const inboxTotal = inbox.askCount + inbox.unreadCount
+      // 10b：点「待查看 N」打开列表，而不是直接跳到最近一条。列表最多 8 行，
+      // 超出的报个数——popover 里塞 200 行等于把收件箱变成第二个项目栈。
+      const INBOX_ROWS = 8
+      const [inboxOpen, setInboxOpen] = React.useState(false)
+      const inboxWrapRef = React.useRef(null)
+      const closeInboxMenu = React.useCallback(() => {
+        setInboxOpen(false)
+        // 焦点回到把它打开的那个 chip：键盘用户不因收起而坐回文档开头。
+        const chip = document.querySelector('[data-auraf-panel="stack"] [data-auraf-inbox="new"]')
+        if (chip && typeof chip.focus === 'function') chip.focus()
+      }, [])
+      React.useEffect(() => {
+        if (!inboxOpen) return undefined
+        // 点在列表外面、或按 Escape，都要能收起：没有第二条关闭路径时，键盘用户
+        // 会困在一个只能用鼠标关的浮层里。
+        const onDown = (event) => {
+          if (inboxWrapRef.current && inboxWrapRef.current.contains(event.target)) return
+          setInboxOpen(false)
+        }
+        const onKey = (event) => {
+          if (event.key !== 'Escape') return
+          event.preventDefault()
+          event.stopPropagation()
+          closeInboxMenu()
+        }
+        document.addEventListener('mousedown', onDown, true)
+        document.addEventListener('keydown', onKey, true)
+        return () => {
+          document.removeEventListener('mousedown', onDown, true)
+          document.removeEventListener('keydown', onKey, true)
+        }
+      }, [inboxOpen, closeInboxMenu])
+      React.useEffect(() => {
+        if (!inboxOpen || !inboxWrapRef.current) return
+        // 打开即落在第一行：否则按了 Enter 之后焦点还停在 chip 上，列表等于画上去的。
+        const first = inboxWrapRef.current.querySelector('[data-auraf-inbox-row]')
+        if (first && typeof first.focus === 'function') first.focus()
+      }, [inboxOpen])
+      const inboxPopover =
+        inboxOpen && inbox.unreadCount > 0
+          ? h(
+              'div',
+              {
+                key: 'new-pop',
+                className: 'auraf-inbox-pop',
+                role: 'menu',
+                'aria-label': '待查看会话',
+                // 列表本身不参与播报：band 的 aria-live 只该念"有几件事"，
+                // 不该在开合浮层时把八条标题念一遍。
+                'aria-live': 'off',
+                'data-auraf-inbox-pop': 'true',
+                onKeyDown: (event) => {
+                  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+                  const list = event.currentTarget.querySelectorAll('[data-auraf-inbox-row]')
+                  if (list.length === 0) return
+                  event.preventDefault()
+                  const at = Array.prototype.indexOf.call(list, document.activeElement)
+                  const step = event.key === 'ArrowDown' ? 1 : -1
+                  list[(at + step + list.length) % list.length].focus()
+                },
+              },
+              inbox.unreadRows.slice(0, INBOX_ROWS).map((row) =>
+                h(
+                  'button',
+                  {
+                    key: row.id,
+                    type: 'button',
+                    role: 'menuitem',
+                    className: 'auraf-inbox-row',
+                    'data-auraf-inbox-row': row.id,
+                    title: row.title,
+                    onClick: (event) => {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      setInboxOpen(false)
+                      clearUnseen([row.id])
+                      open(event, { sessionId: row.id, id: row.id })
+                    },
+                  },
+                  h('span', { className: 'auraf-inbox-time' }, fmtTime(row.at, formatRelative) || '—'),
+                  h('span', { className: 'auraf-inbox-dot', 'aria-hidden': 'true' }),
+                  h('span', { className: 'auraf-inbox-title' }, row.title),
+                ),
+              ),
+              inbox.unreadRows.length > INBOX_ROWS
+                ? h(
+                    'div',
+                    { className: 'auraf-inbox-more' },
+                    '还有 ' + String(inbox.unreadRows.length - INBOX_ROWS) + ' 条未显示',
+                  )
+                : null,
+            )
+          : null
+      // 没有跳转目标的 chip 不能渲染成 button：可点的样子点了没反应，等于骗一次点击。
+      const inboxChip = (key, label, tone, id, hint, extra) =>
+        h(
+          id ? 'button' : 'span',
+          {
+            ...(id ? {} : { 'aria-disabled': 'true' }),
+            ...(extra || {}),
+            key,
+            type: 'button',
+            className: 'auraf-ghost',
+            'data-auraf-inbox': key,
+            title: hint || undefined,
+            style: {
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '4px 10px',
+              borderRadius: 'var(--auraf-r-pill, 999px)',
+              border: '1px solid var(--dsw-alias-border-l1)',
+              background: 'transparent',
+              color: tone,
+              fontSize: '12px',
+              cursor: id ? 'pointer' : 'default',
+            },
+            onClick: (event) => {
+              if (extra && typeof extra.onClick === 'function') {
+                extra.onClick(event)
+                return
+              }
+              if (!id) return
+              // 先确认再跳转：等主视图 watcher 清位要多一帧，用户会看到 chip 在跳转后
+              // 还亮着一下。这里同步清掉，点完这条就从收件箱消失。
+              clearUnseen([String(id)])
+              open(event, { sessionId: id, id })
+            },
+          },
+          label,
+        )
+
       if (groups.length === 0) {
         return h(
           'div',
@@ -2923,13 +3931,14 @@ const titleStyle = {
             value: globalQuery,
             placeholder: '搜索所有项目的会话…',
             'aria-label': '搜索所有项目的会话',
+            ref: searchRef,
             onChange: (event) => setGlobalQuery(event.target.value),
             style: {
               marginLeft: narrow ? '0' : 'auto',
               width: narrow ? '100%' : '240px',
               padding: '5px 10px',
               fontSize: '12px',
-              borderRadius: '8px',
+              borderRadius: 'var(--auraf-r-control, 8px)',
               border: '1px solid var(--dsw-alias-border-l1)',
               background: 'var(--dsw-alias-bg-layer-2)',
               color: 'var(--dsw-alias-label-primary)',
@@ -2950,6 +3959,110 @@ const titleStyle = {
               )
             : null,
         ),
+        inboxTotal > 0
+          ? h(
+              'div',
+              {
+                'data-auraf-inbox-band': 'true',
+                // 新的待办出现时要被读屏播报一次，而不是只能靠眼睛发现。
+                role: 'status',
+                'aria-live': 'polite',
+                style: {
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  gap: '8px',
+                  marginTop: '14px',
+                },
+              },
+              h(
+                'span',
+                { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } },
+                '收件箱',
+              ),
+              inbox.ask
+                ? inboxChip(
+                    'ask',
+                    '待决策 ' + inbox.askCount + ' · ' + String(inbox.ask.title).slice(0, 16),
+                    'var(--auraf-state-ask, #f2c94c)',
+                    inbox.ask.id,
+                  )
+                : null,
+              inbox.unread
+                ? h(
+                    'span',
+                    { key: 'new-wrap', className: 'auraf-inbox-wrap', ref: inboxWrapRef },
+                    inboxChip(
+                      'new',
+                      '待查看 ' + inbox.unreadCount + ' · ' + String(inbox.unread.title).slice(0, 16),
+                      'var(--auraf-state-new, #34c759)',
+                      inbox.unread.id,
+                      '未读：' + inbox.unreadTitles.join('、')
+                        + (inbox.unreadCount > 3 ? ' 等 ' + inbox.unreadCount + ' 条' : ''),
+                      {
+                        'aria-haspopup': 'menu',
+                        'aria-expanded': inboxOpen ? 'true' : 'false',
+                        onClick: (event) => {
+                          event.preventDefault()
+                          event.stopPropagation()
+                          setInboxOpen((current) => !current)
+                        },
+                      },
+                    ),
+                    inboxPopover,
+                  )
+                : null,
+              inbox.running > 0
+                ? inboxChip('running', '运行中 ' + inbox.running, 'var(--auraf-state-run, #7cb8ff)', null)
+                : null,
+            )
+          : null,
+        // 循环条：有任务才出现；读的就是 Host 的任务表，UI 不改调度。
+        loopTasks.length > 0
+          ? h(
+              'div',
+              {
+                'data-auraf-loop-band': 'true',
+                style: { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '10px' },
+              },
+              h(
+                'span',
+                { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } },
+                '循环',
+              ),
+              h(
+                'span',
+                {
+                  className: 'auraf-inbox-wrap',
+                  title: loopTasks
+                    .map(
+                      (task) =>
+                        task.id +
+                        ' · ' +
+                        (task.dynamic ? '动态' : formatIntervalForUi(task.intervalMs)) +
+                        ' · 下次 ' +
+                        (fmtTime(task.nextRunAt, formatRelative) || '—') +
+                        (task.lastDelayReason ? ' · ' + task.lastDelayReason : ''),
+                    )
+                    .join('\n'),
+                  style: {
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '4px 10px',
+                    borderRadius: 'var(--auraf-r-pill, 999px)',
+                    border: '1px solid var(--dsw-alias-border-l1)',
+                    color: 'var(--auraf-state-run, #7cb8ff)',
+                    fontSize: '12px',
+                  },
+                },
+                '◔ ' +
+                  loopTasks.length +
+                  ' 个' +
+                  (loopTasks.some((task) => task.awaitingDelay) ? ' · 等延迟' : ''),
+              ),
+            )
+          : null,
         h('div', { style: { height: '24px' } }),
         // A wall of cabinet drawers: each project block is as wide as its slab, so
         // the grid reads as furniture instead of a wide empty tray per row.
@@ -3044,6 +4157,7 @@ const titleStyle = {
               otherWorkspaces: (items || []).filter((item) => item.workspaceId !== group.workspace.workspaceId),
               variant,
               layers,
+              unreadIds: unseen,
               motion: prefs && typeof prefs.get === 'function' ? prefs.get().motion !== false : true,
             }),
           ),
@@ -3070,6 +4184,16 @@ const titleStyle = {
             }
           }
         }
+        // Optional: the right sidebar is how a subagent is read without leaving the
+        // desk. Older compositions do not mount it; the caller falls back to a page.
+        try {
+          ctx.inject(['sidebarRight'], (scoped) => {
+            sidebarRightService = scoped.sidebarRight
+          })
+        } catch (_noSidebarRight) {
+          /* no sidebar service in this composition */
+        }
+
         // The work graph opens a forked session on click; keep one entry point.
         openSessionById = (sessionId) => {
           try {
@@ -3217,16 +4341,6 @@ const titleStyle = {
             '.auraf-thread[data-armed="true"] { opacity:1 }',
             '.auraf-thread[data-armed="true"] .auraf-thread-bar { height:40px; background: #f4f9ff }',
 	'.auraf-thread[data-armed="true"] .auraf-thread-glow { height:40px; opacity:.8 }',
-	'.auraf-draft-preview { margin:6px 2px 0; padding:8px 11px; max-height:180px; overflow:auto; border-radius:8px; border:1px solid var(--dsw-alias-border-l1); background:color-mix(in srgb, var(--dsw-alias-bg-layer-1) 82%, transparent); color:var(--dsw-alias-label-secondary); font:12.5px/1.6 ui-sans-serif,system-ui,"Segoe UI",sans-serif }',
-	'.auraf-draft-preview > :first-child { margin-top:0 } .auraf-draft-preview > :last-child { margin-bottom:0 }',
-	'.auraf-md-h { font-weight:600; color:var(--dsw-alias-label-primary); margin:4px 0 2px }',
-	'.auraf-md-h[data-level="1"] { font-size:15px } .auraf-md-h[data-level="2"] { font-size:14px }',
-	'.auraf-md-p { margin:2px 0 }',
-	'.auraf-md-list { margin:2px 0; padding-left:18px }',
-	'.auraf-md-quote { margin:2px 0; padding-left:8px; border-left:2px solid var(--dsw-alias-border-l2); color:var(--dsw-alias-label-tertiary, #8b857c) }',
-	'.auraf-md-code { margin:4px 0; padding:6px 8px; border-radius:6px; background:var(--dsw-alias-bg-layer-2); font:11.5px/1.5 ui-monospace,Consolas,monospace; overflow:auto }',
-	'.auraf-draft-preview code { padding:0 3px; border-radius:3px; background:var(--dsw-alias-bg-layer-2); font-family:ui-monospace,Consolas,monospace; font-size:11.5px }',
-	'.auraf-md-link { color:#9dcaff; text-decoration:underline }',
             '.auraf-thread:focus-visible { outline:none }',
             '.auraf-thread:focus-visible .auraf-thread-bar { height:40px; background:#f4f9ff }',
             '@keyframes auraf-thread-breathe { 0%,100% { opacity:.2; transform: translateY(-2px) } 50% { opacity:.6; transform: translateY(2px) } }',
@@ -3246,11 +4360,22 @@ const titleStyle = {
             '@media (max-width: 720px) { .auraf-new-btn { width: 34px; height: 34px; right: 42px; font-size: 17px; line-height: 30px } }',
             // Built before the base .auraf-status rule, so it needs !important to win.
             '@media (max-width: 720px) { .auraf-status { padding: 5px 9px !important; line-height: 20px !important } }',
-            '.auraf-menu { position:absolute; top:30px; right:8px; z-index:6; min-width:136px; padding:4px; border-radius:10px; border:1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-overlay); box-shadow: 0 14px 28px -18px rgba(0,0,0,.55) }',
+            '.auraf-menu { position:absolute; top:30px; right:8px; z-index:6; min-width:136px; padding:4px; border-radius:var(--auraf-r-control,10px); border:1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-overlay); box-shadow: var(--auraf-shadow-pop, none) }',
             '.auraf-menu-item { display:block; width:100%; text-align:left; padding:5px 8px; border:none; border-radius:6px; background:transparent; color: var(--dsw-alias-label-primary); font-size:12px; line-height:18px; cursor:pointer }',
             '.auraf-menu-item:hover { background: var(--dsw-alias-bg-layer-2) }',
             '.auraf-menu-item[disabled] { opacity:.4; cursor:default }',
-            '.auraf-ghost { font: inherit; font-size: 12px; line-height: 20px; padding: 2px 10px; border-radius: 999px; border: 1px dashed var(--dsw-alias-border-l2); background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer }',
+            // 10b — 待查看列表。位置跟着 chip（relative 包裹），宽度受视口限制；
+            // 层级高于 ⋯ 菜单：它是当下唯一打开的软浮层，被卡片压住就没意义了。
+            '.auraf-inbox-wrap { position:relative; display:inline-flex }',
+            '.auraf-inbox-pop { position:absolute; top:calc(100% + 6px); left:0; z-index:9; width:min(340px, calc(100vw - 64px)); padding:4px; border-radius:var(--auraf-r-control,10px); border:1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-overlay); box-shadow: var(--auraf-shadow-pop, none) }',
+            '.auraf-inbox-row { display:flex; align-items:baseline; gap:8px; width:100%; padding:6px 8px; border:none; border-radius:var(--auraf-r-control,6px); background:transparent; color: var(--dsw-alias-label-primary); font-size:12px; line-height:18px; text-align:left; cursor:pointer }',
+            '.auraf-inbox-row:hover, .auraf-inbox-row:focus-visible { background: var(--dsw-alias-bg-layer-2) }',
+            '.auraf-inbox-time { flex:0 0 auto; width:52px; color: var(--dsw-alias-label-secondary); font-size:11px; font-variant-numeric:tabular-nums }',
+            '.auraf-group-lamp { flex:0 0 auto; width:6px; height:6px; border-radius:999px; background:var(--auraf-state-new,#34c759); box-shadow:0 0 8px -1px var(--auraf-lamp-glow, rgba(52,199,89,.55)) }',
+            '.auraf-inbox-dot { flex:0 0 auto; width:6px; height:6px; border-radius:999px; background:var(--auraf-state-new,#34c759); box-shadow:0 0 6px -1px var(--auraf-lamp-glow, rgba(52,199,89,.55)) }',
+            '.auraf-inbox-title { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }',
+            '.auraf-inbox-more { padding:6px 8px; color: var(--dsw-alias-label-secondary); font-size:11px }',
+            '.auraf-ghost { font: inherit; font-size: 12px; line-height: 20px; padding: 2px 10px; border-radius: var(--auraf-r-pill, 999px); border: 1px dashed var(--dsw-alias-border-l2); background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer }',
             '.auraf-ghost:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-2) }',
             '.auraf-chip { font: 10px/1.4 "Sarasa Term SC", ui-monospace, Consolas, monospace; letter-spacing: .6px; color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2); border: 1px solid var(--dsw-alias-border-l1); border-radius: 999px; padding: 2px 8px; cursor: pointer }',
             '.auraf-chip:hover { color: var(--dsw-alias-label-primary) }',
@@ -3267,10 +4392,17 @@ const titleStyle = {
             // overrides, which is how the pills ended up on two lines while every
             // individual rule looked correct on its own.
             '.auraf-minis { display:inline-flex; align-items:center; gap:0; padding:1px 0 1px 1px; flex-wrap:nowrap; white-space:nowrap; overflow:visible }',
-            '.auraf-mini { position:relative; display:inline-flex; align-items:center; justify-content:center; height:22px; min-width:78px; max-width:104px; margin-left:-10px; padding:0 7px; border-radius:7px; border:1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font: 10px/1 "Sarasa Term SC", ui-monospace, Consolas, monospace; cursor:pointer; box-shadow:-3px 0 0 -1px var(--dsw-alias-border-l1) inset, 2px 0 5px -2px rgba(0,0,0,.35); transition: margin-left 220ms cubic-bezier(.2,.8,.3,1), transform 180ms ease, border-color 160ms, color 160ms, max-width 200ms cubic-bezier(.2,.8,.3,1) }',
+            // 叠片量从 -10px 收到 -4px：后一枚的前 10px 原本被前一枚盖掉，而状态点正好在
+            // padding 7px 处——于是“在跑还是在等我”最该被看见的那个点，被压掉一半。
+            '.auraf-mini { position:relative; display:inline-flex; align-items:center; justify-content:center; height:22px; min-width:78px; max-width:104px; margin-left:-4px; padding:0 7px; border-radius:7px; border:1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font: 10px/1 "Sarasa Term SC", ui-monospace, Consolas, monospace; cursor:pointer; box-shadow:-3px 0 0 -1px var(--dsw-alias-border-l1) inset, 2px 0 5px -2px rgba(0,0,0,.35); transition: margin-left 220ms cubic-bezier(.2,.8,.3,1), transform 180ms ease, border-color 160ms, color 160ms, max-width 200ms cubic-bezier(.2,.8,.3,1) }',
             '.auraf-mini:first-child { margin-left:0 }',
             '.auraf-mini:hover { transform: translateY(-1px) }',
-            '.auraf-mini[data-current="true"] { border-color: #9dcaff; color: #9dcaff }',
+            // 蓝色只表示“在跑”：之前这抹蓝还兼着“当前会话”，于是没在跑的当前会话也在说
+            // “运行中”，而在跑的其它项目却是灰的。当前用边框表达，状态用颜色表达。
+            '.auraf-mini[data-current="true"] { border-color: #9dcaff; font-weight: 600 }',
+            '.auraf-mini[data-state="running"] { color: var(--auraf-state-run, #7cb8ff) }',
+            '.auraf-mini[data-state="ask"] { color: var(--auraf-state-ask, #f2c94c) }',
+            '.auraf-mini[data-state="new"] { color: var(--auraf-state-new, #34c759) }',
             '.auraf-mini:active { transform: scale(.94) }',
             '.auraf-minis[data-open="true"] .auraf-mini { margin-left:6px; max-width:150px }',
             '.auraf-minis[data-open="true"] .auraf-mini:first-child { margin-left:0 }',
@@ -3283,7 +4415,7 @@ const titleStyle = {
             '.auraf-ind { display:inline-block; flex:none; width:6px; height:6px; margin-right:4px; border-radius:999px; box-sizing:border-box; vertical-align:middle; background: currentColor }',
 	// Running uses light blue, not the warm accent: the accent reads as "selected"
 	// and the two meanings were competing on the same pill.
-	'.auraf-ind[data-kind="running"] { color: #7cb8ff; animation: auraf-ind-pulse 1.8s ease-in-out infinite }',
+	'.auraf-ind[data-kind="running"] { color: var(--auraf-state-run, #7cb8ff); animation: auraf-ind-pulse 1.8s ease-in-out infinite }',
 	// Running titles copy the compressed-process label: each character jumps in
 	// sequence with a warm-white halo. Pulse is a beat, not a fade — the dot keeps
 	// its own (smaller) pulse and nothing else about it changes.
@@ -3291,8 +4423,8 @@ const titleStyle = {
 // Warm white, not blue: the crest is #fff3e2 with an amber halo. The blue in the
 // fold's own labels was inherited from a running-tint experiment and reads cold.
 '@keyframes auraf-run-char { 0%,100% { opacity:.6; transform:translateY(0); text-shadow:0 0 0 rgba(255,214,150,0) } 28% { opacity:1; color:#fff3e2; transform:translateY(-1.5px); text-shadow:0 0 10px rgba(255,214,150,.9) } 52% { opacity:.92; transform:translateY(0); text-shadow:0 0 0 rgba(255,214,150,0) } }',
-            '.auraf-ind[data-kind="new"] { color: #34c759 }',
-            '.auraf-ind[data-kind="ask"] { color: #f2c94c }',
+            '.auraf-ind[data-kind="new"] { color: var(--auraf-state-new, #34c759) }',
+            '.auraf-ind[data-kind="ask"] { color: var(--auraf-state-ask, #f2c94c) }',
             // The shape, not the motion, has to carry the state for these users.
 // Reduced motion drops the scale pulse but keeps the warm-white glow: the glow is
 // light, not movement, and without it a running session looks identical to idle.
@@ -3303,9 +4435,23 @@ const titleStyle = {
             '.auraf-ind[data-kind="running"][data-motion="off"] { animation:none; background:transparent; box-shadow: inset 0 0 0 1.5px currentColor }',
             // Only rows that carry an indicator lose 16px of label width; idle rows
             // keep the old footprint so the deck does not visibly shift per state.
-'.auraf-mini-n { margin:0 4px 0 1px; font-size:10px; line-height:1; color:#7cb8ff; font-variant-numeric:tabular-nums; opacity:.95 }',
+'.auraf-mini-n { margin:0 4px 0 1px; font-size:10px; line-height:1; color:var(--auraf-state-run,#7cb8ff); font-variant-numeric:tabular-nums; opacity:.95 }',
+            // The live clock is tabular so the digits do not jitter the pill's width
+            // once a second; it is muted because the dot already carries the state.
+            // 秒表是状态的一部分，跟着胶囊的颜色走；它原来是灰的，于是“在跑”只剩一粒
+            // 1.5px 的空心点（减动画时）能说。名字与秒表之间也补了 4px，不再粘成
+            // “aura-mural0:31”。
+            '.auraf-mini-clock { flex:none; margin-left:4px; font:10.5px/1 ui-monospace,Consolas,monospace; font-variant-numeric:tabular-nums; letter-spacing:.02em; color:inherit; opacity:.9 }',
+            // 390px 上胶囊只有 96px：数字留给会话头里的秒表，这里先让给项目名。
+            '@media (max-width: 720px) { .auraf-mini-clock { display:none } }',
         '.auraf-mini .auraf-ind + .auraf-mini-label { max-width: 80px }',
-            '.auraf-minis[data-open="true"] .auraf-mini .auraf-ind + .auraf-mini-label { max-width: 124px }',
+'.auraf-minis[data-open="true"] .auraf-mini .auraf-ind + .auraf-mini-label { max-width: 124px }',
+            // A running pill carries a clock, so it needs the width the clock costs:
+            // without this the project name collapses to "deepseek…" the moment a
+            // Turn starts — the number would eat the label it belongs to.
+            '.auraf-minis .auraf-mini[data-state="running"] { max-width: 168px }',
+            '.auraf-minis .auraf-mini[data-state="running"] .auraf-mini-label { max-width: 112px }',
+            '.auraf-minis .auraf-mini[data-state="running"] .auraf-ind + .auraf-mini-label { max-width: 112px }',
             // 手机/窄行：会话头把这一行塞满，胶囊排在后面会被 titleCluster 的
             // overflow:clip 裁掉；而“悬停才散开”的设计在触屏上不存在，胶囊永远
             // 叠着、标签读不全，也没有任何拖动入口。窄行改成：排在动作区最前、
@@ -3929,28 +5075,37 @@ const titleStyle = {
             // and there is no DOM marker for the active conversation to fall back to.
             current = (props && props.sessionId) || ''
           } catch (_noWindow) {}
-          // One seen baseline per project feeds the green state (a finished result
-          // nobody has looked at). Read here, not inside indicatorFor, so the pure
-          // function can be tested with a plain object.
-          const seenMap = {}
-          for (const workspace of items) seenMap[workspace.workspaceId] = seenAtOf(workspace.workspaceId)
-          const seenNow = Date.now()
-          // Looking at a conversation IS looking at its project. Without this the
-          // baseline only moved when the deck was clicked, so every session updated
-          // since then stayed green even though the user was reading it right now.
-          const currentWorkspace = (() => {
-            if (current === '') return null
-            for (const workspace of items) {
-              if ((workspace.sessionIds || []).map(String).includes(String(current))) return workspace
-            }
-            return null
-          })()
-          React.useEffect(() => {
-            if (!currentWorkspace) return
-            if (Date.now() - seenAtOf(currentWorkspace.workspaceId) < 60 * 1000) return
-            markSeen(currentWorkspace.workspaceId)
-          }, [currentWorkspace && currentWorkspace.workspaceId, current])
+          // The green state has exactly one source: the marks written by
+          // AttentionWatcher, minus the Sessions the main view is showing. No
+          // timestamps, no per-project baseline, nothing that can fall out of sync.
           const unseen = unseenSet()
+          const unreadOf = (sessionId) => {
+            const id = String(sessionId || '')
+            if (id === '' || !unseen.has(id)) return false
+            // A Session on screen has been acknowledged even before the watcher's
+            // next effect gets to clear the stored record.
+            return !isMainView(byId[id])
+          }
+          // Repaint when a mark is written: the watcher is a sibling component and
+          // its effect cannot repaint this header by itself.
+          const [, bumpAttention] = React.useState(0)
+          React.useEffect(() => {
+            const listener = () => bumpAttention((value) => value + 1)
+            attentionListeners.add(listener)
+            return () => attentionListeners.delete(listener)
+          }, [])
+          // The capsules are the most-seen surface in the app: while anything is
+          // running, they get a one-second heartbeat so the clock moves.
+          const anyRunning = (() => {
+            for (const workspace of items) {
+              for (const sessionId of workspace.sessionIds || []) {
+                const session = byId[sessionId]
+                if (session && session.running === true) return true
+              }
+            }
+            return false
+          })()
+          useSecondTick(anyRunning)
           const rows = items
             .map((workspace) => {
               let latest = null
@@ -3967,7 +5122,6 @@ const titleStyle = {
               // Level 2 of the switcher: one row per session that deserves a row —
               // every running one, every finished-but-unread one, and the newest one.
               // The workspace row itself never carries a session title.
-              const seen = Number(seenMap[workspace.workspaceId]) || 0
               const children = []
               for (const sessionId of workspace.sessionIds || []) {
                 const session = byId[sessionId]
@@ -3982,17 +5136,14 @@ const titleStyle = {
                   Number(session.runningSubagents) > 0
                 const sessionAt = updatedAtMs(session)
                 const isCurrent = sessionId === current
-                // Green = the client watched this session go running → completed and
-                // nobody has clicked it (or its project) since. Facts, not a time window.
-                // No "current session" exemption: the slot's sessionId turned out to be
-                // the session that last *opened* a conversation, not the one on screen,
-                // so trusting it suppressed the green of unrelated sessions.
-                const unread = unseen.has(String(sessionId))
+                // Green = a turn finished while this Session was not the main view,
+                // and nothing has acknowledged it since. Both halves are facts: the
+                // watcher writes the mark, the main view clears it.
+                const unread = unreadOf(sessionId)
                 let state = 'idle'
                 if (isAsk) state = 'ask'
                 else if (isRunning) state = 'running'
                 else if (unread) state = 'new'
-                void isCurrent
                 const title = shortTitle(session)
                 const isLatest = latest !== null && latest.id === sessionId
                 // Blank sessions and "新会话" titles are noise in a switcher, but a
@@ -4013,27 +5164,20 @@ const titleStyle = {
                 (a, b) => STATE_RANK[a.state] - STATE_RANK[b.state] || b.at - a.at,
               )
               const running = children.filter((child) => child.state === 'running')
-              // The pill's state must agree with its own list, and "new" comes only from
-              // the click-cleared unseen set — not from a timestamp guess.
-              const base = indicatorFor(workspace, byId, statusMap, seenMap, seenNow)
-              const childState = children.some((child) => child.state === 'running')
-                ? 'running'
-                : children.some((child) => child.state === 'new')
-                  ? 'new'
-                  : 'idle'
-              const indicator =
-                base.kind === 'ask' || childState === base.kind
-                  ? base
-                  : {
-                      kind: childState,
-                      label: childState === 'running' ? '运行中' : childState === 'new' ? '待查看' : '',
-                      sessionId: base.sessionId,
-                    }
+              // One authority for the workspace state: the same predicate the rows
+              // above used, so the pill and its own list cannot disagree. The count
+              // is what makes "why is this still green" answerable at a glance.
+              const unreadIds = new Set()
+              for (const sessionId of workspace.sessionIds || []) {
+                if (unreadOf(sessionId)) unreadIds.add(String(sessionId))
+              }
+              const indicator = indicatorFor(workspace, byId, statusMap, unreadIds)
               return {
                 workspace,
                 latest,
                 running,
                 children: children.slice(0, 5),
+                unreadIds: Array.from(unreadIds),
                 indicator,
               }
             })
@@ -4106,7 +5250,8 @@ const titleStyle = {
                 runningCount: row.running ? row.running.length : 0,
                 running: row.running ? row.running.map((entry) => entry.title || entry.id) : [],
                 children: (row.children || []).map((child) => child.state + ':' + child.title),
-                seenAt: seenMap[row.workspace.workspaceId] || 0,
+                unread: row.unreadIds ? row.unreadIds.length : 0,
+                unreadIds: row.unreadIds || [],
                 childTimes: (row.children || []).map((child) => ({
                   title: child.title,
                   state: child.state,
@@ -4228,6 +5373,19 @@ const titleStyle = {
             card.addEventListener('mouseleave', scheduleAskClose)
             document.body.appendChild(card)
             askCardRef.current = card
+            // Esc 也能收起这张卡。它挂在 body 上、不抢焦点（抢焦点会把光标从输入框
+            // 拽走），所以用 document 捕获阶段；模块级只保留一个句柄，下一次展开时
+            // 先摘掉旧的，避免悬停多次堆监听。
+            if (askKeyHandler !== null) document.removeEventListener('keydown', askKeyHandler, true)
+            askKeyHandler = (event) => {
+              if (event.key !== 'Escape') return
+              event.preventDefault()
+              event.stopPropagation()
+              if (askKeyHandler !== null) document.removeEventListener('keydown', askKeyHandler, true)
+              askKeyHandler = null
+              closeAskCard()
+            }
+            document.addEventListener('keydown', askKeyHandler, true)
             hoverAsk.current = true
           }
           const openAsk = (indicator, anchor) => {
@@ -4263,6 +5421,9 @@ const titleStyle = {
             const rect = anchor.getBoundingClientRect()
             const menu = document.createElement('div')
             menu.setAttribute('data-auraf-deck-menu', 'true')
+            // 一个浮层菜单要有名字和角色，读屏才不是"一组匿名按钮"。
+            menu.setAttribute('role', 'menu')
+            menu.setAttribute('aria-label', '按项目切换最近会话')
             // 窄屏夹紧：只夹左边会把右沿推出 390px 视口；下方空间不够时自己缩高度
             // 并内部滚动，别把最后一行顶到屏幕外。
             const menuTop = Math.round(rect.bottom + 6)
@@ -4340,10 +5501,19 @@ const titleStyle = {
             }
             for (const row of allRows) {
               const indicator = row.indicator || { kind: 'idle', label: '' }
+              const firstUnread = (row.children || []).find((child) => child.state === 'new')
+              // Landing on the unread Session is the point: opening the newest one
+              // while the green belongs to an older one is why a project could stay
+              // green no matter how often its row was clicked.
               const primary =
-                indicator.kind === 'ask' && indicator.sessionId ? indicator.sessionId : row.latest.id
+                indicator.kind === 'ask' && indicator.sessionId
+                  ? indicator.sessionId
+                  : (firstUnread && firstUnread.id) || row.latest.id
               const head = addRow(
-                projectLabel(row.workspace),
+                projectLabel(row.workspace) +
+                  (indicator.kind === 'new' && indicator.unreadCount
+                    ? ' · ' + indicator.unreadCount + ' 待查看'
+                    : ''),
                 indicator.kind,
                 row.latest.id === current,
                 () => {
@@ -4393,9 +5563,20 @@ menu.addEventListener('mouseenter', () => {
               setOpen(false)
             }
             document.addEventListener('pointerdown', onOutsidePointerDown, true)
+            // 键盘也要能收起：这组菜单只认"指针离开"和"点外部"，用键盘走到这里的人
+            // 之前只能靠移动鼠标才能关闭它。Esc 是这类浮层的通行约定。
+            const onMenuKeyDown = (event) => {
+              if (event.key !== 'Escape') return
+              event.preventDefault()
+              event.stopPropagation()
+              closeAskCard()
+              setOpen(false)
+            }
+            document.addEventListener('keydown', onMenuKeyDown, true)
             document.body.appendChild(menu)
             return () => {
               document.removeEventListener('pointerdown', onOutsidePointerDown, true)
+              document.removeEventListener('keydown', onMenuKeyDown, true)
               if (closeTimer.current) clearTimeout(closeTimer.current)
               if (menu.parentNode) menu.parentNode.removeChild(menu)
             }
@@ -4439,7 +5620,19 @@ menu.addEventListener('mouseenter', () => {
               // A capsule is the only thing visible before opening the deck, and
               // each pill carries its own workspace state.
               const indicator = row.indicator || { kind: 'idle', label: '' }
-              const stateText = indicator.label || ''
+              const stateText =
+                indicator.kind === 'new' && indicator.unreadCount
+                  ? indicator.unreadCount + ' 待查看'
+                  : indicator.label || ''
+              // Longest-running child: the one that has been going the longest is the
+              // one the number is worth on. Subagent-only work has no observed start,
+              // so it keeps the word instead of a lying 0:00.
+              const pillElapsed = (row.running || []).reduce(
+                (longest, entry) => Math.max(longest, runningElapsed(entry.id)),
+                0,
+              )
+              // 同一张底：只有这一轮是本次页面看着开跑的，秒表才出场。
+              const pillClocked = (row.running || []).some((entry) => runningClocked(entry.id))
               const title =
                 projectLabel(row.workspace) + ' · ' + (row.latest.title || shortTitle(row.latest.session)) +
                 (stateText ? ' · ' + stateText : '')
@@ -4508,156 +5701,17 @@ menu.addEventListener('mouseenter', () => {
                 // Every slab names its project: three overlapping pills still have room,
                 // and a switcher you cannot read is a switcher you do not use.
                 h('span', { className: 'auraf-mini-label' }, projectLabel(row.workspace)),
+                // The one thing on this header that is genuinely moving gets a number
+                // that moves: "运行中" is read once, a clock is felt.
+                indicator.kind === 'running' && pillClocked
+                  ? h('span', { className: 'auraf-mini-clock', 'aria-hidden': 'true' }, clockText(pillElapsed))
+                  : null,
               )
             }),
           )
         }
 
-        // ── Markdown draft preview (composer dock) ────────────────────────────────
-        // The composer is a Lexical editor owned by the shipped UI; its draft is
-        // readable through this slot's `useInput`. Rendering that text live under the
-        // composer is the WYSIWYG half a plugin can do without replacing the editor.
-        const mdInline = (text) => {
-          const out = []
-          const pattern = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\([^)]+\))/g
-          let last = 0
-          let key = 0
-          let match
-          while ((match = pattern.exec(text)) !== null) {
-            if (match.index > last) out.push(text.slice(last, match.index))
-            const token = match[0]
-            if (token.charAt(0) === '`') out.push(h('code', { key: 'c' + key++ }, token.slice(1, -1)))
-            else if (token.slice(0, 2) === '**') out.push(h('strong', { key: 'b' + key++ }, token.slice(2, -2)))
-            else if (token.charAt(0) === '*') out.push(h('em', { key: 'i' + key++ }, token.slice(1, -1)))
-            else {
-              const link = /\[([^\]]+)\]\(([^)]+)\)/.exec(token)
-              out.push(h('span', { key: 'l' + key++, className: 'auraf-md-link' }, link ? link[1] : token))
-            }
-            last = pattern.lastIndex
-          }
-          if (last < text.length) out.push(text.slice(last))
-          return out
-        }
-        const mdBlocks = (draft) => {
-          const lines = String(draft).split(/\r?\n/)
-          const blocks = []
-          let i = 0
-          while (i < lines.length) {
-            const line = lines[i]
-            if (/^\s*```/.test(line)) {
-              const body = []
-              i += 1
-              while (i < lines.length && !/^\s*```/.test(lines[i])) {
-                body.push(lines[i])
-                i += 1
-              }
-              i += 1
-              blocks.push(h('pre', { key: 'code' + blocks.length, className: 'auraf-md-code' }, body.join('\n')))
-              continue
-            }
-            const heading = /^(#{1,6})\s+(.*)$/.exec(line)
-            if (heading) {
-              blocks.push(
-                h(
-                  'div',
-                  { key: 'h' + blocks.length, className: 'auraf-md-h', 'data-level': heading[1].length },
-                  mdInline(heading[2]),
-                ),
-              )
-              i += 1
-              continue
-            }
-            if (/^\s*>\s?/.test(line)) {
-              const body = []
-              while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
-                body.push(lines[i].replace(/^\s*>\s?/, ''))
-                i += 1
-              }
-              blocks.push(h('blockquote', { key: 'q' + blocks.length, className: 'auraf-md-quote' }, mdInline(body.join(' '))))
-              continue
-            }
-            if (/^\s*[-*+]\s+/.test(line)) {
-              const items = []
-              while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
-                items.push(lines[i].replace(/^\s*[-*+]\s+/, ''))
-                i += 1
-              }
-              blocks.push(
-                h(
-                  'ul',
-                  { key: 'u' + blocks.length, className: 'auraf-md-list' },
-                  items.map((item, index) => h('li', { key: index }, mdInline(item))),
-                ),
-              )
-              continue
-            }
-            if (/^\s*\d+\.\s+/.test(line)) {
-              const items = []
-              while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
-                items.push(lines[i].replace(/^\s*\d+\.\s+/, ''))
-                i += 1
-              }
-              blocks.push(
-                h(
-                  'ol',
-                  { key: 'o' + blocks.length, className: 'auraf-md-list' },
-                  items.map((item, index) => h('li', { key: index }, mdInline(item))),
-                ),
-              )
-              continue
-            }
-            if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) {
-              blocks.push(h('hr', { key: 'hr' + blocks.length }))
-              i += 1
-              continue
-            }
-            if (line.trim() === '') {
-              i += 1
-              continue
-            }
-            const paragraph = []
-            while (
-              i < lines.length &&
-              lines[i].trim() !== '' &&
-              !/^\s*(#{1,6}\s|```|>|[-*+]\s|\d+\.\s)/.test(lines[i])
-            ) {
-              paragraph.push(lines[i])
-              i += 1
-            }
-            blocks.push(h('p', { key: 'p' + blocks.length, className: 'auraf-md-p' }, mdInline(paragraph.join(' '))))
-          }
-          return blocks
-        }
-        const ComposerDraftPreview = (props) => {
-          const useInput = props && props.useInput
-          const draft = typeof useInput === 'function' ? useInput((state) => (state && state.draft) || '') : ''
-          // Test hook: the launcher can set a draft without typing into Lexical.
-          React.useEffect(() => {
-            try {
-              if (props && props.inputActions) window.__aurafDraftActions = props.inputActions
-            } catch (_noWindow) {}
-          }, [props && props.inputActions])
-          if (typeof draft !== 'string' || draft.trim() === '') return null
-          const hasMarkdown =
-            /(^|\n)\s{0,3}(#{1,6}\s|[-*+]\s|\d+\.\s|>|```)/.test(draft) ||
-            /\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\)/.test(draft)
-          if (!hasMarkdown) return null
-          const blocks = mdBlocks(draft)
-          if (blocks.length === 0) return null
-          return h('div', { className: 'auraf-draft-preview', 'data-auraf-draft-preview': 'true' }, blocks)
-        }
 
-        ctx.slots.inject('conversation.composer.dock', () => {
-          try {
-            return ctx.slots.register(
-              { name: 'conversation.composer.dock', id: 'aurafolio-draft', order: 50 },
-              ComposerDraftPreview,
-            )
-          } catch (err) {
-            console.error('[aurafolio] draft preview registration failed', err)
-            return () => {}
-          }
-        })
 
         ctx.slots.inject('conversation.session.header.actions', () => {
           try {
@@ -4682,6 +5736,68 @@ menu.addEventListener('mouseenter', () => {
             return () => {}
           }
         })
+
+        // Probe channel: prove the panel transition from this exact apply scope, and
+        // let the phone-first-screen path be exercised by hand when a device needs it.
+        try {
+          // No argument = open the desk; `null` = back to the Conversation (the aside
+          // needs a Session on screen, so this is also how a test returns to it).
+          window.__aurafSelectDesk = (panelId) => {
+            try {
+              ctx.layout.selectPanel(panelId === undefined ? PANEL_ID : panelId)
+              return 'ok'
+            } catch (error) {
+              return String((error && error.message) || error)
+            }
+          }
+          window.__aurafDeskInfo = () => ({
+            narrow: Boolean(window.matchMedia && window.matchMedia('(max-width: 720px)').matches),
+            width: window.innerWidth,
+            hasConversationContent: Boolean(document.querySelector('[data-conversation-content]')),
+            hasStackPanel: Boolean(document.querySelector('[data-auraf-panel="stack"]')),
+            activePanel: (() => {
+              try {
+                return ctx.layout.panelInfo && ctx.layout.panelInfo.get ? ctx.layout.panelInfo.get().activePanelId : null
+              } catch (_noInfo) {
+                return null
+              }
+            })(),
+          })
+        } catch (_noWindow) {
+          /* non-browser harness */
+        }
+
+        // 手机首屏：DSH 的空白页只有一个空输入框，而「项目栈」入口在收起的侧栏里 ——
+        // 手机用户第一眼是一间没有桌子的房间（真机实测：Galaxy S25 打开远程页只看到
+        // 「探索未至之境 / 选择一个工作区开始」）。没有会话在屏幕上时直接落到项目栈；
+        // 桌面宽窗保持官方行为不变，有会话时也不抢。
+        try {
+          // 手机的定位是桌面的远程视图，不是独立客户端：远程页是一个**新**客户端，
+          // 它没有"当前会话"，官方就给一间空房间（真机 S25 实测：只有「探索未至之境」
+          // 和一个空输入框）。第一次打开时先给桌子，每标签页只做一次——之后的导航归用户，
+          // HMR 重跑 apply 也不会再把正在看会话的人拽回面板。
+          //
+          // 不再用 DOM 猜"有没有会话"：空状态本身也渲染在会话容器里，DOM 判不出来。
+          const NARROW_QUERY = '(max-width: 720px)'
+          const DESK_FLAG = 'auraf.desk.auto'
+          const openDeskOnce = () => {
+            try {
+              if (!window.matchMedia || !window.matchMedia(NARROW_QUERY).matches) return
+              if (window.sessionStorage.getItem(DESK_FLAG) === '1') return
+              if (typeof ctx.layout.selectPanel !== 'function') return
+              ctx.layout.selectPanel(PANEL_ID)
+              window.sessionStorage.setItem(DESK_FLAG, '1')
+            } catch (error) {
+              console.warn('[aurafolio] 手机首屏未能打开项目栈:', (error && error.message) || error)
+            }
+          }
+          setTimeout(openDeskOnce, 600)
+        } catch (_timerFailed) {
+          /* no timers: nothing to auto-open */
+        }
+
+        // 侧栏项目色点已下线（用户：太丑）。侧栏回到官方布局：标题直接占满行，
+        // “这条属于哪个项目”改由项目栈面板表达，不再用人盯一排小圆点。
 
         // Phone access lives where features are looked for: the left rail, right
         // under 项目栈 — not in a tray menu. It is one entry: both connection

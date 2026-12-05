@@ -98,9 +98,17 @@ window.__ModuleLoader__.load({
             width: '44px',
             height: '26px',
             padding: 0,
-            border: '1px solid ' + (checked ? 'transparent' : 'rgba(255,255,255,.18)'),
-            borderRadius: '999px',
-            background: checked ? 'var(--dsw-alias-success, #34c759)' : 'var(--dsw-alias-bg-layer-2, #232327)',
+            // Real token names: `--dsw-alias-success` does not exist, so the old
+            // fallback was the only value this switch ever showed. The track is now
+            // ink (near-black in light / white in dark) instead of success green:
+            // green in this product means "unread", and a settings switch is a state,
+            // not a status. Shape follows the theme's pill token so the switch turns
+            // square in the xAI dark theme.
+            border: '1px solid ' + (checked ? 'transparent' : 'var(--dsw-alias-border-l2, rgba(255,255,255,.28))'),
+            borderRadius: 'var(--auraf-r-pill, 999px)',
+            background: checked
+              ? 'var(--auraf-ink, #1d1d1f)'
+              : 'var(--dsw-alias-bg-layer-2, #232327)',
             cursor: 'pointer',
             transition: 'background ' + duration,
           },
@@ -113,9 +121,12 @@ window.__ModuleLoader__.load({
             left: checked ? '18px' : '2px',
             width: '16px',
             height: '16px',
-            borderRadius: '50%',
-            background: '#fff',
-            boxShadow: '0 1px 2px rgba(0,0,0,.35)',
+            // Inherits the track's radius: a circle on the Apple pill, a square on
+            // the xAI rectangle. The knob is paper-coloured so it reads against the
+            // ink track in light mode and against the white track in dark mode.
+            borderRadius: 'inherit',
+            background: 'var(--auraf-paper, #fff)',
+            boxShadow: 'var(--auraf-shadow-card, 0 1px 2px rgba(0,0,0,.35))',
             transition: 'left ' + duration,
           },
         }),
@@ -166,7 +177,60 @@ window.__ModuleLoader__.load({
         }
       }
 
-      // ── tool switches ─────────────────────────────────────────────────────
+      
+// 独立审查的开关镜像：读/写启动器的 review.json（与宿主插件同一份），
+// 让设置页不必记住 `/review on|off`。数据缺失时开关显示为开（宿主默认开）。
+function ReviewRow() {
+  const [state, setState] = React.useState({ enabled: true, reviews: [] })
+  React.useEffect(() => {
+    let alive = true
+    const load = () => {
+      const bridge = typeof window !== 'undefined' ? window.__aurafBridge : undefined
+      if (!bridge || typeof bridge.enqueue !== 'function') return
+      bridge
+        .enqueue({ op: 'review-read' }, 4000)
+        .then((payload) => {
+          if (alive && payload) setState(payload)
+        })
+        .catch(() => {})
+    }
+    load()
+    const timer = setInterval(load, 20000)
+    return () => {
+      alive = false
+      clearInterval(timer)
+    }
+  }, [])
+  const last = state.reviews && state.reviews.length > 0 ? state.reviews[state.reviews.length - 1] : null
+  const lastText = last ? ' · 上次 ' + String(last.verdict || '') : ''
+  return h(
+    'div',
+    { style: rowStyle },
+    h(
+      'div',
+      { style: labelStyle },
+      '独立审查',
+      h('div', { style: hintStyle }, '每轮有工具调用后自动审查（会话里不显示）；pass 需证据、fail 需缺口' + lastText),
+    ),
+    h(Switch, {
+      checked: state.enabled !== false,
+      label: '独立审查',
+      onChange: (next) => {
+        setState({ ...state, enabled: next })
+        const bridge = typeof window !== 'undefined' ? window.__aurafBridge : undefined
+        if (!bridge || typeof bridge.enqueue !== 'function') return
+        bridge
+          .enqueue({ op: 'review-set', enabled: Boolean(next) }, 4000)
+          .then((payload) => {
+            if (payload) setState(payload)
+          })
+          .catch(() => {})
+      },
+    }),
+  )
+}
+
+// ── tool switches ─────────────────────────────────────────────────────
       // The launcher exposes a loopback control surface (/tools, /host/restart).
       // When the page is opened in a plain browser there is no control surface:
       // say so instead of showing switches that quietly do nothing.
@@ -323,6 +387,7 @@ window.__ModuleLoader__.load({
           (features && typeof features.list === 'function' ? features.list() : []).map((def) =>
             featureRow(def.id, def.label, def.hint, def.default),
           ),
+          h(ReviewRow, {}),
         ),
         // Tool switches are shelved: a profile-level overlay cannot govern
         // preset-mounted tools, so the UI is gone rather than misleading.
@@ -341,9 +406,14 @@ window.__ModuleLoader__.load({
               return def.label + '=' + (value ? '开' : '关')
             }).join(' · ') || '—')),
             h('div', null, 'build: ' + String(BUILD)),
+            // Report what the page actually renders with. The old probe read
+            // `--dsw-font-family` off <html>, which DSH re-declares on <body>, so it
+            // said "applied" while the text was still the default stack.
             h('div', null, '字体: ' +
-              ((window.getComputedStyle(document.documentElement).getPropertyValue('--dsw-font-family') || '').trim() ||
-                '未设置')),
+              ((window.getComputedStyle(document.body).getPropertyValue('--dsh-font-family-text') || '').trim() ||
+                '未设置（用官方字体）')),
+            h('div', null, '实际生效: ' +
+              ((window.getComputedStyle(document.body).fontFamily || '').split(',')[0].trim() || '?')),
             h('div', null, '对话区字体: ' +
               (document.querySelector('.aurafont-term') ? 'Sarasa Term' : '未命中（打开一个会话后生效）')),
           ),
@@ -393,11 +463,18 @@ window.__ModuleLoader__.load({
     return {
       inject: ['aurafolio', 'slots', 'locale', 'theme'],
       apply(ctx) {
+        // Register each locale on its own: HMR re-runs apply, and a namespace that
+        // already holds `zh` throws — which used to abort the `en` registration
+        // too and print a red error on every hot reload.
         try {
           ctx.locale.register(NS, 'zh', ZH)
+        } catch (_zhExists) {
+          /* hot reload: the namespace already has this dictionary */
+        }
+        try {
           ctx.locale.register(NS, 'en', EN)
-        } catch (err) {
-          console.error('[aurafolio] settings locale registration failed', err)
+        } catch (_enExists) {
+          /* hot reload: the namespace already has this dictionary */
         }
         const t = (key) => {
           try {

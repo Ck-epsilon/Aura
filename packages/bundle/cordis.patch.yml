@@ -17,3 +17,17 @@
 
     - id: aurafolio-settings
       name: '@aurafolio/settings'
+
+    # 会话内循环（默认开，可在设置页与 /loop on|off 关掉）。Host 侧插件：
+    # 它在回合之间用 Agent.followup 投递提示词，规矩见 docs/LOOP-SPEC.md。
+    - id: aurafolio-loop
+      name: '@aurafolio/loop'
+
+    # 工作区记忆：append-only 原文日志 + 可重建索引，跨会话检索（memory_search）。
+    # 数据落在 <workspace>/.aurafolio/memory/，不走 DSH_HOME。
+    - id: aurafolio-memory
+      name: '@aurafolio/memory'
+
+    # 独立审查：/review 起一个只读子代理，复跑验收并把结论交给 review_verdict
+    - id: aurafolio-review
+      name: '@aurafolio/review'

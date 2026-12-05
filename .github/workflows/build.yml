@@ -108,6 +108,29 @@ jobs:
             npx electron-builder --win --publish never
           fi
 
+      - name: Verify the app root is complete
+        # v0.1.0 shipped without launcher/lan.js: remote.js requires it at module
+        # load, so the package started and died. The file list is now `*.js`, but a
+        # gate is what keeps the next module from repeating the incident.
+        run: |
+          set -euo pipefail
+          app=$(find dist/installers -type d -path "*/resources/app" -print | head -n 1 || true)
+          if [ -z "$app" ]; then
+            echo "::error::resources/app is missing from dist/installers"
+            find dist/installers -maxdepth 4 -type d | head -40
+            exit 1
+          fi
+          missing=""
+          for f in main.js remote.js lan.js bridge.js workspace-scope.js ipv6.js extra-plugins.json package.json; do
+            [ -f "$app/$f" ] || missing="$missing $f"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::resources/app is missing:$missing"
+            ls -la "$app"
+            exit 1
+          fi
+          echo "app root complete: $app"
+
       - name: Verify bundled cloudflared in the unpacked package
         # Byte-for-byte against the staged source: a truncated or deduplicated
         # copy must never reach a release. Both mac trees (arm64/x64) are checked.

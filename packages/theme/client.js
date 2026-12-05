@@ -13,20 +13,22 @@ window.__ModuleLoader__.load({
     // not the product's colour scheme — a teal chrome made the panels look like a
     // different app, which is exactly what "don't bring the splash palette in" says.
     const TOKENS = {
-      '--dsw-alias-bg-base': { light: '#f7f4ee', dark: '#141416' },
-      '--dsw-alias-bg-layer-1': { light: '#fffdf8', dark: '#1b1b1f' },
-      '--dsw-alias-bg-layer-2': { light: '#f2ede4', dark: '#232329' },
-      '--dsw-alias-bg-overlay': { light: '#ffffff', dark: '#26262c' },
-      '--dsw-alias-border-l1': { light: '#e6dfd2', dark: '#2f2f36' },
-      '--dsw-alias-border-l2': { light: '#d7cdbb', dark: '#3b3b44' },
-      '--dsw-alias-brand-primary': { light: '#b4682b', dark: '#e0a06a' },
-      '--dsw-alias-label-primary': { light: '#2a2622', dark: '#ece8e2' },
-      '--dsw-alias-label-secondary': { light: '#6b6257', dark: '#a49c92' },
-      '--dsw-alias-state-error-primary': { light: '#c0392b', dark: '#ff7b6b' },
-      '--dsw-alias-state-success-primary': { light: '#3d7a4a', dark: '#7fcf9a' },
-      '--dsw-alias-state-warn-primary': { light: '#a8721f', dark: '#ecc06a' },
-      '--dsw-alias-state-idle-primary': { light: '#9a9187', dark: '#6d6a66' },
-      '--dsw-specific-sidebar-fill': { light: '#efe9de', dark: '#18181c' },
+      // 浅色 = Apple（纯白/近黑/链接蓝），深色 = xAI（#1f2228/纯白/无强调色）。
+      // 两家共同的克制：浅色只有一种强调（链接蓝），深色根本没有强调色。
+      '--dsw-alias-bg-base': { light: '#ffffff', dark: '#1f2228' },
+      '--dsw-alias-bg-layer-1': { light: '#ffffff', dark: '#24272c' },
+      '--dsw-alias-bg-layer-2': { light: '#f5f5f7', dark: '#2a2d33' },
+      '--dsw-alias-bg-overlay': { light: '#ffffff', dark: '#24272c' },
+      '--dsw-alias-border-l1': { light: '#d2d2d7', dark: 'rgba(255,255,255,0.10)' },
+      '--dsw-alias-border-l2': { light: '#c7c7cc', dark: 'rgba(255,255,255,0.20)' },
+      '--dsw-alias-brand-primary': { light: '#0066cc', dark: '#ffffff' },
+      '--dsw-alias-label-primary': { light: '#1d1d1f', dark: '#ffffff' },
+      '--dsw-alias-label-secondary': { light: '#6e6e73', dark: 'rgba(255,255,255,0.70)' },
+      '--dsw-alias-state-error-primary': { light: '#d70015', dark: '#ff453a' },
+      '--dsw-alias-state-success-primary': { light: '#1e7a3c', dark: '#30d158' },
+      '--dsw-alias-state-warn-primary': { light: '#8a6a12', dark: '#ffd60a' },
+      '--dsw-alias-state-idle-primary': { light: '#8e8e93', dark: '#8e8e93' },
+      '--dsw-specific-sidebar-fill': { light: '#f5f5f7', dark: '#1b1e23' },
 
       // AuraFolio project-stack materials. These live in the palette, not in the
       // rail, so light and dark are tuned together: a material hardcoded in the
@@ -34,20 +36,39 @@ window.__ModuleLoader__.load({
       //   drawer  — the recessed tray a project owns
       //   paper   — a session slab, lit from above like everything else here
       //   accent  — coral ink for the "newest" dot
-      '--auraf-drawer': { light: '#ffffff', dark: '#17181c' },
-      '--auraf-drawer-edge': { light: 'rgba(28,26,22,0.10)', dark: 'rgba(255,255,255,0.07)' },
-      '--auraf-drawer-shadow': { light: 'rgba(28,26,22,0.10)', dark: 'rgba(0,0,0,0.55)' },
-      '--auraf-paper': { light: '#fffdf9', dark: '#26272e' },
-      '--auraf-paper-edge': { light: '#e8e2d6', dark: '#3a3b44' },
-      '--auraf-paper-shadow': { light: 'rgba(28,26,22,0.16)', dark: 'rgba(0,0,0,0.62)' },
-      '--auraf-paper-hi': { light: 'rgba(255,255,255,0.72)', dark: 'rgba(255,255,255,0.10)' },
-      '--auraf-paper-lo': { light: 'rgba(0,0,0,0.10)', dark: 'rgba(0,0,0,0.45)' },
-      '--auraf-paper-face': { light: 'rgba(255,255,255,0.65)', dark: 'rgba(255,255,255,0.07)' },
-      '--auraf-paper-face-lo': { light: 'rgba(0,0,0,0.035)', dark: 'rgba(0,0,0,0.22)' },
-      '--auraf-ink': { light: '#221f1a', dark: '#e9e5dd' },
-      '--auraf-ink-soft': { light: '#6f675b', dark: '#a49c92' },
-      '--auraf-accent': { light: '#b5461d', dark: '#e0703c' },
-      '--auraf-accent-soft': { light: '#d98c5f', dark: '#f0a074' },
+      // 纸面材质在两个主题里变成两种形态：浅色是 Apple 的白色卡 + 软阴影，
+      // 深色是 xAI 的平面卡（白 3% 面 + 10% 描边，无阴影、无高光）。
+      '--auraf-drawer': { light: '#ffffff', dark: '#1f2228' },
+      '--auraf-drawer-edge': { light: 'rgba(0,0,0,0.10)', dark: 'rgba(255,255,255,0.10)' },
+      '--auraf-drawer-shadow': { light: 'rgba(0,0,0,0.08)', dark: 'rgba(0,0,0,0)' },
+      '--auraf-paper': { light: '#ffffff', dark: '#24272c' },
+      '--auraf-paper-edge': { light: '#d2d2d7', dark: 'rgba(255,255,255,0.10)' },
+      '--auraf-paper-shadow': { light: 'rgba(0,0,0,0.08)', dark: 'rgba(0,0,0,0)' },
+      '--auraf-paper-hi': { light: 'rgba(255,255,255,0.0)', dark: 'rgba(255,255,255,0.0)' },
+      '--auraf-paper-lo': { light: 'rgba(0,0,0,0.0)', dark: 'rgba(255,255,255,0.0)' },
+      '--auraf-paper-face': { light: 'rgba(255,255,255,0.0)', dark: 'rgba(255,255,255,0.0)' },
+      '--auraf-paper-face-lo': { light: 'rgba(0,0,0,0.0)', dark: 'rgba(255,255,255,0.0)' },
+      '--auraf-ink': { light: '#1d1d1f', dark: '#ffffff' },
+      '--auraf-ink-soft': { light: '#6e6e73', dark: 'rgba(255,255,255,0.70)' },
+      // 珊瑚橙退场："最新"改用描边表达（浅色近黑、深色白 35%），品牌色只留给链接与焦点。
+      '--auraf-accent': { light: '#1d1d1f', dark: 'rgba(255,255,255,0.35)' },
+      '--auraf-accent-soft': { light: 'rgba(29,29,31,0.16)', dark: 'rgba(255,255,255,0.16)' },
+      // 形状令牌：两套主题的"两种形态"就靠这六个值。
+      '--auraf-r-card': { light: '14px', dark: '0px' },
+      '--auraf-r-control': { light: '10px', dark: '0px' },
+      '--auraf-r-pill': { light: '999px', dark: '0px' },
+      '--auraf-shadow-card': { light: '0 4px 24px rgba(0,0,0,0.08)', dark: 'none' },
+      '--auraf-shadow-pop': { light: '0 18px 40px -20px rgba(0,0,0,0.35)', dark: 'none' },
+
+      // 三个状态色，一对一对的写：绿=有结果没人看过、蓝=在跑、黄=在等你决定。
+      // 深色把亮色给深底，浅色把压下去的饱和色给浅底（提亮値都为 5:1 上下）——
+      // 同一套颜色在另一张底上硬拷贝，就是一个绿点在奶油纸上消失、在深底上刺眼。
+      '--auraf-state-run': { light: '#1f6fb2', dark: '#7cb8ff' },
+      '--auraf-state-new': { light: '#17803c', dark: '#34c759' },
+      '--auraf-state-ask': { light: '#8a6a12', dark: '#f2c94c' },
+      // 绿灯的晕圈：浅底上得是深环才分得开，深底上就是那个抽屉底色。
+      '--auraf-lamp-ring': { light: 'rgba(28,26,22,0.24)', dark: 'rgba(0,0,0,0.55)' },
+      '--auraf-lamp-glow': { light: 'rgba(23,128,60,0.28)', dark: 'rgba(52,199,89,0.55)' },
 
       // The Chat process fold (AuraCardea) reads three more alias tokens. Without
       // them it fell back to the shipped theme and looked foreign inside AuraFolio.
@@ -69,16 +90,67 @@ window.__ModuleLoader__.load({
     const TERM_CLASS = 'aurafont-term'
 
     /**
-     * The theme engine writes these variables as inline styles on <html>, so a
-     * stylesheet rule loses. Write inline too — with priority — and re-assert on
-     * the same tick that tags the conversation column.
+     * Fonts: the official setter is the only writer that lands.
+     *
+     * DSH re-declares `--dsw-font-family` on <body> from `--dsh-font-family-text`
+     * (dsh-client-ui-theme/src/styles/base.css:29-31), so writing it on <html> —
+     * what this module used to do every 1.5s — never reached the rendered text.
+     * Only the theme service's own preference write reaches body, and it also
+     * keeps the official Appearance row honest about what is in use.
+     *
+     * Applied once, then left alone: someone who picks a font in the official
+     * settings keeps their choice instead of being reset to Sarasa on every load.
      */
-    function applyFontVars() {
-      const root = document.documentElement
-      if (!root) return
-      root.style.setProperty('--dsw-font-family', UI_FONT, 'important')
-      root.style.setProperty('--dsw-font-markdown-code-font-family', TERM_FONT, 'important')
-      root.style.setProperty('--ds-font-family-code', TERM_FONT, 'important')
+    const FONT_APPLIED_KEY = 'auraf.font.applied'
+    function installFontPreference(ctx) {
+      let applied = false
+      try {
+        applied = window.localStorage.getItem(FONT_APPLIED_KEY) === '1'
+      } catch (_noStorage) {
+        applied = false
+      }
+      if (applied) return
+      const theme = ctx && ctx.theme
+      if (!theme || typeof theme.setFontFamily !== 'function') return
+      try {
+        theme.setFontFamily('text', UI_FONT)
+        theme.setFontFamily('code', TERM_FONT)
+      } catch (error) {
+        console.error('[aurafolio] font preference failed:', error)
+        return
+      }
+      try {
+        window.localStorage.setItem(FONT_APPLIED_KEY, '1')
+      } catch (_noStorage) {
+        /* re-applies next load: harmless, the write is idempotent */
+      }
+    }
+
+    /**
+     * Type roles, per theme. Dark takes xAI's "monospace as display": headings are set
+     * in Sarasa Term, body text keeps 更纱's Gothic — mono for impact, sans for reading.
+     * Light keeps the UI face and only tightens tracking (Apple's -0.02em at scale).
+     *
+     * Buttons are deliberately NOT switched to mono: our buttons carry CJK labels
+     * (新会话 / 项目栈), where a monospace face adds no typographic voice and costs
+     * legibility. xAI's uppercase-mono buttons are a Latin-only convention.
+     */
+    const TYPE_STYLE_ID = 'auraf-type-roles'
+    function installTypeRoles() {
+      if (document.getElementById(TYPE_STYLE_ID)) return
+      const style = document.createElement('style')
+      style.id = TYPE_STYLE_ID
+      style.textContent = [
+        'body[data-ds-dark-theme] h1, body[data-ds-dark-theme] h2, body[data-ds-dark-theme] h3,',
+        'body[data-ds-dark-theme] h4, body[data-ds-dark-theme] h5, body[data-ds-dark-theme] h6 {',
+        '  font-family: "Sarasa Term SC", "Sarasa Mono SC", ui-monospace, Consolas, monospace;',
+        '  letter-spacing: -0.01em;',
+        '}',
+        'body:not([data-ds-dark-theme]) h1, body:not([data-ds-dark-theme]) h2, body:not([data-ds-dark-theme]) h3 {',
+        '  letter-spacing: -0.02em;',
+        '}',
+      ].join('\n')
+      document.head.appendChild(style)
     }
 
     /**
@@ -92,36 +164,58 @@ window.__ModuleLoader__.load({
      */
     const MATERIAL = {
       light: {
+        // Apple：纯白卡、发丝线、仅链接蓝一种强调；形状 = 12–18 圆角 + 软阴影。
         '--auraf-drawer': '#ffffff',
-        '--auraf-drawer-edge': 'rgba(28,26,22,0.10)',
-        '--auraf-drawer-shadow': 'rgba(28,26,22,0.12)',
-        '--auraf-paper': '#fffdf9',
-        '--auraf-paper-edge': '#e8e2d6',
-        '--auraf-paper-shadow': 'rgba(28,26,22,0.18)',
-        '--auraf-paper-hi': 'rgba(255,255,255,0.72)',
-        '--auraf-paper-lo': 'rgba(0,0,0,0.10)',
-        '--auraf-paper-face': 'rgba(255,255,255,0.65)',
-        '--auraf-paper-face-lo': 'rgba(0,0,0,0.035)',
-        '--auraf-ink': '#221f1a',
-        '--auraf-ink-soft': '#6f675b',
-        '--auraf-accent': '#b5461d',
-        '--auraf-accent-soft': '#d98c5f',
+        '--auraf-drawer-edge': 'rgba(0,0,0,0.10)',
+        '--auraf-drawer-shadow': 'rgba(0,0,0,0.08)',
+        '--auraf-paper': '#ffffff',
+        '--auraf-paper-edge': '#d2d2d7',
+        '--auraf-paper-shadow': 'rgba(0,0,0,0.08)',
+        '--auraf-paper-hi': 'rgba(255,255,255,0)',
+        '--auraf-paper-lo': 'rgba(0,0,0,0)',
+        '--auraf-paper-face': 'rgba(255,255,255,0)',
+        '--auraf-paper-face-lo': 'rgba(0,0,0,0)',
+        '--auraf-ink': '#1d1d1f',
+        '--auraf-ink-soft': '#6e6e73',
+        '--auraf-accent': '#1d1d1f',
+        '--auraf-accent-soft': 'rgba(29,29,31,0.16)',
+        '--auraf-r-card': '14px',
+        '--auraf-r-control': '10px',
+        '--auraf-r-pill': '999px',
+        '--auraf-shadow-card': '0 4px 24px rgba(0,0,0,0.08)',
+        '--auraf-shadow-pop': '0 18px 40px -20px rgba(0,0,0,0.35)',
+        '--auraf-state-run': '#1f6fb2',
+        '--auraf-state-new': '#17803c',
+        '--auraf-state-ask': '#8a6a12',
+        '--auraf-lamp-ring': 'rgba(28,26,22,0.24)',
+        '--auraf-lamp-glow': 'rgba(23,128,60,0.28)',
       },
       dark: {
-        '--auraf-drawer': '#17181c',
-        '--auraf-drawer-edge': 'rgba(255,255,255,0.06)',
-        '--auraf-drawer-shadow': 'rgba(0,0,0,0.55)',
-        '--auraf-paper': '#26272e',
-        '--auraf-paper-edge': '#3a3b44',
-        '--auraf-paper-shadow': 'rgba(0,0,0,0.62)',
-        '--auraf-paper-hi': 'rgba(255,255,255,0.10)',
-        '--auraf-paper-lo': 'rgba(0,0,0,0.45)',
-        '--auraf-paper-face': 'rgba(255,255,255,0.07)',
-        '--auraf-paper-face-lo': 'rgba(0,0,0,0.22)',
-        '--auraf-ink': '#e9e5dd',
-        '--auraf-ink-soft': '#a49c92',
-        '--auraf-accent': '#e0703c',
-        '--auraf-accent-soft': '#f0a074',
+        // xAI：暖近黑画布、纯白文字、白 alpha 描边；形状 = 直角 + 无阴影。
+        '--auraf-drawer': '#1f2228',
+        '--auraf-drawer-edge': 'rgba(255,255,255,0.10)',
+        '--auraf-drawer-shadow': 'rgba(0,0,0,0)',
+        '--auraf-paper': '#24272c',
+        '--auraf-paper-edge': 'rgba(255,255,255,0.10)',
+        '--auraf-paper-shadow': 'rgba(0,0,0,0)',
+        '--auraf-paper-hi': 'rgba(255,255,255,0)',
+        '--auraf-paper-lo': 'rgba(255,255,255,0)',
+        '--auraf-paper-face': 'rgba(255,255,255,0)',
+        '--auraf-paper-face-lo': 'rgba(255,255,255,0)',
+        '--auraf-ink': '#ffffff',
+        '--auraf-ink-soft': 'rgba(255,255,255,0.70)',
+        '--auraf-accent': 'rgba(255,255,255,0.35)',
+        '--auraf-accent-soft': 'rgba(255,255,255,0.16)',
+        '--auraf-r-card': '0px',
+        '--auraf-r-control': '0px',
+        '--auraf-r-pill': '0px',
+        '--auraf-shadow-card': 'none',
+        '--auraf-shadow-pop': 'none',
+        '--auraf-state-run': '#7cb8ff',
+        '--auraf-state-new': '#34c759',
+        '--auraf-state-ask': '#f2c94c',
+        '--auraf-lamp-ring': 'rgba(0,0,0,0.55)',
+        '--auraf-lamp-glow': 'rgba(52,199,89,0.55)',
       },
     }
 
@@ -148,9 +242,9 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** Install the font variables once; idempotent across HMR reloads. */
+    /** Install the scoped conversation font once; idempotent across HMR reloads. */
     function installFonts(ctx) {
-      applyFontVars()
+      installFontPreference(ctx)
       if (document.getElementById(FONT_STYLE_ID)) return
       const style = document.createElement('style')
       style.id = FONT_STYLE_ID
@@ -195,7 +289,6 @@ window.__ModuleLoader__.load({
       }
       tag()
       ctx.effect(() => ctx.timer.interval(() => {
-        applyFontVars()
         // Also re-assert materials: switching the theme re-writes the token sheet,
         // and the 1.5s tick is the cheapest reliable point to follow it.
         try {
@@ -215,6 +308,7 @@ window.__ModuleLoader__.load({
         ctx.effect(() => ctx.theme.overrideTokens('@aurafolio/theme', TOKENS))
         applyMaterialVars(ctx)
         installFonts(ctx)
+        installTypeRoles()
         tagConversationFont(ctx)
 
         // Persist the theme preference where AuraFolio can always read it back:

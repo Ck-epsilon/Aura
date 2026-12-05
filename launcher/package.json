@@ -22,17 +22,14 @@
       "buildResources": "build"
     },
     "files": [
-      "main.js",
-      "bridge.js",
-      "workspace-scope.js",
-      "remote.js",
-      "ipv6.js",
+      "*.js",
       "platform/**/*",
       "ui/**/*",
       "assets/**/*",
       "!assets/cloudflared",
       "!assets/cloudflared/**",
       "known-good.json",
+      "extra-plugins.json",
       "package.json"
     ],
     "extraResources": [

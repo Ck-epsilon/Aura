@@ -1319,7 +1319,10 @@ function TurnStatusView(props) {
 		)
 	liveRef.current = collected.totals.running > 0 || hasLiveText
 	const groups = collected.categories
-	if (!live && groups.length === 0) return null
+	// A closed Turn with nothing to fold still gets its summary row. Returning null
+	// here removed the shipped "Turn finished" line for every plain answer, because
+	// this component replaces the keyed `turn-process` view and the slot has no
+	// fallback — the row is not layered, it is replaced.
 	const toggleGroup = (key) => {
 		setExpanded((current) => {
 			const next = {}
