@@ -3,13 +3,26 @@
 维护规则：每次开工前用 `cordis_inspect_query` 取真实契约；dsh 升级时按此表定位
 `docs/upgrade-guide/v<旧版本>/` 条目。
 
+> 这张表按**代码实际注册的槽位**维护，不按设计文档：2026-12-05 复核时表里只记了 6 个，
+> 代码实际注册 9 个（`conversation.header.leading` / `conversation.session.header.actions`
+> ×2 / `conversation.composer.dock` 都漏了）。升级时按表筛会漏包。
+
 | 表面 | 用到的槽位/服务 | 所属包 | 风险 | 状态 |
 |---|---|---|---|---|
-| 主题令牌 | `theme.overrideTokens`（`Record<string,{light,dark}>`）+ `Theme.listTokens`（14 个 alias） | `@aurafolio/theme` | 低（令牌改名只降级外观） | ✅ 像素验证 |
+| 主题令牌 + 字体 | `theme.overrideTokens`、`theme.setFontFamily`、`theme.setTheme` | `@aurafolio/theme` | 低（命名/语义变化只降级外观） | ✅ 运行窗口验证 |
 | 帧级浮层 | `shell.overlay`（list，replaceRisk:none） | `@aurafolio/rail` | 低 | ✅ 验证 |
-| 工具卡 | `tool.call.toolview`（keyed；**占用座位需 `priority:-1`**） | `@aurafolio/tools` | 中 | ✅ `read` 已替换 |
-| 左栏 | `sidebar`（single，`shadows-shipped-ui`） | `@aurafolio/rail`（未开工） | 高 | 待 M3 |
-| 设置页 | `settings.section`（list，none） | `@aurafolio/settings`（未开工） | 低 | 待 M4 |
+| 工具卡 | `tool.call.toolview`（keyed；**占用座位需 `priority:-1`**） | `@aurafolio/tools` | 中（实占 6 个 key） | ✅ read/bash/pwsh/edit/write/apply_patch |
+| 主面板 | `main`（keyed `auraf` / `auraf-remote`） | `@aurafolio/rail` | 低 | ✅ |
+| 左栏入口 | `sidebar.panellist`（list；**不替换 `sidebar`**） | `@aurafolio/rail` | 中 | ✅ 两个入口 |
+| 设置页 | `settings.section`（list，none） | `@aurafolio/settings` | 低 | ✅ |
+| 会话头左侧 | `conversation.header.leading`（list） | `@aurafolio/rail` | 低 | ✅ |
+| 会话头动作 | `conversation.session.header.actions`（list；`auraf-prev` order -6、`auraf-chip` order -4） | `@aurafolio/rail` | 中（窄行会被 `.titleCluster` 裁剪） | ✅ 窄屏已改 |
+| 输入框下沿 | `conversation.composer.dock`（list） | `@aurafolio/rail` | 低 | ✅ |
+| Chat 节点 | `conversation.chat.node`（keyed `turn-process`，`priority:-1`） | `@aurafolio/cardea` | 高（占位即替换，没有回退层） | ✅ 0.2.2-rc.5 |
+
+标准 prop 依赖（不是槽位，但同样会变）：`useWorkspaces`、`useSessions`（`byId` /
+`projectionsBySession` / `retainedBy`）、`useSessionStatus`（`running` / `pendingInteraction` /
+`completionUnread`）、`openSession`、`formatRelative`。
 
 ## 槽位契约要点（实测）
 
