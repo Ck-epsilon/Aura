@@ -1,0 +1,15 @@
+{
+  "name": "@aurafolio/memory",
+  "version": "0.1.0",
+  "engines": { "dsh": "0.2.2-rc.5" },
+  "private": true,
+  "type": "module",
+  "description": "Workspace-scoped memory: append-only journal of original text plus a rebuildable bilingual index.",
+  "exports": {
+    ".": "./index.js"
+  },
+  "files": [
+    "index.js",
+    "core.cjs"
+  ]
+}
