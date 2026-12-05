@@ -485,6 +485,11 @@ function createRemote({
    */
   function rewriteUpstreamHeaders(headers, port) {
     const out = { ...headers }
+    // Hop-by-hop headers describe one connection, not the message. Forwarding them
+    // makes Node's own framing disagree with the frame the source just used.
+    delete out.connection
+    delete out['keep-alive']
+    if (out['transfer-encoding'] && out['content-length']) delete out['transfer-encoding']
     if (out.location) {
       out.location = String(out.location).replace(new RegExp('^https?://127\\.0\\.0\\.1:' + port, 'i'), '')
       if (out.location === '') out.location = '/'
@@ -644,8 +649,13 @@ function createRemote({
             const body = Buffer.concat(chunks).toString('utf8')
             const injected = lan.injectHtml(body, injectionSnippet())
             const headers = { ...responseHeaders }
+            // The body is buffered and re-sent as one piece: the upstream's chunked
+            // frame is gone, and a client that sees both Content-Length and
+            // Transfer-Encoding rejects the response outright ("Parse Error:
+            // Content-Length can't be present with Transfer-Encoding").
             delete headers['content-length']
             delete headers['content-encoding']
+            delete headers['transfer-encoding']
             headers['content-length'] = Buffer.byteLength(injected)
             res.writeHead(answer.statusCode || 502, headers)
             res.end(injected)
