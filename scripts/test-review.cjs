@@ -100,7 +100,7 @@
   // The v4 contract rejects a post-turn surface event (step must be positive and must
   // match the open step). A regression here fails the whole turn on flush, so the
   // guard is static: the plugin source must not append Session events at all.
-  const source = fs.readFileSync(new URL('../packages/review/index.js', import.meta.url), 'utf8')
+  const source = fs.readFileSync(path.join(__dirname, '..', 'packages', 'review', 'index.js'), 'utf8')
   check('review plugin never appends a Session event', source.includes('session.append'), false)
   check('review plugin never builds a system/message event', source.includes("'system/message'"), false)
 
