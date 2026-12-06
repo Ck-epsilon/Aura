@@ -68,7 +68,6 @@ const CSS = [
 	'.dcg-cat-count{flex:none;color:var(--dsw-alias-label-caption,rgba(127,127,127,.55));font-variant-numeric:tabular-nums}',
 	'.dcg-cat-error{flex:0 1 auto;min-width:0;max-width:26%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-state-error-primary);font-size:var(--dsh-content-font-size-secondary,13px);opacity:.85}',
 	'.dcg-cat-duration{flex:none;color:var(--dsw-alias-label-caption,rgba(127,127,127,.55));font-variant-numeric:tabular-nums;font-size:var(--dsh-content-font-size-secondary,13px)}',
-	'.dcg-cat-live-clock{flex:none;margin-left:2px;color:var(--dsw-alias-brand-primary,rgba(120,180,255,.9));font-variant-numeric:tabular-nums;font-size:var(--dsh-font-caption,11px);opacity:.9;letter-spacing:.2px}',
 	'.dcg-cat-live{flex:none;display:inline-flex;align-items:center;color:var(--dsw-alias-brand-primary,rgba(90,140,255,.9))}',
 	// Per-character press: the word is the activity indicator. Opacity carries the
 	// wave (a 1px lift keeps it from looking like a rendering glitch in a tight row).
@@ -497,29 +496,25 @@ function formatClock(ms) {
 }
 
 /**
- * Compact duration with one ladder: ms → s → m → h → d → mo.
+ * Compact duration with one ladder: s → m → h → d → mo.
  *
- * `mo` is a 30-day month: a wall-clock duration has no calendar, and inventing one
- * per row would make two rows of the same length print differently.
- * Examples: `420ms`, `8.4s`, `4m05s`, `3h12m`, `2d06h`, `1mo04d`.
+ * No millisecond tail and no live-only precision: a row prints the same format
+ * whether it is ticking or settled, so the fold never grows a second timing number.
+ * Examples: `0.4s`, `8.4s`, `4m05s`, `3h12m`, `2d06h`, `1mo04d`.
  */
-function formatDuration(ms, live) {
+function formatDuration(ms) {
 	if (typeof ms !== 'number' || !isFinite(ms) || ms < 0) return ''
 	const pad = (value) => String(value).padStart(2, '0')
-	// Live rows race: two decimals off the millisecond, so the digits visibly move.
-	// Settled rows settle to one readable step per band.
-	if (ms < 1000) return Math.round(ms) + 'ms'
-	const totalSeconds = ms / 1000
-	// Live rows carry three decimals, so the last digit changes on every frame.
-	if (totalSeconds < 60) return live ? totalSeconds.toFixed(3) + 's' : totalSeconds.toFixed(1) + 's'
-	const whole = Math.floor(totalSeconds)
+	// One ladder, seconds precision only: no millisecond tail and no live-only
+	// precision, so a ticking row prints the same shape as a settled one.
+	// Sub-second calls read "<1s": "0.0s" for a 13ms call would be a lie, and the
+	// millisecond unit is exactly what this row no longer prints.
+	if (ms < 1000) return '<1s'
+	if (ms < 60000) return (ms / 1000).toFixed(1) + 's'
+	const whole = Math.floor(ms / 1000)
 	const minutes = Math.floor(whole / 60)
 	const seconds = whole % 60
-	if (minutes < 60) {
-		// Past a minute the seconds stop being enough: append the millisecond tail.
-		const tail = Math.floor(ms % 1000)
-		return minutes + 'm' + pad(seconds) + 's' + (live ? ' ' + tail + 'ms' : '')
-	}
+	if (minutes < 60) return minutes + 'm' + pad(seconds) + 's'
 	const hours = Math.floor(minutes / 60)
 	const restMinutes = minutes % 60
 	if (hours < 24) return hours + 'h' + (restMinutes === 0 ? '' : pad(restMinutes) + 'm')
@@ -1204,7 +1199,7 @@ function ItemRow(props) {
 		typeof item.duration === 'string' && item.duration !== ''
 			? item.duration
 			: typeof item.since === 'number'
-				? formatDuration(Date.now() - item.since, true)
+				? formatDuration(Date.now() - item.since)
 				: ''
 	}
 	const thumbs = []
@@ -1280,7 +1275,7 @@ function CategoryRow(props) {
 				? group.runningSince
 				: undefined
 	const liveTail = typeof liveStart === 'number' ? Math.max(0, Date.now() - liveStart) : 0
-	const duration = formatDuration(group.durationMs + liveTail, liveTail > 0)
+	const duration = formatDuration(group.durationMs + Math.floor(liveTail / 1000) * 1000)
 	return React.createElement('button', {
 		type: 'button',
 		className: 'dcg-cat',
@@ -1314,11 +1309,6 @@ function CategoryRow(props) {
 			? formatClock(group.firstAt) + ' → ' + formatClock(group.lastAt)
 			: undefined,
 	}, 'Σ ' + duration),
-	// The clock rides inside the row at its end: no badge, no second column —
-	// the same line simply carries a number that keeps moving.
-	liveTail > 0
-		? React.createElement('span', { className: 'dcg-cat-live-clock', title: '本类正在运行的时长' }, formatDuration(liveTail, true))
-		: null,
 )
 }
 
