@@ -19,7 +19,7 @@ $ErrorActionPreference = 'Stop'
 # crashed at load ("Cannot find module './unread-store'" was the launcher-file form
 # of the same bug). `context` stays excluded: it is the retired memory tool package.
 $packages = Get-ChildItem (Join-Path $Root 'packages') -Directory |
-  Where-Object { $_.Name -ne 'context' -and (Test-Path (Join-Path $_.FullName 'package.json')) } |
+  Where-Object { $_.Name -ne 'context' -and $_.Name -notlike '*.bak*' -and (Test-Path (Join-Path $_.FullName 'package.json')) } |
   Select-Object -ExpandProperty Name
 # Product version: one source of truth, the same field CI reads to name the zips.
 $ProductVersion = (Get-Content (Join-Path $Root 'launcher\package.json') -Raw | ConvertFrom-Json).version

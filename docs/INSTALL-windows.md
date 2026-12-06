@@ -16,6 +16,16 @@ AuraFolio 以**便携 zip** 分发：没有安装器、没有代码签名。解�
   ```
 
   装错版本时启动器会弹「AuraFolio 版本不匹配」并给出确切的安装命令。**不要**用裸 npm 包升级到缺前端产物的 dsh 版本（装完是空白页，见仓库 `docs/DELIVERY.md` §4）。
+- **pnpm 可用（首次启动必需）**。启动器首次初始化会让 dsh 把随包插件链接进 `aurafolio` profile，这条命令（`dsh plugin add`）由 dsh 转发给 pnpm；只有 Node 与 dsh、没有 pnpm 的机器会停在「初始化失败」。先确认：
+
+  ```powershell
+  npm install -g pnpm
+  # 或者用 Node 自带的 corepack：
+  corepack enable pnpm
+  pnpm --version
+  ```
+
+  启动器遇到缺 pnpm（dsh 退出码 127）时，弹窗会直接给出上面的安装命令。
 - 手机远程（可选）额外需要外网，见 §5。
 - 机器上没有现成的 `%USERPROFILE%\.dsh` 时也能启动：启动器会创建自带 home `%APPDATA%\AuraFolio\dsh-home`；但 `dsh` 程序本身仍必须安装。
 
@@ -132,7 +142,8 @@ zip 文件名里的 `<ver>` 就是产品版本，来自 `launcher/package.json` 
 |---|---|
 | SmartScreen 拦下 | §3：更多信息 → 仍要运行。 |
 | 弹「AuraFolio 版本不匹配」 | 按弹窗给出的 `npm install -g @deepseek-ai/dsh@<版本>` 安装，再重启。 |
-| 弹「初始化失败：无法准备 dsh 运行时」 | 在普通终端确认 `dsh --version` 能跑通、Node ≥ 24.9.0；看 `launcher.log` 里 `profile bootstrap failed` / `package install failed` 行。 |
+| 弹「初始化失败」并提示缺 pnpm（日志有 `pnpm was not found`，退出码 127） | 这台机器能跑 dsh 但不能跑 pnpm：`npm install -g pnpm`（或 `corepack enable pnpm`），确认 `pnpm --version` 有输出后重启 AuraFolio。 |
+| 弹「初始化失败：无法准备 dsh 运行时」 | 在普通终端确认 `dsh --version` 能跑通、Node ≥ 24.9.0、`pnpm --version` 能跑通；看 `launcher.log` 里 `profile bootstrap failed` / `package install failed` 行。 |
 | 「已有 dsh 在运行」 | 退出浏览器版或其它 dsh Host → 托盘「重新检测并启动」。 |
 | 卡在「正在重新连接 dsh…」 | 看 `launcher.log` 与 dsh 的 `startup-*.log`；托盘退出后重开；确认 `dsh --version` 仍可执行。 |
 | 设置页空白 / 插件功能不见了 | 多半是 dsh 版本不符，插件被禁用；核对版本门禁后重启。 |

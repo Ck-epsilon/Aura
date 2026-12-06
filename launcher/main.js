@@ -14,7 +14,6 @@
 //   C5.6  version gate against launcher/known-good.json
 //   D1    first-run bootstrap: create the profile, install the bundle packages
 const { app, BrowserWindow, Menu, Tray, dialog, nativeImage, session, nativeTheme, shell } = require('electron')
-const { spawn } = require('node:child_process')
 const platform = require('./platform')
 const { createRemote, shouldAutoResume } = require('./remote')
 const { createUnreadStore } = require('./unread-store')
@@ -49,8 +48,17 @@ const PROFILE = process.env.AURAFOLIO_PROFILE || 'aurafolio'
 // Share the user's existing DSH home when there is one: that is what makes the
 // launcher a replacement for the browser rather than a second, empty world
 // (same sessions, same credentials). A machine without dsh gets an app-owned one.
-const USER_HOME = path.join(platform.homeDir(), '.dsh')
-const AURAFOLIO_HOME = path.join(USER_HOME, 'aurafolio')
+const HOME =
+  process.env.AURAFOLIO_HOME ||
+  (fs.existsSync(path.join(platform.homeDir(), '.dsh'))
+    ? path.join(platform.homeDir(), '.dsh')
+    : path.join(platform.appDataDir(), 'AuraFolio', 'dsh-home'))
+// AuraFolio's own state (review switch, loop tasks) must live under the SAME home
+// the Host reads: the review plugin reads <DSH_HOME>/aurafolio/review.json. The old
+// constant was built from ~/.dsh regardless of HOME, so the switch was written where
+// nothing reads it — and its mkdir created ~/.dsh, silently changing the home a
+// later launch would pick.
+const AURAFOLIO_HOME = path.join(HOME, 'aurafolio')
 
 // 独立审查的读写面（与宿主插件同一份文件）：徽标只读结论，设置页只写开关。
 function reviewRead() {
@@ -83,13 +91,10 @@ function reviewSet(enabled) {
   return reviewRead()
 }
 
-// Share the user's existing DSH home when there is one: that is what carries the
-// session history over, which is the whole point of replacing the browser. Two
-// Hosts on one machine still collide (session/create answers 403), so the
-// exclusive-host guard below refuses to start while another dsh is running.
-const HOME =
-  process.env.AURAFOLIO_HOME ||
-  (fs.existsSync(USER_HOME) ? USER_HOME : path.join(platform.appDataDir(), 'AuraFolio', 'dsh-home'))
+// Sharing HOME carries the session history over, which is the whole point of
+// replacing the browser. Two Hosts on one machine still collide
+// (session/create answers 403), so the exclusive-host guard below refuses to
+// start while another dsh is running.
 // dsh persists its workspace registry as the `workspace` storage-json unit under
 // this home. It is the file bridge's only trusted source of writable roots.
 const WORKSPACE_STORE = path.join(HOME, 'storages', 'workspace.json')
@@ -130,28 +135,6 @@ const BUILD_PROBE_DELAY_MS = 1500
 const BACKOFF_BASE_MS = 1000
 const BACKOFF_MAX_MS = 30000
 
-// Local control surface the AuraFolio settings page talks to (tool switches).
-// Bound to loopback only; the page runs on another port, so CORS is explicit.
-const CONTROL_PORT = Number(process.env.AURAFOLIO_CONTROL_PORT || 1837)
-
-/**
- * Tool families the settings page may switch off. Each family maps to the
- * composition rows that carry it; switching a family off writes an overlay patch
- * (`{id, disabled: true}`) that dsh applies after the profile layer.
- */
-const TOOL_FAMILIES = [
-  { id: 'fs', label: '文件读写', hint: 'read / write / edit / apply_patch', rows: ['tool-fs'] },
-  { id: 'fs-search', label: '文件搜索', hint: 'grep / glob', rows: ['tool-fs-search'] },
-  { id: 'shell', label: '终端命令', hint: 'pwsh / bash 及其沙箱', rows: ['tool-pwsh', 'tool-bash'] },
-  { id: 'web', label: '网络', hint: 'web_search / web_fetch', rows: ['tool-web'] },
-  { id: 'office', label: 'Office 文档', hint: 'docx / pptx / xlsx', rows: ['tool-office'] },
-  { id: 'jobs', label: '后台任务', hint: 'job_output / job_kill', rows: ['tool-jobs'] },
-  { id: 'schedule', label: '定时任务', hint: 'schedule_create', rows: ['tool-schedule'] },
-  { id: 'skill', label: '技能', hint: 'skill 加载', rows: ['tool-skill'] },
-  { id: 'subagent', label: '子代理', hint: 'subagent / subagent_fork', rows: ['tool-subagent'] },
-  { id: 'workflow', label: '工作流', hint: 'workflow 编排', rows: ['tool-workflow'] },
-  { id: 'cordis', label: 'Cordis 自检', hint: 'tool-cordis', rows: ['tool-cordis'] },
-]
 // The window and the tray must show the same mark, and it must be the official
 // one: the packed-in whale (dsh-web-frontend icon-192.png), not a hand-drawn glyph.
 // AuraFolio's own mark: three offset slabs with an accent dot. It is drawn here,
@@ -183,11 +166,13 @@ let saveTimer = null
 let attempts = 0
 let quitting = false
 let autoStart = false
-let killingForRestart = false
 // Why a persisted phone-access preference did not come back automatically. The
 // panel reads it through remote-status instead of reporting a silent failure.
 let phoneAccessError = ''
 let phoneResuming = false
+// The user-facing reason the last package bootstrap failed, when dsh itself
+// printed a cause (exit 127 = pnpm missing). Cleared at the start of every attempt.
+let bootstrapFailure = ''
 
 // Launcher output used to go to stderr only, which `start` swallows — leaving no
 // record of whether a launch cleared the cache, which URL it loaded, or which
@@ -290,15 +275,15 @@ function findOtherHosts() {
   return platform.findOtherHostPorts(PROFILE)
 }
 
-/** Run one shell line, resolve with its output (never rejects). */
-function runLine(line, env = {}) {
+/**
+ * Run one dsh subcommand through the platform seam and resolve with its output
+ * (never rejects). A GUI-launched app on macOS inherits none of the login shell's
+ * PATH, so a bare `dsh` spawned through a shell fails exactly where the platform
+ * module already knows the resolved binary; spawnHost is that one resolution.
+ */
+function runDsh(args, env = {}) {
   return new Promise((resolve) => {
-    const proc = spawn(line, {
-      shell: true,
-      env: { ...process.env, ...env },
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
+    const proc = platform.spawnHost(args, { ...process.env, ...env })
     let out = ''
     let err = ''
     proc.stdout.on('data', (chunk) => {
@@ -319,10 +304,6 @@ function killTree(pid) {
 function hostStatePath() {
   return path.join(app.getPath('userData'), 'host.json')
 }
-
-// Tool switches were shelved on 2026-11-27 (the user asked to keep the current
-// mode): the overlay path is gone so no `--patch` is passed to dsh.
-
 
 function readHostState() {
   try {
@@ -366,7 +347,7 @@ function cleanupStale() {
 }
 
 async function checkVersion() {
-  const result = await runLine('dsh --version')
+  const result = await runDsh(['--version'])
   const actual = (result.out || '').trim().split(/\r?\n/).pop() || ''
   let known = null
   try {
@@ -397,14 +378,58 @@ async function checkVersion() {
   }
 }
 
+/**
+ * The realpath of a directory, or '' when it does not exist. Used to compare a
+ * profile's `link:` target with the payload that this launch carries: pnpm writes
+ * link targets as paths, and two copies of the same package are only the same
+ * bytes when their real paths agree.
+ * @param {string} value
+ * @returns {string}
+ */
+function realPath(value) {
+  try {
+    return fs.realpathSync(value)
+  } catch (_missing) {
+    return ''
+  }
+}
+
+/**
+ * Why a profile dependency does not point at this payload's package directory:
+ * '' when it does, 'missing' when the dependency is absent, 'stale' otherwise.
+ * dsh records local installs as `link:`/`file:` paths, relative to the profile
+ * dir or absolute (`~` is the home directory); a registry spec is stale here
+ * because these packages are meant to load the files shipped beside the launcher.
+ * @param {unknown} spec
+ * @param {string} targetDir
+ * @param {string} profileDir
+ * @returns {''|'missing'|'stale'}
+ */
+function packageLinkProblem(spec, targetDir, profileDir) {
+  const raw = String(spec || '')
+  if (raw === '') return 'missing'
+  const match = /^(?:link|file):(.+)$/.exec(raw)
+  if (!match) return 'stale'
+  let target = match[1]
+  if (target === '~') target = platform.homeDir()
+  else if (target.startsWith('~/') || target.startsWith('~\\')) target = path.join(platform.homeDir(), target.slice(2))
+  if (!path.isAbsolute(target)) target = path.resolve(profileDir, target)
+  const want = realPath(targetDir)
+  const got = realPath(path.resolve(target))
+  if (want === '' || got === '') return 'stale'
+  const same = process.platform === 'win32' ? want.toLowerCase() === got.toLowerCase() : want === got
+  return same ? '' : 'stale'
+}
+
 /** First run: create the profile and install the bundle packages. */
 async function bootstrap() {
+  bootstrapFailure = ''
   fs.mkdirSync(HOME, { recursive: true })
   const profileDir = path.join(HOME, 'profiles', PROFILE)
   if (!fs.existsSync(profileDir)) {
     log('first run: creating profile ' + PROFILE)
-    const created = await runLine(
-      'dsh --profile ' + PROFILE + ' --from-default-profile web --dump-config',
+    const created = await runDsh(
+      ['--profile', PROFILE, '--from-default-profile', 'web', '--dump-config'],
       { DSH_HOME: HOME },
     )
     if (created.code !== 0) {
@@ -447,39 +472,67 @@ async function bootstrap() {
     log('no packages found under ' + PACKAGES)
     return false
   }
-  // Skip the install when every package is already linked: running a package
-  // manager on every launch rewrites the profile lockfile for no reason and
-  // adds seconds to startup.
-  const expected = PACKAGE_NAMES.map((name) => '@aurafolio/' + name).concat(
-    present.map((dir) => {
-      try {
-        return JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).name
-      } catch (_unreadable) {
-        return ''
-      }
-    }).filter(Boolean),
-  )
-  try {
-    const manifest = JSON.parse(
-      fs.readFileSync(path.join(profileDir, 'package.json'), 'utf8'),
-    )
-    const linked = Object.keys((manifest && manifest.dependencies) || {})
-    const missing = expected.filter((name) => !linked.includes(name))
-    if (missing.length === 0) {
-      log('packages already linked (' + expected.length + ')')
-      return true
+  // Skip the install when every package is already linked to THIS payload:
+  // running a package manager on every launch rewrites the profile lockfile for
+  // no reason and adds seconds to startup. A dependency NAME is not proof of the
+  // target: a profile linked by another checkout (or an older dist/) keeps its
+  // own `link:` path, so the Host would load those stale bytes instead of the
+  // ones shipped with this launcher. Compare realpaths and relink the stale set.
+  const expected = []
+  for (const dir of dirs) {
+    try {
+      const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'))
+      const name = String((manifest && manifest.name) || '')
+      if (name !== '') expected.push({ name, dir: path.resolve(dir) })
+    } catch (_unreadable) {
+      /* the existence filter above already refused an unreadable package */
     }
-  } catch (_unreadable) {
-    /* fall through to the install */
   }
-  const addLine =
-    'dsh plugin --profile ' + PROFILE + ' add ' + dirs.map((dir) => '"' + dir + '"').join(' ')
-  const installed = await runLine(addLine, { DSH_HOME: HOME })
+  let dependencies = {}
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(profileDir, 'package.json'), 'utf8'))
+    dependencies = (manifest && manifest.dependencies) || {}
+  } catch (_unreadable) {
+    /* first run: the install below creates the profile manifest */
+  }
+  const stale = expected
+    .map((item) => ({ ...item, problem: packageLinkProblem(dependencies[item.name], item.dir, profileDir) }))
+    .filter((item) => item.problem !== '')
+  if (stale.length === 0) {
+    log('packages already linked (' + expected.length + ')')
+    return true
+  }
+  for (const item of stale) {
+    log(
+      'package ' +
+        (item.problem === 'missing' ? 'not linked' : 'linked elsewhere') +
+        ': ' + item.name + ' (' + (dependencies[item.name] || 'absent') + ' -> ' + item.dir + ')',
+    )
+  }
+  const installed = await runDsh(
+    ['plugin', '--profile', PROFILE, 'add', ...stale.map((item) => item.dir)],
+    { DSH_HOME: HOME },
+  )
   if (installed.code !== 0) {
-    log('package install failed: ' + (installed.err || installed.out).slice(0, 400))
+    const detail = (installed.err || installed.out || '').trim().slice(0, 400)
+    // dsh forwards `plugin add` to pnpm, and 127 is the shell's "command not
+    // found"; dsh already wrote the cause to stderr. A clean machine has dsh but
+    // not pnpm, and the generic "dsh runtime failed" box gave the user nothing to
+    // act on. Keep dsh's own words in the reason the launch dialog shows.
+    if (installed.code === 127) {
+      bootstrapFailure =
+        '插件安装需要 pnpm，但当前环境找不到它（dsh plugin add 退出码 127）。\n\n' +
+        '安装 pnpm 后重启 AuraFolio：\n' +
+        '  npm install -g pnpm\n' +
+        'Node 自带的 corepack 也可以：\n' +
+        '  corepack enable pnpm\n\n' +
+        'dsh 输出：\n' +
+        detail
+    }
+    log('package install failed: ' + detail)
     return false
   }
-  log('packages ready (' + dirs.length + ')')
+  log('packages ready (' + stale.length + ' relinked, ' + expected.length + ' total)')
   return true
 }
 
@@ -548,6 +601,15 @@ function createWindow() {
   })
   win.once('ready-to-show', () => {
     if (win && !win.isDestroyed()) win.show()
+  })
+  // The rail bundle publishes `window.__aurafBridge` only inside the desktop shell;
+  // it needs this marker because the same bundle also runs in a plain browser, where
+  // a file bridge would be a dead queue. `dom-ready` fires again on every reload
+  // (hot reload, crash restore), so the flag is re-applied without extra wiring.
+  win.webContents.on('dom-ready', () => {
+    win.webContents.executeJavaScript('window.__AURAFOLIO_DESKTOP__ = true').catch((error) => {
+      log('desktop marker failed: ' + error.message)
+    })
   })
   // The taskbar dot and the title bullet are attention cues, not a state badge.
   // The page normally clears them, but a lost message must not leave the dot on
@@ -645,6 +707,35 @@ function failWorkspaceRoots(error) {
   log('workspace roots unavailable (' + message + '); bridge writes refused (fail-closed)')
 }
 
+// Extensions that launch code rather than display content: `shell.openPath` hands
+// the file to its default handler, and on Windows a .js/.vbs/.bat double-click runs
+// a script. A transcript path is data, so these are refused before the OS sees them.
+const EXECUTABLE_EXTENSIONS = new Set([
+  '.exe', '.com', '.bat', '.cmd', '.ps1', '.vbs', '.vbe', '.js', '.jse', '.wsf', '.wsh',
+  '.msi', '.msc', '.cpl', '.scr', '.pif', '.lnk', '.sh', '.command', '.jar', '.app',
+])
+
+/**
+ * Why `shell.openPath` must not run on this path, or '' when it may.
+ *
+ * The renderer is untrusted: it may hand over an existing path inside a registered
+ * workspace only, and never something the OS would execute. The allowlist itself is
+ * workspace-scope.js's `withinRoot`, the same rule the file bridge already uses.
+ * @param {string} target
+ * @returns {string}
+ */
+function openRefusal(target) {
+  if (target === '') return 'missing path'
+  if (!path.isAbsolute(target)) return 'path must be absolute'
+  const resolved = path.resolve(target)
+  if (!loadScope().withinRoot(workspaceRoots || [], resolved)) {
+    return 'path is outside the registered workspaces'
+  }
+  const extension = path.extname(resolved).toLowerCase()
+  if (EXECUTABLE_EXTENSIONS.has(extension)) return 'refusing to open an executable: ' + extension
+  return ''
+}
+
 /* ---- IPv6 direct self-test -------------------------------------------------
  * One state machine owns "enable and test": detection, firewall, proxy on `::`,
  * then a 60-second wait for the first paired request. It lives in the main
@@ -685,13 +776,17 @@ function stopPhoneAccess(reason) {
   }
 }
 
-/** Persist the user's intent; remoteMode is the half that says which way to resume. */
-/** The phone credential must outlive the process; see remote.start({ pairing }). */
+/** The saved pairing secret, or '' when there is none (or it is malformed). */
 function persistedPairing() {
   const value = String(readState().remotePairing || '')
   return /^[a-f0-9]{36}$/.test(value) ? value : ''
 }
 
+/**
+ * The phone credential must outlive the process; see remote.start({ pairing }).
+ * `state` is any object carrying a pairing secret, so both a remote snapshot and
+ * the remote module's persistence hook can call this.
+ */
 function rememberPairing(state) {
   const value = String((state && state.pairing) || '')
   if (!/^[a-f0-9]{36}$/.test(value)) return
@@ -1030,8 +1125,12 @@ async function maybeResumePhoneAccess() {
         temporary: false,
         addressReason: chosen.reason || detection.addressReason || '',
         pairing: persistedPairing(),
+        // The QR names a port: reusing the remembered one keeps the resumed link
+        // equal to the one the phone already scanned.
+        lanPort: persistedLanPort(),
       })
       rememberPairing(state)
+      rememberLanPort(state && state.localPort)
       phoneAccessError = ''
       log(
         'remote: auto-resumed direct6 at ' +
@@ -1046,8 +1145,12 @@ async function maybeResumePhoneAccess() {
         token: parsed.searchParams.get('token') || '',
         mode,
         pairing: persistedPairing(),
+        // Same reason as direct6: a remembered listener port is what keeps a
+        // resumed LAN/auto link (and its QR) identical across restarts.
+        lanPort: persistedLanPort(),
       })
       rememberPairing(state)
+      rememberLanPort(state && state.localPort)
       phoneAccessError = ''
       log('remote: auto-resumed ' + mode + ' ' + (state.url ? 'up' : '(reconnecting)'))
     }
@@ -1065,6 +1168,236 @@ async function settleBridge(id, payload) {
     'window.__aurafBridge.settle(' + JSON.stringify(String(id)) + ', true, ' + JSON.stringify(payload) + ')',
     true,
   )
+}
+
+async function drainBridgeQueue() {
+  if (!win || win.isDestroyed()) return 0
+  let drained = 0
+  // Drain the page's file-access queue. The operations themselves live in
+  // ./bridge.js so the same code can be exercised by a test without a restart.
+  try {
+    if (win && !win.isDestroyed()) {
+      const queued = await win.webContents.executeJavaScript(
+        '(window.__aurafBridge && window.__aurafBridge.take()) || []',
+        true,
+      )
+      if (Array.isArray(queued) && queued.length > 0) {
+        drained = queued.length
+        // Attention ops are window-level, not filesystem ops: a finished turn must
+        // reach the user's eyes even when the window is behind everything else.
+        const fsOps = []
+        for (const item of queued) {
+          const op = String((item && item.op) || '')
+          if (op === 'flash') {
+            try {
+              alerting = true
+              if (win.isFocused() === false) win.flashFrame(true)
+              const dot = nativeImage.createFromPath(path.join(__dirname, 'assets', 'alert-dot.png'))
+              platform.showAttention(win, dot)
+              win.setTitle('● ' + baseTitle)
+            } catch (flashError) {
+              log('flash failed: ' + flashError.message)
+            }
+            await win.webContents.executeJavaScript(
+              'window.__aurafBridge.settle(' + JSON.stringify(String(item.id)) + ', true, "flashed")',
+              true,
+            )
+          } else if (
+            op === 'remote-start' ||
+            op === 'remote-stop' ||
+            op === 'remote-status' ||
+            op === 'remote-retry' ||
+            op === 'remote-ack' ||
+            op === 'remote-revoke'
+          ) {
+            // Phone access is managed from the panel, not from a popup that dies
+            // with a click: start/stop/retry/status are explicit operations.
+            let payload = null
+            try {
+              if (op === 'remote-start') {
+                // The tunnel panel owns the proxy now: a pending IPv6 verdict
+                // would otherwise read the tunnel's requests as its own success.
+                cancelDirect6Test()
+                const parsed = new URL(hostUrl)
+                payload = await remote.start({
+                  port: Number(parsed.port),
+                  token: parsed.searchParams.get('token') || '',
+                  mode:
+                    item.mode === 'direct6'
+                      ? 'direct6'
+                      : item.mode === 'auto'
+                        ? 'auto'
+                        : item.mode === 'lan'
+                          ? 'lan'
+                          : 'tunnel',
+                  address: typeof item.address === 'string' ? item.address : '',
+                  pairing: persistedPairing(),
+                  lanPort: persistedLanPort(),
+                })
+                rememberPairing(payload)
+                rememberLanPort(payload && payload.localPort)
+                if (payload && payload.mode && payload.phase !== 'disconnected') {
+                  markPhoneAccessEnabled(payload.mode)
+                  phoneAccessError = ''
+                }
+              } else if (op === 'remote-stop') {
+                stopPhoneAccess('user')
+                payload = remoteStatusPayload()
+              } else if (op === 'remote-retry') {
+                payload = await remote.retry()
+                if (payload && payload.phase === 'connected') {
+                  markPhoneAccessEnabled(payload.mode)
+                  phoneAccessError = ''
+                }
+              } else if (op === 'remote-revoke') {
+                // Changing machines, or a phone went missing: drop the credential so
+                // the next start mints a new one, and take the proxy down now.
+                forgetPairing()
+                stopPhoneAccess('revoke')
+                phoneAccessError = '配对已吊销，下次启动会生成新二维码'
+                payload = remoteStatusPayload()
+              } else if (op === 'remote-ack') {
+                if (remote) remote.acknowledgeAddressChange()
+                payload = remoteStatusPayload()
+              } else {
+                payload = remoteStatusPayload()
+              }
+            } catch (remoteError) {
+              log('remote ' + op + ' failed: ' + remoteError.message)
+              payload = { ...remoteStatusPayload(), error: remoteError.message }
+            }
+            await settleBridge(item.id, payload)
+          } else if (op === 'unread-read' || op === 'unread-apply') {
+            // The desk's half of the shared unread set (the phone's half is the LAN
+            // proxy's /__aura/unread route). Same file, same process.
+            let payload = null
+            try {
+              const store = unreadStoreFile()
+              payload =
+                op === 'unread-read'
+                  ? store.read()
+                  : store.apply({
+                      mark: Array.isArray(item.mark) ? item.mark : [],
+                      ack: Array.isArray(item.ack) ? item.ack : [],
+                    })
+            } catch (unreadError) {
+              log('unread ' + op + ' failed: ' + unreadError.message)
+              payload = { unread: [], updatedAt: 0, error: unreadError.message }
+            }
+            await settleBridge(item.id, payload)
+          } else if (op === 'loop-read') {
+            let payload = null
+            try {
+              payload = loopState()
+            } catch (loopError) {
+              log('loop read failed: ' + loopError.message)
+              payload = { tasks: [], error: loopError.message }
+            }
+            await settleBridge(item.id, payload)
+          } else if (op === 'review-read' || op === 'review-set') {
+            let payload = null
+            try {
+              payload = op === 'review-set' ? reviewSet(item && item.enabled !== false) : reviewRead()
+            } catch (reviewError) {
+              log('review ' + op + ' failed: ' + reviewError.message)
+              payload = { enabled: true, reviews: [], error: reviewError.message }
+            }
+            await settleBridge(item.id, payload)
+          } else if (op === 'ipv6-detect') {
+
+            let payload = null
+            try {
+              payload = await direct6DetectPayload()
+            } catch (detectError) {
+              log('ipv6 detect failed: ' + detectError.message)
+              payload = { ok: false, error: detectError.message }
+            }
+            await settleBridge(item.id, payload)
+          } else if (op === 'ipv6-start') {
+            let payload = null
+            try {
+              payload = await startDirect6Test()
+            } catch (startError) {
+              log('ipv6 start failed: ' + startError.message)
+              payload = { ok: false, error: startError.message }
+            }
+            await settleBridge(item.id, payload)
+          } else if (op === 'ipv6-status') {
+            await settleBridge(item.id, direct6StatusPayload())
+          } else if (op === 'ipv6-stop') {
+            // Only stop what this page started; a tunnel started elsewhere keeps
+            // running when the user leaves the IPv6 page.
+            const running = remote ? remote.state().mode : ''
+            if (running === 'direct6') stopPhoneAccess('user')
+            else cancelDirect6Test()
+            await settleBridge(item.id, { ok: true, phase: 'idle', remoteStatus: remoteStatusPayload() })
+          } else if (op === 'ipv6-firewall-revoke') {
+            let payload = null
+            try {
+              const plan = ipv6.firewallPlan(process.platform, process.execPath)
+              const result = await ipv6.revokeFirewall(plan)
+              payload = { ...result }
+            } catch (revokeError) {
+              payload = { ok: false, error: revokeError.message }
+            }
+            await settleBridge(item.id, payload)
+          } else if (op === 'open') {
+            // A path in the transcript, opened with the OS default app. This is the
+            // only way the renderer can hand a local file to the OS, so the path is
+            // data from an untrusted page: it must sit inside a registered
+            // workspace and must not be an executable the OS would run for it.
+            try {
+              const target = String((item && item.path) || '')
+              // A workspace registered after launch becomes openable without a
+              // restart; the registry read is cheap (one stat when unchanged).
+              ensureWorkspaceRoots(false)
+              const refusal = openRefusal(target)
+              if (refusal !== '') log('open refused (' + refusal + '): ' + target.slice(0, 300))
+              const failure = refusal === '' ? await shell.openPath(target) : refusal
+              await win.webContents.executeJavaScript(
+                'window.__aurafBridge.settle(' + JSON.stringify(String(item.id)) + ', ' + (failure === '' ? 'true' : 'false') + ', ' + JSON.stringify(failure === '' ? 'opened' : failure) + ')',
+                true,
+              )
+            } catch (openError) {
+              await win.webContents.executeJavaScript(
+                'window.__aurafBridge.settle(' + JSON.stringify(String(item.id)) + ', false, ' + JSON.stringify(String(openError.message)) + ')',
+                true,
+              )
+            }
+          } else if (op === 'clear') {
+            try {
+              alerting = false
+              win.flashFrame(false)
+              platform.clearAttention(win)
+              win.setTitle(baseTitle)
+            } catch (clearError) {
+              log('clear failed: ' + clearError.message)
+            }
+            await win.webContents.executeJavaScript(
+              'window.__aurafBridge.settle(' + JSON.stringify(String(item.id)) + ', true, "cleared")',
+              true,
+            )
+          } else {
+            fsOps.push(item)
+          }
+        }
+        // Refreshing on a write is what lets a workspace created after launch
+        // become writable without a restart; a read-only batch needs none.
+        if (fsOps.some((item) => item && item.op === 'write')) {
+          ensureWorkspaceRoots(false)
+        }
+        for (const result of loadBridge().drain(fsOps, { roots: workspaceRoots || [] })) {
+          await win.webContents.executeJavaScript(
+            'window.__aurafBridge.settle(' + JSON.stringify(result.id) + ', ' + (result.ok ? 'true' : 'false') + ', ' + JSON.stringify(result.ok ? result.data : result.error) + ')',
+            true,
+          )
+        }
+      }
+    }
+  } catch (bridgeError) {
+    log('file bridge error: ' + bridgeError.message)
+  }
+  return drained
 }
 
 /**
@@ -1093,12 +1426,19 @@ function watchReloadRequests() {
   try {
     lastMtime = fs.statSync(marker).mtimeMs
   } catch (_noMarker) {}
-  // Idle back-off: with no control file touched for 15 s, look every fifth tick
-  // instead of every tick. Reload/probe latency grows to ~1.5 s worst case, and
-  // the idle filesystem work drops 5x.
+  // Idle back-off for the file channels below: with nothing touched for 15 s, look
+  // every fifth tick instead of every tick. Reload/probe latency grows to ~1.5 s
+  // worst case, and the idle filesystem work drops 5x. (The bridge queue above is
+  // always drained: page ops are use, not idle.)
   let lastControlSeen = Date.now()
   let skipTick = 0
   setInterval(async () => {
+    // Drain the bridge queue first: it carries attention/remote/unread/review/loop/
+    // open ops, which are ordinary use. The idle back-off below only skips the file
+    // channels — it used to return before this drain, and only input/probe refreshed
+    // lastControlSeen, so the launcher stayed idle while the page was being used.
+    const drained = await drainBridgeQueue()
+    if (drained > 0) lastControlSeen = Date.now()
     if (Date.now() - lastControlSeen > 15000) {
       skipTick += 1
       if (skipTick % 5 !== 0) return
@@ -1216,222 +1556,6 @@ function watchReloadRequests() {
     } catch (captureChannelError) {
       log('capture channel error: ' + captureChannelError.message)
     }
-    // Drain the page's file-access queue. The operations themselves live in
-    // ./bridge.js so the same code can be exercised by a test without a restart.
-    try {
-      if (win && !win.isDestroyed()) {
-        const queued = await win.webContents.executeJavaScript(
-          '(window.__aurafBridge && window.__aurafBridge.take()) || []',
-          true,
-        )
-        if (Array.isArray(queued) && queued.length > 0) {
-          // Attention ops are window-level, not filesystem ops: a finished turn must
-          // reach the user's eyes even when the window is behind everything else.
-          const fsOps = []
-          for (const item of queued) {
-            const op = String((item && item.op) || '')
-              if (op === 'flash') {
-              try {
-                alerting = true
-                if (win.isFocused() === false) win.flashFrame(true)
-                const dot = nativeImage.createFromPath(path.join(__dirname, 'assets', 'alert-dot.png'))
-                platform.showAttention(win, dot)
-                win.setTitle('● ' + baseTitle)
-              } catch (flashError) {
-                log('flash failed: ' + flashError.message)
-              }
-              await win.webContents.executeJavaScript(
-                'window.__aurafBridge.settle(' + JSON.stringify(String(item.id)) + ', true, "flashed")',
-                true,
-              )
-            } else if (
-              op === 'remote-start' ||
-              op === 'remote-stop' ||
-              op === 'remote-status' ||
-              op === 'remote-retry' ||
-              op === 'remote-ack' ||
-              op === 'remote-revoke'
-            ) {
-              // Phone access is managed from the panel, not from a popup that dies
-              // with a click: start/stop/retry/status are explicit operations.
-              let payload = null
-              try {
-                if (op === 'remote-start') {
-                  // The tunnel panel owns the proxy now: a pending IPv6 verdict
-                  // would otherwise read the tunnel's requests as its own success.
-                  cancelDirect6Test()
-                  const parsed = new URL(hostUrl)
-                  payload = await remote.start({
-                    port: Number(parsed.port),
-                    token: parsed.searchParams.get('token') || '',
-                    mode:
-                      item.mode === 'direct6'
-                        ? 'direct6'
-                        : item.mode === 'auto'
-                          ? 'auto'
-                          : item.mode === 'lan'
-                            ? 'lan'
-                            : 'tunnel',
-                    address: typeof item.address === 'string' ? item.address : '',
-                    pairing: persistedPairing(),
-                    lanPort: persistedLanPort(),
-                  })
-                  rememberPairing(payload)
-                  rememberLanPort(payload && payload.localPort)
-                  if (payload && payload.mode && payload.phase !== 'disconnected') {
-                    markPhoneAccessEnabled(payload.mode)
-                    phoneAccessError = ''
-                  }
-                } else if (op === 'remote-stop') {
-                  stopPhoneAccess('user')
-                  payload = remoteStatusPayload()
-                } else if (op === 'remote-retry') {
-                  payload = await remote.retry()
-                  if (payload && payload.phase === 'connected') {
-                    markPhoneAccessEnabled(payload.mode)
-                    phoneAccessError = ''
-                  }
-                } else if (op === 'remote-revoke') {
-                  // Changing machines, or a phone went missing: drop the credential so
-                  // the next start mints a new one, and take the proxy down now.
-                  forgetPairing()
-                  stopPhoneAccess('revoke')
-                  phoneAccessError = '配对已吊销，下次启动会生成新二维码'
-                  payload = remoteStatusPayload()
-                } else if (op === 'remote-ack') {
-                  if (remote) remote.acknowledgeAddressChange()
-                  payload = remoteStatusPayload()
-                } else {
-                  payload = remoteStatusPayload()
-                }
-              } catch (remoteError) {
-                log('remote ' + op + ' failed: ' + remoteError.message)
-                payload = { ...remoteStatusPayload(), error: remoteError.message }
-              }
-              await settleBridge(item.id, payload)
-            } else if (op === 'unread-read' || op === 'unread-apply') {
-              // The desk's half of the shared unread set (the phone's half is the LAN
-              // proxy's /__aura/unread route). Same file, same process.
-              let payload = null
-              try {
-                const store = unreadStoreFile()
-                payload =
-                  op === 'unread-read'
-                    ? store.read()
-                    : store.apply({
-                        mark: Array.isArray(item.mark) ? item.mark : [],
-                        ack: Array.isArray(item.ack) ? item.ack : [],
-                      })
-              } catch (unreadError) {
-                log('unread ' + op + ' failed: ' + unreadError.message)
-                payload = { unread: [], updatedAt: 0, error: unreadError.message }
-              }
-              await settleBridge(item.id, payload)
-            } else if (op === 'loop-read') {
-              let payload = null
-              try {
-                payload = loopState()
-              } catch (loopError) {
-                log('loop read failed: ' + loopError.message)
-                payload = { tasks: [], error: loopError.message }
-              }
-              await settleBridge(item.id, payload)
-            } else if (op === 'review-read' || op === 'review-set') {
-              let payload = null
-              try {
-                payload = op === 'review-set' ? reviewSet(item && item.enabled !== false) : reviewRead()
-              } catch (reviewError) {
-                log('review ' + op + ' failed: ' + reviewError.message)
-                payload = { enabled: true, reviews: [], error: reviewError.message }
-              }
-              await settleBridge(item.id, payload)
-            } else if (op === 'ipv6-detect') {
-
-              let payload = null
-              try {
-                payload = await direct6DetectPayload()
-              } catch (detectError) {
-                log('ipv6 detect failed: ' + detectError.message)
-                payload = { ok: false, error: detectError.message }
-              }
-              await settleBridge(item.id, payload)
-            } else if (op === 'ipv6-start') {
-              let payload = null
-              try {
-                payload = await startDirect6Test()
-              } catch (startError) {
-                log('ipv6 start failed: ' + startError.message)
-                payload = { ok: false, error: startError.message }
-              }
-              await settleBridge(item.id, payload)
-            } else if (op === 'ipv6-status') {
-              await settleBridge(item.id, direct6StatusPayload())
-            } else if (op === 'ipv6-stop') {
-              // Only stop what this page started; a tunnel started elsewhere keeps
-              // running when the user leaves the IPv6 page.
-              const running = remote ? remote.state().mode : ''
-              if (running === 'direct6') stopPhoneAccess('user')
-              else cancelDirect6Test()
-              await settleBridge(item.id, { ok: true, phase: 'idle', remoteStatus: remoteStatusPayload() })
-            } else if (op === 'ipv6-firewall-revoke') {
-              let payload = null
-              try {
-                const plan = ipv6.firewallPlan(process.platform, process.execPath)
-                const result = await ipv6.revokeFirewall(plan)
-                payload = { ...result }
-              } catch (revokeError) {
-                payload = { ok: false, error: revokeError.message }
-              }
-              await settleBridge(item.id, payload)
-            } else if (op === 'open') {
-              // A path in the transcript, opened with the OS default app. This is the
-              // only way the renderer can hand a local file to the browser.
-              try {
-                const target = String((item && item.path) || '')
-                const failure = target === '' ? 'missing path' : await shell.openPath(target)
-                await win.webContents.executeJavaScript(
-                  'window.__aurafBridge.settle(' + JSON.stringify(String(item.id)) + ', ' + (failure === '' ? 'true' : 'false') + ', ' + JSON.stringify(failure === '' ? 'opened' : failure) + ')',
-                  true,
-                )
-              } catch (openError) {
-                await win.webContents.executeJavaScript(
-                  'window.__aurafBridge.settle(' + JSON.stringify(String(item.id)) + ', false, ' + JSON.stringify(String(openError.message)) + ')',
-                  true,
-                )
-              }
-            } else if (op === 'clear') {
-              try {
-                alerting = false
-                win.flashFrame(false)
-                platform.clearAttention(win)
-                win.setTitle(baseTitle)
-              } catch (clearError) {
-                log('clear failed: ' + clearError.message)
-              }
-              await win.webContents.executeJavaScript(
-                'window.__aurafBridge.settle(' + JSON.stringify(String(item.id)) + ', true, "cleared")',
-                true,
-              )
-            } else {
-              fsOps.push(item)
-            }
-          }
-          // Refreshing on a write is what lets a workspace created after launch
-          // become writable without a restart; a read-only batch needs none.
-          if (fsOps.some((item) => item && item.op === 'write')) {
-            ensureWorkspaceRoots(false)
-          }
-          for (const result of loadBridge().drain(fsOps, { roots: workspaceRoots || [] })) {
-            await win.webContents.executeJavaScript(
-              'window.__aurafBridge.settle(' + JSON.stringify(result.id) + ', ' + (result.ok ? 'true' : 'false') + ', ' + JSON.stringify(result.ok ? result.data : result.error) + ')',
-              true,
-            )
-          }
-        }
-      }
-    } catch (bridgeError) {
-      log('file bridge error: ' + bridgeError.message)
-    }
     let stat = null
     try {
       stat = fs.statSync(marker)
@@ -1514,7 +1638,6 @@ function applyAutoStart(enabled) {
   refreshTrayMenu()
 }
 
-
 function refreshTrayMenu() {
   if (!tray) return
   tray.setContextMenu(
@@ -1522,7 +1645,9 @@ function refreshTrayMenu() {
       { label: '显示 AuraFolio', click: () => focusWindow() },
       {
         label: '重新检测并启动',
-        enabled: !child,
+        // A host is running, or a backoff timer owns the next launch: starting now
+        // would race it into two hosts on the same DSH_HOME.
+        enabled: !child && !restartTimer,
         click: () => {
           showStarting()
           tryStart()
@@ -1561,75 +1686,6 @@ function ensureProtocol() {
   }
 }
 
-/**
- * Loopback control surface for the settings page (tool switches, host restart).
- * The page is served from the dsh origin, so responses carry CORS headers.
- */
-function startControlServer() {
-  const http = require('node:http')
-  const send = (res, status, body) => {
-    const payload = JSON.stringify(body)
-    res.writeHead(status, {
-      'content-type': 'application/json; charset=utf-8',
-      'access-control-allow-origin': '*',
-      'access-control-allow-headers': 'content-type',
-      'access-control-allow-methods': 'GET, POST, OPTIONS',
-      'cache-control': 'no-store',
-    })
-    res.end(payload)
-  }
-  const server = http.createServer((req, res) => {
-    if (req.method === 'OPTIONS') {
-      send(res, 204, {})
-      return
-    }
-    const url = new URL(req.url || '/', 'http://127.0.0.1')
-    if (req.method === 'GET' && url.pathname === '/tools') {
-      send(res, 200, { families: TOOL_FAMILIES, disabled: readDisabledTools(), controlPort: CONTROL_PORT })
-      return
-    }
-    if (req.method === 'POST' && url.pathname === '/tools') {
-      let raw = ''
-      req.on('data', (chunk) => {
-        raw += chunk
-      })
-      req.on('end', () => {
-        try {
-          const body = JSON.parse(raw || '{}')
-          const disabled = Array.isArray(body.disabled) ? body.disabled : []
-          const kept = disabled.filter((id) => TOOL_FAMILIES.some((family) => family.id === id))
-          fs.writeFileSync(toolsStatePath(), JSON.stringify({ disabled: kept }, null, 2))
-          writeToolsPatch(kept)
-          log('tool switches updated: ' + (kept.length ? kept.join(',') : 'all on'))
-          send(res, 200, { ok: true, disabled: kept, restartRequired: true })
-        } catch (error) {
-          send(res, 400, { ok: false, error: String(error && error.message) })
-        }
-      })
-      return
-    }
-    if (req.method === 'POST' && url.pathname === '/host/restart') {
-      if (!child) {
-        send(res, 409, { ok: false, error: 'host is not running' })
-        return
-      }
-      const pid = child.pid
-      log('restart requested from the settings page')
-      killingForRestart = true
-      killTree(pid).finally(() => {
-        killingForRestart = false
-        startAgent()
-      })
-      send(res, 200, { ok: true })
-      return
-    }
-    send(res, 404, { ok: false, error: 'not found' })
-  })
-  server.on('error', (error) => log('control server failed: ' + error.message))
-  server.listen(CONTROL_PORT, '127.0.0.1', () => log('control server on http://127.0.0.1:' + CONTROL_PORT))
-  return server
-}
-
 function createTray() {
   try {
   tray = new Tray(nativeImage.createFromPath(TRAY_ICON))
@@ -1652,6 +1708,9 @@ function scheduleRestart() {
     restartTimer = null
     startAgent()
   }, delay)
+  // Rebuild the menu so "重新检测并启动" is disabled while this timer owns the
+  // next launch (it was built before the timer existed and stayed clickable).
+  refreshTrayMenu()
 }
 
 /** Resolve true when nothing listens on the loopback port. */
@@ -1666,6 +1725,17 @@ function portFree(port) {
 
 async function startAgent() {
   if (quitting) return
+  // A pending backoff restart owns the next launch. Clear it before the await
+  // below yields: a manual start that leaves it armed spawns a second host on the
+  // same DSH_HOME (the timer's copy uses --port 0, so the collision is invisible
+  // until session/create answers 403). A manual start also restarts the retry
+  // ladder; an automatic retry (timer already null) keeps it for the backoff.
+  if (restartTimer) {
+    clearTimeout(restartTimer)
+    restartTimer = null
+    attempts = 0
+    refreshTrayMenu()
+  }
   const preferredFree = await portFree(PREFERRED_PORT)
   if (!preferredFree) log('port ' + PREFERRED_PORT + ' busy; using an ephemeral port (prefs reset)')
   const port = preferredFree ? String(PREFERRED_PORT) : '0'
@@ -1781,7 +1851,6 @@ async function startAgent() {
       clearTimeout(waiting)
       waiting = null
     }
-    if (killingForRestart) return
     if (quitting) return
     log('dsh exited (code ' + code + ', signal ' + signal + ')')
     if (ready) attempts = 0
@@ -1855,6 +1924,10 @@ if (process.argv.includes('--self-check')) {
       userData: app.getPath('userData'),
       log,
       direct6Hostname: remote6 && typeof remote6.hostname === 'string' ? remote6.hostname : '',
+      // A reconnect inside remote.js reuses the previous secret, but if it ever has
+      // to mint one, that secret still has to outlive the process: this is the only
+      // persistence hook the module has.
+      persistPairing: (value) => rememberPairing({ pairing: value }),
     })
     // The phone's unread route and the desktop's bridge share this one store.
     remote.useUnreadStore(unreadStoreFile)
@@ -1900,7 +1973,8 @@ if (process.argv.includes('--self-check')) {
       splashStep('packages', 'error', '插件准备失败')
       dialog.showErrorBox(
         'AuraFolio',
-        '初始化失败：无法准备 dsh 运行时。\n\n查看控制台日志了解详情。',
+        bootstrapFailure ||
+          '初始化失败：无法准备 dsh 运行时。\n\n查看控制台日志了解详情。',
       )
       app.quit()
       return false

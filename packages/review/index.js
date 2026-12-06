@@ -117,9 +117,9 @@ export function validateVerdict(args) {
 }
 
 export function apply(ctx) {
-  // Automatic review state. Buffers are per Session: the event feed hands us the whole
-  // projection, and the current turn is extracted from it when the turn is stopping.
-  const turnLogs = new Map()
+  // Per-turn evidence is accumulated from the event feed itself: no full-log snapshot,
+  // no private Session read API, and nothing is kept after the turn is reviewed.
+  const turnBuffers = new Map()
   const lastAt = new Map()
   const running = new Set()
   const lastResult = new Map()
@@ -135,11 +135,22 @@ export function apply(ctx) {
 
   ctx.on('session/event', (...args) => {
     try {
-      const payload = args.find((value) => value && Array.isArray(value.log)) || args[0]
-      const header = payload && payload.header
-      const id = String((header && (header.id || header.sessionId)) || (payload && payload.header && payload.header.sessionId) || '')
-      if (id === '' || !Array.isArray(payload && payload.log)) return
-      turnLogs.set(id, payload.log)
+      const event = args.find((value) => value && typeof value.type === 'string' && typeof value.seq === 'number')
+      if (!event) return
+      const session = args.find((value) => value && value.header && typeof value.header === 'object')
+      const header = session && session.header
+      const id = String((header && header.id) || '')
+      if (id === '') return
+      if (event.type === 'turn/start') {
+        turnBuffers.set(id, { turn: Number(event.data && event.data.turn) || 0, events: [] })
+        return
+      }
+      const buffer = turnBuffers.get(id)
+      if (!buffer) return
+      if (event.type === 'user/message' || event.type === 'assistant/message' || event.type === 'tool/call') {
+        buffer.events.push({ type: event.type, seq: event.seq, data: event.data })
+        if (buffer.events.length > 400) buffer.events.shift()
+      }
     } catch (_trackingFailed) {}
   })
 
@@ -148,12 +159,19 @@ export function apply(ctx) {
       const agent = payload && payload.agent
       const turn = Number(payload && payload.turn) || 0
       if (!agent || turn === 0) return
+      const sessionId = String(agent.id)
+      const buffer = turnBuffers.get(sessionId)
+      if (!buffer) {
+        counters.skipped += 1
+        debug('skip: no turn buffer ' + sessionId)
+        return
+      }
+      turnBuffers.delete(sessionId)
       counters.hook += 1
-      debug('hook session=' + String(agent.id) + ' turn=' + turn + ' tracked=' + turnLogs.size)
-      // The loop commits assistant/message before it dispatches agent/turn-stopping,
-      // so the turn's final answer is already in the log here. No timer: the review
-      // runs fire-and-forget and never delays the turn boundary.
-      void autoReview(agent, turn)
+      debug('hook session=' + sessionId + ' turn=' + turn + ' events=' + buffer.events.length)
+      // The loop commits assistant/message before it dispatches agent/turn-stopping.
+      // Fire-and-forget: the review never delays the turn boundary.
+      void autoReview(agent, turn, buffer.events)
     } catch (_hookFailed) {}
   })
 
@@ -224,17 +242,18 @@ export function apply(ctx) {
     })
   }
 
-  async function askModel(llm, selection, messageText, signal) {
+  async function askModel(llm, selection, messageText, signal, maxTokens = 4000) {
     const chunks = llm.stream({
       provider: selection.provider,
       model: selection.model,
       reasoningEffort: selection.reasoningEffort,
       system: REVIEW_SYSTEM,
       messages: [{ role: 'user', content: [{ type: 'text', text: messageText }] }],
-      maxTokens: 4000,
+      maxTokens,
       signal,
     })
     let text = ''
+    let finishReason = ''
     const usage = { inputTokens: 0, outputTokens: 0 }
     for await (const chunk of chunks) {
       if (chunk && chunk.type === 'text-delta' && typeof chunk.text === 'string') text += chunk.text
@@ -242,30 +261,24 @@ export function apply(ctx) {
         usage.inputTokens = Number(chunk.usage.inputTokens) || usage.inputTokens
         usage.outputTokens = Number(chunk.usage.outputTokens) || usage.outputTokens
       }
+      if (chunk && chunk.type === 'finish' && chunk.reason) {
+        finishReason = typeof chunk.reason.kind === 'string' ? chunk.reason.kind : String(chunk.reason)
+      }
       if (chunk && chunk.type === 'block-end' && chunk.block && chunk.block.type === 'text' && typeof chunk.block.text === 'string' && text === '') text = chunk.block.text
     }
-    return { text, usage }
+    return { text, usage, finishReason }
   }
 
-  async function autoReview(agent, turn) {
+  async function autoReview(agent, turn, events) {
     const sessionId = String(agent.id)
     const state = readSwitch()
     if (!state.auto || !state.enabled) return
-    let log = turnLogs.get(sessionId)
-    try {
-      const sessionsService = typeof ctx.get === 'function' ? ctx.get('sessions') : undefined
-      const live = sessionsService && typeof sessionsService.get === 'function' ? sessionsService.get(sessionId) : undefined
-      if (live && typeof live.ownEvents === 'function') {
-        const events = live.ownEvents().map((event) => ({ type: event.type, data: event.data }))
-        if (events.length > 0) log = events
-      }
-    } catch (_liveReadFailed) {}
-    if (!Array.isArray(log) || log.length === 0) {
+    if (!Array.isArray(events) || events.length === 0) {
       counters.skipped += 1
-      debug('skip: no turn log for ' + sessionId)
+      debug('skip: empty turn buffer ' + sessionId)
       return
     }
-    const evidence = collectTurnEvidence(log, turn)
+    const evidence = collectTurnEvidence(events, turn)
     const gate = shouldReview({
       enabled: true,
       tools: evidence.tools,
@@ -303,11 +316,20 @@ export function apply(ctx) {
         appendVerdict(verdictFile(), { ...base, verdict: 'error', summary: 'no llm/default-model service available for auto review' })
         return
       }
-      const judged = await askModel(llm, selection, buildEvidenceMessage(evidence, results), controller.signal)
-      const verdict = parseVerdict(judged.text)
+      let judged = await askModel(llm, selection, buildEvidenceMessage(evidence, results), controller.signal)
+      let verdict = parseVerdict(judged.text)
+      // The route can cap output below our request; when the JSON was cut by the cap,
+      // retry once with a tighter instruction instead of recording a useless error.
+      if (verdict === null && judged.finishReason === 'max-tokens') {
+        const tighter = buildEvidenceMessage(evidence, results) + '\n\nReturn ONLY the JSON object. summary <= 150 characters, at most 2 gaps.'
+        const second = await askModel(llm, selection, tighter, controller.signal, 1500)
+        judged = { ...second, usage: { inputTokens: judged.usage.inputTokens + second.usage.inputTokens, outputTokens: judged.usage.outputTokens + second.usage.outputTokens } }
+        verdict = parseVerdict(second.text)
+      }
       const record = {
         ...base,
         model: selection.provider + '/' + selection.model,
+        finishReason: judged.finishReason || 'unknown',
         ...(verdict || { verdict: 'error', summary: 'model returned no valid verdict', raw: String(judged.text || '').slice(0, 4000) }),
         checkedArtifacts: evidence.files.slice(0, 30),
         commands: results.map((run) => ({ label: run.label, exitCode: run.exitCode, timedOut: run.timedOut })),

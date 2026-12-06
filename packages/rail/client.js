@@ -101,6 +101,36 @@ const titleStyle = {
     // subtitle so "which build is this window running" needs no clicking.
     const RAIL_BUILD = 298
 
+    // ── The launcher page, and only it, owns the bridge ─────────────────────────
+    // The launcher sets this flag before the app's own scripts run. It is the one
+    // fact that separates the desktop page (whose shell drains `window.__aurafBridge`)
+    // from the phone/LAN page: both load this same bundle, and this bundle installs
+    // the bridge object itself. "Bridge exists" therefore cannot mean "desktop" —
+    // the phone would enqueue into a queue nobody drains and its unread/loop sync
+    // would silently time out.
+    function isDesktopPage() {
+      try {
+        if (typeof window === 'undefined') return false
+    if (window.__AURAFOLIO_DESKTOP__ === true) return true
+    // The launcher marker can arrive after apply() runs; Electron's own user agent is
+    // the timing-independent proof that this is the desktop window, not a phone page.
+    return typeof navigator !== 'undefined' && /Electron/i.test(String(navigator.userAgent || ''))
+      } catch (_noWindow) {
+        return false
+      }
+    }
+
+    /** The launcher bridge, or undefined on a page the launcher does not own. */
+    function desktopBridge() {
+      if (!isDesktopPage()) return undefined
+      try {
+        const bridge = window.__aurafBridge
+        return bridge && typeof bridge.enqueue === 'function' ? bridge : undefined
+      } catch (_noWindow) {
+        return undefined
+      }
+    }
+
     // The feature registry the settings page renders. The rail owns the list
     // because it is the package that behaves differently per switch; labels and
     // hints are plain Chinese strings in the settings page's voice.
@@ -117,7 +147,7 @@ const titleStyle = {
         }
       }
       const refresh = () => {
-        const bridge = typeof window !== 'undefined' ? window.__aurafBridge : undefined
+        const bridge = desktopBridge()
         if (!bridge || typeof bridge.enqueue !== 'function' || inFlight) return
         inFlight = true
         bridge
@@ -141,12 +171,14 @@ const titleStyle = {
           if (!started) {
             started = true
             refresh()
-            try { setInterval(refresh, 20000) } catch (_noTimer) {}
           }
           return () => listeners.delete(listener)
         },
+        hasListeners() {
+          return listeners.size > 0
+        },
         setEnabled(enabled) {
-          const bridge = typeof window !== 'undefined' ? window.__aurafBridge : undefined
+          const bridge = desktopBridge()
           if (!bridge || typeof bridge.enqueue !== 'function') return
           bridge
             .enqueue({ op: 'review-set', enabled: Boolean(enabled) }, 4000)
@@ -678,7 +710,7 @@ const titleStyle = {
 
     /** The desktop has the launcher bridge; the phone only has the proxy route. */
     function unreadTransport(body) {
-      const bridge = window.__aurafBridge
+      const bridge = desktopBridge()
       if (bridge && typeof bridge.enqueue === 'function') {
         return body === undefined
           ? bridge.enqueue({ op: 'unread-read' }, 4000)
@@ -801,7 +833,7 @@ const titleStyle = {
     let loopRetryAt = 0
 
     function loopTransport() {
-      const bridge = window.__aurafBridge
+      const bridge = desktopBridge()
       if (bridge && typeof bridge.enqueue === 'function') return bridge.enqueue({ op: 'loop-read' }, 4000)
       return fetch(LOOP_ROUTE, { credentials: 'same-origin' }).then((res) => {
         if (!res.ok) throw new Error('loop ' + res.status)
@@ -4217,20 +4249,34 @@ const titleStyle = {
         // exposes that key, so asking for one that does not exist cannot stall the rail.
         // Expose the queue to the shell: it polls this object and answers each
         // operation by id. Kept tiny and idempotent so a re-mount is harmless.
-        try {
-          window.__aurafBridge = {
-            take: () => bridge.take(),
-            settle: (id, ok, data) => bridge.settle(id, ok, data),
-            // The shell polls this queue and answers each operation by id; sharing
-            // `enqueue` keeps one file-access channel instead of teaching the
-            // launcher a second protocol.
-            enqueue: (op, timeoutMs) => bridge.enqueue(op, timeoutMs),
-          }
-          // Verification hooks: trigger the window-level attention ops on demand so a
-          // desktop capture can prove the taskbar mark actually appears.
-          window.__aurafFlashTest = () => bridge.enqueue({ op: 'flash', count: 1 })
-          window.__aurafClearTest = () => bridge.enqueue({ op: 'clear', count: 0 })
-        } catch (_noWindow) {}
+        // Desktop only: on the phone/LAN page this bundle has the same object but no
+        // shell drains it, and the transports above must fall back to the proxy routes.
+        if (isDesktopPage()) {
+          try {
+            window.__aurafBridge = {
+              take: () => bridge.take(),
+              settle: (id, ok, data) => bridge.settle(id, ok, data),
+              // The shell polls this queue and answers each operation by id; sharing
+              // `enqueue` keeps one file-access channel instead of teaching the
+              // launcher a second protocol.
+              enqueue: (op, timeoutMs) => bridge.enqueue(op, timeoutMs),
+            }
+            // Verification hooks: trigger the window-level attention ops on demand so a
+            // desktop capture can prove the taskbar mark actually appears.
+            window.__aurafFlashTest = () => bridge.enqueue({ op: 'flash', count: 1 })
+            window.__aurafClearTest = () => bridge.enqueue({ op: 'clear', count: 0 })
+          } catch (_noWindow) {}
+        }
+
+        // The review badge polls the launcher's review store while at least one badge
+        // is mounted. The interval belongs to this plugin scope, so an HMR re-apply
+        // clears the old timer instead of stacking another one every rebuild.
+        ctx.effect(() => {
+          const timer = setInterval(() => {
+            if (REVIEW_STORE.hasListeners()) REVIEW_STORE.refresh()
+          }, 20000)
+          return () => clearInterval(timer)
+        }, 'aurafolio: 审查徽标轮询')
 
         /**
          * Double-click a local path in the transcript to open it with the OS default
@@ -4254,52 +4300,79 @@ const titleStyle = {
             }, 2200)
           } catch (_noToast) {}
         }
-        const installPathOpener = () => {
-          try {
-            document.addEventListener(
-              'dblclick',
-              (event) => {
-                const target = event.target
-                const code = target && typeof target.closest === 'function' ? target.closest('code') : null
-                if (!code) return
-                let text = String(code.textContent || '').trim()
-                // Strip what prose wraps around a path but the filesystem does not own.
-                text = text.replace(/^[`'"]+|[`'",;]+$/g, '')
-                if (text === '' || text.length > 300 || /[\r\n]/.test(text)) return
-                if (!/^[A-Za-z]:[\\/]/.test(text) && !/^\\\\/.test(text) && !/^file:\/\//i.test(text)) return
-                const path = text.replace(/^file:\/\//i, '')
-                event.preventDefault()
-                event.stopPropagation()
-                const previousOutline = code.style.outline
-                bridge
-                  .enqueue({ op: 'open', path })
-                  .then(() => {
-                    code.style.outline = '1px solid var(--dsw-alias-state-success-primary, #3d7a4a)'
-                    setTimeout(() => {
-                      code.style.outline = previousOutline
-                    }, 700)
-                  })
-                  .catch(() => {
-                    // No shell handler yet (the running main predates `op: open`), or
-                    // the OS refused. Copying is the useful thing a page can still do.
-                    code.style.outline = '1px solid var(--dsw-alias-border-l2)'
-                    setTimeout(() => {
-                      code.style.outline = previousOutline
-                    }, 900)
-                    const copy =
-                      navigator.clipboard && typeof navigator.clipboard.writeText === 'function'
-                        ? navigator.clipboard.writeText(path)
-                        : Promise.reject(new Error('no clipboard'))
-                    copy.then(() => showPathToast('已复制路径 · 粘到浏览器地址栏')).catch(() => {
-                      code.title = '无法打开，也无法复制：' + path
-                    })
-                  })
-              },
-              true,
-            )
-          } catch (_noDocument) {}
+        // Only ask the shell to open a file a transcript could name and that is safe
+        // to hand to the OS: a drive-absolute path with a normal file extension. URLs
+        // (including `file://`) belong to the browser, UNC/device paths can reach
+        // another machine, and executable extensions are refused outright. The
+        // launcher hardens its own side; this is the page's filter. An unrecognised
+        // candidate emits nothing, so the row simply stays non-clickable.
+        const SAFE_OPEN_DENY_EXT = ['.exe', '.bat', '.cmd', '.ps1', '.msi', '.com', '.scr']
+        const safeOpenPath = (raw) => {
+          if (typeof raw !== 'string') return null
+          const text = raw.trim().replace(/^[`'"]+|[`'",;]+$/g, '')
+          if (text === '' || text.length > 300 || /[\r\n\u0000-\u001f\u007f]/.test(text)) return null
+          // Any URL scheme is opened by the browser, never by the desktop shell.
+          if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(text)) return null
+          // UNC and device paths: `\\server\share`, `//server/share`, `\\.\`, `\\?\`.
+          if (/^[\\/]{2}/.test(text)) return null
+          // Drive-absolute only (`C:relative` is not absolute).
+          if (!/^[A-Za-z]:[\\/]/.test(text)) return null
+          // A directory is not a file: nothing to open in its default app.
+          if (/[\\/]$/.test(text)) return null
+          const base = text.split(/[\\/]/).pop() || ''
+          // A colon in the basename is an alternate data stream (`name:stream`), not
+          // a file a reader meant to open.
+          if (base.indexOf(':') >= 0) return null
+          const extension = /\.([A-Za-z0-9]{1,10})$/.exec(base)
+          if (extension === null) return null
+          if (SAFE_OPEN_DENY_EXT.indexOf('.' + extension[1].toLowerCase()) >= 0) return null
+          return text
         }
-        installPathOpener()
+        ctx.effect(() => {
+          const onDblClick = (event) => {
+            const target = event.target
+            const code = target && typeof target.closest === 'function' ? target.closest('code') : null
+            if (!code) return
+            const path = safeOpenPath(code.textContent)
+            if (path === null) return
+            event.preventDefault()
+            event.stopPropagation()
+            const previousOutline = code.style.outline
+            bridge
+              .enqueue({ op: 'open', path })
+              .then(() => {
+                code.style.outline = '1px solid var(--dsw-alias-state-success-primary, #3d7a4a)'
+                setTimeout(() => {
+                  code.style.outline = previousOutline
+                }, 700)
+              })
+              .catch(() => {
+                // No shell handler yet (the running main predates `op: open`), or
+                // the OS refused. Copying is the useful thing a page can still do.
+                code.style.outline = '1px solid var(--dsw-alias-border-l2)'
+                setTimeout(() => {
+                  code.style.outline = previousOutline
+                }, 900)
+                const copy =
+                  navigator.clipboard && typeof navigator.clipboard.writeText === 'function'
+                    ? navigator.clipboard.writeText(path)
+                    : Promise.reject(new Error('no clipboard'))
+                copy.then(() => showPathToast('已复制路径 · 粘到浏览器地址栏')).catch(() => {
+                  code.title = '无法打开，也无法复制：' + path
+                })
+              })
+          }
+          try {
+            document.addEventListener('dblclick', onDblClick, true)
+          } catch (_noDocument) {
+            return undefined
+          }
+          return () => {
+            try {
+              document.removeEventListener('dblclick', onDblClick, true)
+            } catch (_noDocument) {}
+          }
+        }, 'aurafolio: 转写路径双击打开')
 
 
 
@@ -4498,8 +4571,8 @@ const titleStyle = {
         // Back to the previous session, with the same motion as a card click.
         // Alt+Left is the browser-wide "go back" gesture, which is exactly the
         // mental model here.
-        try {
-          document.addEventListener('keydown', (event) => {
+        ctx.effect(() => {
+          const onKeyDown = (event) => {
             if (!event.altKey || event.key !== 'ArrowLeft') return
             const history = window.__aurafHistory || []
             if (history.length < 2) return
@@ -4511,8 +4584,18 @@ const titleStyle = {
               window.__aurafLog.push({ at: Date.now(), ev: 'shortcut:prev' })
             } catch (_noWindow) {}
             flyIntoView(openSession, window.__aurafLastCardRect || null, previous)
-          })
-        } catch (_noDocument) {}
+          }
+          try {
+            document.addEventListener('keydown', onKeyDown)
+          } catch (_noDocument) {
+            return undefined
+          }
+          return () => {
+            try {
+              document.removeEventListener('keydown', onKeyDown)
+            } catch (_noDocument) {}
+          }
+        }, 'aurafolio: Alt+Left 上一会话')
         // Fill the runtime fallbacks once, from the context that actually owns them.
         // P22: a new session is created empty; no prompt is ever composed here.
         // The first click per workspace also clears a pre-P22 brief draft.
@@ -4521,22 +4604,37 @@ const titleStyle = {
 
         // Temporary crash recorder: a render-time throw in a slot is otherwise silent
         // in this host, which is how a blank panel survived two builds.
-        try {
+        // Disposed with the plugin: one console.error wrapper at a time, and the
+        // window listener goes away instead of surviving an HMR re-apply.
+        ctx.effect(() => {
           window.__aurafErrors = window.__aurafErrors || []
           const originalError = console.error
-          console.error = (...args) => {
+          const recordError = (...args) => {
             try {
               window.__aurafErrors.push(args.map((x) => String((x && x.message) || x)).join(' ').slice(0, 400))
               if (window.__aurafErrors.length > 20) window.__aurafErrors.shift()
             } catch (_pushFailed) {}
             originalError.apply(console, args)
           }
-          window.addEventListener('error', (event) => {
+          const onWindowError = (event) => {
             try {
               window.__aurafErrors.push('ERR ' + String(event.message).slice(0, 400))
             } catch (_pushFailed) {}
-          })
-        } catch (_noWindow) {}
+          }
+          console.error = recordError
+          try {
+            window.addEventListener('error', onWindowError)
+          } catch (_noWindow) {
+            console.error = originalError
+            return undefined
+          }
+          return () => {
+            if (console.error === recordError) console.error = originalError
+            try {
+              window.removeEventListener('error', onWindowError)
+            } catch (_noWindow) {}
+          }
+        }, 'aurafolio: 崩溃记录')
 
         ctx.slots.inject('main', () => {
           const disposers = []
@@ -5132,8 +5230,7 @@ const titleStyle = {
                 const isAsk = !!(pending && ASK_KINDS[pending.kind] === true)
                 const isRunning =
                   (session.running === true) ||
-                  (status && status.running === true) ||
-                  Number(session.runningSubagents) > 0
+                  (status && status.running === true)
                 const sessionAt = updatedAtMs(session)
                 const isCurrent = sessionId === current
                 // Green = a turn finished while this Session was not the main view,
@@ -5201,7 +5298,6 @@ const titleStyle = {
           // Three pills in the header, but the menu lists EVERY project: a switcher
           // that hides half the workspaces is not a switcher.
           const deck = allRows.slice(0, 3)
-          if (deck.length === 0) return null
           // Probe channel: acceptance is data, not a screenshot. The launcher's
           // eval.request channel reads this object, so each state is a field.
           try {
@@ -5581,6 +5677,11 @@ menu.addEventListener('mouseenter', () => {
               if (menu.parentNode) menu.parentNode.removeChild(menu)
             }
           }, [open, signature])
+          // Every hook above runs on every render. The empty-deck early return must
+          // therefore come after the last hook: returning before it made the deck
+          // menu effect conditional, so React threw the moment the deck emptied and
+          // removed the header entry.
+          if (deck.length === 0) return null
           return h(
             'div',
             {
@@ -5771,7 +5872,7 @@ menu.addEventListener('mouseenter', () => {
         // 手机用户第一眼是一间没有桌子的房间（真机实测：Galaxy S25 打开远程页只看到
         // 「探索未至之境 / 选择一个工作区开始」）。没有会话在屏幕上时直接落到项目栈；
         // 桌面宽窗保持官方行为不变，有会话时也不抢。
-        try {
+        ctx.effect(() => {
           // 手机的定位是桌面的远程视图，不是独立客户端：远程页是一个**新**客户端，
           // 它没有"当前会话"，官方就给一间空房间（真机 S25 实测：只有「探索未至之境」
           // 和一个空输入框）。第一次打开时先给桌子，每标签页只做一次——之后的导航归用户，
@@ -5791,10 +5892,11 @@ menu.addEventListener('mouseenter', () => {
               console.warn('[aurafolio] 手机首屏未能打开项目栈:', (error && error.message) || error)
             }
           }
-          setTimeout(openDeskOnce, 600)
-        } catch (_timerFailed) {
-          /* no timers: nothing to auto-open */
-        }
+          // Owned by this plugin scope: disposing before the 600ms elapses cancels
+          // the auto-open instead of firing it against a re-applied rail.
+          const timer = setTimeout(openDeskOnce, 600)
+          return () => clearTimeout(timer)
+        }, 'aurafolio: 手机首屏自动打开项目栈')
 
         // 侧栏项目色点已下线（用户：太丑）。侧栏回到官方布局：标题直接占满行，
         // “这条属于哪个项目”改由项目栈面板表达，不再用人盯一排小圆点。

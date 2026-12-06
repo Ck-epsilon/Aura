@@ -51,12 +51,15 @@ export function collectTurnEvidence(records, turn) {
     const type = typeof record.type === 'string' ? record.type : ''
     const data = record.data || {}
     if (type === 'user/message') {
-      if (Number(data.turn ?? record.turn ?? 0) !== turn) continue
+      // A UserMessage has no turn field; the per-turn buffer already scoped this event.
+      const eventTurn = Number(data.turn ?? record.turn ?? 0)
+      if (eventTurn !== 0 && eventTurn !== turn) continue
       evidence.user = evidence.user || textOf(data.content)
       continue
     }
     if (type === 'assistant/message') {
-      if (Number(data.turn ?? record.turn ?? 0) !== turn) continue
+      const eventTurn = Number(data.turn ?? record.turn ?? 0)
+      if (eventTurn !== 0 && eventTurn !== turn) continue
       const body = data.message && data.message.content !== undefined ? data.message.content : data.content
       const text = textOf(body)
       if (text !== '') evidence.assistant = (evidence.assistant === '' ? '' : evidence.assistant + '\n') + text

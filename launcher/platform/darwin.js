@@ -4,6 +4,7 @@ const os = require('node:os')
 const path = require('node:path')
 
 let dshBinary = null
+let loginPath = null
 
 /**
  * A GUI-launched macOS app does not inherit the login shell's PATH, so a
@@ -23,6 +24,25 @@ function resolveDsh() {
   return dshBinary
 }
 
+/**
+ * The login shell's PATH, cached once.
+ *
+ * Resolving dsh is not enough on a GUI launch: `dsh plugin add` spawns pnpm
+ * itself (`execa('pnpm')`), so the dsh child needs a PATH that can see the same
+ * user-installed tools the terminal can. Without this, a machine with pnpm in
+ * the terminal still fails plugin preparation with dsh's exit 127.
+ */
+function resolveLoginPath() {
+  if (process.env.AURAFOLIO_DSH_PATH) return process.env.AURAFOLIO_DSH_PATH
+  if (loginPath !== null) return loginPath
+  try {
+    loginPath = execFileSync('/bin/zsh', ['-lc', 'printenv PATH'], { encoding: 'utf8' }).trim()
+  } catch (_noLoginShell) {
+    loginPath = ''
+  }
+  return loginPath
+}
+
 function homeDir() {
   return os.homedir()
 }
@@ -32,7 +52,15 @@ function appDataDir() {
 }
 
 function spawnHost(args, env) {
-  return spawn(resolveDsh(), args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
+  const childEnv = { ...(env || {}) }
+  const extra = resolveLoginPath()
+  if (extra) {
+    const current = String(childEnv.PATH || '')
+    // Append, never replace: the inherited PATH keeps its existing resolution
+    // order, and the login PATH only adds what LaunchServices left out.
+    childEnv.PATH = current === '' ? extra : current + ':' + extra
+  }
+  return spawn(resolveDsh(), args, { env: childEnv, stdio: ['ignore', 'pipe', 'pipe'] })
 }
 
 /** Parsed from `ps -axo pid=,command=`: keeps the dsh host processes. */

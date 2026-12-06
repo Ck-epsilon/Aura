@@ -1,9 +1,12 @@
 /**
  * AuraFolio theme — Client half.
  *
- * Token layer only. The visible receipt moved to `@aurafolio/rail` in M0 so
- * this package stays a pure palette: removing it restores the shipped colors
- * with no other visual trace.
+ * Palette plus the type layers that belong to it. Every DOM resource this
+ * module adds is registered through `ctx.effect` — the token override layer, the
+ * two `<style>` elements, and the class this module puts on the conversation
+ * node — so unloading the plugin retracts them. The font preference is the one
+ * deliberate exception: it is an official theme-setting write (so the Appearance
+ * row shows the truth), not DOM residue the module can retract.
  */
 window.__ModuleLoader__.load({
   id: '@aurafolio/theme',
@@ -78,10 +81,11 @@ window.__ModuleLoader__.load({
     }
 
     // Typography. The shipped app derives every text style from two variables:
-    //   --dsw-font-family                (UI and markdown body)
-    //   --dsw-font-markdown-code-font-family (code)
+    //   --dsw-font-family     (UI text; rc.5 re-declares it on <body> from the
+    //                          official --dsh-font-family-text setting)
+    //   --ds-font-family-code (code; re-declared on <body> the same way)
     // AURA uses Sarasa Gothic for the chrome and Sarasa Term for the conversation
-    // column. Both are installed on this machine (SarasaGothicSC / SarasaTermSC).
+    // column's code. Both are installed on this machine (SarasaGothicSC / SarasaTermSC).
     const UI_FONT =
       '"Sarasa Gothic SC", "Sarasa UI SC", "更纱黑体 SC", system-ui, -apple-system, "Segoe UI", sans-serif'
     const TERM_FONT =
@@ -134,9 +138,12 @@ window.__ModuleLoader__.load({
      * Buttons are deliberately NOT switched to mono: our buttons carry CJK labels
      * (新会话 / 项目栈), where a monospace face adds no typographic voice and costs
      * legibility. xAI's uppercase-mono buttons are a Latin-only convention.
+     *
+     * The stylesheet is owned by the plugin fiber: unloading the plugin removes
+     * the element, so no tracking/heading override survives it.
      */
     const TYPE_STYLE_ID = 'auraf-type-roles'
-    function installTypeRoles() {
+    function installTypeRoles(ctx) {
       if (document.getElementById(TYPE_STYLE_ID)) return
       const style = document.createElement('style')
       style.id = TYPE_STYLE_ID
@@ -151,107 +158,38 @@ window.__ModuleLoader__.load({
         '}',
       ].join('\n')
       document.head.appendChild(style)
+      ctx.effect(() => () => style.remove())
     }
 
     /**
-     * Material variables, written directly rather than through `overrideTokens`.
+     * Conversation font layer. Only three things actually reach the rendered text:
+     *  - the container's own `font-family`, inherited by descendants that set no
+     *    font of their own;
+     *  - `--ds-font-family-code`, read directly by the markdown `pre` and
+     *    inline-code rules, so fences and code spans render in the Term face;
+     *  - `--dsw-font-family` / `--dsw-font-markdown-code-font-family`, read
+     *    directly by a few components (action cards, slash chips).
      *
-     * The theme engine validates token names against its own alias list, so the
-     * `--auraf-*` entries above never reached the page: the rail fell back to its
-     * literal fallbacks and drew white cards inside a dark app, with light-grey
-     * labels on them ("看不清"). These are declared here, resolved per mode and
-     * re-asserted with `important` the same way the fonts are.
+     * Markdown body and heading typography does NOT follow the Term face: rc.5
+     * declares the `--dsw-font-markdown-*` tokens on <body> with
+     * `var(--dsw-font-family)` already substituted there
+     * (dsh-client-ui-theme/src/styles/gradient-shadow-text.css:93-161), so those
+     * styles keep the body's official text font even inside this container.
+     * The settings diagnostics report both layers instead of claiming the body
+     * renders in Sarasa Term.
+     *
+     * Idempotent across HMR reloads; the style element is released on unload.
      */
-    const MATERIAL = {
-      light: {
-        // Apple：纯白卡、发丝线、仅链接蓝一种强调；形状 = 12–18 圆角 + 软阴影。
-        '--auraf-drawer': '#ffffff',
-        '--auraf-drawer-edge': 'rgba(0,0,0,0.10)',
-        '--auraf-drawer-shadow': 'rgba(0,0,0,0.08)',
-        '--auraf-paper': '#ffffff',
-        '--auraf-paper-edge': '#d2d2d7',
-        '--auraf-paper-shadow': 'rgba(0,0,0,0.08)',
-        '--auraf-paper-hi': 'rgba(255,255,255,0)',
-        '--auraf-paper-lo': 'rgba(0,0,0,0)',
-        '--auraf-paper-face': 'rgba(255,255,255,0)',
-        '--auraf-paper-face-lo': 'rgba(0,0,0,0)',
-        '--auraf-ink': '#1d1d1f',
-        '--auraf-ink-soft': '#6e6e73',
-        '--auraf-accent': '#1d1d1f',
-        '--auraf-accent-soft': 'rgba(29,29,31,0.16)',
-        '--auraf-r-card': '14px',
-        '--auraf-r-control': '10px',
-        '--auraf-r-pill': '999px',
-        '--auraf-shadow-card': '0 4px 24px rgba(0,0,0,0.08)',
-        '--auraf-shadow-pop': '0 18px 40px -20px rgba(0,0,0,0.35)',
-        '--auraf-state-run': '#1f6fb2',
-        '--auraf-state-new': '#17803c',
-        '--auraf-state-ask': '#8a6a12',
-        '--auraf-lamp-ring': 'rgba(28,26,22,0.24)',
-        '--auraf-lamp-glow': 'rgba(23,128,60,0.28)',
-      },
-      dark: {
-        // xAI：暖近黑画布、纯白文字、白 alpha 描边；形状 = 直角 + 无阴影。
-        '--auraf-drawer': '#1f2228',
-        '--auraf-drawer-edge': 'rgba(255,255,255,0.10)',
-        '--auraf-drawer-shadow': 'rgba(0,0,0,0)',
-        '--auraf-paper': '#24272c',
-        '--auraf-paper-edge': 'rgba(255,255,255,0.10)',
-        '--auraf-paper-shadow': 'rgba(0,0,0,0)',
-        '--auraf-paper-hi': 'rgba(255,255,255,0)',
-        '--auraf-paper-lo': 'rgba(255,255,255,0)',
-        '--auraf-paper-face': 'rgba(255,255,255,0)',
-        '--auraf-paper-face-lo': 'rgba(255,255,255,0)',
-        '--auraf-ink': '#ffffff',
-        '--auraf-ink-soft': 'rgba(255,255,255,0.70)',
-        '--auraf-accent': 'rgba(255,255,255,0.35)',
-        '--auraf-accent-soft': 'rgba(255,255,255,0.16)',
-        '--auraf-r-card': '0px',
-        '--auraf-r-control': '0px',
-        '--auraf-r-pill': '0px',
-        '--auraf-shadow-card': 'none',
-        '--auraf-shadow-pop': 'none',
-        '--auraf-state-run': '#7cb8ff',
-        '--auraf-state-new': '#34c759',
-        '--auraf-state-ask': '#f2c94c',
-        '--auraf-lamp-ring': 'rgba(0,0,0,0.55)',
-        '--auraf-lamp-glow': 'rgba(52,199,89,0.55)',
-      },
-    }
-
-    function resolvedMode(ctx) {
-      try {
-        const preference = ctx.theme.getTheme().preference
-        if (preference === 'light' || preference === 'dark') return preference
-      } catch (_noTheme) {
-        /* fall through to the media query */
-      }
-      try {
-        return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-      } catch (_noMatchMedia) {
-        return 'dark'
-      }
-    }
-
-    function applyMaterialVars(ctx) {
-      const root = document.documentElement
-      if (!root) return
-      const set = MATERIAL[resolvedMode(ctx)]
-      for (const name of Object.keys(set)) {
-        root.style.setProperty(name, set[name], 'important')
-      }
-    }
-
-    /** Install the scoped conversation font once; idempotent across HMR reloads. */
     function installFonts(ctx) {
       installFontPreference(ctx)
       if (document.getElementById(FONT_STYLE_ID)) return
       const style = document.createElement('style')
       style.id = FONT_STYLE_ID
       style.textContent = [
-        // Only the container element: descendants that set their own font (icons,
-        // code spans) keep it, and markdown picks up the Term family through the
-        // custom property it already reads.
+        // Only the container element: descendants that set their own font
+        // (markdown body, headings) keep it, while the markdown code rules read
+        // `--ds-font-family-code` / `--dsw-font-markdown-code-font-family`
+        // directly and therefore pick up the Term face.
         '.' + TERM_CLASS + ' {',
         '  font-family: ' + TERM_FONT + ' !important;',
         '  --dsw-font-family: ' + TERM_FONT + ';',
@@ -266,7 +204,8 @@ window.__ModuleLoader__.load({
     /**
      * Tag the conversation column: the closest scrollable ancestor of the
      * composer. Runs on a timer because the composer only exists once a session
-     * is open, and again after route changes.
+     * is open, and again after route changes. The class is removed on unload so
+     * removing the plugin leaves no marked node behind.
      */
     function tagConversationFont(ctx) {
       const tag = () => {
@@ -288,60 +227,28 @@ window.__ModuleLoader__.load({
         }
       }
       tag()
-      ctx.effect(() => ctx.timer.interval(() => {
-        // Also re-assert materials: switching the theme re-writes the token sheet,
-        // and the 1.5s tick is the cheapest reliable point to follow it.
-        try {
-          applyMaterialVars(ctx)
-        } catch (_noCtx) {
-          /* ignore: the next tick retries */
-        }
-        tag()
-      }, 1500))
+      ctx.effect(() => () => {
+        for (const node of document.querySelectorAll('.' + TERM_CLASS)) node.classList.remove(TERM_CLASS)
+      })
+      ctx.timer.interval(tag, 1500)
     }
 
     return {
-    // `timer` must be declared: Cordis refuses property access on services that
-    // were not injected, and this plugin polls the composer with ctx.timer.interval.
-    inject: ['theme', 'aurafolio', 'timer'],
+      // `timer` must be declared: Cordis refuses property access on services that
+      // were not injected, and this plugin tags the composer's scroll column on an
+      // interval (the composer only exists once a session is open).
+      inject: ['theme', 'timer'],
       apply(ctx) {
         ctx.effect(() => ctx.theme.overrideTokens('@aurafolio/theme', TOKENS))
-        applyMaterialVars(ctx)
         installFonts(ctx)
-        installTypeRoles()
+        installTypeRoles(ctx)
         tagConversationFont(ctx)
 
-        // Persist the theme preference where AuraFolio can always read it back:
-        // the Host settings scope did not survive a reload in an isolated home
-        // (see evidence/M4-persistence-defect.md), and a page reload on a fixed
-        // origin keeps localStorage. The Host preference remains the fallback.
-        const prefs = ctx.aurafolio && ctx.aurafolio.prefs
-        if (prefs && typeof prefs.get === 'function') {
-          const saved = prefs.get().theme
-          if (saved === 'light' || saved === 'dark' || saved === 'system') {
-            // The Host settings snapshot can arrive after plugin activation and
-            // overwrite an early setTheme, so re-assert the saved preference for
-            // a short bounded window and then stop fighting other writers.
-            let tries = 0
-            let timer = null
-            const restore = () => {
-              timer = null
-              try {
-                if (prefs.get().theme !== saved) return
-                if (ctx.theme.getTheme().preference !== saved) ctx.theme.setTheme(saved)
-              } catch (err) {
-                console.error('[aurafolio] theme restore failed', err)
-                return
-              }
-              tries += 1
-              if (tries < 8) timer = setTimeout(restore, 250)
-            }
-            restore()
-            ctx.effect(() => () => {
-              if (timer) clearTimeout(timer)
-            })
-          }
-        }
+        // Theme preference: this module writes nothing. `theme.setTheme` is the
+        // only entry point and it persists through the Host settings scope — the
+        // same field the official Appearance row writes. Replaying a
+        // localStorage copy on load is what reverted that choice on the next
+        // refresh, so no restore loop runs here.
       },
     }
   },

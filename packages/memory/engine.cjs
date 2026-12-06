@@ -86,6 +86,16 @@ class MemoryEngine {
     this.commitMs = options.commitMs || COMMIT_MS_DEFAULT
     this.workerLimit = options.workerLimit || WORKER_LIMIT_DEFAULT
     this.workerScript = options.workerScript || path.join(__dirname, 'query-worker.cjs')
+    // The host may briefly run two plugin instances on one workspace during a
+    // recompose. One writer per directory is enforced with a lease file; the loser
+    // opens read-only and never appends.
+    this.lockPath = path.join(this.dir, 'owner.lock')
+    this.lock = null
+    this.readOnly = false
+    // Persisted counters: stats() must not COUNT(*) every shard on the prompt path.
+    this.statsPath = path.join(this.dir, 'stats.json')
+    this.cachedStats = null
+    this.onCommit = typeof options.onCommit === 'function' ? options.onCommit : null
     this.buffer = []
     // Block names carry an instance salt: a plugin recompose can briefly leave two
     // engines writing the same workspace directory, and identical names would
@@ -102,7 +112,66 @@ class MemoryEngine {
     ensureDir(this.dir)
     ensureDir(this.blocksDir)
     ensureDir(this.indexDir)
+    this.acquireOwnership()
+    this.cachedStats = this.loadStats()
     this.openLatestShard()
+  }
+
+  // ── ownership ─────────────────────────────────────────────────────────────
+  acquireOwnership() {
+    const now = Date.now()
+    const payload = { pid: process.pid, startedAt: now, leaseUntil: now + 24 * 60 * 60 * 1000 }
+    try {
+      fs.writeFileSync(this.lockPath, JSON.stringify(payload), { flag: 'wx' })
+      this.lock = payload
+      return
+    } catch (_held) {}
+    let alive = false
+    try {
+      const current = JSON.parse(fs.readFileSync(this.lockPath, 'utf8'))
+      if (current && Number.isInteger(current.pid) && current.pid !== process.pid) {
+        try {
+          process.kill(current.pid, 0)
+          alive = true
+        } catch (_dead) {
+          alive = false
+        }
+      }
+      if (alive && Number(current.leaseUntil) > now) {
+        this.readOnly = true
+        return
+      }
+    } catch (_unreadable) {}
+    try {
+      fs.writeFileSync(this.lockPath, JSON.stringify(payload))
+      this.lock = payload
+    } catch (_unwritable) {
+      this.readOnly = true
+    }
+  }
+
+  releaseOwnership() {
+    if (!this.lock) return
+    try {
+      const current = JSON.parse(fs.readFileSync(this.lockPath, 'utf8'))
+      if (current && current.pid === process.pid) fs.rmSync(this.lockPath, { force: true })
+    } catch (_releaseFailed) {}
+    this.lock = null
+  }
+
+  loadStats() {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(this.statsPath, 'utf8'))
+      if (parsed && Number.isFinite(parsed.records)) return parsed
+    } catch (_noStats) {}
+    return null
+  }
+
+  writeStats(records, shards) {
+    this.cachedStats = { records, shards: shards === undefined ? this.shardList().length : shards, updatedAt: Date.now() }
+    try {
+      fs.writeFileSync(this.statsPath, JSON.stringify(this.cachedStats))
+    } catch (_unwritable) {}
   }
 
   // ── shards ────────────────────────────────────────────────────────────────
@@ -129,14 +198,26 @@ class MemoryEngine {
         this.shard.db.close()
       } catch (_closeFailed) {}
     }
-    const db = new DatabaseSync(this.shardPath(seq))
-    db.exec('PRAGMA journal_mode = WAL')
-    db.exec('PRAGMA synchronous = NORMAL')
-    db.exec(
-      'CREATE TABLE IF NOT EXISTS records (id TEXT PRIMARY KEY, ts INTEGER, sessionId TEXT, role TEXT, hash TEXT, block TEXT, off INTEGER, len INTEGER)',
-    )
-    db.exec('CREATE INDEX IF NOT EXISTS records_hash ON records(hash)')
-    db.exec('CREATE VIRTUAL TABLE IF NOT EXISTS mem_fts USING fts5(body)')
+    const shardPath = this.shardPath(seq)
+    const exists = fs.existsSync(shardPath)
+    // A lease loser must not create files: an absent shard becomes an in-memory
+    // empty schema so searches still work without touching the owner's directory.
+    const db = this.readOnly
+      ? exists
+        ? new DatabaseSync(shardPath, { readOnly: true })
+        : new DatabaseSync(':memory:')
+      : new DatabaseSync(shardPath)
+    if (!this.readOnly) {
+      db.exec('PRAGMA journal_mode = WAL')
+      db.exec('PRAGMA synchronous = NORMAL')
+    }
+    if (!this.readOnly || !exists) {
+      db.exec(
+        'CREATE TABLE IF NOT EXISTS records (id TEXT PRIMARY KEY, ts INTEGER, sessionId TEXT, role TEXT, hash TEXT, block TEXT, off INTEGER, len INTEGER)',
+      )
+      db.exec('CREATE INDEX IF NOT EXISTS records_hash ON records(hash)')
+      db.exec('CREATE VIRTUAL TABLE IF NOT EXISTS mem_fts USING fts5(body)')
+    }
     this.shard = {
       seq,
       db,
@@ -152,6 +233,7 @@ class MemoryEngine {
 
   // ── writes ────────────────────────────────────────────────────────────────
   append({ role, text, sessionId = '', turnId = '', ts = Date.now() }) {
+    if (this.readOnly) return null
     const body = String(text || '')
     if (body.trim() === '') return null
     const record = {
@@ -205,7 +287,7 @@ class MemoryEngine {
     if (fresh.length > 0) {
       blockName = 'blk-' + String(this.blockSeq + 1).padStart(8, '0') + '-' + this.salt + '.bin'
       this.blockSeq += 1
-      const lines = fresh.map((record) => JSON.stringify({ id: record.id, ts: record.ts, sessionId: record.sessionId, role: record.role, hash: record.hash, text: record.text }))
+      const lines = fresh.map((record) => JSON.stringify({ id: record.id, ts: record.ts, sessionId: record.sessionId, role: record.role, hash: record.hash, turnId: record.turnId, text: record.text }))
       const payload = lines.join('\n')
       let offset = 0
       for (const [index, record] of fresh.entries()) {
@@ -240,7 +322,7 @@ class MemoryEngine {
     }
     // 2. journal: metadata only (text lives in the block once), fsync per group
     const journalLines = placed.map((item) =>
-      JSON.stringify({ id: item.record.id, ts: item.record.ts, sessionId: item.record.sessionId, role: item.record.role, hash: item.record.hash, block: item.block, off: item.off, len: item.len }),
+      JSON.stringify({ id: item.record.id, ts: item.record.ts, sessionId: item.record.sessionId, role: item.record.role, hash: item.record.hash, turnId: item.record.turnId, block: item.block, off: item.off, len: item.len }),
     )
     const fd = fs.openSync(this.journalPath, 'a')
     try {
@@ -275,6 +357,13 @@ class MemoryEngine {
     }
     this.shard.count += placed.length
     if (this.shard.count >= this.shardRecords) this.openShard(this.shard.seq + 1)
+    this.writeStats((this.cachedStats ? this.cachedStats.records : 0) + placed.length)
+    // The capture fence advances only here: after journal fsync and index commit.
+    if (this.onCommit !== null) {
+      try {
+        this.onCommit(placed.map((item) => ({ sessionId: item.record.sessionId, turnId: item.record.turnId, ts: item.record.ts })))
+      } catch (_commitHookFailed) {}
+    }
     return placed.length
   }
 
@@ -290,7 +379,7 @@ class MemoryEngine {
   fetch(id) {
     for (const seq of this.shardList()) {
       const own = seq === this.shard.seq
-      const db = own ? this.shard.db : new DatabaseSync(this.shardPath(seq))
+      const db = own && !this.readOnly ? this.shard.db : new DatabaseSync(this.shardPath(seq), { readOnly: true })
       try {
         const meta = db.prepare('SELECT block, off, len, hash, ts, role, sessionId FROM records WHERE id = ?').get(String(id))
         if (!meta) continue
@@ -323,7 +412,7 @@ class MemoryEngine {
       // narrow by shard age: walk from newest until a shard is older than `from`
       const selected = []
       for (const seq of seqs.slice().reverse()) {
-        const db = seq === this.shard.seq ? this.shard.db : new DatabaseSync(this.shardPath(seq))
+        const db = seq === this.shard.seq ? this.shard.db : new DatabaseSync(this.shardPath(seq), { readOnly: true })
         try {
           const oldest = db.prepare('SELECT MIN(ts) AS ts FROM records').get()
           if (oldest && Number(oldest.ts) >= from) selected.push(seq)
@@ -342,7 +431,7 @@ class MemoryEngine {
 
   localShardSearch(seq, match, limit, from, to) {
     const own = seq === this.shard.seq
-    const db = own ? this.shard.db : new DatabaseSync(this.shardPath(seq))
+    const db = own ? this.shard.db : new DatabaseSync(this.shardPath(seq), { readOnly: true })
     try {
       const rows = db
         .prepare('SELECT rowid, bm25(mem_fts) AS score FROM mem_fts WHERE mem_fts MATCH ? ORDER BY rank LIMIT ?')
@@ -365,40 +454,56 @@ class MemoryEngine {
 
   async workerSearch(seq, match, limit, from, to) {
     const worker = this.worker()
-    const reply = await new Promise((resolve, reject) => {
-      const onMessage = (message) => {
-        worker.off('message', onMessage)
-        if (message && message.ok) resolve(message.rows)
-        else reject(new Error((message && message.error) || 'worker failed'))
+    const entry = this.workers.find((item) => item.worker === worker)
+    try {
+      return await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          cleanup()
+          reject(new Error('worker query timed out'))
+        }, 15000)
+        const onMessage = (message) => {
+          cleanup()
+          if (message && message.ok) resolve(message.rows)
+          else reject(new Error((message && message.error) || 'worker failed'))
+        }
+        const onFailure = (error) => {
+          cleanup()
+          reject(error instanceof Error ? error : new Error('worker failed'))
+        }
+        const cleanup = () => {
+          clearTimeout(timer)
+          worker.off('message', onMessage)
+          worker.off('error', onFailure)
+          worker.off('exit', onFailure)
+        }
+        worker.on('message', onMessage)
+        worker.once('error', onFailure)
+        worker.once('exit', onFailure)
+        try {
+          worker.postMessage({ dbPath: this.shardPath(seq), match, limit, from, to })
+        } catch (postFailed) {
+          onFailure(postFailed)
+        }
+      })
+    } finally {
+      if (entry) {
+        entry.busy = false
+        this.scheduleWorkerRetire()
       }
-      worker.on('message', onMessage)
-      worker.postMessage({ dbPath: this.shardPath(seq), match, limit, from, to })
-    })
-    return reply
+    }
   }
 
   worker() {
     const free = this.workers.find((entry) => entry.busy === false)
     if (free) {
       free.busy = true
-      free.worker.once('message', () => {
-        free.busy = false
-        this.scheduleWorkerRetire()
-      })
       return free.worker
     }
-    if (this.workers.length >= this.workerLimit) {
-      const oldest = this.workers.shift()
-      try {
-        oldest.worker.terminate()
-      } catch (_terminateFailed) {}
-    }
+    // All workers busy: never terminate a busy one (its pending query would hang).
+    // The caller falls back to an inline shard read, which is bounded by the query.
+    if (this.workers.length >= this.workerLimit) throw new Error('worker pool busy')
     const worker = new Worker(this.workerScript)
     const entry = { worker, busy: true }
-    worker.once('message', () => {
-      entry.busy = false
-      this.scheduleWorkerRetire()
-    })
     this.workers.push(entry)
     return worker
   }
@@ -489,7 +594,36 @@ class MemoryEngine {
       throw error
     }
     this.shard.count = journal.length
+    this.writeStats(journal.length, this.shardList().length)
     return journal.length
+  }
+
+  /** Last bytes of the journal, for startup fence reconciliation without reading it all. */
+  readJournalTail(bytes = 262144) {
+    try {
+      const size = fs.statSync(this.journalPath).size
+      const start = Math.max(0, size - bytes)
+      const fd = fs.openSync(this.journalPath, 'r')
+      try {
+        const buffer = Buffer.alloc(size - start)
+        fs.readSync(fd, buffer, 0, buffer.length, start)
+        const lines = buffer.toString('utf8').split('\n')
+        if (start > 0) lines.shift()
+        const out = []
+        for (const line of lines) {
+          const trimmed = line.trim()
+          if (trimmed === '') continue
+          try {
+            out.push(JSON.parse(trimmed))
+          } catch (_torn) {}
+        }
+        return out
+      } finally {
+        fs.closeSync(fd)
+      }
+    } catch (_noJournal) {
+      return []
+    }
   }
 
   readJournal() {
@@ -531,16 +665,28 @@ class MemoryEngine {
   }
 
   stats() {
+    if (this.cachedStats !== null) {
+      return {
+        dir: this.dir,
+        root: this.root,
+        shards: this.cachedStats.shards,
+        records: this.cachedStats.records,
+        buffered: this.buffer.length,
+        shardRecords: this.shardRecords,
+      }
+    }
+    // Only on a store that has no stats.json yet: count once, then keep the file.
     let records = 0
     for (const seq of this.shardList()) {
       const own = seq === this.shard.seq
-      const db = own ? this.shard.db : new DatabaseSync(this.shardPath(seq))
+      const db = own ? this.shard.db : new DatabaseSync(this.shardPath(seq), { readOnly: true })
       try {
         records += Number(db.prepare('SELECT COUNT(*) AS n FROM records').get().n)
       } finally {
         if (!own) db.close()
       }
     }
+    this.writeStats(records)
     return { dir: this.dir, root: this.root, shards: this.shardList().length, records, buffered: this.buffer.length, shardRecords: this.shardRecords }
   }
 
@@ -562,6 +708,7 @@ class MemoryEngine {
       } catch (_terminateFailed) {}
     }
     this.workers = []
+    this.releaseOwnership()
   }
 }
 

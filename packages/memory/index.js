@@ -8,10 +8,11 @@
  * Under the chosen root each workspace gets its own subdirectory, so one external
  * disk can hold several projects' memories side by side.
  *
- * Every turn is captured from the `session/event` seam; the engine groups commits
- * (500 records or 2s), compresses text in brotli blocks, dedupes by sha256 and keeps
- * a rebuildable FTS5 index per shard. Whole-text recall is `memory_search`; exact
- * text is `memory_fetch`; `memory_status` reports where it lives and how big it is.
+ * Capture is incremental: the session/event seam hands us (session, event) and only
+ * that event is examined — never the whole session log. The append is buffered by the
+ * engine and becomes durable on its group commit; the per-session fence (last stored
+ * seq) is advanced by the engine's commit hook, so a crash before the commit cannot
+ * skip records. A journal tail at startup reconciles the fence after an unclean stop.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -25,8 +26,8 @@ export const name = 'aurafolio-memory'
 export const inject = ['tools']
 
 const engines = new Map()
-// Per-session glue for the context steward: whether the session has been compacted,
-// the latest user text (to decide whether a recall is warranted) and the cached recall.
+// Per-session glue for the context steward: whether the session has been compacted and
+// the cached recall for the current question. Keyed by Session id, never by workspace.
 const sessionState = new Map()
 const RECALL_TRIGGER =
   /(之前|上次|上回|前面|早先|刚才|早前|历史|以前|那个方案|我们(?:不是)?(?:说|定|讨论|聊)过|提醒过|提到过|before|earlier|last time|we (?:discussed|decided|said))/i
@@ -57,96 +58,6 @@ function workspaceKey(cwd) {
   return crypto.createHash('sha1').update(cwd).digest('hex').slice(0, 12)
 }
 
-function engineFor(cwd) {
-  if (engines.has(cwd)) return engines.get(cwd)
-  const config = readConfig()
-  const root = config.root !== '' ? config.root : path.join(cwd, '.aurafolio', 'memory')
-  const engine = new MemoryEngine({ root, workspaceKey: workspaceKey(cwd) })
-  engines.set(cwd, engine)
-  return engine
-}
-
-function workspaceOf(agent) {
-  const session = agent && agent.session
-  const header = session && session.header
-  const cwd = header && header.cwd
-  return typeof cwd === 'string' && cwd !== '' ? cwd : ''
-}
-
-function log(message) {
-  try {
-    const dir = path.join(dshHome(), 'aurafolio')
-    fs.mkdirSync(dir, { recursive: true })
-    fs.appendFileSync(path.join(dir, 'memory-debug.log'), new Date().toISOString() + ' ' + message + '\n')
-  } catch (_unwritable) {}
-}
-
-/** Temporary instrumentation: learn the session/event payload shape from reality. */
-let seenEvents = 0
-
-// Harness reminders are delivered as user-role messages. They are context scaffolding,
-// not memory: storing them makes every later recall surface  + "<system-reminder>" + @"
-// blobs instead of the actual conversation (observed live).
-const SCAFFOLD_BLOCK = /<system-reminder>[\s\S]*?<\/system-reminder>/g
-function cleanText(text) {
-  return String(text || '')
-    .replace(SCAFFOLD_BLOCK, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim()
-}
-
-function messageText(role, content) {
-  if (typeof content === 'string') return { role, text: content }
-  if (!Array.isArray(content)) return null
-  const parts = []
-  for (const part of content) {
-    if (!part || typeof part !== 'object') continue
-    if (typeof part.text === 'string') parts.push(part.text)
-    else if (part.type === 'tool_use' || part.type === 'tool_result') parts.push('[' + part.type + ']')
-  }
-  const text = cleanText(parts.join('\n'))
-  return text === '' ? null : { role, text }
-}
-
-/**
- * Session logs arrive as records: `{type:'user/message', seq, time, data:{message?|content}}`.
- * Only user/assistant text is captured (system prompts are not memory), and only
- * records newer than the last seq we stored for that session — the payload carries
- * the whole log snapshot, so without that fence a reload would re-store everything.
- */
-function messagesOf(payload) {
-  const out = []
-  const records = Array.isArray(payload && payload.log) ? payload.log : []
-  for (const record of records) {
-    const type = typeof record.type === 'string' ? record.type : ''
-    if (!type.endsWith('/message')) continue
-    const role = type.split('/')[0]
-    if (role !== 'user' && role !== 'assistant') continue
-    const data = record.data || {}
-    const body = data.message !== undefined ? data.message : data
-    const content = body && body.content !== undefined ? body.content : body
-    const message = messageText(role, content)
-    if (message) out.push({ ...message, seq: Number(record.seq) || 0, sessionId: String(data.sessionId || data.id || '') })
-  }
-  return out
-}
-
-function cwdOfPayload(payload) {
-  const header = payload && payload.header
-  if (header && typeof header.cwd === 'string' && header.cwd !== '') return header.cwd
-  let found = ''
-  const visit = (value, depth) => {
-    if (found !== '' || !value || typeof value !== 'object' || depth > 3) return
-    if (typeof value.cwd === 'string' && value.cwd !== '') {
-      found = value.cwd
-      return
-    }
-    for (const key of ['session', 'agent', 'header']) visit(value[key], depth + 1)
-  }
-  visit(payload, 0)
-  return found
-}
-
 function statePath(engine) {
   return path.join(engine.dir, 'capture-state.json')
 }
@@ -167,8 +78,134 @@ function saveCaptureState(engine, state) {
   } catch (_unwritable) {}
 }
 
-function sessionRecord(engine) {
-  return sessionState.get(engine.dir)
+/** Fence advance: only records the engine actually committed may move the fence. */
+function commitFence(engine, records) {
+  try {
+    const state = loadCaptureState(engine) || {}
+    let changed = false
+    for (const record of records) {
+      const sessionId = String(record.sessionId || '')
+      if (sessionId === '') continue
+      const seq = Number(record.turnId) || 0
+      if (seq > (Number(state[sessionId]) || 0)) {
+        state[sessionId] = seq
+        changed = true
+      }
+    }
+    if (changed) saveCaptureState(engine, state)
+  } catch (_fenceFailed) {}
+}
+
+/** After an unclean stop, the journal may hold records newer than capture-state.json. */
+function reconcileFence(engine) {
+  if (engine.__fenceReconciled) return
+  engine.__fenceReconciled = true
+  try {
+    const lines = typeof engine.readJournalTail === 'function' ? engine.readJournalTail() : []
+    if (lines.length === 0) return
+    const state = loadCaptureState(engine) || {}
+    let changed = false
+    for (const line of lines) {
+      const sessionId = String(line.sessionId || '')
+      const seq = Number(line.turnId) || 0
+      if (sessionId === '' || seq === 0) continue
+      if (seq > (Number(state[sessionId]) || 0)) {
+        state[sessionId] = seq
+        changed = true
+      }
+    }
+    if (changed) saveCaptureState(engine, state)
+  } catch (_reconcileFailed) {}
+}
+
+function engineFor(cwd) {
+  if (engines.has(cwd)) return engines.get(cwd)
+  const config = readConfig()
+  const root = config.root !== '' ? config.root : path.join(cwd, '.aurafolio', 'memory')
+  let engine = null
+  engine = new MemoryEngine({
+    root,
+    workspaceKey: workspaceKey(cwd),
+    onCommit: (records) => {
+      commitFence(engine, records)
+      countCache.delete(cwd)
+    },
+  })
+  engines.set(cwd, engine)
+  reconcileFence(engine)
+  return engine
+}
+
+function workspaceOf(agent) {
+  const session = agent && agent.session
+  const header = session && session.header
+  const cwd = header && header.cwd
+  return typeof cwd === 'string' && cwd !== '' ? cwd : ''
+}
+
+function sessionIdOf(agent) {
+  const session = agent && agent.session
+  const header = session && session.header
+  if (header && typeof header.id === 'string' && header.id !== '') return header.id
+  return String((agent && agent.id) || '')
+}
+
+function log(message) {
+  try {
+    const dir = path.join(dshHome(), 'aurafolio')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.appendFileSync(path.join(dir, 'memory-debug.log'), new Date().toISOString() + ' ' + message + '\n')
+  } catch (_unwritable) {}
+}
+
+// Harness reminders are delivered as user-role messages. They are context scaffolding,
+// not memory: storing them makes every later recall surface system-reminder blobs
+// instead of the actual conversation.
+const SCAFFOLD_BLOCK = /<system-reminder>[\s\S]*?<\/system-reminder>/g
+function cleanText(text) {
+  return String(text || '')
+    .replace(SCAFFOLD_BLOCK, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+/** Text of one message body: string or content-block array. */
+function textOfContent(content) {
+  if (typeof content === 'string') return cleanText(content)
+  if (!Array.isArray(content)) return ''
+  const parts = []
+  for (const part of content) {
+    if (!part || typeof part !== 'object') continue
+    if (typeof part.text === 'string') parts.push(part.text)
+    else if (part.type === 'tool_use' || part.type === 'tool_result') parts.push('[' + part.type + ']')
+  }
+  return cleanText(parts.join('\n'))
+}
+
+/** One recall per triggering user message, scoped to the recent shards. */
+function recallFor(engine, text) {
+  try {
+    const hits = engine.syncSearch(text.slice(0, 400), { scope: 'recent', limit: 3 })
+    if (hits.length === 0) return { text: '', at: Date.now() }
+    const lines = []
+    hits.forEach((hit) => {
+      const record = engine.fetch(hit.id)
+      const raw = record && record.text ? record.text.replace(/\s+/g, ' ').trim() : ''
+      if (raw === '' || raw.startsWith('<system-reminder')) return
+      lines.push('  ' + (lines.length + 1) + ') ' + raw.slice(0, 220))
+    })
+    return { text: lines.join('\n'), at: Date.now() }
+  } catch (_recallFailed) {
+    return { text: '', at: Date.now() }
+  }
+}
+
+function cwdOfArgs(args) {
+  for (const value of args) {
+    const header = value && value.header
+    if (header && typeof header.cwd === 'string' && header.cwd !== '') return header.cwd
+  }
+  return ''
 }
 
 /**
@@ -181,7 +218,7 @@ function buildHint(agent) {
   const cwd = workspaceOf(agent)
   if (cwd === '') return ''
   const engine = engineFor(cwd)
-  const state = sessionState.get(String((agent && agent.id) || '')) || {}
+  const state = sessionState.get(sessionIdOf(agent)) || {}
   let count = 0
   const cached = countCache.get(cwd)
   if (cached && Date.now() - cached.at < 30000) count = cached.records
@@ -207,61 +244,34 @@ function buildHint(agent) {
 }
 
 export function apply(ctx) {
-  ctx.on('session/event', (payload) => {
+  // Incremental capture: only the current event is examined, never the session log.
+  ctx.on('session/event', (...args) => {
     try {
-      const cwd = cwdOfPayload(payload)
-      if (cwd === '') {
-        log('capture skipped: no cwd in event header')
-        return
-      }
+      const event = args.find((value) => value && typeof value.type === 'string' && typeof value.seq === 'number')
+      if (!event) return
+      const cwd = cwdOfArgs(args)
+      if (cwd === '') return
       const engine = engineFor(cwd)
-      const glueKey = String((payload && payload.header && payload.header.id) || engine.workspaceKey)
-  const glue = sessionState.get(glueKey) || {}
-      const records = Array.isArray(payload && payload.log) ? payload.log : []
-      // Compaction is a session fact the model cannot see: remember it so the runtime
-      // context can say "the earlier turns are still in memory, retrieve them".
-      if (records.some((record) => typeof record.type === 'string' && record.type.includes('compaction'))) {
-        glue.compacted = true
-      }
-      const headerId = String((payload && payload.header && payload.header.id) || '')
-      const messages = messagesOf(payload)
-      // A user message that points at earlier history earns a recall: fetch the real
-      // passages now, while the model's own context still holds the question.
-      const lastUser = messages.filter((message) => message.role === 'user').pop()
-      if (lastUser && RECALL_TRIGGER.test(lastUser.text) && countCache.size >= 0) {
-        try {
-          const hits = engine.syncSearch(lastUser.text.slice(0, 400), { scope: 'all', limit: 3 })
-          if (hits.length > 0) {
-            const lines = hits.map((hit, index) => {
-              const record = engine.fetch(hit.id)
-              const raw = record && record.text ? record.text.replace(/\s+/g, ' ').trim() : ''
-              if (raw === '' || raw.startsWith('<system-reminder')) return ''
-              return '  ' + (index + 1) + ') ' + raw.slice(0, 220)
-            })
-            glue.recall = { text: lines.filter(Boolean).join('\n'), at: Date.now() }
-          } else {
-            glue.recall = { text: '', at: Date.now() }
-          }
-        } catch (_recallFailed) {
-          glue.recall = { text: '', at: Date.now() }
+      const session = args.find((value) => value && value.header && typeof value.header === 'object')
+      const header = session && session.header
+      const sessionId = String((header && header.id) || '')
+      const glueKey = sessionId || engine.workspaceKey
+      const glue = sessionState.get(glueKey) || {}
+      const type = event.type
+      const data = event.data || {}
+      if (type.includes('compaction')) glue.compacted = true
+      if (type === 'user/message') {
+        const text = textOfContent(data.content !== undefined ? data.content : data)
+        if (text !== '') {
+          engine.append({ role: 'user', text, sessionId, turnId: String(event.seq) })
+          if (RECALL_TRIGGER.test(text)) glue.recall = recallFor(engine, text)
         }
+      } else if (type === 'assistant/message') {
+        const message = data.message !== undefined ? data.message : data
+        const text = textOfContent(message.content !== undefined ? message.content : message)
+        if (text !== '') engine.append({ role: 'assistant', text, sessionId, turnId: String(event.seq) })
       }
       if (glue.compacted || glue.recall) sessionState.set(glueKey, glue)
-      if (messages.length === 0) return
-      const state = loadCaptureState(engine) || {}
-      let advanced = false
-      for (const message of messages) {
-        const sessionId = headerId || engine.workspaceKey
-        const lastSeq = Number(state[sessionId] || 0)
-        if (message.seq <= lastSeq) continue
-        engine.append({ role: message.role, text: message.text, sessionId, turnId: String(message.seq) })
-        state[sessionId] = message.seq
-        advanced = true
-      }
-      if (advanced) {
-        saveCaptureState(engine, state)
-        countCache.delete(cwd)
-      }
     } catch (error) {
       log('capture failed: ' + (error && error.message))
     }
@@ -291,6 +301,7 @@ export function apply(ctx) {
   ctx.effect(() => () => {
     for (const engine of engines.values()) engine.close()
     engines.clear()
+    sessionState.clear()
   })
 
   ctx.tools.register({

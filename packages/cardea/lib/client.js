@@ -220,13 +220,25 @@ function dataOf(node) {
 	return data === undefined || data === null ? null : data
 }
 
-/** Producer label of an injected context node, or null. */
+/**
+ * Producer label of an injected context node, or null.
+ *
+ * 0.2.2-rc.5 projects the durable message source into `producer: { role, label }`
+ * (`dsh-client-ui-chat` conversation-nodes/message.ts). `provenance` is the older
+ * shape this renderer was written against; it is kept as a fallback so a session
+ * log built by an older Host still labels its rows.
+ */
 function labelOf(node) {
 	const data = dataOf(node)
-	const provenance = data === null ? null : data.provenance
-	if (provenance === undefined || provenance === null) return null
-	const label = provenance.label
-	return typeof label === 'string' && label !== '' ? label : null
+	if (data === null) return null
+	const read = (holder) => {
+		if (holder === undefined || holder === null || typeof holder !== 'object') return null
+		const label = holder.label
+		return typeof label === 'string' && label !== '' ? label : null
+	}
+	const producer = read(data.producer)
+	if (producer !== null) return producer
+	return read(data.provenance)
 }
 
 /** Assistant or content block list of a node, or null. */
@@ -523,22 +535,47 @@ function formatDuration(ms, live) {
  * Exit status a shell result reports in its own text.
  *
  * The shell executors settle a failing command as a completed call, so the status
- * exists only as the trailing `[exit code: N]` / `[killed by signal: X]` marker
- * the renderer owns — the same literals the shipping shell card parses.
+ * exists only as a trailing marker the renderer owns. 0.2.2-rc.5 writes four
+ * shapes, all verified against the installed sources:
+ *
+ * - `bash` / `pwsh`: `[killed by signal: X]` or `[exit code: N]`, last line
+ *   (`dsh-tool-bash` renderResult). A signal-less kill can leave the code null,
+ *   so the literal `[exit code: null]` is real and must not count as success.
+ * - persistent `bash`: `[Command finished with exit code N]` for every captured
+ *   output (`dsh-tool-bash-persistent` renderCaptured).
+ * - persistent `bash` / `pwsh` session exit: `[shell killed by signal: X]`,
+ *   `[shell exited: code N]`, or `[shell exited]`; this one is followed by the
+ *   shell-reset notice, so it is matched anywhere, not only at the end.
+ *
  * @param name - wire tool name.
  * @param root - settled Tool result, or null.
- * @returns `{ code }`, `{ signal }`, or null when the result carries neither.
+ * @returns `{ code }`, `{ signal }`, `{ unknown: true }` for a marker whose
+ * number is absent, or null when the result carries no exit marker at all.
  */
 function exitStatusOf(name, root) {
 	if (name !== 'bash' && name !== 'pwsh' && name !== 'terminal_send') return null
 	if (root === undefined || root === null || root.kind !== 'tool-result') return null
 	const text = textFromBlocks(Array.isArray(root.content) ? root.content : null, 'any')
 	if (text === '') return null
-	const signal = /\n\[killed by signal: ([^\]\n]+)\]$/.exec(text)
-	if (signal !== null && typeof signal[1] === 'string') return { signal: signal[1] }
-	const exit = /\n\[exit code: (\d+)\]$/.exec(text)
-	if (exit !== null) return { code: Number(exit[1]) }
-	return null
+	// One scan for every shape. The LAST marker is the call's final status: a
+	// persistent-shell session exit appends its marker after the command's own
+	// completion marker and before the shell-reset notice, so an end anchor would
+	// miss it, and taking the last match keeps the final status authoritative.
+	const markers = /(?:^|\n)\[(?:(?:shell )?killed by signal: ([^\]\n]+)|Command finished with exit code ([^\]\n]*)|shell exited: code ([^\]\n]*)|shell exited|exit code: ([^\]\n]+))\]/g
+	let last = null
+	let match = null
+	while ((match = markers.exec(text)) !== null) last = match
+	if (last === null) return null
+	const codeOf = (raw) => {
+		const trimmed = typeof raw === 'string' ? raw.trim() : ''
+		return /^-?\d+$/.test(trimmed) ? Number(trimmed) : null
+	}
+	if (last[1] !== undefined) return { signal: last[1] }
+	const rawCode = last[2] !== undefined ? last[2] : last[3] !== undefined ? last[3] : last[4]
+	// `[shell exited]` carries no number at all: the status is unknown.
+	if (rawCode === undefined) return { unknown: true }
+	const code = codeOf(rawCode)
+	return code === null ? { unknown: true } : { code }
 }
 
 /** Row copy of one exit status: `exit 2` / `signal SIGKILL`, else empty. */
@@ -547,6 +584,90 @@ function exitLabelOf(exit) {
 	if (exit.signal !== undefined) return 'signal ' + exit.signal
 	if (typeof exit.code === 'number') return 'exit ' + exit.code
 	return ''
+}
+
+/**
+ * Expanded body of one folded process row, derived from the node's own payload.
+ *
+ * Only `context` used to carry a body; every other known process kind folded to a
+ * row with an empty body, so 命令 / 压缩 / 重试 / 触发 / 工作流 rows could not be
+ * inspected at all. Each branch reads fields the installed Chat projection does
+ * produce (the Chat node data map of 0.2.2-rc.5) and returns an empty string when
+ * the payload does not carry them.
+ */
+function processBodyOf(node) {
+	const data = dataOf(node)
+	if (data === null || typeof data !== 'object') return ''
+	const text = (value) => (typeof value === 'string' ? value.trim() : '')
+	const line = (parts) => parts.filter((part) => part !== '').join(' · ')
+	switch (node.kind) {
+		case 'context':
+			return textFromBlocks(blocksOf(node), 'text').trim()
+		case 'turn-trigger': {
+			// A recorded notice that opened the Turn: its content, else its producer.
+			const body = textFromBlocks(blocksOf(node), 'text').trim()
+			if (body !== '') return body
+			const label = labelOf(node)
+			return label === null ? '' : label
+		}
+		case 'command': {
+			const name = text(data.name)
+			const outcome = data.outcome !== undefined && data.outcome !== null ? data.outcome : null
+			const result = outcome === null ? '' : text(outcome.text)
+			return clip(line([name === '' ? '' : '/' + name, text(data.args), result]))
+		}
+		case 'command-input':
+			return clip(text(data.text))
+		case 'compaction': {
+			const counts = []
+			if (typeof data.shadowedItemCount === 'number') counts.push('压缩 ' + data.shadowedItemCount + ' 条')
+			if (typeof data.shadowedTokenCount === 'number') counts.push('约 ' + data.shadowedTokenCount + ' tokens')
+			return clip(line([text(data.summary), counts.join('，')]))
+		}
+		case 'manual-compaction': {
+			const command = data.command !== undefined && data.command !== null ? data.command : null
+			const compaction = data.compaction !== undefined && data.compaction !== null ? data.compaction : null
+			const head = command === null
+				? ''
+				: line([text(command.name) === '' ? '' : '/' + text(command.name), text(command.args)])
+			return clip(line([head, compaction === null ? '' : text(compaction.summary)]))
+		}
+		case 'model-retry': {
+			const attempts = Array.isArray(data.attempts) ? data.attempts : []
+			const current = data.current !== undefined && data.current !== null
+				? data.current
+				: attempts.length > 0 ? attempts[attempts.length - 1] : null
+			if (current === null || typeof current !== 'object') return ''
+			const attempt = typeof current.retry === 'number' ? '第 ' + current.retry + ' 次重试' : ''
+			const failure = current.failure !== undefined && current.failure !== null ? current.failure : null
+			const reason = failure === null ? '' : line([text(failure.code), text(failure.message)])
+			return clip(line([attempt, reason]))
+		}
+		case 'workflow-run': {
+			const members = []
+			const phases = Array.isArray(data.phases) ? data.phases : []
+			for (const phase of phases) {
+				const list = phase !== null && typeof phase === 'object' && Array.isArray(phase.members) ? phase.members : []
+				for (const member of list) {
+					if (member === null || typeof member !== 'object') continue
+					members.push(line([text(member.label), text(member.status)]))
+				}
+			}
+			return clip(line([text(data.name), text(data.status), members.join('；')]))
+		}
+		case 'unknown': {
+			let payload = ''
+			try {
+				const encoded = JSON.stringify(data.data)
+				payload = typeof encoded === 'string' ? encoded.slice(0, 160) : ''
+			} catch (_unserializable) {
+				payload = ''
+			}
+			return clip(line([text(data.type), payload]))
+		}
+		default:
+			return ''
+	}
 }
 
 /** Short failure text of one failed result. */
@@ -741,6 +862,10 @@ function collectProcess(spec, order, store, t, live, streamingReasoning) {
 			// reading it, a failing command counts as a success here.
 			const exit = running ? null : exitStatusOf(name, root)
 			const exitFailed = exit !== null && (exit.signal !== undefined || (typeof exit.code === 'number' && exit.code !== 0))
+			// A marker without a number (`[exit code: null]`, `[shell exited]`, or a
+			// persistent-shell completion that closed without a code) is neither a
+			// success nor a failure: the status is unknown, and a green check would lie.
+			const exitUnknown = exit !== null && exit.unknown === true
 			const toolFailed = !running && root !== null && root !== undefined && root.isError === true
 			const failed = toolFailed || exitFailed
 			// When the call started: a settled result records `callTime`, a running one
@@ -776,6 +901,8 @@ function collectProcess(spec, order, store, t, live, streamingReasoning) {
 				// last would misstate what happened.
 				const reason = exitLabelOf(exit) !== '' ? exitLabelOf(exit) : errorShortOf(root)
 				if (reason !== '') category.reasons.set(reason, (category.reasons.get(reason) ?? 0) + 1)
+			} else if (exitUnknown) {
+				// Counted in the category total only: neither ✓ nor ✗ is the truth here.
 			} else {
 				category.ok += 1
 				totals.ok += 1
@@ -788,7 +915,7 @@ function collectProcess(spec, order, store, t, live, streamingReasoning) {
 				key,
 				name,
 				preview: argsSummary(root),
-				state: running ? 'running' : failed ? 'error' : 'ok',
+				state: running ? 'running' : exitUnknown ? 'unknown' : failed ? 'error' : 'ok',
 				// `exit 2` / `signal SIGKILL` raised on the row itself, so a failed command
 				// is visible without opening the item.
 				exitLabel: exitFailed ? exitLabelOf(exit) : '',
@@ -833,7 +960,7 @@ function collectProcess(spec, order, store, t, live, streamingReasoning) {
 		const category = ensure(groupKey, label, false)
 		category.nodes.push(key)
 		category.count += 1
-		const body = node.kind === 'context' ? textFromBlocks(blocksOf(node), 'text').trim() : ''
+		const body = processBodyOf(node)
 		ordinal += 1
 		const textEnd = endedTimeOf(node)
 		const textStart = startedAtOf(node) !== undefined ? startedAtOf(node) : inferStart
@@ -1066,7 +1193,7 @@ function ItemRow(props) {
 	let time = ''
 	const clock = formatClock(item.startedAt)
 	if (item.type === 'tool') {
-	mark = React.createElement('span', { className: 'dcg-item-mark', 'data-state': item.state, 'aria-hidden': 'true' }, item.state === 'running' ? '' : item.state === 'ok' ? '✓' : '✗')
+	mark = React.createElement('span', { className: 'dcg-item-mark', 'data-state': item.state, 'aria-hidden': 'true' }, item.state === 'running' ? '' : item.state === 'ok' ? '✓' : item.state === 'unknown' ? '?' : '✗')
 	// A settled row reports its duration; a live one reports elapsed time, recomputed
 	// on every re-render. `duration` is often absent on non-Tool rows, so the test is
 	// "is it a non-empty string", not "is it not empty string" — the old check let

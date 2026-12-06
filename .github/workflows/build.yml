@@ -112,9 +112,11 @@ jobs:
           fi
 
       - name: Verify the app root is complete
-        # v0.1.0 shipped without launcher/lan.js: remote.js requires it at module
-        # load, so the package started and died. The file list is now `*.js`, but a
-        # gate is what keeps the next module from repeating the incident.
+        # v0.1.0 shipped without launcher/lan.js and a later build shipped without
+        # unread-store.js: both are required by main.js at load, so the package
+        # started and died. Derive the expected list from the source tree (the real
+        # rule is "every launcher/*.js lands in app/") instead of a hand-maintained
+        # list that the next module silently escapes.
         run: |
           set -euo pipefail
           app=$(find dist/installers -type d -ipath "*/resources/app" -print | head -n 1 || true)
@@ -124,7 +126,15 @@ jobs:
             exit 1
           fi
           missing=""
-          for f in main.js remote.js lan.js bridge.js workspace-scope.js ipv6.js extra-plugins.json package.json; do
+          for src in launcher/*.js; do
+            f="$(basename "$src")"
+            [ -f "$app/$f" ] || missing="$missing $f"
+          done
+          for src in launcher/platform/*.js; do
+            f="platform/$(basename "$src")"
+            [ -f "$app/$f" ] || missing="$missing $f"
+          done
+          for f in extra-plugins.json known-good.json package.json; do
             [ -f "$app/$f" ] || missing="$missing $f"
           done
           if [ -n "$missing" ]; then
@@ -267,6 +277,14 @@ jobs:
             printf '%s\n' "$listing" | grep -qiF 'resources/docs/THIRD-PARTY.md' \
               || { echo "::error::$zip is missing resources/docs/THIRD-PARTY.md"; failed=1; }
             printf '%s\n' "$listing" | grep -i 'resources/docs/' || true
+
+            # The client packages are the product, not an add-on: a zip whose
+            # resources/packages tree is missing starts a Host with none of the
+            # interface. bundle/cordis.patch.yml is the patch row the composition
+            # needs, so its presence in the index proves the package tree landed.
+            printf '%s\n' "$listing" | grep -qiE 'resources/packages/bundle/cordis\.patch\.yml([[:space:]]|$)' \
+              || { echo "::error::$zip is missing resources/packages/bundle/cordis.patch.yml"; failed=1; }
+            printf '%s\n' "$listing" | grep -i 'resources/packages/' | head -5 || true
 
             # The bundled tunnel binary, per architecture, from the zip's index.
             # The bare file name is enough here: the preceding step already proved

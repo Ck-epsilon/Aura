@@ -39,8 +39,10 @@ const STABLE_RESET_MS = 30000
 // A rotating privacy address changes without the listener dying; polling the
 // interface table is what turns that into a fresh QR instead of a dead link.
 const ADDRESS_WATCH_MS = 10000
-// cloudflared is ~35 MB; anything much smaller is a partial download that Windows
-// would let us keep (and then fail to spawn with EBUSY).
+// cloudflared is ~35 MB as a binary; anything much smaller is a partial download
+// that Windows would let us keep (and then fail to spawn with EBUSY). The floor is
+// applied to the executable, never to the release archive: the macOS arm64 .tgz is
+// 19,979,778 bytes, i.e. below this value, while the binary inside it is not.
 const MIN_CLOUDFLARED_BYTES = 20 * 1024 * 1024
 // One binary per platform *and* architecture: an Intel build on Apple Silicon is a
 // wasted download at best, a refusal to start at worst.
@@ -133,11 +135,16 @@ function reconnectPlan({ failures = 0, delays = RETRY_DELAYS_MS, maxRetries = de
 /**
  * Whether a fresh dsh host should bring phone access back by itself. The user
  * must have left it on (remotePref) and a mode must have been recorded; a state
- * file written by an older build only has `direct6`, which still counts.
+ * file written by an older build only has `direct6`, which still counts. LAN and
+ * auto are resumable exactly like tunnel/direct6: main.js already knows how to
+ * restart them, so excluding them here made the preference survive a host
+ * restart but silently die with the app.
  */
+const RESUMABLE_MODES = new Set(['tunnel', 'direct6', 'lan', 'auto'])
+
 function shouldAutoResume(state) {
   if (!state || state.remotePref !== true) return false
-  if (state.remoteMode === 'tunnel' || state.remoteMode === 'direct6') return true
+  if (RESUMABLE_MODES.has(state.remoteMode)) return true
   return state.remoteMode === undefined && state.direct6 === true
 }
 
@@ -296,26 +303,43 @@ async function ensureCloudflared({
   say('remote: downloading cloudflared')
   const tmp = bin + '.' + Date.now() + '.download'
   await download(url, tmp)
-  if (!complete(tmp)) {
-    const size = fs.existsSync(tmp) ? fs.statSync(tmp).size : 0
+  // A macOS release asset is a .tgz and is smaller than the executable floor
+  // (darwin-arm64 is 19,979,778 bytes): size-checking the archive before extraction
+  // rejected every macOS download, so the fallback could never work. The guard
+  // belongs on the binary that is actually spawned; on Windows the download IS the
+  // binary, so the same check stays before the rename.
+  const archive = url.endsWith('.tgz')
+  try {
+    if (archive) {
+      await new Promise((resolve, reject) => {
+        const tar = spawn('tar', ['-xzf', tmp, '-C', path.dirname(bin)], { stdio: 'ignore' })
+        tar.on('exit', (code) => (code === 0 ? resolve() : reject(new Error('tar failed'))))
+        tar.on('error', reject)
+      })
+    } else {
+      if (!complete(tmp)) {
+        const size = fs.existsSync(tmp) ? fs.statSync(tmp).size : 0
+        throw new Error('cloudflared download is incomplete (' + size + ' bytes)')
+      }
+      fs.renameSync(tmp, bin)
+    }
+  } finally {
     try {
       fs.unlinkSync(tmp)
     } catch (_cleanupFailed) {}
-    throw new Error('cloudflared download is incomplete (' + size + ' bytes)')
   }
-  if (platform === 'darwin') {
-    await new Promise((resolve, reject) => {
-      const tar = spawn('tar', ['-xzf', tmp, '-C', path.dirname(bin)], { stdio: 'ignore' })
-      tar.on('exit', (code) => (code === 0 ? resolve() : reject(new Error('tar failed'))))
-      tar.on('error', reject)
-    })
-    fs.chmodSync(bin, 0o755)
+  if (!complete(bin)) {
+    const size = fs.existsSync(bin) ? fs.statSync(bin).size : 0
     try {
-      fs.unlinkSync(tmp)
+      fs.unlinkSync(bin)
     } catch (_cleanupFailed) {}
-  } else {
-    fs.renameSync(tmp, bin)
+    throw new Error(
+      (archive ? 'cloudflared is incomplete after extraction (' : 'cloudflared download is incomplete (') +
+        size +
+        ' bytes)',
+    )
   }
+  if (platform !== 'win32') fs.chmodSync(bin, 0o755)
   say('remote: cloudflared ready')
   return bin
 }
@@ -353,6 +377,9 @@ function createRemote({
   // the QR carries the bracket IPv6 literal. No provider is bundled or called.
   direct6Hostname = '',
   addressProvider = null,
+  // Persistence seam: the shell stores the pairing secret next to its other state,
+  // so a secret minted by an internal rebuild is not lost on the next launch.
+  persistPairing = null,
 }) {
   let proxy = null
   let tunnel = null
@@ -502,6 +529,26 @@ function createRemote({
   }
 
   /**
+   * The dsh cookies a handshake produced, shaped for `Set-Cookie` on a browser
+   * response: loopback `Domain` removed, one value per cookie name (the last hop
+   * wins). Attributes are left exactly as dsh wrote them, so the lifetime of a
+   * re-issued session cookie matches a first pairing.
+   * @param {unknown} cookies raw Set-Cookie strings
+   * @returns {string[]}
+   */
+  function browserCookieHeaders(cookies) {
+    const byName = new Map()
+    for (const item of Array.isArray(cookies) ? cookies : []) {
+      const value = String(item || '')
+      if (value === '') continue
+      const name = value.split('=')[0].trim()
+      if (name === '') continue
+      byName.set(name, value.replace(/;\s*Domain=[^;]+/gi, ''))
+    }
+    return [...byName.values()]
+  }
+
+  /**
    * Token handshake, done inside the proxy.
    *
    * dsh answers `GET /?token=...` with `303 ./` (set the cookie, strip the token).
@@ -609,7 +656,27 @@ function createRemote({
                     res.end('配对已失效：dsh 重启后需要重新扫码。')
                     return
                   }
-                  res.writeHead(again.statusCode || 502, rewriteUpstreamHeaders(again.headers, upstreamPort))
+                  // Hand the browser the session cookie the handshake just minted.
+                  // The retried request carries it upstream, but without Set-Cookie
+                  // the phone keeps its stale cookie and every later navigation pays
+                  // the same 401 + handshake. Attributes stay dsh's, so the lifetime
+                  // matches a first pairing; renewPairing adds the pair cookie.
+                  const retryHeaders = rewriteUpstreamHeaders(again.headers, upstreamPort)
+                  const refreshed = browserCookieHeaders(page.cookies)
+                  if (refreshed.length > 0) {
+                    const existing = retryHeaders['set-cookie']
+                      ? Array.isArray(retryHeaders['set-cookie'])
+                        ? retryHeaders['set-cookie']
+                        : [retryHeaders['set-cookie']]
+                      : []
+                    const byName = new Map()
+                    for (const cookie of existing.concat(refreshed)) {
+                      const name = String(cookie).split('=')[0].trim()
+                      if (name !== '') byName.set(name, cookie)
+                    }
+                    retryHeaders['set-cookie'] = [...byName.values()]
+                  }
+                  res.writeHead(again.statusCode || 502, retryHeaders)
                   again.pipe(res)
                 },
               )
@@ -677,20 +744,92 @@ function createRemote({
     req.pipe(upstream)
   }
 
+  /**
+   * Proxy a WebSocket upgrade.
+   *
+   * dsh authenticates the upgrade with its session cookie, and that cookie expires
+   * or rotates when the host restarts. An upgrade cannot carry the page's token
+   * handshake, so the proxy runs the handshake itself and retries once when dsh
+   * answers 401 with ordinary HTTP; without this the phone's socket stayed dead
+   * until a manual page reload. A response that is not 101 is passed back to the
+   * client unchanged so the page can decide (usually reload and re-pair).
+   */
   function upgrade(req, socket, head, upstreamPort, token) {
     const headers = { ...req.headers }
     headers.host = '127.0.0.1:' + upstreamPort
     headers.origin = 'http://127.0.0.1:' + upstreamPort
-    const upstream = net.connect(upstreamPort, '127.0.0.1', () => {
-      const lines = [req.method + ' ' + withToken(req.url, token) + ' HTTP/1.1']
-      for (const [name, value] of Object.entries(headers)) lines.push(name + ': ' + value)
-      upstream.write(lines.join('\r\n') + '\r\n\r\n')
-      if (head && head.length > 0) upstream.write(head)
-      socket.pipe(upstream)
-      upstream.pipe(socket)
-    })
-    upstream.on('error', () => socket.destroy())
-    socket.on('error', () => upstream.destroy())
+    let finished = false
+    const finish = (raw) => {
+      if (finished) return
+      finished = true
+      try {
+        socket.end(raw || 'HTTP/1.1 502 Bad Gateway\r\n\r\n')
+      } catch (_socketGone) {}
+    }
+    const handshake = () =>
+      fetchWithToken(upstreamPort, withToken('/', token), 0).then((page) =>
+        page.cookies.map((item) => String(item).split(';')[0].trim()).filter(Boolean).join('; '),
+      )
+    const open = (cookie, retriesLeft) => {
+      if (finished) return
+      const outgoing = { ...headers }
+      if (cookie) outgoing.cookie = cookie
+      const upstream = net.connect(upstreamPort, '127.0.0.1', () => {
+        const lines = [req.method + ' ' + req.url + ' HTTP/1.1']
+        for (const [name, value] of Object.entries(outgoing)) lines.push(name + ': ' + value)
+        upstream.write(lines.join('\r\n') + '\r\n\r\n')
+        if (head && head.length > 0) upstream.write(head)
+      })
+      let buffered = Buffer.alloc(0)
+      let settled = false
+      const onData = (chunk) => {
+        if (settled) return
+        buffered = Buffer.concat([buffered, chunk])
+        const end = buffered.indexOf('\r\n\r\n')
+        if (end < 0) {
+          if (buffered.length > 64 * 1024) {
+            settled = true
+            upstream.destroy()
+            finish()
+          }
+          return
+        }
+        settled = true
+        const headText = buffered.slice(0, end).toString('latin1')
+        const status = Number((/^HTTP\/\d(?:\.\d)? (\d{3})/.exec(headText) || [])[1] || 0)
+        if (status === 101) {
+          finished = true
+          upstream.removeListener('data', onData)
+          socket.write(buffered)
+          socket.pipe(upstream)
+          upstream.pipe(socket)
+          return
+        }
+        upstream.destroy()
+        // dsh answers a bad upgrade with a plain HTTP error, 401 when the session
+        // cookie is stale. One fresh token handshake, one retry.
+        if (status === 401 && retriesLeft > 0) {
+          handshake()
+            .then((fresh) => open(fresh, retriesLeft - 1))
+            .catch(() => finish())
+          return
+        }
+        finish(buffered.toString('latin1'))
+      }
+      upstream.on('data', onData)
+      upstream.on('error', () => finish())
+      socket.on('error', () => {
+        try {
+          upstream.destroy()
+        } catch (_gone) {}
+      })
+      socket.on('close', () => {
+        try {
+          upstream.destroy()
+        } catch (_gone) {}
+      })
+    }
+    open(String(req.headers.cookie || ''), 1)
   }
 
   /**
@@ -1242,6 +1381,15 @@ function createRemote({
     // leak it forever.
     if (proxy || tunnel) stop('restart')
     await assertContract(port)
+    // The pairing secret is the phone's only credential: a new one on every start
+    // would invalidate every paired phone whenever the app, the tunnel or the host
+    // restarts. Reuse the persisted one; rotate only on an explicit request. An
+    // internal reconnect calls start() with the previous session, and that session
+    // carries `pairing` below, so automatic recovery can never mint a new secret —
+    // doing so would log out every phone while main.js still held the old one.
+    pairing = /^[a-f0-9]{36}$/.test(String(requestedPairing || ''))
+      ? String(requestedPairing)
+      : crypto.randomBytes(18).toString('hex')
     lastSession = {
       port,
       token,
@@ -1251,14 +1399,18 @@ function createRemote({
       temporary: Boolean(temporary),
       addressReason: String(addressReason || ''),
       lanPort: Number(lanPort) || 0,
+      pairing,
     }
     stopping = false
-    // The pairing secret is the phone's only credential: a new one on every start
-    // would invalidate every paired phone whenever the app, the tunnel or the host
-    // restarts. Reuse the persisted one; rotate only on an explicit request.
-    pairing = /^[a-f0-9]{36}$/.test(String(requestedPairing || ''))
-      ? String(requestedPairing)
-      : crypto.randomBytes(18).toString('hex')
+    // The shell owns the state file; this hook is what makes a secret minted for an
+    // internal rebuild (rather than an explicit start) survive the next launch too.
+    if (typeof persistPairing === 'function') {
+      try {
+        persistPairing(pairing)
+      } catch (_unwritableState) {
+        /* a state write failure must not keep phone access from starting */
+      }
+    }
     pairedAt = 0
     lastError = ''
     activeMode = wantedMode
@@ -1338,12 +1490,7 @@ function createRemote({
             delete headers['content-encoding']
             delete headers['transfer-encoding']
             // Last value per cookie name wins, and Domain goes (it names loopback).
-            const byName = new Map()
-            for (const item of page.cookies) {
-              const name = String(item).split('=')[0].trim()
-              byName.set(name, String(item).replace(/;\s*Domain=[^;]+/gi, ''))
-            }
-            const cookies = [...byName.values()]
+            const cookies = browserCookieHeaders(page.cookies)
             const age =
               expiresAt > 0
                 ? Math.max(60, Math.min(PAIR_COOKIE_MAX_AGE, Math.floor((expiresAt - Date.now()) / 1000)))
@@ -1377,7 +1524,9 @@ function createRemote({
         socket.end('HTTP/1.1 403 Forbidden\r\n\r\n')
         return
       }
-      upgrade(req, socket, head, port, '')
+      // `token` lets the upgrade path run dsh's token handshake when its session
+      // cookie is stale; a WebSocket request itself cannot carry that handshake.
+      upgrade(req, socket, head, port, token)
     })
     // A listener that dies takes the phone link with it. The close handler runs
     // after stop() has already detached `proxy`, so an intentional shutdown never
@@ -1401,11 +1550,11 @@ function createRemote({
     let proxyPort = 0
     if (wantedMode === 'lan') {
       // LAN only: same listener as auto, no tunnel at all. The phone must be on the
-      // same network; the QR carries this machine's LAN address.
+      // same network; the QR carries this machine's LAN address. The entry keeps one
+      // port across restarts, so a paired phone's bookmark keeps working; a busy
+      // port degrades to ephemeral (see listen()).
       try {
-      // The LAN entry keeps one port across restarts, so a paired phone's bookmark
-      // keeps working; a busy port degrades to ephemeral (see listen()).
-      await listen(server, '::', Number(lanPort) || 0)
+        await listen(server, '::', Number(lanPort) || 0)
       } catch (error) {
         stop('start failed')
         throw error
@@ -1420,9 +1569,11 @@ function createRemote({
     } else if (wantedMode === 'direct6') {
       // `::` listens on every IPv6 address of the machine, so a rotating privacy
       // address does not invalidate the listener; the URL still names one address.
+      // The remembered port is reused here too: it is part of the QR, so a random
+      // one on every start changes the link even though the address did not.
       const host = bindAddress || '::'
       try {
-        await listen(server, host)
+        await listen(server, host, Number(lanPort) || 0)
       } catch (error) {
         stop('start failed')
         throw error
@@ -1437,9 +1588,11 @@ function createRemote({
     } else {
       // `auto` must answer on the LAN as well as on loopback; `::` is dual-stack,
       // so one listener covers IPv4 LAN, IPv6 and cloudflared's 127.0.0.1 upstream.
+      // A LAN-facing listener reuses the remembered port for the same reason LAN
+      // mode does: the phone's link names it, and a random port breaks the QR.
       const host = wantedMode === 'auto' ? '::' : '127.0.0.1'
       try {
-        await listen(server, host)
+        await listen(server, host, wantedMode === 'auto' ? Number(lanPort) || 0 : 0)
       } catch (error) {
         stop('start failed')
         throw error

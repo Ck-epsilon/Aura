@@ -1,9 +1,10 @@
 /**
  * AuraFolio settings — Client half.
  *
- * One `settings.section` page. Display preferences live in the core service's
- * browser-local store (`ctx.aurafolio.prefs`); the theme preference is written
- * through the theme service so the Host-side settings scope stays the authority.
+ * One `settings.section` page. AuraFolio-local display toggles live in the core
+ * service's browser-local store (`ctx.aurafolio.prefs`); the theme preference is
+ * written only through the theme service, whose Host settings scope is the
+ * single writer shared with the official Appearance row.
  */
 window.__ModuleLoader__.load({
   id: '@aurafolio/settings',
@@ -13,7 +14,7 @@ window.__ModuleLoader__.load({
     const NS = 'aurafolio.settings'
     // Visible build marker: bump on every change so a verification run can prove
     // the page is executing the current bundle (see evidence/M4-persistence-defect.md).
-    const BUILD = 298
+    const BUILD = 299
     // Slot order: after the shipped sections, before diagnostics-only plugins.
     const SECTION_ORDER = 40
 
@@ -133,6 +134,22 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /**
+     * Report the fonts the conversation column actually renders with, instead of
+     * assuming its container font is what the text shows. rc.5 substitutes the
+     * `--dsw-font-markdown-*` tokens on <body>, so the markdown body and headings
+     * keep the official text font; the `.aurafont-term` container only supplies
+     * the font for text that sets none of its own (plus the code face).
+     */
+    function conversationFontReport() {
+      const term = document.querySelector('.aurafont-term')
+      if (!term) return '未命中（打开一个会话后生效）'
+      const firstFamily = (node) => ((window.getComputedStyle(node).fontFamily || '').split(',')[0].trim() || '?')
+      // Markdown class names are content-hashed per build but keep their source name.
+      const markdown = term.querySelector('[class*="markdown"]')
+      return '容器 ' + firstFamily(term) + ' · 正文 ' + (markdown ? firstFamily(markdown) : '未命中')
+    }
+
     function SettingsPage(props) {
       const { theme, prefs, version, t, features } = props
       const [themeSnap, setThemeSnap] = React.useState(() =>
@@ -167,9 +184,10 @@ window.__ModuleLoader__.load({
 
       const pickTheme = (id) => {
         try {
-          // Write our own copy first: it survives reloads even when the Host
-          // settings scope cannot persist in the current deployment.
-          prefs.set({ theme: id })
+          // The theme service is the only writer: it persists through the Host
+          // settings scope the official Appearance row also writes. Keeping a
+          // second localStorage copy is what used to revert that row's choice on
+          // the next page load.
           theme.setTheme(id)
           setThemeSnap(theme.getTheme())
         } catch (err) {
@@ -387,7 +405,7 @@ function ReviewRow() {
           (features && typeof features.list === 'function' ? features.list() : []).map((def) =>
             featureRow(def.id, def.label, def.hint, def.default),
           ),
-          h(ReviewRow, {}),
+          h(ReviewRow, {}),
         ),
         // Tool switches are shelved: a profile-level overlay cannot govern
         // preset-mounted tools, so the UI is gone rather than misleading.
@@ -414,8 +432,7 @@ function ReviewRow() {
                 '未设置（用官方字体）')),
             h('div', null, '实际生效: ' +
               ((window.getComputedStyle(document.body).fontFamily || '').split(',')[0].trim() || '?')),
-            h('div', null, '对话区字体: ' +
-              (document.querySelector('.aurafont-term') ? 'Sarasa Term' : '未命中（打开一个会话后生效）')),
+            h('div', null, '对话区: ' + conversationFontReport()),
           ),
         ),
       )
