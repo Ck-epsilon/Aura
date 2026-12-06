@@ -502,7 +502,7 @@ function formatClock(ms) {
  * The live mode is deliberately millisecond-precise — it is the only number in the
  * fold that is supposed to move fast. The settled ladder never prints a millisecond
  * tail, so a category `Σ` is one clean total.
- * Examples: `<1s`, `4.2s`, `4m05s`, `3h12m`, `2d06h`; live: `517ms`, `4.177s`.
+ * Examples: `<1s`, `4s`, `4m05s`, `3h12m`, `2d06h`; live: `517ms`, `4.177s`.
  */
 function formatDuration(ms, live) {
 	if (typeof ms !== 'number' || !isFinite(ms) || ms < 0) return ''
@@ -518,9 +518,10 @@ function formatDuration(ms, live) {
 		const liveMinutes = Math.floor(liveWhole / 60)
 		if (liveMinutes < 60) return liveMinutes + 'm' + pad(liveWhole % 60) + 's ' + Math.floor(ms % 1000) + 'ms'
 	}
-	// One ladder, seconds precision and up: no millisecond tail on a total.
+	// One ladder whose smallest unit is the second: no millisecond tail and no
+	// decimal on a total.
 	if (ms < 1000) return '<1s'
-	if (ms < 60000) return (ms / 1000).toFixed(1) + 's'
+	if (ms < 60000) return Math.floor(ms / 1000) + 's'
 	const whole = Math.floor(ms / 1000)
 	const minutes = Math.floor(whole / 60)
 	const seconds = whole % 60
