@@ -61,7 +61,18 @@
   ], 7)
   truthy('mutating command claims the file', mutated.files.includes('packages/rail/client.js'))
   truthy('node_modules paths are never claimed', mutated.files.some((f) => /node_modules/i.test(f)) === false)
-  const pluginSource = fs.readFileSync(path.join(__dirname, '..', 'packages', 'review', 'index.js'), 'utf8')
+  // A shell tool's own cd sets the root of the files it mentions. Resolving them
+  // against the session cwd produced "Cannot find module ...--check" on every run.
+  const cdEvidence = collectTurnEvidence([
+    { type: 'tool/call', data: { turn: 7, name: 'pwsh', arguments: '{"command":"cd E:/workspaces/aura-folio; Set-Content -Path packages/review/index.js -Value x"}' } },
+  ], 7)
+  truthy('command cwd roots are honoured', cdEvidence.files.some((f) => /aura-folio[\\/]packages[\\/]review[\\/]index\.js$/.test(f)))
+  const cdCommands = whitelistCommands(cdEvidence)
+  truthy('syntax step uses the absolute file', cdCommands.some((step) => step.args[1] && /aura-folio[\\/]packages[\\/]review[\\/]index\.js$/.test(step.args[1])))
+
+  const auditSource = fs.readFileSync(path.join(__dirname, '..', 'packages', 'review', 'index.js'), 'utf8')
+  truthy('missing acceptance files are skipped, not failed', auditSource.includes('skipped: file not found'))
+    const pluginSource = fs.readFileSync(path.join(__dirname, '..', 'packages', 'review', 'index.js'), 'utf8')
   truthy('flag arguments are never resolved as paths', pluginSource.includes("arg.startsWith('-')"))
 
   const commands = whitelistCommands(evidence)
