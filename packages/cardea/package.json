@@ -1,6 +1,6 @@
 {
   "name": "@aurafolio/cardea",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "private": true,
   "displayName": "AuraCardea",
   "description": "AuraCardea — folds one Turn's intermediate chat rows (tool calls, reasoning, context injections, retries) into one line per kind, with live status, success/failure counts, per-kind duration and inline details.",
@@ -38,7 +38,9 @@
     "client": {
       "platform": "web",
       "immediately": false,
-      "inject": ["@aurafolio/core"]
+      "inject": [
+        "@aurafolio/core"
+      ]
     }
   }
 }
