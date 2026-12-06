@@ -13,7 +13,8 @@
  *
  * Surfaces: `/review` (run), `/review on|off` (switch), `review_verdict` (manual reviewer
  * verdict), `review_status` (last auto result), and the hidden auto reviewer that runs from
- * `agent/turn-stopping` on turns that used tools — no session, no message, no notification.
+ * `agent/turn-stopping` on turns that used tools. A failed verdict is surfaced through
+ * the runtime context only — never by appending a Session event.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -27,7 +28,7 @@ import {
   parseVerdict,
   shouldReview,
   appendVerdict,
-  verdictNotice,
+  reviewContextLine,
 } from './auto.js'
 
 export const name = 'aurafolio-review'
@@ -123,7 +124,7 @@ export function apply(ctx) {
   const running = new Set()
   const lastResult = new Map()
   const controllers = new Set()
-  const counters = { hook: 0, attempts: 0, skipped: 0, recorded: 0, surfaced: 0 }
+  const counters = { hook: 0, attempts: 0, skipped: 0, recorded: 0 }
 
   function debug(line) {
     try {
@@ -164,37 +165,36 @@ export function apply(ctx) {
   })
 
 
-  // A failed review stops being a badge and speaks in the session: a system message
-  // with the blocking gaps and the minimal fix, appended without any user action.
-  // A pass stays silent (badge only), and the reviewer process itself never shows up.
-  function surfaceVerdict(agent, record) {
-    try {
-      if (!record || (record.verdict !== 'fail' && record.verdict !== 'blocked')) return
-      const sessions = typeof ctx.get === 'function' ? ctx.get('sessions') : undefined
-      const session = sessions && typeof sessions.get === 'function' ? sessions.get(String(agent.id)) : undefined
-      if (!session || typeof session.append !== 'function') {
-        debug('surface skipped: no live session append')
-        return
-      }
-      session.append(
-        'system/message',
-        {
-          turn: Number(record.turn) || 0,
-          step: 0,
-          message: {
-            id: 'review-' + Date.now(),
-            role: 'system',
-            content: [{ type: 'text', text: verdictNotice(record) }],
-            source: { kind: 'system-prompt' },
-          },
+  /**
+   * A failing verdict reaches the model through the runtime context. It must NOT be
+   * written into the Session log: v4 validates every surface event's turn/step against
+   * the currently open step and requires a positive step, so a post-turn
+   * system/message is rejected on flush and the whole turn fails to persist
+   * ("format v4 system/message step must be positive" — observed in the field).
+   */
+  function buildReviewContext(agent) {
+    const sessionId = String((agent && agent.id) || '')
+    if (sessionId === '') return ''
+    return reviewContextLine(lastResult.get(sessionId))
+  }
+
+  const systemPromptService = typeof ctx.get === 'function' ? ctx.get('systemPrompt') : undefined
+  if (systemPromptService && typeof systemPromptService.context === 'function') {
+    ctx.effect(() =>
+      systemPromptService.context({
+        name: 'aurafolio-review',
+        order: 540,
+        required: false,
+        interpolate: false,
+        text: ({ agent }) => {
+          try {
+            return buildReviewContext(agent)
+          } catch (_contextFailed) {
+            return ''
+          }
         },
-        { surfaceOp: 'append' },
-      )
-      counters.surfaced += 1
-      debug('surfaced ' + record.verdict)
-    } catch (error) {
-      debug('surface failed: ' + ((error && error.message) || error))
-    }
+      }),
+    )
   }
 
   function runCommand(cwd, step) {
@@ -290,7 +290,6 @@ export function apply(ctx) {
       }
       if (!appendVerdict(verdictFile(), record)) return
       counters.recorded += 1
-      surfaceVerdict(agent, record)
       lastResult.set(sessionId, record)
       lastAt.set(sessionId, Date.now())
       debug('recorded ' + record.verdict + ' tokens=' + JSON.stringify(record.tokens || {}))

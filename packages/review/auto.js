@@ -6,7 +6,8 @@
  * own events (tool calls, claims, changed files), re-run a bounded whitelist of
  * acceptance commands, ask ONE model call to judge claims against evidence, validate
  * the verdict with the same gate `/review` uses, and append it to reviews.jsonl.
- * No session, no message, no notification: the user only sees a quiet badge if any.
+ * No subagent and no extra model turn: the user only sees a quiet badge, and the
+ * model sees the failing verdict through runtime context (never a Session append).
  *
  * Everything below except `runTurnReview` is pure so it can be tested without a Host.
  */
@@ -187,7 +188,7 @@ export function appendVerdict(file, record) {
 }
 /**
  * A failed review must reach the person without them hunting for a badge: this is the
- * text appended to the session as a system message. Pass stays silent.
+ * text appended to the session as a notice. Pass stays silent.
  */
 export function verdictNotice(record) {
   const gaps = Array.isArray(record && record.gaps) ? record.gaps : []
@@ -202,4 +203,14 @@ export function verdictNotice(record) {
   if (record && record.fix) lines.push('最小修复：' + String(record.fix))
   else if (record && record.summary) lines.push('判定：' + String(record.summary).slice(0, 600))
   return lines.join('\n')
+}
+/**
+ * A failing verdict has to reach the model without writing a Session event: v4
+ * validates system/message `step` as positive and requires it to match the open
+ * step, so a post-turn append is rejected and the turn fails to persist. The
+ * runtime context is projected on every step, which is the supported place.
+ */
+export function reviewContextLine(record) {
+  if (!record || (record.verdict !== 'fail' && record.verdict !== 'blocked')) return ''
+  return '上一轮独立审查未通过：' + verdictNotice(record) + '\n需要时先修这里，或在回复里向用户说明缺口。'
 }

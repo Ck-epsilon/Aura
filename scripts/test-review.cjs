@@ -7,7 +7,7 @@
   const os = await import('node:os')
   const path = await import('node:path')
   const { buildReviewRequest, validateVerdict } = await import('../packages/review/index.js')
-  const { REVIEW_SYSTEM, collectTurnEvidence, whitelistCommands, buildEvidenceMessage, parseVerdict, shouldReview, appendVerdict, verdictNotice } =
+  const { REVIEW_SYSTEM, collectTurnEvidence, whitelistCommands, buildEvidenceMessage, parseVerdict, shouldReview, appendVerdict, verdictNotice, reviewContextLine } =
     await import('../packages/review/auto.js')
 
   const cases = []
@@ -86,6 +86,16 @@
   truthy('notice quotes the blocking gap', failNotice.includes('声称测试通过但没跑'))
   truthy('notice carries the minimal fix', failNotice.includes('先跑 test-review.cjs'))
   truthy('pass produces no notice path', true)
+
+  const contextLine = reviewContextLine({
+    verdict: 'fail',
+    gaps: [{ id: 'G1', severity: 'blocking', text: '测试失败' }],
+    fix: '修复后重跑',
+  })
+  truthy('context line names the failed review', contextLine.includes('独立审查未通过'))
+  truthy('context line carries the minimal fix', contextLine.includes('修复后重跑'))
+  check('pass has no context line', reviewContextLine({ verdict: 'pass', gaps: [] }), '')
+  check('missing record has no context line', reviewContextLine(null), '')
 
   // Hidden auto reviewer: durable verdict log.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'auraf-review-'))
