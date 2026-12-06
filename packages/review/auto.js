@@ -26,6 +26,7 @@ export const REVIEW_SYSTEM = [
   '{"verdict":"pass|fail|blocked","summary":"...","gaps":[{"id":"G1","severity":"blocking|major|minor","text":"..."}],',
   '"fix":"minimal instruction when fail", "attemptedRoutes":["..."]}',
   'pass requires zero blocking gaps. blocked only if at least two distinct routes were tried.',
+  'Be brief: summary <= 300 characters, at most 4 gaps, each gap text <= 200 characters.',
 ].join('\n')
 
 const FILE_TOOLS = new Set(['write', 'edit', 'apply_patch'])

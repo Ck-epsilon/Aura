@@ -219,7 +219,7 @@ export function apply(ctx) {
       reasoningEffort: selection.reasoningEffort,
       system: REVIEW_SYSTEM,
       messages: [{ role: 'user', content: [{ type: 'text', text: messageText }] }],
-      maxTokens: 2600,
+      maxTokens: 4000,
       signal,
     })
     let text = ''
