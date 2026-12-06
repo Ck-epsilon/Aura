@@ -67,7 +67,8 @@ const CSS = [
 	'.dcg-cat-label{flex:0 1 auto;min-width:0;max-width:38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
 	'.dcg-cat-count{flex:none;color:var(--dsw-alias-label-caption,rgba(127,127,127,.55));font-variant-numeric:tabular-nums}',
 	'.dcg-cat-error{flex:0 1 auto;min-width:0;max-width:26%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-state-error-primary);font-size:var(--dsh-content-font-size-secondary,13px);opacity:.85}',
-	'.dcg-cat-duration{flex:none;color:var(--dsw-alias-label-caption,rgba(127,127,127,.55));font-variant-numeric:tabular-nums;font-size:var(--dsh-content-font-size-secondary,13px)}',
+	'.dcg-cat-live-clock{flex:none;margin-left:2px;color:var(--dsw-alias-brand-primary,rgba(120,180,255,.9));font-variant-numeric:tabular-nums;font-size:var(--dsh-content-font-delta,11px)}',
+'.dcg-cat-duration{flex:none;color:var(--dsw-alias-label-caption,rgba(127,127,127,.55));font-variant-numeric:tabular-nums;font-size:var(--dsh-content-font-size-secondary,13px)}',
 	'.dcg-cat-live{flex:none;display:inline-flex;align-items:center;color:var(--dsw-alias-brand-primary,rgba(90,140,255,.9))}',
 	// Per-character press: the word is the activity indicator. Opacity carries the
 	// wave (a 1px lift keeps it from looking like a rendering glitch in a tight row).
@@ -496,19 +497,28 @@ function formatClock(ms) {
 }
 
 /**
- * Compact duration with one ladder: s → m → h → d → mo.
+ * Compact duration: a settled ladder (s → m → h → d → mo) plus a live clock mode.
  *
- * No millisecond tail and no live-only precision: a row prints the same format
- * whether it is ticking or settled, so the fold never grows a second timing number.
- * Examples: `0.4s`, `8.4s`, `4m05s`, `3h12m`, `2d06h`, `1mo04d`.
+ * The live mode is deliberately millisecond-precise — it is the only number in the
+ * fold that is supposed to move fast. The settled ladder never prints a millisecond
+ * tail, so a category `Σ` is one clean total.
+ * Examples: `<1s`, `4.2s`, `4m05s`, `3h12m`, `2d06h`; live: `517ms`, `4.177s`.
  */
-function formatDuration(ms) {
+function formatDuration(ms, live) {
 	if (typeof ms !== 'number' || !isFinite(ms) || ms < 0) return ''
 	const pad = (value) => String(value).padStart(2, '0')
-	// One ladder, seconds precision only: no millisecond tail and no live-only
-	// precision, so a ticking row prints the same shape as a settled one.
-	// Sub-second calls read "<1s": "0.0s" for a 13ms call would be a lie, and the
-	// millisecond unit is exactly what this row no longer prints.
+	// A live clock is the one place where the millisecond is the point: the number
+	// visibly moves so the reader can see the row is still working. Everything else
+	// (the Σ sums and settled rows) uses the ladder below, seconds and up.
+	if (live) {
+		if (ms < 1000) return Math.round(ms) + 'ms'
+		const liveSeconds = ms / 1000
+		if (liveSeconds < 60) return liveSeconds.toFixed(3) + 's'
+		const liveWhole = Math.floor(liveSeconds)
+		const liveMinutes = Math.floor(liveWhole / 60)
+		if (liveMinutes < 60) return liveMinutes + 'm' + pad(liveWhole % 60) + 's ' + Math.floor(ms % 1000) + 'ms'
+	}
+	// One ladder, seconds precision and up: no millisecond tail on a total.
 	if (ms < 1000) return '<1s'
 	if (ms < 60000) return (ms / 1000).toFixed(1) + 's'
 	const whole = Math.floor(ms / 1000)
@@ -1199,7 +1209,7 @@ function ItemRow(props) {
 		typeof item.duration === 'string' && item.duration !== ''
 			? item.duration
 			: typeof item.since === 'number'
-				? formatDuration(Date.now() - item.since)
+				? formatDuration(Date.now() - item.since, true)
 				: ''
 	}
 	const thumbs = []
@@ -1275,7 +1285,7 @@ function CategoryRow(props) {
 				? group.runningSince
 				: undefined
 	const liveTail = typeof liveStart === 'number' ? Math.max(0, Date.now() - liveStart) : 0
-	const duration = formatDuration(group.durationMs + Math.floor(liveTail / 1000) * 1000)
+	const duration = formatDuration(group.durationMs + liveTail)
 	return React.createElement('button', {
 		type: 'button',
 		className: 'dcg-cat',
@@ -1309,6 +1319,11 @@ function CategoryRow(props) {
 			? formatClock(group.firstAt) + ' → ' + formatClock(group.lastAt)
 			: undefined,
 	}, 'Σ ' + duration),
+	// The fast clock stays at the end: the Σ is the settled total above it, this is
+	// the row saying it is still working, with the millisecond visible.
+	liveTail > 0
+		? React.createElement('span', { className: 'dcg-cat-live-clock', title: '本类正在运行的时长' }, formatDuration(liveTail, true))
+		: null,
 )
 }
 
