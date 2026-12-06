@@ -143,6 +143,8 @@ export function apply(ctx) {
     } catch (_trackingFailed) {}
   })
 
+  const pendingReviews = new Set()
+
   ctx.on('agent/turn-stopping', (payload) => {
     try {
       const agent = payload && payload.agent
@@ -150,7 +152,14 @@ export function apply(ctx) {
       if (!agent || turn === 0) return
       counters.hook += 1
       debug('hook session=' + String(agent.id) + ' turn=' + turn + ' tracked=' + turnLogs.size)
-      void autoReview(agent, turn)
+      // The turn is still closing here: its final assistant message has not committed
+      // yet, so reviewing now reads a truncated answer. Wait for the boundary, then
+      // read the live session log instead of the last feed snapshot.
+      const timer = setTimeout(() => {
+        pendingReviews.delete(timer)
+        void autoReview(agent, turn)
+      }, 900)
+      pendingReviews.add(timer)
     } catch (_hookFailed) {}
   })
 
@@ -162,6 +171,8 @@ export function apply(ctx) {
     }
     controllers.clear()
     running.clear()
+    for (const timer of pendingReviews) clearTimeout(timer)
+    pendingReviews.clear()
   })
 
 
@@ -199,7 +210,7 @@ export function apply(ctx) {
 
   function runCommand(cwd, step) {
     return new Promise((resolve) => {
-      const args = step.args.map((arg) => (path.isAbsolute(arg) ? arg : path.resolve(cwd, arg)))
+      const args = step.args.map((arg) => (arg.startsWith('-') || path.isAbsolute(arg) ? arg : path.resolve(cwd, arg)))
       execFile(
         process.execPath,
         args,
@@ -239,7 +250,15 @@ export function apply(ctx) {
     const sessionId = String(agent.id)
     const state = readSwitch()
     if (!state.auto || !state.enabled) return
-    const log = turnLogs.get(sessionId)
+    let log = turnLogs.get(sessionId)
+    try {
+      const sessionsService = typeof ctx.get === 'function' ? ctx.get('sessions') : undefined
+      const live = sessionsService && typeof sessionsService.get === 'function' ? sessionsService.get(sessionId) : undefined
+      if (live && typeof live.ownEvents === 'function') {
+        const events = live.ownEvents().map((event) => ({ type: event.type, data: event.data }))
+        if (events.length > 0) log = events
+      }
+    } catch (_liveReadFailed) {}
     if (!Array.isArray(log) || log.length === 0) {
       counters.skipped += 1
       debug('skip: no turn log for ' + sessionId)

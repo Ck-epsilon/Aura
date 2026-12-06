@@ -49,6 +49,21 @@
   check('evidence counts only this turn tools', evidence.tools.length, 2)
   check('evidence lists the changed file', evidence.files, ['packages/rail/client.js'])
 
+  // Reading a file is not changing it: only mutating shell commands may claim edits,
+  // and a host node_modules path is never one of ours.
+  const readOnly = collectTurnEvidence([
+    { type: 'tool/call', data: { turn: 7, name: 'pwsh', arguments: '{"command":"Select-String -Path packages/rail/client.js -Pattern x"}' } },
+  ], 7)
+  check('reading a file claims no change', readOnly.files.length, 0)
+  const mutated = collectTurnEvidence([
+    { type: 'tool/call', data: { turn: 7, name: 'pwsh', arguments: '{"command":"Set-Content -Path packages/rail/client.js -Value x"}' } },
+    { type: 'tool/call', data: { turn: 7, name: 'pwsh', arguments: '{"command":"Select-String -Path C:/x/node_modules/a/index.js -Pattern y"}' } },
+  ], 7)
+  truthy('mutating command claims the file', mutated.files.includes('packages/rail/client.js'))
+  truthy('node_modules paths are never claimed', mutated.files.some((f) => /node_modules/i.test(f)) === false)
+  const pluginSource = fs.readFileSync(path.join(__dirname, '..', 'packages', 'review', 'index.js'), 'utf8')
+  truthy('flag arguments are never resolved as paths', pluginSource.includes("arg.startsWith('-')"))
+
   const commands = whitelistCommands(evidence)
   truthy('syntax command for a changed js file', commands.some((step) => step.args[0] === '--check'))
   truthy('package change maps to its test suite', commands.some((step) => step.requires && step.requires.includes('test-rail.cjs')))

@@ -31,6 +31,9 @@ export const REVIEW_SYSTEM = [
 
 const FILE_TOOLS = new Set(['write', 'edit', 'apply_patch'])
 const SHELL_TOOLS = new Set(['bash', 'pwsh'])
+// A shell command claims changed files only when it can write: redirection, file
+// writers, copy/move/remove, package installs, or a packaging run.
+const SHELL_MUTATION = /(set-content|add-content|out-file|copy-item|move-item|new-item|remove-item|rename-item|git apply|npm (i|install|ci)|pnpm|package\.ps1|\btee\b|>>?\s*[\w.\\/])/i
 
 function textOf(blocks) {
   if (!Array.isArray(blocks)) return ''
@@ -72,10 +75,15 @@ export function collectTurnEvidence(records, turn) {
       if (FILE_TOOLS.has(name) && filePath !== '' && !evidence.files.includes(filePath)) evidence.files.push(filePath)
       // Shell-driven edits are the normal path in this project, so a command that names
       // a source file counts as a changed file (node --check, package.ps1, redirects).
-      if (SHELL_TOOLS.has(name)) {
+      if (SHELL_TOOLS.has(name) && SHELL_MUTATION.test(command)) {
         for (const match of command.matchAll(/[\w./\\-]+\.(?:js|cjs|mjs|json|md|yml|yaml|ps1)/g)) {
           const candidate = match[0].replace(/^["']|["']$/g, '')
-          if (candidate.length > 3 && !evidence.files.includes(candidate)) evidence.files.push(candidate)
+          // Reading or grepping a path is not editing it: the previous heuristic
+          // turned every inspected file (including host node_modules validators)
+          // into a "changed file" and the reviewer rightly called that out.
+          if (candidate.length <= 3) continue
+          if (/node_modules/i.test(candidate)) continue
+          if (!evidence.files.includes(candidate)) evidence.files.push(candidate)
         }
       }
     }
