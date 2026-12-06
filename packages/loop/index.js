@@ -413,12 +413,12 @@ export function apply(ctx, config = {}) {
       // names each next delay (Claude Code's "let Claude choose the interval").
       const dynamic = parsed === null
       const promptText = dynamic ? raw : parsed.rest
-      if (promptText === '') {
+      if (promptText === '' && !interval) {
         return { kind: 'error', text: '缺少提示词：/loop <间隔> <提示词>，或 /loop <提示词> 让 Claude 自己定间隔' }
       }
       const id = randomUUID().replace(/-/g, '').slice(0, 8)
       const sessionCwd = String(
-        (invocation && invocation.agent && ((invocation.agent.session && invocation.agent.session.cwd) || invocation.agent.cwd)) || '',
+        (invocation && invocation.agent && (invocation.agent.session && invocation.agent.session.header && invocation.agent.session.header.cwd)) || '',
       )
       const task = {
         id,

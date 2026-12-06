@@ -181,7 +181,7 @@ function buildHint(agent) {
   const cwd = workspaceOf(agent)
   if (cwd === '') return ''
   const engine = engineFor(cwd)
-  const state = sessionState.get(engine.dir) || {}
+  const state = sessionState.get(String((agent && agent.id) || '')) || {}
   let count = 0
   const cached = countCache.get(cwd)
   if (cached && Date.now() - cached.at < 30000) count = cached.records
@@ -215,13 +215,15 @@ export function apply(ctx) {
         return
       }
       const engine = engineFor(cwd)
-      const glue = sessionState.get(engine.dir) || {}
+      const glueKey = String((payload && payload.header && payload.header.id) || engine.workspaceKey)
+  const glue = sessionState.get(glueKey) || {}
       const records = Array.isArray(payload && payload.log) ? payload.log : []
       // Compaction is a session fact the model cannot see: remember it so the runtime
       // context can say "the earlier turns are still in memory, retrieve them".
       if (records.some((record) => typeof record.type === 'string' && record.type.includes('compaction'))) {
         glue.compacted = true
       }
+      const headerId = String((payload && payload.header && payload.header.id) || '')
       const messages = messagesOf(payload)
       // A user message that points at earlier history earns a recall: fetch the real
       // passages now, while the model's own context still holds the question.
@@ -244,12 +246,12 @@ export function apply(ctx) {
           glue.recall = { text: '', at: Date.now() }
         }
       }
-      if (glue.compacted || glue.recall) sessionState.set(engine.dir, glue)
+      if (glue.compacted || glue.recall) sessionState.set(glueKey, glue)
       if (messages.length === 0) return
       const state = loadCaptureState(engine) || {}
       let advanced = false
       for (const message of messages) {
-        const sessionId = message.sessionId || ''
+        const sessionId = headerId || engine.workspaceKey
         const lastSeq = Number(state[sessionId] || 0)
         if (message.seq <= lastSeq) continue
         engine.append({ role: message.role, text: message.text, sessionId, turnId: String(message.seq) })

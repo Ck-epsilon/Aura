@@ -72,6 +72,11 @@ export function collectTurnEvidence(records, turn) {
       const filePath = args.path || args.file_path || args.filePath || ''
       const command = String(args.command || '')
       evidence.tools.push({ name, path: filePath, command: command.slice(0, 300) })
+      // A shell tool runs in its own working directory; paths mentioned after a
+      // `cd X` belong to X, not to the session cwd. Resolving them against the
+      // session cwd made every node --check run as "Cannot find module".
+      const cdMatch = command.match(/(?:^|[;&|]\s*)(?:cd|Set-Location|pushd)\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/i)
+      const commandRoot = cdMatch === null ? '' : (cdMatch[1] || cdMatch[2] || cdMatch[3] || '')
       if (FILE_TOOLS.has(name) && filePath !== '' && !evidence.files.includes(filePath)) evidence.files.push(filePath)
       // Shell-driven edits are the normal path in this project, so a command that names
       // a source file counts as a changed file (node --check, package.ps1, redirects).
@@ -83,7 +88,12 @@ export function collectTurnEvidence(records, turn) {
           // into a "changed file" and the reviewer rightly called that out.
           if (candidate.length <= 3) continue
           if (/node_modules/i.test(candidate)) continue
-          if (!evidence.files.includes(candidate)) evidence.files.push(candidate)
+          const absolute = /^[a-zA-Z]:[\\/]/.test(candidate) || candidate.startsWith('\\\\')
+            ? candidate
+            : commandRoot !== '' && /^[a-zA-Z]:[\\/]/.test(commandRoot)
+              ? path.join(commandRoot, candidate)
+              : candidate
+          if (!evidence.files.includes(absolute)) evidence.files.push(absolute)
         }
       }
     }

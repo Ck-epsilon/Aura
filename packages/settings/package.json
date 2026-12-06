@@ -1,7 +1,9 @@
 {
   "name": "@aurafolio/settings",
   "version": "0.1.0",
-  "engines": { "dsh": "0.2.2-rc.5" },
+  "engines": {
+    "dsh": ">=0.2.2-rc.5 <0.3.0"
+  },
   "private": true,
   "type": "module",
   "description": "AuraFolio settings page: theme preference, rail display options, and diagnostics.",
@@ -23,7 +25,9 @@
     "client": {
       "platform": "web",
       "immediately": false,
-      "inject": ["@aurafolio/core"]
+      "inject": [
+        "@aurafolio/core"
+      ]
     }
   }
 }

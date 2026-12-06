@@ -1,7 +1,9 @@
 {
   "name": "@aurafolio/tools",
   "version": "0.1.0",
-  "engines": { "dsh": "0.2.2-rc.5" },
+  "engines": {
+    "dsh": ">=0.2.2-rc.5 <0.3.0"
+  },
   "private": true,
   "type": "module",
   "description": "AuraFolio tool cards: replaces the shipped per-tool transcript views with paper-style cards.",
@@ -23,7 +25,9 @@
     "client": {
       "platform": "web",
       "immediately": false,
-      "inject": ["@aurafolio/core"]
+      "inject": [
+        "@aurafolio/core"
+      ]
     }
   }
 }

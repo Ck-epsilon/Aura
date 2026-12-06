@@ -1,7 +1,9 @@
 {
   "name": "@aurafolio/bundle",
   "version": "0.1.0",
-  "engines": { "dsh": "0.2.2-rc.5" },
+  "engines": {
+    "dsh": ">=0.2.2-rc.5 <0.3.0"
+  },
   "private": true,
   "type": "module",
   "description": "AuraFolio single-install bundle: selects the theme, core and rail packages with one profile entry.",
@@ -29,6 +31,8 @@
     "@aurafolio/theme": "link:../theme"
   },
   "dsh": {
-    "bundle": { "patch": "./cordis.patch.yml" }
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
   }
 }

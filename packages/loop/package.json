@@ -1,7 +1,9 @@
 {
   "name": "@aurafolio/loop",
   "version": "0.1.0",
-  "engines": { "dsh": "0.2.2-rc.5" },
+  "engines": {
+    "dsh": ">=0.2.2-rc.5 <0.3.0"
+  },
   "private": true,
   "type": "module",
   "description": "Session-scoped /loop: repeat a prompt at an interval between turns, AuraFolio-native.",

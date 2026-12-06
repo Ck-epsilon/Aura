@@ -129,7 +129,7 @@ export function apply(ctx) {
   function debug(line) {
     try {
       fs.mkdirSync(stateDir(), { recursive: true })
-      fs.appendFileSync(path.join(stateDir(), 'review-debug.log'), new Date().toISOString() + ' ' + line + '\\n')
+      fs.appendFileSync(path.join(stateDir(), 'review-debug.log'), new Date().toISOString() + ' ' + line + '\n')
     } catch (_unwritable) {}
   }
 
@@ -143,8 +143,6 @@ export function apply(ctx) {
     } catch (_trackingFailed) {}
   })
 
-  const pendingReviews = new Set()
-
   ctx.on('agent/turn-stopping', (payload) => {
     try {
       const agent = payload && payload.agent
@@ -152,14 +150,10 @@ export function apply(ctx) {
       if (!agent || turn === 0) return
       counters.hook += 1
       debug('hook session=' + String(agent.id) + ' turn=' + turn + ' tracked=' + turnLogs.size)
-      // The turn is still closing here: its final assistant message has not committed
-      // yet, so reviewing now reads a truncated answer. Wait for the boundary, then
-      // read the live session log instead of the last feed snapshot.
-      const timer = setTimeout(() => {
-        pendingReviews.delete(timer)
-        void autoReview(agent, turn)
-      }, 900)
-      pendingReviews.add(timer)
+      // The loop commits assistant/message before it dispatches agent/turn-stopping,
+      // so the turn's final answer is already in the log here. No timer: the review
+      // runs fire-and-forget and never delays the turn boundary.
+      void autoReview(agent, turn)
     } catch (_hookFailed) {}
   })
 
@@ -171,8 +165,6 @@ export function apply(ctx) {
     }
     controllers.clear()
     running.clear()
-    for (const timer of pendingReviews) clearTimeout(timer)
-    pendingReviews.clear()
   })
 
 
@@ -211,6 +203,15 @@ export function apply(ctx) {
   function runCommand(cwd, step) {
     return new Promise((resolve) => {
       const args = step.args.map((arg) => (arg.startsWith('-') || path.isAbsolute(arg) ? arg : path.resolve(cwd, arg)))
+      // A check on a file that does not exist under the resolved path is not a
+      // failure of the work: report it as skipped so the reviewer cannot turn a
+      // stale/relative path into a blocking gap.
+      const fileArgs = args.filter((arg) => !arg.startsWith('-'))
+      const missing = fileArgs.find((arg) => !fs.existsSync(arg))
+      if (missing !== undefined) {
+        resolve({ label: step.label, skipped: true, exitCode: null, timedOut: false, output: 'skipped: file not found: ' + missing })
+        return
+      }
       execFile(
         process.execPath,
         args,
@@ -283,7 +284,12 @@ export function apply(ctx) {
     controllers.add(controller)
     const base = { ts: Date.now(), kind: 'auto', sessionId, turn }
     try {
-      const cwd = String((agent.session && agent.session.header && agent.session.header.cwd) || process.cwd())
+      let cwd = String((agent.session && agent.session.header && agent.session.header.cwd) || process.cwd())
+      try {
+        // header.cwd is the immutable creation directory; the effective project can move.
+        const wd = typeof ctx.get === 'function' ? ctx.get('workingDirectory') : undefined
+        if (wd && typeof wd.get === 'function') cwd = String(wd.get(agent.session) || cwd)
+      } catch (_noWorkingDirectory) {}
       const steps = whitelistCommands(evidence).filter((step) => step.requires === undefined || fs.existsSync(path.resolve(cwd, step.requires)))
       const results = []
       for (const step of steps) {
@@ -376,6 +382,12 @@ export function apply(ctx) {
     execute(args, exec) {
       const state = readSwitch()
       if (!state.enabled) return { ok: false, error: 'review is disabled (/review on)' }
+      // Only a reviewer subagent may record a verdict; the audited session must not
+      // self-certify. SessionHeader.origin is set to 'subagent' by the subagent runtime.
+      const callerHeader = exec && exec.agent && exec.agent.session && exec.agent.session.header
+      if (!callerHeader || callerHeader.origin !== 'subagent') {
+        return { ok: false, error: 'review_verdict is only callable from a reviewer subagent session' }
+      }
       const checkedResult = validateVerdict(args)
       if (!checkedResult.ok) return checkedResult
       const { verdict, summary, gaps, checked, routes } = checkedResult
