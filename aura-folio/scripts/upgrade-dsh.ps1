@@ -50,7 +50,11 @@ function Restart-App {
 $repoRoot = Split-Path $PSScriptRoot
 if ([string]::IsNullOrWhiteSpace($Dist)) { $Dist = Join-Path $repoRoot 'dist\AuraFolio' }
 if ([string]::IsNullOrWhiteSpace($AuraFolioCmd)) { $AuraFolioCmd = Join-Path $Dist 'AuraFolio.cmd' }
-if ([string]::IsNullOrWhiteSpace($NodeStageRoot)) { $NodeStageRoot = Join-Path (Split-Path (Get-Command node).Source) '..' }
+if ([string]::IsNullOrWhiteSpace($NodeStageRoot)) {
+  # Normalize: `E:\software\nodejs\..` works but bakes a path through a directory
+  # this script never touches; keep the shim readable.
+  $NodeStageRoot = [System.IO.Path]::GetFullPath((Join-Path (Split-Path (Get-Command node).Source) '..'))
+}
 if ([string]::IsNullOrWhiteSpace($StageRoot)) { $StageRoot = Join-Path $NodeStageRoot '_dl' }
 
 # --- 0. sanity ---------------------------------------------------------------
