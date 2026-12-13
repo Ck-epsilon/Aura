@@ -93,8 +93,10 @@ foreach ($name in $packages) {
 # 3b. receiver docs: same files (and same relative path) as resources/docs inside
 # the electron-builder zip, so a local dist and a CI artifact carry one docs set.
 $distDocs = Join-Path $Dist 'resources\docs'
+# Clear first: a doc removed from the source must not survive as stale bytes here.
+if (Test-Path $distDocs) { Remove-Item $distDocs -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $distDocs | Out-Null
-foreach ($name in 'INSTALL-windows.md', 'INSTALL-macOS.md', 'IPV6.md', 'PRODUCT.md', 'THIRD-PARTY.md') {
+foreach ($name in 'INSTALL-windows.md', 'IPV6.md', 'PRODUCT.md', 'THIRD-PARTY.md') {
   $source = Join-Path $Root "docs\$name"
   if (-not (Test-Path $source)) { throw "missing delivery doc: $source" }
   Copy-Item $source (Join-Path $distDocs $name) -Force

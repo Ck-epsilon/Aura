@@ -16,7 +16,7 @@ AuraFolio does not reimplement chat, tools, permissions, or session storage. Tho
 - **Plugins.** Project stack (`rail`), turn fold with per-category durations (`cardea`), tool cards (`tools`), paper theme (`theme`), settings section (`settings`), composer behaviour (`core`).
 - **Host services.** Workspace memory (append-only records, rebuildable index), in-session loop, independent review (`/review` + `review_verdict`).
 - **Prerequisite.** Official DSH and its own dependencies; AuraFolio never bundles DSH.
-- **Compatibility.** `engines.dsh = ">=0.2.2-rc.5 <=0.3.0-rc.1"`, verified on 0.2.2-rc.5 and 0.3.0-rc.1.
+- **Compatibility.** `engines.dsh = ">=0.2.2-rc.5 <0.4.0"` — allows the whole 0.3 line, including 0.3.0 final; verified on 0.2.2-rc.5 and 0.3.0-rc.1.
 
 ### Install from a clone
 
