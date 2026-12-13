@@ -6,8 +6,7 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "dist:win": "electron-builder --win",
-    "dist:mac": "electron-builder --mac"
+    "dist:win": "electron-builder --win"
   },
   "devDependencies": {
     "electron": "^33.2.0",
@@ -61,13 +60,6 @@
       "target": [
         "zip"
       ],
-      "icon": "assets/folio-plate-1024.png"
-    },
-    "mac": {
-      "target": [
-        "zip"
-      ],
-      "category": "public.app-category.productivity",
       "icon": "assets/folio-plate-1024.png"
     }
   },

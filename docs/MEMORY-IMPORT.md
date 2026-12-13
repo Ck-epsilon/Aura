@@ -29,7 +29,7 @@ vN `session.vN.jsonl[.zstd]`；同一会话目录可能同时存在旧代际与�
 
 | 工作区路径 | 目录名 |
 |---|---|
-| `E:\workspace\demo` | `--E-workspaces-deepseekharness--` |
+| `E:\workspace\demo` | `--E-workspace-demo--` |
 | `C:\Users\example` | `--C-Users-cxk--` |
 | `E:\work space\x` | `--E-work~0020space-x--` |
 | `E:\~tmp` | `--E-~007Etmp--` |
@@ -118,8 +118,8 @@ node scripts/import-history.mjs --workspace E:\workspace\demo --unapply pilot-1
 ```json
 {
   "command": "preview",
-  "workspace": "E:\\workspaces\\deepseekharness",
-  "source": { "dshHome": "...", "projectDir": "...", "projectKey": "--E-workspaces-deepseekharness--", "exists": true },
+  "workspace": "E:\\workspace\\demo",
+  "source": { "dshHome": "...", "projectDir": "...", "projectKey": "--E-workspace-demo--", "exists": true },
   "pagination": { "page": 1, "limit": 50, "pageCount": 7, "pageStart": 0 },
   "sessions": [
     {
@@ -164,8 +164,8 @@ node scripts/import-history.mjs --workspace E:\workspace\demo --unapply pilot-1
 ```json
 {
   "command": "batch", "batchId": "pilot-p21-1", "created": true,
-  "batchFile": "E:\\workspaces\\deepseekharness\\.aurafolio\\imports\\pilot-p21-1.json",
-  "ledger": "E:\\workspaces\\deepseekharness\\.aurafolio\\imports.jsonl",
+  "batchFile": "E:\\workspace\\demo\\.aurafolio\\imports\\pilot-p21-1.json",
+  "ledger": "E:\\workspace\\demo\\.aurafolio\\imports.jsonl",
   "sessionCount": 50,
   "firstUpdatedAt": "2026-11-28T18:15:34.951Z",
   "lastUpdatedAt": "2026-10-17T05:19:52.127Z",
@@ -214,14 +214,14 @@ node scripts/import-history.mjs --workspace E:\workspace\demo --unapply pilot-1
   "version": 1,
   "kind": "aurafolio.history-import-batch",
   "batchId": "pilot-p21-1",
-  "workspace": "E:\\workspaces\\deepseekharness",
+  "workspace": "E:\\workspace\\demo",
   "generatedAt": "2026-11-28T18:22:12.839Z",
   "stage": 1,
   "source": {
-    "dshHome": "C:\\Users\\cxk\\.dsh",
-    "sessionsRoot": "C:\\Users\\cxk\\.dsh\\sessions",
-    "projectDir": "C:\\Users\\cxk\\.dsh\\sessions\\--E-workspaces-deepseekharness--",
-    "projectKey": "--E-workspaces-deepseekharness--"
+    "dshHome": "C:\\Users\\example\\.dsh",
+    "sessionsRoot": "C:\\Users\\example\\.dsh\\sessions",
+    "projectDir": "C:\\Users\\example\\.dsh\\sessions\\--E-workspace-demo--",
+    "projectKey": "--E-workspace-demo--"
   },
   "notes": "Phase-1 candidates only. ...",
   "sessions": [
@@ -249,7 +249,7 @@ node scripts/import-history.mjs --workspace E:\workspace\demo --unapply pilot-1
 append-only，一行一个批次：
 
 ```json
-{"type":"aurafolio.history-import-batch","version":1,"batchId":"pilot-p21-1","generatedAt":"...","workspace":"E:\\workspaces\\deepseekharness","sessionCount":50,"file":".aurafolio/imports/pilot-p21-1.json","sessionIds":["session-14374591-...","2ac336bf-..."]}
+{"type":"aurafolio.history-import-batch","version":1,"batchId":"pilot-p21-1","generatedAt":"...","workspace":"E:\\workspace\\demo","sessionCount":50,"file":".aurafolio/imports/pilot-p21-1.json","sessionIds":["session-14374591-...","2ac336bf-..."]}
 ```
 
 - `sessionIds` 是**幂等性的唯一依据**：新批次枚举时先读全部历史行，已在任一 `sessionIds` 里的会话不再入选。

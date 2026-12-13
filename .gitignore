@@ -14,3 +14,5 @@ launcher/assets/cloudflared/
 # This repo's own sidecar: local memory with absolute machine paths and session
 # journals. It is workspace state, never source.
 .aurafolio/
+# Per-machine extra plugin paths: absolute, machine-specific. Ship the example.
+launcher/extra-plugins.json

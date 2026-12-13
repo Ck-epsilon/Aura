@@ -62,6 +62,21 @@ window.__ModuleLoader__.load({
       '--auraf-r-pill': { light: '999px', dark: '0px' },
       '--auraf-shadow-card': { light: '0 4px 24px rgba(0,0,0,0.08)', dark: 'none' },
       '--auraf-shadow-pop': { light: '0 18px 40px -20px rgba(0,0,0,0.35)', dark: 'none' },
+      // 尺度令牌：间距 4/8/12/16、动效 120/180/240、状态层 4%/8%、语义灰。
+      // 组件读令牌不读数字：改密度、降动效、换主题都只动这里，不用回头改每一条规则。
+      '--auraf-space-1': { light: '4px', dark: '4px' },
+      '--auraf-space-2': { light: '8px', dark: '8px' },
+      '--auraf-space-3': { light: '12px', dark: '12px' },
+      '--auraf-space-4': { light: '16px', dark: '16px' },
+      '--auraf-dur-1': { light: '120ms', dark: '120ms' },
+      '--auraf-dur-2': { light: '180ms', dark: '180ms' },
+      '--auraf-dur-3': { light: '240ms', dark: '240ms' },
+      '--auraf-layer-hover': { light: 'rgba(0,0,0,0.04)', dark: 'rgba(255,255,255,0.06)' },
+      '--auraf-layer-press': { light: 'rgba(0,0,0,0.08)', dark: 'rgba(255,255,255,0.10)' },
+      // 键面：关键组件的"底色突出"。浅色是比纸深一档的灰，深色是比底亮一档的白——两端都不靠阴影。
+      '--auraf-surface-2': { light: '#f5f5f7', dark: 'rgba(255,255,255,0.06)' },
+      '--auraf-surface-3': { light: '#ececf0', dark: 'rgba(255,255,255,0.12)' },
+      '--auraf-label-caption': { light: '#6e6e73', dark: 'rgba(255,255,255,0.62)' },
 
       // 三个状态色，一对一对的写：绿=有结果没人看过、蓝=在跑、黄=在等你决定。
       // 深色把亮色给深底，浅色把压下去的饱和色给浅底（提亮値都为 5:1 上下）——
@@ -75,9 +90,11 @@ window.__ModuleLoader__.load({
 
       // The Chat process fold (AuraCardea) reads three more alias tokens. Without
       // them it fell back to the shipped theme and looked foreign inside AuraFolio.
-      '--dsw-alias-label-caption': { light: '#8a8175', dark: '#8f887e' },
-      '--dsw-alias-label-tertiary': { light: '#9a9187', dark: '#7d766c' },
-      '--dsw-alias-markdown-code-block': { light: '#f2eee5', dark: '#1f1f24' },
+      // 暖灰是纸色系的残渣：在白底上对比度只有 3.8/3.0，且和中性文字并排像两套灰。
+      // caption 用 Apple 的次级灰（白底 5.0:1），tertiary 只留给提示性文字。
+      '--dsw-alias-label-caption': { light: '#6e6e73', dark: 'rgba(255,255,255,0.62)' },
+      '--dsw-alias-label-tertiary': { light: '#86868b', dark: 'rgba(255,255,255,0.45)' },
+      '--dsw-alias-markdown-code-block': { light: '#f5f5f7', dark: '#262930' },
     }
 
     // Typography. The shipped app derives every text style from two variables:

@@ -188,8 +188,8 @@ function main() {
 
   try {
     check('DSH path encoding matches the observed store layout', () => {
-      assert.equal(projectKey('E:\\workspaces\\deepseekharness'), '--E-workspaces-deepseekharness--')
-      assert.equal(projectKey('C:\\Users\\cxk'), '--C-Users-cxk--')
+      assert.equal(projectKey('E:\\workspace\\demo'), '--E-workspace-demo--')
+      assert.equal(projectKey('C:\\Users\\example'), '--C-Users-example--')
       assert.equal(projectKey('E:\\work space\\x'), '--E-work~0020space-x--')
       assert.equal(projectKey('E:\\~tmp'), '--E-~007Etmp--')
       assert.equal(key, projectKey(workspace))

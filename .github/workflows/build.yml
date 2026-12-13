@@ -1,9 +1,8 @@
 name: build
 
-# Two jobs, one seam: the launcher code is the same on both hosts and the only
-# per-OS input is the Electron runner. The app itself is unsigned on purpose
-# (recipient steps in docs/INSTALL-*.md); the bundled cloudflared child is
-# ad-hoc signed on macOS so it can execute inside the unsigned app.
+# Windows-only packaging. The launcher is unsigned on purpose (recipient steps
+# in docs/INSTALL-windows.md). macOS is not supported in this release; the
+# mac-guarded steps below are kept dormant so a future Mac build can revive them.
 #
 # Every zip ships resources/docs/{INSTALL-<os>.md,PRODUCT.md,THIRD-PARTY.md} and
 # resources/cloudflared/<platform>-<arch>/ via launcher/package.json ->
@@ -27,9 +26,6 @@ jobs:
           - os: windows-latest
             target: win
             install_doc: INSTALL-windows.md
-          - os: macos-latest
-            target: mac
-            install_doc: INSTALL-macOS.md
     runs-on: ${{ matrix.os }}
     defaults:
       run:

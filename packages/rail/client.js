@@ -1562,7 +1562,7 @@ const titleStyle = {
                   // text sits on something that reads as a photographed frame rather
                   // than on the strip itself.
                   background: 'var(--auraf-film-frame, #f3efe6)',
-                  padding: '8px 9px 7px',
+                  padding: '8px 8px',
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'space-between',
@@ -1576,6 +1576,10 @@ const titleStyle = {
                     fontWeight: latest ? 600 : 500,
                     fontSize: '12px',
                     lineHeight: '16px',
+                    // 尺寸预算：标题永远占两行的高度（34px），一行标题也不塌——
+                    // 否则同一列卡片会因标题长短而高低不齐。内容变，盒子不变。
+                    minHeight: '34px',
+                    flex: '0 0 auto',
                     overflow: 'hidden',
                     display: '-webkit-box',
                     WebkitLineClamp: '2',
@@ -1595,6 +1599,8 @@ const titleStyle = {
                     gap: '6px',
                     color: PAPER.inkSoft,
                     fontSize: '11px',
+                    // 元信息行固定 16px：相对时间与"最新"点互换、秒表出现，都不改变卡片高度。
+                    minHeight: '16px',
                     fontVariantNumeric: 'tabular-nums',
                   },
                 },
@@ -1698,9 +1704,13 @@ const titleStyle = {
                 fontWeight: latest ? 600 : 500,
                 fontSize: '13px',
                 lineHeight: '18px',
+                // 尺寸预算：标题固定两行（36px），一行也占两行——三行会把 104px 的
+                // 卡面撑破（36+9+16 已贴着 75px 的内容高），所以上限就是两行。
+                minHeight: '36px',
+                flex: '0 0 auto',
                 overflow: 'hidden',
                 display: '-webkit-box',
-                WebkitLineClamp: '3',
+                WebkitLineClamp: '2',
                 WebkitBoxOrient: 'vertical',
                 wordBreak: 'break-word',
               },
@@ -1708,7 +1718,7 @@ const titleStyle = {
             shortTitle(session),
           ),
           // a filing rule, like the printed line on a folder's face
-          h('div', { 'aria-hidden': 'true', style: { borderTop: '1px solid ' + PAPER.rule, margin: '5px 0 4px' } }),
+          h('div', { 'aria-hidden': 'true', style: { borderTop: '1px solid ' + PAPER.rule, margin: '4px 0' } }),
           h(
             'div',
             {
@@ -1719,6 +1729,8 @@ const titleStyle = {
                 color: PAPER.inkSoft,
                 fontSize: '11px',
                 whiteSpace: 'nowrap',
+                // 元信息固定一行高：相对时间与"最新"点互换、秒表出现，都不改卡片高度。
+                minHeight: '16px',
                 fontVariantNumeric: 'tabular-nums',
                 minWidth: 0,
               },
@@ -4399,12 +4411,12 @@ const titleStyle = {
             '}',
             // Objects, not divs: a file lifts when the pointer is over it, and the
             // drawer shows a dashed grab-handle when it has keyboard focus.
-            '.auraf-card { transition: transform 120ms cubic-bezier(0.2,0,0,1), box-shadow 120ms }',
+            '.auraf-card { transition: transform var(--auraf-dur-1,120ms) cubic-bezier(0.2,0,0,1), box-shadow var(--auraf-dur-1,120ms) }',
             '.auraf-card:hover { transform: translateY(-2px) rotate(-0.4deg) }',
             '.auraf-card:active { transform: translateY(0) rotate(0deg) }',
             '@keyframes auraf-archive-out { 0% { transform: none; opacity: 1 } 55% { transform: scale(.42) translateY(4px); opacity: .75 } 100% { transform: scale(.06) translateY(10px); opacity: 0 } }',
             '.auraf-card:focus-visible { outline: 2px solid ' + PAPER.accent + '; outline-offset: 2px }',
-            '.auraf-group:focus-visible { outline: 1px dashed var(--dsw-alias-border-l2); outline-offset: 3px }',
+            '.auraf-group:focus-visible { outline: 2px solid var(--auraf-accent, currentColor); outline-offset: 2px }',
             // The thread: invisible at rest, a line under the pointer, an accent edge
             // when focused. It sits where the project stack would end, so it reads as
             // the same object rather than as another toolbar button.
@@ -4419,13 +4431,13 @@ const titleStyle = {
             '@keyframes auraf-thread-breathe { 0%,100% { opacity:.2; transform: translateY(-2px) } 50% { opacity:.6; transform: translateY(2px) } }',
 // Manage-workspace is a discovery entry, not a secret: a hover-only 20px dot was
             // invisible in practice. It rests faintly visible and brightens on hover.
-            '.auraf-menu-btn { position:absolute; top:8px; right:8px; width:20px; height:20px; padding:0; border:none; border-radius:6px; background:transparent; color: var(--dsw-alias-label-secondary); font-size:14px; line-height:18px; cursor:pointer; opacity:.45; transition: opacity 120ms }',
+            '.auraf-menu-btn { position:absolute; top:8px; right:8px; width:20px; height:20px; padding:0; border:none; border-radius:6px; background:transparent; color: var(--dsw-alias-label-secondary); font-size:14px; line-height:18px; cursor:pointer; opacity:.45; transition: opacity var(--auraf-dur-1,120ms) }',
             '.auraf-group:hover .auraf-menu-btn, .auraf-menu-btn:focus-visible, .auraf-menu-btn[aria-expanded="true"] { opacity:1 }',
-'.auraf-menu-btn:hover { background: var(--dsw-alias-bg-layer-2) }',
+'.auraf-menu-btn:hover { background: var(--auraf-layer-hover, rgba(0,0,0,0.04)) }',
             // Always visible: the corner is where a new-session action is expected, and
             // a hover-only entry point was not found (user report).
-            '.auraf-new-btn { position:absolute; top:8px; right:32px; width:20px; height:20px; padding:0; border:none; border-radius:6px; background:transparent; color: var(--dsw-alias-label-secondary); font-size:14px; line-height:18px; cursor:pointer; opacity:.65; transition: opacity 120ms }',
-            '.auraf-new-btn:hover, .auraf-new-btn:focus-visible { opacity:1; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary) }',
+            '.auraf-new-btn { position:absolute; top:8px; right:32px; width:20px; height:20px; padding:0; border:none; border-radius:6px; background:transparent; color: var(--dsw-alias-label-secondary); font-size:14px; line-height:18px; cursor:pointer; opacity:.65; transition: opacity var(--auraf-dur-1,120ms) }',
+            '.auraf-new-btn:hover, .auraf-new-btn:focus-visible { opacity:1; background: var(--auraf-layer-hover, rgba(0,0,0,0.04)); color: var(--dsw-alias-label-primary) }',
             // Touch has no hover: on a phone every affordance must be visible and
             // finger-sized. Measured at 418px, the corner button was 20x20 and the
             // management menu was reachable only by hovering.
@@ -4434,30 +4446,32 @@ const titleStyle = {
             // Built before the base .auraf-status rule, so it needs !important to win.
             '@media (max-width: 720px) { .auraf-status { padding: 5px 9px !important; line-height: 20px !important } }',
             '.auraf-menu { position:absolute; top:30px; right:8px; z-index:6; min-width:136px; padding:4px; border-radius:var(--auraf-r-control,10px); border:1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-overlay); box-shadow: var(--auraf-shadow-pop, none) }',
-            '.auraf-menu-item { display:block; width:100%; text-align:left; padding:5px 8px; border:none; border-radius:6px; background:transparent; color: var(--dsw-alias-label-primary); font-size:12px; line-height:18px; cursor:pointer }',
-            '.auraf-menu-item:hover { background: var(--dsw-alias-bg-layer-2) }',
+            '.auraf-menu-item { display:block; width:100%; text-align:left; padding:4px 8px; border:none; border-radius:6px; background:transparent; color: var(--dsw-alias-label-primary); font-size:13px; line-height:18px; cursor:pointer }',
+            '.auraf-menu-item:hover { background: var(--auraf-layer-hover, rgba(0,0,0,0.04)) }',
+            '.auraf-menu-item:active { background: var(--auraf-layer-press, rgba(0,0,0,0.08)) }',
             '.auraf-menu-item[disabled] { opacity:.4; cursor:default }',
             // 10b — 待查看列表。位置跟着 chip（relative 包裹），宽度受视口限制；
             // 层级高于 ⋯ 菜单：它是当下唯一打开的软浮层，被卡片压住就没意义了。
             '.auraf-inbox-wrap { position:relative; display:inline-flex }',
             '.auraf-inbox-pop { position:absolute; top:calc(100% + 6px); left:0; z-index:9; width:min(340px, calc(100vw - 64px)); padding:4px; border-radius:var(--auraf-r-control,10px); border:1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-overlay); box-shadow: var(--auraf-shadow-pop, none) }',
-            '.auraf-inbox-row { display:flex; align-items:baseline; gap:8px; width:100%; padding:6px 8px; border:none; border-radius:var(--auraf-r-control,6px); background:transparent; color: var(--dsw-alias-label-primary); font-size:12px; line-height:18px; text-align:left; cursor:pointer }',
-            '.auraf-inbox-row:hover, .auraf-inbox-row:focus-visible { background: var(--dsw-alias-bg-layer-2) }',
+            '.auraf-inbox-row { display:flex; align-items:baseline; gap:8px; width:100%; padding:4px 8px; border:none; border-radius:var(--auraf-r-control,6px); background:transparent; color: var(--dsw-alias-label-primary); font-size:13px; line-height:18px; text-align:left; cursor:pointer }',
+            '.auraf-inbox-row:hover, .auraf-inbox-row:focus-visible { background: var(--auraf-layer-hover, rgba(0,0,0,0.04)) }',
+            '.auraf-inbox-row:active { background: var(--auraf-layer-press, rgba(0,0,0,0.08)) }',
             '.auraf-inbox-time { flex:0 0 auto; width:52px; color: var(--dsw-alias-label-secondary); font-size:11px; font-variant-numeric:tabular-nums }',
             '.auraf-group-lamp { flex:0 0 auto; width:6px; height:6px; border-radius:999px; background:var(--auraf-state-new,#34c759); box-shadow:0 0 8px -1px var(--auraf-lamp-glow, rgba(52,199,89,.55)) }',
             '.auraf-inbox-dot { flex:0 0 auto; width:6px; height:6px; border-radius:999px; background:var(--auraf-state-new,#34c759); box-shadow:0 0 6px -1px var(--auraf-lamp-glow, rgba(52,199,89,.55)) }',
             '.auraf-inbox-title { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }',
-            '.auraf-inbox-more { padding:6px 8px; color: var(--dsw-alias-label-secondary); font-size:11px }',
-            '.auraf-ghost { font: inherit; font-size: 12px; line-height: 20px; padding: 2px 10px; border-radius: var(--auraf-r-pill, 999px); border: 1px dashed var(--dsw-alias-border-l2); background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer }',
-            '.auraf-ghost:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-2) }',
+            '.auraf-inbox-more { padding:4px 8px; color: var(--dsw-alias-label-secondary); font-size:11px }',
+            '.auraf-ghost { font: inherit; font-size: 13px; line-height: 20px; padding: 2px 8px; border-radius: var(--auraf-r-pill, 999px); border: 1px dashed var(--dsw-alias-border-l2); background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer }',
+            '.auraf-ghost:hover { color: var(--dsw-alias-label-primary); background: var(--auraf-layer-hover, rgba(0,0,0,0.04)) }',
             '.auraf-chip { font: 10px/1.4 "Sarasa Term SC", ui-monospace, Consolas, monospace; letter-spacing: .6px; color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2); border: 1px solid var(--dsw-alias-border-l1); border-radius: 999px; padding: 2px 8px; cursor: pointer }',
             '.auraf-chip:hover { color: var(--dsw-alias-label-primary) }',
 '.auraf-status { margin-left: 2px; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: 999px; font-size: 10px; line-height: 16px; border: 1px solid transparent; flex: 0 0 auto; white-space: nowrap }',
             '.auraf-status-dot { width: 5px; height: 5px; border-radius: 999px; background: currentColor }',
             '.auraf-status-running { color: #7cb8ff; border-color: color-mix(in srgb, #7cb8ff 35%, transparent) }',
             '.auraf-status-new { color: var(--dsw-alias-brand-primary); border-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 30%, transparent) }',
-            '.auraf-prev { display:inline-flex; align-items:center; gap:6px; max-width:260px; padding:2px 9px; border-radius:999px; border:1px solid var(--dsw-alias-border-l1); background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size:12px; line-height:18px; cursor:pointer; white-space:nowrap; overflow:hidden }',
-            '.auraf-prev:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-2) }',
+            '.auraf-prev { display:inline-flex; align-items:center; gap:6px; max-width:260px; padding:2px 8px; border-radius:999px; border:1px solid var(--dsw-alias-border-l1); background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size:12px; line-height:18px; cursor:pointer; white-space:nowrap; overflow:hidden }',
+            '.auraf-prev:hover { color: var(--dsw-alias-label-primary); background: var(--auraf-layer-hover, rgba(0,0,0,0.04)) }',
             '.auraf-prev-ws { flex:none; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); max-width:96px; overflow:hidden; text-overflow:ellipsis }',
             '.auraf-prev-ws::after { content:"·"; margin-left:6px; opacity:.6 }',
             '.auraf-prev-title { min-width:0; overflow:hidden; text-overflow:ellipsis }',
@@ -4467,12 +4481,12 @@ const titleStyle = {
             '.auraf-minis { display:inline-flex; align-items:center; gap:0; padding:1px 0 1px 1px; flex-wrap:nowrap; white-space:nowrap; overflow:visible }',
             // 叠片量从 -10px 收到 -4px：后一枚的前 10px 原本被前一枚盖掉，而状态点正好在
             // padding 7px 处——于是“在跑还是在等我”最该被看见的那个点，被压掉一半。
-            '.auraf-mini { position:relative; display:inline-flex; align-items:center; justify-content:center; height:22px; min-width:78px; max-width:104px; margin-left:-4px; padding:0 7px; border-radius:7px; border:1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font: 10px/1 "Sarasa Term SC", ui-monospace, Consolas, monospace; cursor:pointer; box-shadow:-3px 0 0 -1px var(--dsw-alias-border-l1) inset, 2px 0 5px -2px rgba(0,0,0,.35); transition: margin-left 220ms cubic-bezier(.2,.8,.3,1), transform 180ms ease, border-color 160ms, color 160ms, max-width 200ms cubic-bezier(.2,.8,.3,1) }',
+            '.auraf-mini { position:relative; display:inline-flex; align-items:center; justify-content:center; height:22px; min-width:88px; max-width:104px; margin-left:-4px; padding:0 8px; border-radius:7px; border:1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font: 10px/1 "Sarasa Term SC", ui-monospace, Consolas, monospace; cursor:pointer; box-shadow:-3px 0 0 -1px var(--dsw-alias-border-l1) inset, 2px 0 5px -2px rgba(0,0,0,.35); transition: margin-left var(--auraf-dur-3,240ms) cubic-bezier(.2,.8,.3,1), transform var(--auraf-dur-2,180ms) ease, border-color var(--auraf-dur-1,120ms), color var(--auraf-dur-1,120ms), max-width var(--auraf-dur-3,240ms) cubic-bezier(.2,.8,.3,1) }',
             '.auraf-mini:first-child { margin-left:0 }',
-            '.auraf-mini:hover { transform: translateY(-1px) }',
+            '.auraf-mini:hover { transform: translateY(-1px); background: var(--auraf-surface-3, rgba(255,255,255,0.12)) }',
             // 蓝色只表示“在跑”：之前这抹蓝还兼着“当前会话”，于是没在跑的当前会话也在说
             // “运行中”，而在跑的其它项目却是灰的。当前用边框表达，状态用颜色表达。
-            '.auraf-mini[data-current="true"] { border-color: #9dcaff; font-weight: 600 }',
+            '.auraf-mini[data-current="true"] { border-color: #9dcaff; font-weight: 600; background: var(--auraf-surface-2, rgba(255,255,255,0.06)) }',
             '.auraf-mini[data-state="running"] { color: var(--auraf-state-run, #7cb8ff) }',
             '.auraf-mini[data-state="ask"] { color: var(--auraf-state-ask, #f2c94c) }',
             '.auraf-mini[data-state="new"] { color: var(--auraf-state-new, #34c759) }',
