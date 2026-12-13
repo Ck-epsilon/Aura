@@ -134,7 +134,7 @@ jobs:
             f="platform/$(basename "$src")"
             [ -f "$app/$f" ] || missing="$missing $f"
           done
-          for f in extra-plugins.json known-good.json package.json; do
+          for f in extra-plugins.example.json known-good.json package.json; do
             [ -f "$app/$f" ] || missing="$missing $f"
           done
           if [ -n "$missing" ]; then
