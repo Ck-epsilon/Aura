@@ -1,4 +1,4 @@
 {
-  "dsh": "0.2.2-rc.5",
-  "note": "Known-good dsh version for the launcher's version gate. Update only after running docs/compat.md's upgrade drill."
+  "dsh": "0.3.0-rc.1",
+  "note": "Known-good dsh version for the launcher's version gate. 2026-12-14: 0.3.0-rc.1 validated on an isolated DSH home (see docs/evidence/2026-12-14-dsh-0.3.0-rc.1.md). The machine-wide swap is scripts/upgrade-dsh.ps1; until it runs, the installed dsh is still 0.2.2-rc.5 and this gate warns."
 }

@@ -55,17 +55,12 @@
 
 **不谎报**：只有写盘确认成功才显示「已写入」，否则一律「已存本地（N 待写盘）」。
 
-## agent 侧：`@aurafolio/context`
+## agent 侧：`@aurafolio/context`（已退役）
 
-`packages/context` 提供一个 Host 工具 `aurafolio_project`：
-
-| action | 作用 |
-|---|---|
-| `read_dossier` | 读 `dossier.md`（不存在返回空串） |
-| `write_dossier` | 覆盖写 `dossier.md`（自动建目录） |
-| `read_state` | 读 `state.json` |
-
-**已接线，待重启生效**：`packages/bundle/cordis.patch.yml` 已插入 `aurafolio-context`，profile 已链接 `node_modules/@aurafolio/context` → `dist/AuraFolio/packages/context`，`dsh --profile aurafolio --dump-config` 的输出里可见该条目。插件零外部 import（`link:` 安装的包没有自己的 `node_modules`），`apply` 里唯一可能失败的注册调用有 try/catch，不会拖垮启动；重启应用后用 `aurafolio_project` 的 `read_dossier` 读一次即可确认。
+`packages/context` 已于 2026-12-14 删除。它从未真正接线：`packages/bundle/cordis.patch.yml`
+里没有 `aurafolio-context` 行，`scripts/package.ps1` 也一直把 `context` 排除在 dist 之外，
+所以 agent 侧从来没有过 `aurafolio_project` 工具。当前 dossier 的读写只走客户端
+（本地覆盖 + 文件桥），不要在文档里承诺一个不存在的 Host 工具。
 
 ## 客户端如何读
 

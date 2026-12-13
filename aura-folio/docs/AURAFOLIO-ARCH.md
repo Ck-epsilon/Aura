@@ -43,7 +43,7 @@ schema、写入链路、agent 工具的细节见 [project-sidecar.md](./project-
 |---|---|---|
 | 写盘（队列 → `dossier.md`） | 文件桥在主进程，需重启才装载 | 副档自检：`写盘队列 空`、`上次写盘 成功 ≥1`、项目行 `待写盘` 消失 |
 | `state.json` 真实任务图进入 DAG 面板 | 同上（现在只有 fixture 验证过） | 副档自检：`状态 running · 8 节点 / 7 边`；会话谱系出现虚线任务节点 |
-| `@aurafolio/context` Host 插件 | 已接线：bundle patch 有 `aurafolio-context`、profile 已链接该包、dist 已重打包；插件改成零外部 import，`apply` 里唯一可能失败的 `ctx.tools.register` 有 try/catch，不会拖垮启动 | 重启后让 agent 调 `aurafolio_project` 的 `read_dossier`，应返回 `dossier.md` 内容 |
+| `@aurafolio/context` Host 插件 | **已退役并删除**（2026-12-14）：bundle patch 从未插入 `aurafolio-context`，`packages/context` 只剩源码残留；`scripts/package.ps1` 一直把它排除在 dist 之外 | 不需要确认；agent 侧的 dossier 读写改由 rail/settings 的客户端路径承担 |
 | `ledger.jsonl` / 撤销 | 回执只读；写通道未设计 | — |
 
 ## 为什么没有走 Host Remote 直接读写

@@ -2,7 +2,7 @@
   "name": "@aurafolio/bundle",
   "version": "0.1.2",
   "engines": {
-    "dsh": ">=0.2.2-rc.5 <0.4.0"
+    "dsh": ">=0.3.0-rc.1 <0.4.0"
   },
   "private": true,
   "keywords": [
@@ -26,7 +26,18 @@
     "docs",
     "icon.svg"
   ],
-  "dependencies": {
+  "peerDependencies": {
+    "@aurafolio/cardea": "*",
+    "@aurafolio/core": "*",
+    "@aurafolio/loop": "*",
+    "@aurafolio/memory": "*",
+    "@aurafolio/review": "*",
+    "@aurafolio/rail": "*",
+    "@aurafolio/settings": "*",
+    "@aurafolio/tools": "*",
+    "@aurafolio/theme": "*"
+  },
+  "devDependencies": {
     "@aurafolio/cardea": "link:../cardea",
     "@aurafolio/core": "link:../core",
     "@aurafolio/loop": "link:../loop",
