@@ -19,13 +19,15 @@
 1. **D2 的“可对话”**：需要一个有凭据的 home。默认已共享 `%USERPROFILE%\.dsh`，首次启动在应用内登录即可。
 2. **D3 的左栏**：因为官方 `sidebar` 只给 3 个 props 且内置座位随替换消失，AuraFolio 采用
    **全局面板 + 侧栏入口**（加法式），没有替换官方左栏。项目栈的纸堆/翻卡/展开都在面板内完整实现。
-3. **升级演练后的正式切换尚未执行**：0.3.0-rc.1 已装到独立前缀并在隔离 home 验证通过，
-   但全局 `dsh`、Node `E:\software\nodejs`、运行中的 profile 仍是 0.2.2-rc.5 / 24.15.0；
-   切换需要重启应用（`scripts/upgrade-dsh.ps1`，见该脚本头部说明）。
+3. **机器级切换已完成（2026-12-14 00:45）**：全局 dsh 0.3.0-rc.1 + Node 24.22.3（三个
+   `dsh` shim 钉住并存 Node），运行中的 AuraFolio 1830 里 9 个 `@aurafolio/*` 插件均为
+   `active`（`plugin_manager` 回执）。首次尝试因 `E:\software\nodejs` 的 ACL 只读而失败并
+   误删了该目录下部分文件；事后实测 node / npm / corepack / clawhub / openclaw 均正常。
+   过程与教训见 `docs/evidence/2026-12-14-dsh-0.3.0-rc.1.md`。
 4. 未实测：开机自启开关、深链；rail 的键盘漫游与虚拟化；设置持久化的单实例复验。
 5. 打包体积 268 MB（Electron 运行时为主），高于规格设想的 150 MB。
 
 ## 环境
 
-- Windows 11 · dsh `0.3.0-rc.1`（2026-12-14 起为基线；运行中的应用在重启前仍是 0.2.2-rc.5）· Electron 33 · node 24.22.3
+- Windows 11 · dsh `0.3.0-rc.1`（2026-12-14 起基线，运行中的应用已切换）· Electron 33 · node 24.22.3
 - 验证一律在隔离 home 进行；用户日常 GUI（:1830）全程未受影响
