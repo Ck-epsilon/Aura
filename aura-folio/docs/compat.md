@@ -74,12 +74,29 @@
 5. 记录：命中条目数、改动文件数、是否出现「改到 ≥3 个包」的情况（出现即包边界有问题）。
 6. 更新 `known-good.json` 与本文档的基线行。
 
+## 升级时必查的 profile 配置（0.3.0 起，漏了会开不出窗口）
+
+`dsh --profile <name> --dump-config` **只组合 patch，不校验插件 config**：它在这些
+残留键上照样 exit 0，然后真正启动时报 `startup failed: N required plugins did not activate`。
+实测踩过两条：
+
+| 残留键 | 插件 | 症状 | 迁移 |
+|---|---|---|---|
+| `agent-loop.config.agents: []` | `@deepseek-ai/dsh-agent-loop` | `ValidationError: $.agents expected nullable but got` → **required 插件失败，进程退出** | 删掉该键（0.3.0 用 `ctx.agents`，不再接受声明式 agents） |
+| `llm-deepseek` 模型项里的 `imageMaxBytes` | `@deepseek-ai/dsh-llm-deepseek` | `replace model imageMaxBytes with imageTargetBytes for the encoded-byte target` → 进程退出 | 改名为 `imageTargetBytes`（同一字节数） |
+
+升级脚本因此有两道闸：`Get-RemovedConfigHits` 预检（默认拒绝，`-MigrateConfig` 才改，
+改前备份 `.bak-<stamp>`），以及装完后的 `-SkipBootCheck` 可关的**真实启动冒烟**——
+起一个 `--host 127.0.0.4 --port 0` 的临时实例，必须打印 `dsh web: …` 才算通过，
+失败时把最新 `logs/startup-*.log` 的 Failed plugins 段带进错误里并回滚。
+
 ## 变更半径基准（历史实测）
 
-- 2026-12-14 rc.5 → 0.3.0-rc.1：6 个 guide 段、约 90 条，命中 3 条
-  （bundle 行选包、chat node `usePresentation`、agent-loop `config.agents`）；
-  代码改动 **1 个文件**（`packages/bundle/package.json`，deps → peerDeps），
-  加 engines 10 个文件与文档。冒烟见 `docs/evidence/2026-12-14-dsh-0.3.0-rc.1.md`。
+- 2026-12-14 rc.5 → 0.3.0-rc.1：6 个 guide 段、约 90 条，命中 4 条
+  （bundle 行选包、chat node `usePresentation`、agent-loop `config.agents`、
+  llm-deepseek `imageMaxBytes`）；代码改动 **1 个文件**（`packages/bundle/package.json`，
+  deps → peerDeps），加 engines 10 个文件、profile 两条配置迁移与文档。
+  冒烟见 `docs/evidence/2026-12-14-dsh-0.3.0-rc.1.md`。
 - v0.2.2-rc.4 演练：1 条（web 搜索默认）→ 0 个文件。
 - 历史上真正命中客户端表面的条目（v0.2.1-rc.2 context-menu-services、v0.2.1-rc.4
   reasoning-body-props、v0.2.2-alpha.2 context-menu-target）均为「单 surface、单文件级」。
