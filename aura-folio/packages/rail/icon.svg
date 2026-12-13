@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="AuraFolio rail">
+  <rect x="8" y="10" width="16" height="44" rx="5" fill="#efe9de" stroke="#b4682b" stroke-width="2" />
+  <rect x="30" y="14" width="26" height="8" rx="3" fill="#d9cbb4" />
+  <rect x="30" y="27" width="26" height="8" rx="3" fill="#d9cbb4" />
+  <rect x="30" y="40" width="18" height="8" rx="3" fill="#d9cbb4" />
+</svg>

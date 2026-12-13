@@ -1,0 +1,69 @@
+{
+  "name": "aurafolio-launcher",
+  "version": "0.1.2",
+  "private": true,
+  "description": "AuraFolio desktop launcher: owns the dsh process and the WebView window",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "dev.aurafolio.desktop",
+    "productName": "AuraFolio",
+    "asar": false,
+    "directories": {
+      "output": "../dist/installers",
+      "buildResources": "build"
+    },
+    "files": [
+      "*.js",
+      "platform/**/*",
+      "ui/**/*",
+      "assets/**/*",
+      "!assets/cloudflared",
+      "!assets/cloudflared/**",
+      "known-good.json",
+      "extra-plugins.json",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../packages",
+        "to": "packages",
+        "filter": [
+          "**/*",
+          "!context",
+          "!**/*.bak*"
+        ]
+      },
+      {
+        "from": "assets/cloudflared/${platform}-${arch}",
+        "to": "cloudflared/${platform}-${arch}"
+      },
+      {
+        "from": "../docs",
+        "to": "docs",
+        "filter": [
+          "INSTALL-*.md",
+          "IPV6.md",
+          "PRODUCT.md",
+          "THIRD-PARTY.md"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        "zip"
+      ],
+      "icon": "assets/folio-plate-1024.png"
+    }
+  },
+  "dependencies": {
+    "qrcode-svg": "^1.1.0"
+  }
+}

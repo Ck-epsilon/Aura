@@ -1,0 +1,45 @@
+{
+  "name": "@aurafolio/bundle",
+  "version": "0.1.2",
+  "engines": {
+    "dsh": ">=0.2.2-rc.5 <=0.3.0-rc.1"
+  },
+  "private": true,
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "dsh-bundle",
+    "deepseek-harness",
+    "aurafolio"
+  ],
+  "type": "module",
+  "description": "AuraFolio single-install bundle: selects the theme, core and rail packages with one profile entry.",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg"
+  ],
+  "dependencies": {
+    "@aurafolio/cardea": "link:../cardea",
+    "@aurafolio/core": "link:../core",
+    "@aurafolio/loop": "link:../loop",
+    "@aurafolio/memory": "link:../memory",
+    "@aurafolio/review": "link:../review",
+    "@aurafolio/rail": "link:../rail",
+    "@aurafolio/settings": "link:../settings",
+    "@aurafolio/tools": "link:../tools",
+    "@aurafolio/theme": "link:../theme"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

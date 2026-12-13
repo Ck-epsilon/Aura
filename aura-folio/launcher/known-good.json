@@ -1,0 +1,4 @@
+{
+  "dsh": "0.2.2-rc.5",
+  "note": "Known-good dsh version for the launcher's version gate. Update only after running docs/compat.md's upgrade drill."
+}

@@ -1,0 +1,347 @@
+name: build
+
+# Windows-only packaging. The launcher is unsigned on purpose (recipient steps
+# in docs/INSTALL-windows.md). macOS is not supported in this release; the
+# mac-guarded steps below are kept dormant so a future Mac build can revive them.
+#
+# Every zip ships resources/docs/{INSTALL-<os>.md,PRODUCT.md,THIRD-PARTY.md} and
+# resources/cloudflared/<platform>-<arch>/ via launcher/package.json ->
+# build.extraResources. The gates below verify both from the zip's own index
+# before upload, so a release never points a receiver at a package without
+# instructions or with a broken phone-access dependency.
+permissions:
+  contents: write
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: win
+            install_doc: INSTALL-windows.md
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      INSTALL_DOC: ${{ matrix.install_doc }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Read product version
+        # Single source of truth for every artifact name: launcher/package.json.
+        run: |
+          version="$(node -p 'require("./launcher/package.json").version')"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "packaging AuraFolio $version for $TARGET"
+
+      - name: Install launcher deps
+        working-directory: launcher
+        run: npm ci
+
+      - name: Unit-check the platform seam
+        run: |
+          node --check launcher/main.js
+          node --check launcher/platform/index.js
+          node --check launcher/platform/win32.js
+          node --check launcher/platform/darwin.js
+          node --check launcher/remote.js
+          node --check scripts/prepare-cloudflared.cjs
+          node scripts/test-bridge.cjs
+          node scripts/test-scope.cjs
+          node scripts/test-platform.cjs
+          node scripts/test-cloudflared-bundled.cjs
+
+      - name: Phone remote on this platform
+        # Exercises the proxy + token handshake + cloudflared download for the
+        # runner's own OS/arch — the macOS half cannot be checked on Windows.
+        if: matrix.target == 'mac'
+        run: node scripts/test-remote-mock.cjs
+
+      - name: Stage bundled cloudflared
+        # Fail the job rather than ship a package that downloads cloudflared on
+        # first use. The binary is gitignored and never committed. On macOS the
+        # child binary also gets an ad-hoc signature *before* packaging, so the
+        # app's code signature covers a valid nested executable; the post-package
+        # step verifies the copy that actually landed in the .app.
+        run: |
+          set -euo pipefail
+          if [ "$TARGET" = "mac" ]; then
+            node scripts/prepare-cloudflared.cjs darwin-arm64 darwin-x64
+            for arch in arm64 x64; do
+              bin="launcher/assets/cloudflared/darwin-$arch/cloudflared"
+              expected=arm64
+              [ "$arch" = "x64" ] && expected=x86_64
+              file "$bin" | grep -q "$expected" \
+                || { echo "::error::unexpected architecture for $bin: $(file -b "$bin")"; exit 1; }
+              xattr -cr "$bin" || true
+              chmod 0755 "$bin"
+              codesign --force --sign - "$bin"
+              codesign --verify --strict "$bin"
+              echo "ad-hoc signed and verified: $bin"
+            done
+          else
+            node scripts/prepare-cloudflared.cjs win32-x64
+          fi
+
+      - name: Package
+        working-directory: launcher
+        # A mac receiver may be on Apple Silicon or Intel; both zips come from one
+        # runner because Electron cross-packs the other arch.
+        run: |
+          if [ "$TARGET" = "mac" ]; then
+            npx electron-builder --mac --arm64 --x64 --publish never
+          else
+            npx electron-builder --win --publish never
+          fi
+
+      - name: Verify the app root is complete
+        # v0.1.0 shipped without launcher/lan.js and a later build shipped without
+        # unread-store.js: both are required by main.js at load, so the package
+        # started and died. Derive the expected list from the source tree (the real
+        # rule is "every launcher/*.js lands in app/") instead of a hand-maintained
+        # list that the next module silently escapes.
+        run: |
+          set -euo pipefail
+          app=$(find dist/installers -type d -ipath "*/resources/app" -print | head -n 1 || true)
+          if [ -z "$app" ]; then
+            echo "::error::resources/app is missing from dist/installers"
+            find dist/installers -maxdepth 4 -type d | head -40
+            exit 1
+          fi
+          missing=""
+          for src in launcher/*.js; do
+            f="$(basename "$src")"
+            [ -f "$app/$f" ] || missing="$missing $f"
+          done
+          for src in launcher/platform/*.js; do
+            f="platform/$(basename "$src")"
+            [ -f "$app/$f" ] || missing="$missing $f"
+          done
+          for f in extra-plugins.json known-good.json package.json; do
+            [ -f "$app/$f" ] || missing="$missing $f"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::resources/app is missing:$missing"
+            ls -la "$app"
+            exit 1
+          fi
+          echo "app root complete: $app"
+
+      - name: Verify bundled cloudflared in the unpacked package
+        # Byte-for-byte against the staged source: a truncated or deduplicated
+        # copy must never reach a release. Both mac trees (arm64/x64) are checked.
+        run: |
+          set -euo pipefail
+          if [ "$TARGET" = "mac" ]; then
+            keys="darwin-arm64 darwin-x64"
+          else
+            keys="win32-x64"
+          fi
+          for key in $keys; do
+            name=cloudflared
+            [ "$key" = "win32-x64" ] && name=cloudflared.exe
+            src="launcher/assets/cloudflared/$key/$name"
+            packed="$(find dist/installers -type f \( -path "*/resources/cloudflared/$key/$name" -o -path "*/Resources/cloudflared/$key/$name" \) -print | head -n 1 || true)"
+            if [ -z "$packed" ]; then
+              echo "::error::resources/cloudflared/$key/$name is missing from dist/installers"
+              find dist/installers -maxdepth 4 -type d | head -40
+              exit 1
+            fi
+            src_bytes=$(wc -c < "$src" | tr -d ' ')
+            packed_bytes=$(wc -c < "$packed" | tr -d ' ')
+            if [ "$src_bytes" -lt 20971520 ]; then
+              echo "::error::$src is only $src_bytes bytes (< 20 MB)"
+              exit 1
+            fi
+            if [ "$src_bytes" != "$packed_bytes" ]; then
+              echo "::error::$packed has $packed_bytes bytes, source has $src_bytes"
+              exit 1
+            fi
+            echo "bundled cloudflared ok: $packed ($packed_bytes bytes, identical to source)"
+          done
+
+      - name: Verify mac child binary signature
+        # The copy inside AuraFolio.app is the one Gatekeeper executes; verify it
+        # after packaging, not just the staging copy.
+        if: matrix.target == 'mac'
+        run: |
+          set -euo pipefail
+          for arch in arm64 x64; do
+            bin="$(find dist/installers -type f -path "*/Contents/Resources/cloudflared/darwin-$arch/cloudflared" -print | head -n 1 || true)"
+            if [ -z "$bin" ]; then
+              echo "::error::signed cloudflared for darwin-$arch is missing from the .app"
+              exit 1
+            fi
+            codesign --verify --strict "$bin"
+            codesign -dv "$bin" 2>&1 | sed -n '1,12p'
+            echo "codesign --verify ok: $bin"
+          done
+
+      - name: Rename artifacts to the release names
+        run: |
+          set -euo pipefail
+          cd dist/installers
+          shopt -s nullglob
+          if [ "$TARGET" = "mac" ]; then
+            # The arm64 zip is renamed first: afterwards *-mac.zip names only the
+            # Intel build, so no shell exclusion pattern is needed.
+            arm64=(*-arm64-mac.zip)
+            if [ "${#arm64[@]}" -ne 1 ]; then
+              echo "::error::expected exactly one *-arm64-mac.zip, found ${#arm64[@]}"
+              ls -la
+              exit 1
+            fi
+            mv "${arm64[0]}" "AuraFolio-$VERSION-mac-arm64.zip"
+            x64=(*-mac.zip)
+            if [ "${#x64[@]}" -ne 1 ]; then
+              echo "::error::expected exactly one *-mac.zip after the arm64 rename, found ${#x64[@]}"
+              ls -la
+              exit 1
+            fi
+            mv "${x64[0]}" "AuraFolio-$VERSION-mac-x64.zip"
+          else
+            win=(*-win.zip)
+            if [ "${#win[@]}" -ne 1 ]; then
+              echo "::error::expected exactly one *-win.zip, found ${#win[@]}"
+              ls -la
+              exit 1
+            fi
+            mv "${win[0]}" "AuraFolio-$VERSION-win-x64.zip"
+          fi
+          ls -lh ./*.zip
+
+      - name: Verify docs are inside every zip
+        # unzip exists on macOS runners; 7z on Windows runners. Either index is
+        # enough — unpacking 100+ MB just to look for four files plus the tunnel
+        # binary is waste. Failures print the matching entries (or the error) and
+        # exit non-zero.
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          zips=(dist/installers/AuraFolio-"$VERSION"-*.zip)
+          expected=1
+          if [ "$TARGET" = "mac" ]; then
+            expected=2
+          fi
+          if [ "${#zips[@]}" -ne "$expected" ]; then
+            echo "::error::expected $expected release zip(s), found ${#zips[@]}"
+            ls -la dist/installers
+            exit 1
+          fi
+
+          list_zip() {
+            if command -v unzip >/dev/null 2>&1; then
+              unzip -l "$1"
+            elif command -v 7z >/dev/null 2>&1; then
+              7z l "$1"
+            else
+              echo "::error::neither unzip nor 7z is available to inspect $1"
+              return 1
+            fi
+          }
+
+          failed=0
+          for zip in "${zips[@]}"; do
+            echo "::group::release contents in $(basename "$zip")"
+            if ! listing="$(list_zip "$zip")"; then
+              echo "::error::cannot list $zip"
+              failed=1
+              echo "::endgroup::"
+              continue
+            fi
+            # 7z prints Windows separators for paths in some versions; treat both.
+            listing="$(printf '%s\n' "$listing" | tr '\\' '/')"
+            printf '%s\n' "$listing" | grep -qiE '(^|[[:space:]/])resources/docs/INSTALL-[^/]+\.md' \
+              || { echo "::error::$zip is missing resources/docs/INSTALL-*.md"; failed=1; }
+            printf '%s\n' "$listing" | grep -qiF "resources/docs/$INSTALL_DOC" \
+              || { echo "::error::$zip is missing resources/docs/$INSTALL_DOC"; failed=1; }
+            printf '%s\n' "$listing" | grep -qiF 'resources/docs/PRODUCT.md' \
+              || { echo "::error::$zip is missing resources/docs/PRODUCT.md"; failed=1; }
+            printf '%s\n' "$listing" | grep -qiF 'resources/docs/THIRD-PARTY.md' \
+              || { echo "::error::$zip is missing resources/docs/THIRD-PARTY.md"; failed=1; }
+            printf '%s\n' "$listing" | grep -i 'resources/docs/' || true
+
+            # The client packages are the product, not an add-on: a zip whose
+            # resources/packages tree is missing starts a Host with none of the
+            # interface. bundle/cordis.patch.yml is the patch row the composition
+            # needs, so its presence in the index proves the package tree landed.
+            printf '%s\n' "$listing" | grep -qiE 'resources/packages/bundle/cordis\.patch\.yml([[:space:]]|$)' \
+              || { echo "::error::$zip is missing resources/packages/bundle/cordis.patch.yml"; failed=1; }
+            printf '%s\n' "$listing" | grep -i 'resources/packages/' | head -5 || true
+
+            # The bundled tunnel binary, per architecture, from the zip's index.
+            # The bare file name is enough here: the preceding step already proved
+            # the unpacked bytes match the staged source.
+            case "$(basename "$zip")" in
+              *mac-arm64.zip) cfkey=darwin-arm64 ;;
+              *mac-x64.zip) cfkey=darwin-x64 ;;
+              *) cfkey=win32-x64 ;;
+            esac
+            cfname=cloudflared
+            [ "$cfkey" = "win32-x64" ] && cfname=cloudflared.exe
+            printf '%s\n' "$listing" | grep -qiE "resources/cloudflared/$cfkey/$cfname([[:space:]]|$)" \
+              || { echo "::error::$zip is missing resources/cloudflared/$cfkey/$cfname"; failed=1; }
+            printf '%s\n' "$listing" | grep -i 'resources/cloudflared/' || true
+            echo "::endgroup::"
+          done
+          exit "$failed"
+
+      # GitHub's artifact storage for this account is quota-limited (the run fails at
+      # upload with "Artifact storage quota has been hit", 6-12h accounting lag even
+      # after deleting old artifacts). Releases are the durable delivery channel the
+      # receiver actually needs, so the verified zips go there instead: one tag per
+      # target+sha, assets uploaded with --clobber so a re-run replaces them.
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ci-${{ matrix.target }}-${{ github.sha }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          zips=(dist/installers/AuraFolio-*.zip)
+          if [ "${#zips[@]}" -eq 0 ]; then
+            echo "::error::no release zips to publish"
+            ls -la dist/installers || true
+            exit 1
+          fi
+          for attempt in 1 2 3; do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              break
+            fi
+            if gh release create "$TAG" --title "AuraFolio $VERSION (${{ matrix.target }})" \
+                 --notes "Automated package build for $GITHUB_SHA" --prerelease; then
+              break
+            fi
+            echo "release create attempt $attempt failed; retrying"
+            sleep 5
+          done
+          gh release upload "$TAG" "${zips[@]}" --clobber
+          gh release view "$TAG" --json assets --jq '.assets[] | "\(.name) \(.size)"'
+
+      - name: Diagnostics on failure
+        # Keeps the failure legible: the directory and the zip index are printed
+        # in the same log, instead of a bare "step failed".
+        if: failure()
+        run: |
+          echo "::group::dist/installers"
+          ls -lah dist/installers || true
+          echo "::endgroup::"
+          shopt -s nullglob
+          for zip in dist/installers/*.zip; do
+            echo "::group::zip listing: $(basename "$zip")"
+            (unzip -l "$zip" || 7z l "$zip") 2>&1 | head -200 || true
+            echo "::endgroup::"
+          done

@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>AuraFolio P20 indicator test</title>
+    <style>
+      body { margin: 0; padding: 16px; background: #141416; color: #ece8e2; font: 13px/1.6 system-ui, "Segoe UI", sans-serif; }
+      #panel { max-width: 720px; min-height: 40px; }
+      #fallback { max-width: 720px; margin-top: 12px; }
+      #result { margin-top: 16px; white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 12px; background: #1b1b1f; padding: 12px; border-radius: 8px; }
+      .ok { color: #7fcf9a; }
+      .bad { color: #ff7b6b; }
+      .note { color: #b9b2a7; }
+    </style>
+  </head>
+  <body>
+    <div id="panel"></div>
+    <div id="fallback"></div>
+    <div id="result">running…</div>
+
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script>
+      window.__ModuleLoader__ = {
+        load({ id, factory }) {
+          window.__factories = window.__factories || {}
+          window.__factories[id] = factory
+        },
+      }
+    </script>
+    <script src="../packages/rail/client.js"></script>
+    <script>
+      ;(async () => {
+        const lines = []
+        let pass = 0
+        let fail = 0
+        const say = (ok, text) => {
+          if (ok) pass += 1
+          else fail += 1
+          lines.push((ok ? 'PASS ' : 'FAIL ') + text)
+          document.getElementById('result').innerHTML = lines
+            .map((line) => '<span class="' + (line.startsWith('PASS') ? 'ok' : 'bad') + '">' + line + '</span>')
+            .join('\n')
+        }
+        const note = (text) => {
+          lines.push('· ' + text)
+          document.getElementById('result').innerHTML = lines
+            .map((line) =>
+              line.startsWith('PASS')
+                ? '<span class="ok">' + line + '</span>'
+                : line.startsWith('FAIL')
+                  ? '<span class="bad">' + line + '</span>'
+                  : '<span class="note">' + line + '</span>',
+            )
+            .join('\n')
+        }
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+        const NOW = Date.now()
+        const byId = {
+          s1: { sessionId: 's1', running: true, updatedAt: NOW - 60000, title: '正在运行', blank: false },
+          s2: { sessionId: 's2', running: false, updatedAt: NOW - 120000, title: '待回答', blank: false },
+          s3: { sessionId: 's3', running: true, updatedAt: NOW - 30000, title: '另一个运行中', blank: false },
+          s4: { sessionId: 's4', running: false, updatedAt: NOW - 30000, title: '已完成未查看', blank: false },
+          s5: { sessionId: 's5', running: false, updatedAt: NOW - 90000, title: '无问题数据', blank: false },
+        }
+        const workspaces = [
+          { workspaceId: 'w1', path: 'E:\\demo\\aura-basetools', sessionIds: ['s1', 's2'] },
+          { workspaceId: 'w2', path: 'E:\\demo\\aura-bridge', sessionIds: ['s3'] },
+          { workspaceId: 'w3', path: 'E:\\demo\\deepseekharness', sessionIds: ['s4'] },
+          { workspaceId: 'w4', path: 'E:\\demo\\no-question', sessionIds: ['s5'] },
+        ]
+        const question = {
+          kind: 'question',
+          sessionId: 's2',
+          questions: [
+            {
+              id: 'q1',
+              header: '确认',
+              question: '是否把 P20 的三态指示器合入这一版？',
+              options: [{ label: '合入' }, { label: '先看探针' }, { label: '推迟' }, { label: '第四项' }],
+            },
+          ],
+        }
+        const statusMap = new Map([
+          ['s1', { running: true, pendingInteraction: undefined, completionUnread: false }],
+          ['s2', { running: false, pendingInteraction: question, completionUnread: false }],
+          ['s3', { running: true, pendingInteraction: undefined, completionUnread: false }],
+          ['s5', { running: false, pendingInteraction: { kind: 'question', sessionId: 's5', questions: [] }, completionUnread: false }],
+        ])
+        // Green needs a seen baseline: make w3 "last looked at 10 minutes ago".
+        localStorage.setItem('auraf.seen.w1', String(NOW))
+        localStorage.setItem('auraf.seen.w2', String(NOW))
+        localStorage.setItem('auraf.seen.w3', String(NOW - 10 * 60000))
+        localStorage.setItem('auraf.seen.w4', String(NOW))
+
+        const prefsListeners = new Set()
+        const prefsState = { motion: true }
+        const prefs = {
+          get: () => ({ ...prefsState }),
+          subscribe: (listener) => {
+            prefsListeners.add(listener)
+            return () => prefsListeners.delete(listener)
+          },
+          set: (patch) => {
+            Object.assign(prefsState, patch)
+            for (const listener of prefsListeners) listener()
+          },
+        }
+        const openCalls = []
+        const captured = []
+        const fakeCtx = {
+          effect: (fn) => {
+            try {
+              const cleanup = fn()
+              return typeof cleanup === 'function' ? cleanup : () => {}
+            } catch (_error) {
+              return () => {}
+            }
+          },
+          inject: () => {},
+          slots: {
+            inject: (_key, callback) => callback(),
+            register: (opts, component) => {
+              captured.push({ opts, component })
+              return () => {}
+            },
+          },
+          aurafolio: {
+            version: 'test',
+            formatRelative: () => '刚刚',
+            prefs,
+            features: { register: () => {} },
+          },
+          workspaces: { delete: () => {}, insertSessionBefore: () => {}, create: async () => {} },
+          uiWorkspace: {
+            openSession: (id) => openCalls.push(id),
+            startSession: () => {},
+            archiveSession: () => {},
+            pickDirectory: async () => null,
+          },
+          layout: { selectPanel: () => {} },
+          remote: {},
+        }
+        const factory = window.__factories['@aurafolio/rail']
+        factory((spec) => {
+          if (spec === 'react') return React
+          throw new Error('unknown module ' + spec)
+        }).apply(fakeCtx)
+
+        const entry = captured.find((item) => item.opts.name === 'conversation.session.header.actions' && item.opts.id === 'aurafolio-prev')
+        if (!entry) {
+          say(false, 'mini switcher registration not captured')
+          return
+        }
+        const useWorkspaces = (selector) => selector({ items: workspaces })
+        const useSessions = (selector) => selector({ byId })
+        const useSessionStatus = (selector) => selector(statusMap)
+        const render = (container) => {
+          ReactDOM.createRoot(container).render(
+            React.createElement(entry.component, {
+              useWorkspaces,
+              useSessions,
+              useSessionStatus,
+              sessionId: 's4',
+            }),
+          )
+        }
+        render(document.getElementById('panel'))
+        await wait(350)
+
+        const pills = Array.from(document.querySelectorAll('#panel .auraf-mini'))
+        say(pills.length === 3, 'three capsules (allRows slice 0..3): ' + pills.length)
+        const stateOf = (labelText) => {
+          const pill = pills.find((node) => (node.querySelector('.auraf-mini-label') || {}).textContent === labelText)
+          return pill ? pill.getAttribute('data-state') : 'missing'
+        }
+        say(stateOf('aura-basetools') === 'ask', 'ask wins over running in the same workspace: ' + stateOf('aura-basetools'))
+        say(stateOf('aura-bridge') === 'running', 'running capsule state: ' + stateOf('aura-bridge'))
+        say(stateOf('deepseekharness') === 'new', 'unread result capsule state: ' + stateOf('deepseekharness'))
+
+        const runningPill = pills.find((node) => node.getAttribute('data-state') === 'running')
+        const runningDot = runningPill && runningPill.querySelector('.auraf-ind')
+        const runningStyle = runningDot ? getComputedStyle(runningDot) : null
+        note('environment prefers-reduced-motion: ' + (reduce ? 'reduce' : 'no-preference'))
+        if (reduce) {
+          say(
+            !!runningStyle && runningStyle.animationName === 'none' && runningStyle.backgroundColor === 'rgba(0, 0, 0, 0)',
+            'reduce: running dot is a static hollow ring (animation=' + (runningStyle && runningStyle.animationName) +
+              ', bg=' + (runningStyle && runningStyle.backgroundColor) + ')',
+          )
+        } else {
+          say(
+            !!runningStyle && runningStyle.animationName === 'auraf-ind-pulse',
+            'no-preference: running dot animates (animation-name=' + (runningStyle && runningStyle.animationName) + ')',
+          )
+        }
+
+        const greenPill = pills.find((node) => node.getAttribute('data-state') === 'new')
+        const greenDot = greenPill && greenPill.querySelector('.auraf-ind')
+        say(
+          !!greenDot && getComputedStyle(greenDot).backgroundColor === 'rgb(52, 199, 89)',
+          'green is a static green dot, not the running colour: ' +
+            (greenDot ? getComputedStyle(greenDot).backgroundColor : 'missing'),
+        )
+
+        const askPill = pills.find((node) => node.getAttribute('data-state') === 'ask')
+        say(!!askPill && (askPill.getAttribute('title') || '').indexOf('待决策') >= 0, 'ask capsule title contains 待决策')
+        const askDot = askPill && askPill.querySelector('.auraf-ind')
+        say(
+          !!askDot && getComputedStyle(askDot).backgroundColor === 'rgb(242, 201, 76)',
+          'yellow dot: ' + (askDot ? getComputedStyle(askDot).backgroundColor : 'missing'),
+        )
+
+        // Hover the yellow capsule. React's onMouseEnter is synthesised from
+        // mouseover/mouseout pairs; dispatching the pair is a real DOM event.
+        const hover = (node) =>
+          node.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body }))
+        const unhover = (node) =>
+          node.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }))
+        hover(askPill)
+        await wait(350)
+        let card = document.querySelector('[data-auraf-ask-card]')
+        say(!!card, 'hover card opens for the yellow capsule')
+        if (card) {
+          const questionNode = card.querySelector('[data-auraf-ask-question]')
+          say(
+            !!questionNode && questionNode.textContent.indexOf('是否把 P20') >= 0,
+            'card shows the real question text: ' + (questionNode ? questionNode.textContent.slice(0, 40) : 'missing'),
+          )
+          const optionRows = Array.from(card.children).find((child) => child.children.length === 3)
+          const optionCount = optionRows ? optionRows.children.length : 0
+          say(optionCount === 3, 'at most three options rendered: ' + optionCount)
+          const questionStyle = questionNode ? getComputedStyle(questionNode) : null
+          say(
+            !!questionStyle && questionStyle.webkitLineClamp === '4',
+            'question clamps at four lines: ' + (questionStyle && questionStyle.webkitLineClamp),
+          )
+          say(
+            !!Array.from(card.querySelectorAll('button')).find((node) => node.textContent.indexOf('去回答') >= 0),
+            'footer offers 去回答 →',
+          )
+        }
+
+        // Leaving closes the card, so the overlay never sticks to the header.
+        unhover(askPill)
+        await wait(300)
+        say(!document.querySelector('[data-auraf-ask-card]'), 'hover-out closes the card')
+
+        // Hover again and follow the footer: it must open the WAITING session
+        // (s2), not the workspace's newest session (s1).
+        hover(askPill)
+        await wait(350)
+        card = document.querySelector('[data-auraf-ask-card]')
+        const go = card && Array.from(card.querySelectorAll('button')).find((node) => node.textContent.indexOf('去回答') >= 0)
+        say(!!go, 'card reopens on a second hover')
+        if (go) {
+          go.click()
+          await wait(30)
+          say(
+            openCalls[openCalls.length - 1] === 's2',
+            '去回答 opens the waiting session s2 (got ' + openCalls[openCalls.length - 1] + ')',
+          )
+          say(!document.querySelector('[data-auraf-ask-card]'), 'card closes after the footer click')
+        }
+
+        // Clicking the capsule itself still switches to its newest session; the
+        // hover card must not intercept that click. The shared zoom guard is busy
+        // for ~500ms after the footer navigation, so let it settle first.
+        for (let tries = 0; tries < 40 && window.__aurafZoomBusy; tries += 1) await wait(30)
+        // Headless `--dump-dom` never paints, so the pane-zoom rAF loop (unrelated
+        // to this assertion) can leave the shared guard latched. Release it so the
+        // click path can be exercised; the live app clears it on animation finish.
+        window.__aurafZoomBusy = false
+        const logBefore = (window.__aurafLog || []).length
+        askPill.click()
+        await wait(40)
+        say(
+          openCalls[openCalls.length - 1] === 's1',
+          'yellow capsule click still switches to its newest session (s1), got ' + openCalls[openCalls.length - 1] +
+            ' busy=' + window.__aurafZoomBusy + ' calls=' + JSON.stringify(openCalls) +
+            ' log=' + JSON.stringify((window.__aurafLog || []).slice(logBefore)),
+        )
+
+        // No question data: degrade to 待决策 + 去查看, never invent a prompt.
+        const useWorkspacesFallback = (selector) => selector({ items: [workspaces[3]] })
+        ReactDOM.createRoot(document.getElementById('fallback')).render(
+          React.createElement(entry.component, {
+            useWorkspaces: useWorkspacesFallback,
+            useSessions,
+            useSessionStatus,
+            sessionId: 's5',
+          }),
+        )
+        await wait(350)
+        const fallbackPills = Array.from(document.querySelectorAll('#fallback .auraf-mini'))
+        say(fallbackPills.length === 1, 'fallback workspace renders one capsule: ' + fallbackPills.length)
+        const fallbackAsk = fallbackPills.find((node) => node.getAttribute('data-state') === 'ask')
+        say(!!fallbackAsk, 'fallback workspace is yellow')
+        if (fallbackAsk) {
+          fallbackAsk.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body }))
+          await wait(350)
+          const fallbackCard = document.querySelector('[data-auraf-ask-card]')
+          say(!!fallbackCard, 'fallback hover card opens')
+          if (fallbackCard) {
+            say(!fallbackCard.querySelector('[data-auraf-ask-question]'), 'no question node when data is missing')
+            const view = Array.from(fallbackCard.querySelectorAll('button')).find((node) => node.textContent.indexOf('去查看') >= 0)
+            say(!!view, 'footer degrades to 去查看 →')
+          }
+          fallbackAsk.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }))
+          await wait(250)
+        }
+
+        // Motion preference off: the running dot loses the animation and becomes
+        // a hollow ring even where prefers-reduced-motion is not set.
+        prefs.set({ motion: false })
+        await wait(250)
+        const motionOffDot = document.querySelector('#panel .auraf-mini[data-state="running"] .auraf-ind')
+        const motionOffStyle = motionOffDot ? getComputedStyle(motionOffDot) : null
+        say(
+          !!motionOffStyle && motionOffStyle.animationName === 'none' && motionOffStyle.backgroundColor === 'rgba(0, 0, 0, 0)',
+          'prefs.motion=false: running dot is static and hollow (animation=' +
+            (motionOffStyle && motionOffStyle.animationName) + ')',
+        )
+        prefs.set({ motion: true })
+
+        say(true, 'SUMMARY pass=' + pass + ' fail=' + fail)
+        document.title = (fail === 0 ? 'PASS ' : 'FAIL ') + pass + '/' + (pass + fail)
+      })().catch((error) => {
+        document.getElementById('result').textContent = 'ERROR ' + (error && error.stack ? error.stack : error)
+        document.title = 'ERROR'
+      })
+    </script>
+  </body>
+</html>

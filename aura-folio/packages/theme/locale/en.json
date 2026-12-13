@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "AuraFolio theme",
+    "description": "Applies the AuraFolio paper palette to the Web UI by overriding the 14 alias design tokens.",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,22 @@
+node_modules/
+# Build outputs: the portable dist and electron-builder artifacts are products,
+# not sources (CD-24). `scripts/package.ps1` rebuilds the first, CI the second.
+dist/
+# Hand-off copies of the CI artifacts, gathered for sending (never committed).
+release/
+launcher/build/
+# Rust build output of the Tauri prototype; sources under launcher-tauri/ stay.
+launcher-tauri/target/
+# Bundled cloudflared binaries: staged by scripts/prepare-cloudflared.cjs from the
+# GitHub release (CI or a local packaging run), never committed to git.
+launcher/assets/cloudflared/
+*.log
+# This repo's own sidecar: local memory with absolute machine paths and session
+# journals. It is workspace state, never source.
+.aurafolio/
+# Per-machine extra plugin paths: absolute, machine-specific. Ship the example.
+launcher/extra-plugins.json
+# Tauri build input staged by scripts/stage-tauri-resources.ps1
+launcher-tauri/resources/
+launcher-tauri/target/
+launcher-tauri/gen/

@@ -1,0 +1,9 @@
+# AuraCardea layer (vendored into the AuraFolio bundle).
+#
+# The package itself is the host/client plugin; this patch only inserts the row
+# that lets the Loader discover the package's `dsh.client` bundle. AuraFolio's
+# aggregate bundle (@aurafolio/bundle) already inserts this row, so this file is
+# only loaded when the package is installed as a standalone layer.
+- insert:
+    - id: aurafolio-cardea
+      name: '@aurafolio/cardea'

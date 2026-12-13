@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>AuraFolio core formatRelative test</title>
+    <style>
+      body { margin: 0; padding: 16px; background: #141416; color: #ece8e2; font: 13px/1.6 ui-monospace, monospace; }
+      .ok { color: #7fcf9a; }
+      .bad { color: #ff7b6b; }
+    </style>
+  </head>
+  <body>
+    <pre id="out">running…</pre>
+    <script>
+      window.__ModuleLoader__ = {
+        load({ id, factory }) {
+          window.__factories = window.__factories || {}
+          window.__factories[id] = factory
+        },
+      }
+    </script>
+    <script src="../packages/core/client.js"></script>
+    <script>
+      // A fixed local clock: 2026-11-27 20:00. Every case below is a calendar claim,
+      // not an elapsed-time one — that distinction is the bug this page guards.
+      const NOW = new Date(2026, 10, 27, 20, 0, 0).getTime()
+      const HOUR = 3600000
+      const DAY = 86400000
+      let service = null
+      const factory = window.__factories['@aurafolio/core']
+      factory((spec) => {
+        throw new Error('unknown module ' + spec)
+      }).apply({
+        effect: () => {},
+        provide: (name, value) => {
+          if (name === 'aurafolio') service = value
+        },
+      })
+
+      const cases = [
+        ['30 秒前', NOW - 30000, '刚刚'],
+        ['5 分钟前', NOW - 5 * 60000, '5 分钟前'],
+        ['3 小时前（今天）', NOW - 3 * HOUR, '3 小时前'],
+        ['今天 00:30', new Date(2026, 10, 27, 0, 30).getTime(), '19 小时前'],
+        ['昨天 21:00', new Date(2026, 10, 26, 21, 0).getTime(), '昨天'],
+        ['昨天 08:00（36 小时前）', new Date(2026, 10, 26, 8, 0).getTime(), '昨天'],
+        ['前天 09:00（59 小时前）', new Date(2026, 10, 25, 9, 0).getTime(), '2 天前'],
+        ['4 天前', NOW - 4 * DAY, '4 天前'],
+        ['10 天前', new Date(2026, 10, 17, 12, 0).getTime(), '11-17'],
+      ]
+
+      const lines = []
+      let failed = 0
+      for (const [label, ts, expected] of cases) {
+        const actual = service.formatRelative(ts, NOW)
+        const ok = actual === expected
+        if (!ok) failed += 1
+        lines.push((ok ? 'OK   ' : 'FAIL ') + label + ' → ' + actual + (ok ? '' : '  (expected ' + expected + ')'))
+      }
+      lines.push('')
+      lines.push(failed === 0 ? 'result: PASS' : 'result: FAIL (' + failed + ')')
+      const out = document.getElementById('out')
+      out.textContent = lines.join('\n')
+      out.className = failed === 0 ? 'ok' : 'bad'
+    </script>
+  </body>
+</html>
