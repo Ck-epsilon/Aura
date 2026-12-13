@@ -105,6 +105,23 @@ dsh plugin --profile web add aura-basetools-dsh      # DSH plugin
 
 **Scope.** AuraBasetools is a file layer, not a search engine or an agent: it does not decide what to edit, generate patches, or index a repository. On the DSH surface it sees host-decoded text only, so non-UTF-8 files are handled through the CLI or MCP. The strongest guarantee it makes is byte-level: if a file cannot be reproduced byte-for-byte, the write is refused.
 
+### AuraFolio — DSH desktop shell
+
+AuraFolio is a Windows desktop shell for DeepSeek Harness: a launcher that owns the `dsh` process and the window, plus client plugins that make projects, turns, tool calls, and theme work as one product. It is not another harness — chat, tools, permissions, and session storage stay the official implementation.
+
+- **Shell.** Electron today, Tauri 2 in migration; Windows only. Ships three artifacts: NSIS installer, portable zip, and a source build.
+- **Plugins.** Project stack (`@aurafolio/rail`), turn fold with per-category durations (`@aurafolio/cardea`), tool cards, paper theme, settings section, composer behaviour.
+- **Host services.** Workspace memory (append-only records, rebuildable index), in-session loop, independent review (`/review` + `review_verdict`).
+- **Prerequisite.** Official DSH plus its own dependencies; AuraFolio never bundles DSH.
+- Source: [`aura-folio/`](aura-folio/README.md)
+
+```powershell
+# from a clone
+dsh plugin --profile aurafolio add .\aura-folio\packages\core .\aura-folio\packages\cardea .\aura-folio\packages\rail .\aura-folio\packages\tools .\aura-folio\packages\theme .\aura-folio\packages\settings .\aura-folio\packages\bundle
+```
+
+**Scope.** AuraFolio depends on DSH's client slot contracts and a few chat DOM attributes; `engines.dsh` pins the verified range. Its `cardea` package solves the same problem as [AuraCardea](#auracardea--dsh-chat-fold) but is an independent implementation with its own fold model and duration display — the two are not interchangeable inside one profile.
+
 ---
 
 ## Verification
