@@ -26,6 +26,7 @@ param(
   [switch]$Force,
   [switch]$Restart,
   [switch]$SkipDist,
+  [int]$DelaySeconds = 0,
   [switch]$DryRun
 )
 
@@ -41,6 +42,18 @@ $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $log = [System.Collections.Generic.List[string]]::new()
 function Say([string]$line) { $log.Add($line); Write-Host $line }
 function Fail([string]$why) { throw $why }
+function Restart-App {
+  if (-not $Restart) { return }
+  if (Test-Path $AuraFolioCmd) { Start-Process $AuraFolioCmd | Out-Null; Say "relaunched $AuraFolioCmd" }
+  else { Say "not relaunched: $AuraFolioCmd not found" }
+}
+
+# A detached caller may schedule the swap: wait out the delay before touching the
+# running processes, so the turn that launched this script can finish answering.
+if ($DelaySeconds -gt 0 -and -not $DryRun) {
+  Say "waiting $DelaySeconds s before touching the running app"
+  Start-Sleep -Seconds $DelaySeconds
+}
 
 # --- 0. sanity ---------------------------------------------------------------
 $knownGood = Get-Content (Join-Path $PSScriptRoot '..\launcher\known-good.json') -Raw | ConvertFrom-Json
@@ -180,6 +193,7 @@ try {
     & (Join-Path $nodeHomeFull 'node.exe') $npmOld install -g "@deepseek-ai/dsh@$oldDsh" --no-audit --no-fund --loglevel=error
   }
   Say 'rolled back to the previous Node and dsh; see the failure message above.'
+  Restart-App
   throw
 } finally {
   $manifest.steps = $done
@@ -187,9 +201,5 @@ try {
   $manifest | ConvertTo-Json | Set-Content (Join-Path $StageRoot "upgrade-dsh-$stamp.json") -Encoding UTF8
 }
 
-Say ''
-Say 'Next: update launcher\known-good.json to the new baseline, rebuild dist, and relaunch AuraFolio.'
-if ($Restart) {
-  if (Test-Path $AuraFolioCmd) { Start-Process $AuraFolioCmd | Out-Null; Say "relaunched $AuraFolioCmd" }
-  else { Say "not relaunched: $AuraFolioCmd not found" }
-}
+Say "done: node $(  (& (Join-Path $nodeHomeFull 'node.exe') -v).Trim() )  dsh $DshVersion"
+Restart-App
