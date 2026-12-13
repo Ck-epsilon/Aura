@@ -16,3 +16,7 @@ launcher/assets/cloudflared/
 .aurafolio/
 # Per-machine extra plugin paths: absolute, machine-specific. Ship the example.
 launcher/extra-plugins.json
+# Tauri build input staged by scripts/stage-tauri-resources.ps1
+launcher-tauri/resources/
+launcher-tauri/target/
+launcher-tauri/gen/
