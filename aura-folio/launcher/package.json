@@ -29,6 +29,7 @@
       "!assets/cloudflared/**",
       "known-good.json",
       "extra-plugins.json",
+      "extra-plugins.example.json",
       "package.json"
     ],
     "extraResources": [
