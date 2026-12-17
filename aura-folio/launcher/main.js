@@ -18,6 +18,7 @@ const platform = require('./platform')
 const { createRemote, shouldAutoResume } = require('./remote')
 const { createUnreadStore } = require('./unread-store')
 const ipv6 = require('./ipv6')
+const { createUpdater, isNsisInstall } = require('./update')
 const fs = require('node:fs')
 const net = require('node:net')
 const path = require('node:path')
@@ -118,7 +119,7 @@ const PACKAGE_NAMES = (() => {
       .map((entry) => entry.name)
       .sort()
   } catch (_unreadablePackages) {
-    return ['bundle', 'cardea', 'core', 'loop', 'rail', 'settings', 'theme', 'tools']
+    return ['bundle', 'cardea', 'core', 'loop', 'memory', 'rail', 'review', 'settings', 'theme', 'tools']
   }
 })()
 
@@ -173,6 +174,7 @@ let phoneResuming = false
 // The user-facing reason the last package bootstrap failed, when dsh itself
 // printed a cause (exit 127 = pnpm missing). Cleared at the start of every attempt.
 let bootstrapFailure = ''
+let updater = null
 
 // Launcher output used to go to stderr only, which `start` swallows — leaving no
 // record of whether a launch cleared the cache, which URL it loaded, or which
@@ -489,16 +491,28 @@ async function bootstrap() {
     }
   }
   let dependencies = {}
+  let selectedBundles = []
   try {
     const manifest = JSON.parse(fs.readFileSync(path.join(profileDir, 'package.json'), 'utf8'))
     dependencies = (manifest && manifest.dependencies) || {}
+    selectedBundles =
+      manifest && manifest.dsh && manifest.dsh.profile && Array.isArray(manifest.dsh.profile.bundles)
+        ? manifest.dsh.profile.bundles
+        : []
   } catch (_unreadable) {
     /* first run: the install below creates the profile manifest */
   }
+  const bundle = expected.find((item) => item.name === '@aurafolio/bundle')
+  if (bundle === undefined) {
+    log('AuraFolio bundle package missing from ' + PACKAGES)
+    bootstrapFailure = 'AuraFolio 安装包内缺少 @aurafolio/bundle，无法加载界面。'
+    return false
+  }
+  const bundleSelected = selectedBundles.includes('@aurafolio/bundle')
   const stale = expected
     .map((item) => ({ ...item, problem: packageLinkProblem(dependencies[item.name], item.dir, profileDir) }))
     .filter((item) => item.problem !== '')
-  if (stale.length === 0) {
+  if (stale.length === 0 && bundleSelected) {
     log('packages already linked (' + expected.length + ')')
     return true
   }
@@ -509,8 +523,11 @@ async function bootstrap() {
         ': ' + item.name + ' (' + (dependencies[item.name] || 'absent') + ' -> ' + item.dir + ')',
     )
   }
+  if (!bundleSelected) log('AuraFolio bundle is linked but not selected; selecting @aurafolio/bundle')
+  const installDirs = stale.map((item) => item.dir)
+  if (!bundleSelected && !installDirs.includes(bundle.dir)) installDirs.push(bundle.dir)
   const installed = await runDsh(
-    ['plugin', '--profile', PROFILE, 'add', ...stale.map((item) => item.dir)],
+    ['plugin', '--profile', PROFILE, 'add', ...installDirs],
     { DSH_HOME: HOME },
   )
   if (installed.code !== 0) {
@@ -532,7 +549,24 @@ async function bootstrap() {
     log('package install failed: ' + detail)
     return false
   }
-  log('packages ready (' + stale.length + ' relinked, ' + expected.length + ' total)')
+  // `dsh plugin add` selects the bundle it installs, but the bundle selection is
+  // the one thing that decides whether any AuraFolio UI loads at all. Verify it
+  // instead of trusting a successful pnpm run (a user can unselect the bundle in
+  // the plugin manager while every dependency stays correctly linked).
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(profileDir, 'package.json'), 'utf8'))
+    const selected = manifest && manifest.dsh && manifest.dsh.profile && manifest.dsh.profile.bundles
+    if (!Array.isArray(selected) || !selected.includes('@aurafolio/bundle')) {
+      log('package install succeeded but @aurafolio/bundle is still not selected')
+      bootstrapFailure = 'AuraFolio 插件已安装，但未在 DSH profile 中启用 @aurafolio/bundle。'
+      return false
+    }
+  } catch (_unreadableManifest) {
+    log('package install succeeded but the profile manifest could not be read')
+    bootstrapFailure = 'AuraFolio 插件已安装，但无法读取 DSH profile 清单。'
+    return false
+  }
+  log('packages ready (' + installDirs.length + ' linked/selected, ' + expected.length + ' total)')
   return true
 }
 
@@ -1252,9 +1286,14 @@ async function drainBridgeQueue() {
               } else if (op === 'remote-revoke') {
                 // Changing machines, or a phone went missing: drop the credential so
                 // the next start mints a new one, and take the proxy down now.
+                const revoked = remote && typeof remote.revokeDevices === 'function'
+                  ? await remote.revokeDevices()
+                  : null
                 forgetPairing()
                 stopPhoneAccess('revoke')
-                phoneAccessError = '配对已吊销，下次启动会生成新二维码'
+                phoneAccessError = revoked && revoked.ok === false
+                  ? '配对已重置；部分官方设备未能退出，请在设置 → 远程连接中确认'
+                  : '配对已吊销，下次启动会生成新二维码'
                 payload = remoteStatusPayload()
               } else if (op === 'remote-ack') {
                 if (remote) remote.acknowledgeAddressChange()
@@ -1640,40 +1679,178 @@ function applyAutoStart(enabled) {
 
 function refreshTrayMenu() {
   if (!tray) return
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: '显示 AuraFolio', click: () => focusWindow() },
-      {
-        label: '重新检测并启动',
-        // A host is running, or a backoff timer owns the next launch: starting now
-        // would race it into two hosts on the same DSH_HOME.
-        enabled: !child && !restartTimer,
-        click: () => {
-          showStarting()
-          tryStart()
-        },
+  const template = [
+    { label: '显示 AuraFolio', click: () => focusWindow() },
+    {
+      label: '重新检测并启动',
+      // A host is running, or a backoff timer owns the next launch: starting now
+      // would race it into two hosts on the same DSH_HOME.
+      enabled: !child && !restartTimer,
+      click: () => {
+        showStarting()
+        tryStart()
       },
-      {
-        label: '手机远程…',
-        click: () => focusWindow(),
+    },
+    {
+      label: '手机远程…',
+      click: () => focusWindow(),
+    },
+  ]
+  const updateItem = updateTrayItem()
+  if (updateItem) template.push(updateItem)
+  template.push(
+    { type: 'separator' },
+    {
+      label: '开机自启',
+      type: 'checkbox',
+      checked: autoStart,
+      click: (item) => applyAutoStart(item.checked),
+    },
+    { type: 'separator' },
+    {
+      label: '退出',
+      click: () => {
+        quitting = true
+        app.quit()
       },
-      { type: 'separator' },
-      {
-        label: '开机自启',
-        type: 'checkbox',
-        checked: autoStart,
-        click: (item) => applyAutoStart(item.checked),
-      },
-      { type: 'separator' },
-      {
-        label: '退出',
-        click: () => {
-          quitting = true
-          app.quit()
-        },
-      },
-    ]),
+    },
   )
+  tray.setContextMenu(Menu.buildFromTemplate(template))
+}
+
+/** The update entry exists only for installed NSIS builds of the Windows app. */
+function updateTrayItem() {
+  if (!updater || !updater.enabled) return null
+  const state = updater.getState()
+  if (state.status === 'checking') return { label: '正在检查更新…', enabled: false }
+  if (state.status === 'available') {
+    return { label: '发现新版本 ' + (state.version || '') + '…', enabled: false }
+  }
+  if (state.status === 'downloading') {
+    return { label: '正在下载更新 ' + Math.round(Number(state.percent) || 0) + '%', enabled: false }
+  }
+  if (state.status === 'downloaded') {
+    return {
+      label: '安装更新 ' + (state.version || '') + ' 并重启…',
+      click: () => {
+        updater.promptInstall().catch((error) => {
+          log('update install: ' + String((error && error.message) || error))
+        })
+      },
+    }
+  }
+  if (state.status === 'installing') return { label: '正在安装更新…', enabled: false }
+  return {
+    label: '检查更新…',
+    click: () => {
+      updater.check().catch((error) => {
+        log('update check: ' + String((error && error.message) || error))
+      })
+    },
+  }
+}
+
+/** Reflect updater state in the tray and on the window's taskbar progress. */
+function updateStateChanged(state) {
+  if (win && !win.isDestroyed()) {
+    try {
+      const value = state.status === 'downloading' ? Math.max(0, Math.min(1, Number(state.percent) / 100)) : -1
+      win.setProgressBar(value)
+    } catch (_progressFailed) {
+      /* taskbar progress is cosmetic */
+    }
+  }
+  if (!tray) return
+  let tooltip = 'AuraFolio'
+  if (state.status === 'checking') tooltip = 'AuraFolio — 正在检查更新'
+  else if (state.status === 'downloading') {
+    tooltip = 'AuraFolio — 正在下载更新 ' + Math.round(Number(state.percent) || 0) + '%'
+  } else if (state.status === 'downloaded') tooltip = 'AuraFolio — 更新已下载，可从托盘安装'
+  else if (state.status === 'installing') tooltip = 'AuraFolio — 正在安装更新'
+  tray.setToolTip(tooltip)
+  refreshTrayMenu()
+}
+
+/**
+ * Wait for the cmd wrapper to exit after killTree. The updater must not start
+ * NSIS while dsh still holds files in the install tree, and waiting also lets the
+ * existing exit listener clear `child` before any failure recovery restarts it.
+ */
+function waitForChildExit(target, timeoutMs) {
+  return new Promise((resolve) => {
+    if (!target || target.exitCode !== null || target.signalCode !== null) {
+      resolve(true)
+      return
+    }
+    let settled = false
+    let timer = null
+    const finish = (exited) => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      target.removeListener('exit', onExit)
+      resolve(exited)
+    }
+    const onExit = () => finish(true)
+    timer = setTimeout(() => finish(false), timeoutMs)
+    target.once('exit', onExit)
+  })
+}
+
+/**
+ * Handoff invoked by update.js after the user confirms "restart and install".
+ * Stop every child before electron-updater spawns the NSIS installer, and leave
+ * the normal before-quit path in charge of quitting once the installer starts.
+ */
+async function installDownloadedUpdate() {
+  try {
+    quitting = true
+    stopPhoneAccess('quit')
+    if (restartTimer) {
+      clearTimeout(restartTimer)
+      restartTimer = null
+    }
+    if (waiting) {
+      clearTimeout(waiting)
+      waiting = null
+    }
+    if (splashTicker) {
+      clearInterval(splashTicker)
+      splashTicker = null
+    }
+    if (saveTimer) {
+      clearTimeout(saveTimer)
+      saveTimer = null
+    }
+    const target = child
+    if (target && target.pid) {
+      await killTree(target.pid)
+      const exited = await waitForChildExit(target, 5000)
+      if (!exited) throw new Error('dsh 仍在运行，已取消更新')
+      log('dsh tree stopped for update')
+    }
+    child = null
+    hostUrl = ''
+    clearHostState()
+    if (!updater || !updater.quitAndInstall()) {
+      throw new Error('更新安装器未被启动')
+    }
+  } catch (error) {
+    quitting = false
+    log('update install handoff failed: ' + String((error && error.message) || error))
+    // If the host had already stopped, bring it back after the old child's exit
+    // listener has settled. The downloaded installer stays cached for a retry.
+    if (!child) {
+      setTimeout(() => {
+        if (!quitting && !child) {
+          startAgent().catch((spawnError) => {
+            log('update recovery: ' + String((spawnError && spawnError.message) || spawnError))
+          })
+        }
+      }, 500)
+    }
+    throw error
+  }
 }
 
 /** Register the aurafolio:// scheme (idempotent). */
@@ -1937,6 +2114,20 @@ if (process.argv.includes('--self-check')) {
     // Deep link scheme: aurafolio://open?cwd=...
     ensureProtocol()
     autoStart = readState().autoStart === true
+    try {
+      updater = createUpdater({
+        app,
+        dialog,
+        log,
+        installed: isNsisInstall(process.execPath),
+        getWindow: () => (win && !win.isDestroyed() ? win : null),
+        getVersion: () => app.getVersion(),
+        onStateChange: updateStateChanged,
+        install: installDownloadedUpdate,
+      })
+    } catch (error) {
+      log('updater setup failed: ' + String((error && error.message) || error))
+    }
     createTray()
     // Visible immediately: bootstrap can take a while and a silent app reads as
     // "nothing happened" (the failure the user hit with the packaged launcher).
@@ -1990,6 +2181,12 @@ if (process.argv.includes('--self-check')) {
   })
 
   app.on('before-quit', (event) => {
+    // While the updater is stopping dsh before spawning NSIS, a quit must not
+    // take the app.exit(0) shortcut: that would discard the pending install.
+    if (updater && updater.isPreparingInstall()) {
+      event.preventDefault()
+      return
+    }
     quitting = true
     stopPhoneAccess('quit')
     if (restartTimer) {

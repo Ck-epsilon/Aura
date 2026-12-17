@@ -4,21 +4,36 @@ name: aura-folio
 # in docs/INSTALL-windows.md). macOS is not supported in this release; the
 # mac-guarded steps below are kept dormant so a future Mac build can revive them.
 #
-# Every zip ships resources/docs/{INSTALL-<os>.md,PRODUCT.md,THIRD-PARTY.md} and
-# resources/cloudflared/<platform>-<arch>/ via launcher/package.json ->
+# Every zip ships resources/docs/{INSTALL-<os>.md,PRODUCT.md,THIRD-PARTY.md},
+# resources/cloudflared/<platform>-<arch>/ and resources/caddy/<platform>-<arch>/
+# via launcher/package.json ->
 # build.extraResources. The gates below verify both from the zip's own index
 # before upload, so a release never points a receiver at a package without
 # instructions or with a broken phone-access dependency.
+#
+# Windows builds also emit AuraFolio-Setup-<version>.exe and latest.yml for the
+# in-app updater. Those go to the stable "aurafolio-feed" release only from a
+# folio-v<version> tag or a manual workflow_dispatch with publish_feed=true.
 permissions:
   contents: write
 
 on:
   push:
     branches: [main]
+    tags:
+      - 'folio-v*'
     paths:
       - 'aura-folio/**'
       - '.github/workflows/aura-folio.yml'
   workflow_dispatch:
+    inputs:
+      publish_feed:
+        description: 'Publish NSIS + latest.yml to the stable aurafolio-feed release'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+        default: 'false'
 
 jobs:
   package:
@@ -51,6 +66,27 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "packaging AuraFolio $version for $TARGET"
 
+      - name: Validate update-feed tag
+        # The stable feed is only replaced from the delivered version. A tag that
+        # names another version would publish a manifest the installed app cannot
+        # correlate with the installer beside it.
+        if: github.ref_type == 'tag'
+        run: |
+          set -euo pipefail
+          case "$GITHUB_REF_NAME" in
+            folio-v*) ;;
+            *)
+              echo "::error::stable feed tags must look like folio-v<version>, got $GITHUB_REF_NAME"
+              exit 1
+              ;;
+          esac
+          tag_version="${GITHUB_REF_NAME#folio-v}"
+          if [ "$tag_version" != "$VERSION" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match launcher version $VERSION"
+            exit 1
+          fi
+          echo "stable update-feed tag validated: $GITHUB_REF_NAME"
+
       - name: Install launcher deps
         working-directory: aura-folio/launcher
         run: npm ci
@@ -58,32 +94,30 @@ jobs:
       - name: Unit-check the platform seam
         run: |
           node --check launcher/main.js
+          node --check launcher/update.js
           node --check launcher/platform/index.js
           node --check launcher/platform/win32.js
           node --check launcher/platform/darwin.js
           node --check launcher/remote.js
           node --check scripts/prepare-cloudflared.cjs
+          node --check scripts/prepare-caddy.cjs
           node scripts/test-bridge.cjs
           node scripts/test-scope.cjs
           node scripts/test-platform.cjs
           node scripts/test-cloudflared-bundled.cjs
+          node scripts/test-update.cjs
 
-      - name: Phone remote on this platform
-        # Exercises the proxy + token handshake + cloudflared download for the
-        # runner's own OS/arch — the macOS half cannot be checked on Windows.
-        if: matrix.target == 'mac'
-        run: node scripts/test-remote-mock.cjs
-
-      - name: Stage bundled cloudflared
+      - name: Stage bundled cloudflared and Caddy
         # Fail the job rather than ship a package that downloads cloudflared on
-        # first use. The binary is gitignored and never committed. On macOS the
-        # child binary also gets an ad-hoc signature *before* packaging, so the
-        # app's code signature covers a valid nested executable; the post-package
-        # step verifies the copy that actually landed in the .app.
+        # first use. Both binaries are gitignored and never committed. On macOS
+        # each child binary also gets an ad-hoc signature *before* packaging, so
+        # the app's code signature covers valid nested executables; the
+        # post-package steps verify the copies that actually landed in the .app.
         run: |
           set -euo pipefail
           if [ "$TARGET" = "mac" ]; then
             node scripts/prepare-cloudflared.cjs darwin-arm64 darwin-x64
+            node scripts/prepare-caddy.cjs darwin-arm64 darwin-x64
             for arch in arm64 x64; do
               bin="launcher/assets/cloudflared/darwin-$arch/cloudflared"
               expected=arm64
@@ -96,9 +130,31 @@ jobs:
               codesign --verify --strict "$bin"
               echo "ad-hoc signed and verified: $bin"
             done
+            for arch in arm64 x64; do
+              bin="launcher/assets/caddy/darwin-$arch/caddy"
+              expected=arm64
+              [ "$arch" = "x64" ] && expected=x86_64
+              file "$bin" | grep -q "$expected" \
+                || { echo "::error::unexpected architecture for $bin: $(file -b "$bin")"; exit 1; }
+              xattr -cr "$bin" || true
+              chmod 0755 "$bin"
+              codesign --force --sign - "$bin"
+              codesign --verify --strict "$bin"
+              echo "ad-hoc signed and verified: $bin"
+            done
           else
             node scripts/prepare-cloudflared.cjs win32-x64
+            node scripts/prepare-caddy.cjs win32-x64
           fi
+
+      - name: Phone remote on this platform
+        # Exercises the real Caddy proxy, official token exchange, helper routes,
+        # and tunnel guard against mock dsh instances.
+        run: |
+          set -euo pipefail
+          node scripts/test-remote-mock.cjs
+          node scripts/test-remote-resilience.cjs
+          node scripts/test-ipv6.cjs
 
       - name: Package
         working-directory: aura-folio/launcher
@@ -144,6 +200,65 @@ jobs:
           fi
           echo "app root complete: $app"
 
+      - name: Verify NSIS update artifacts
+        # The stable feed only works if the NSIS artifact, latest.yml, the
+        # generated app-update.yml and the packaged electron-updater runtime all
+        # agree. Verify the files that actually landed in dist/installers.
+        if: matrix.target == 'win'
+        run: |
+          set -euo pipefail
+          node - <<'NODE'
+          const fs = require('node:fs')
+          const path = require('node:path')
+          const crypto = require('node:crypto')
+          const { createRequire } = require('node:module')
+          const fail = (message) => {
+            console.error('::error::' + message)
+            process.exit(1)
+          }
+          const pkg = JSON.parse(fs.readFileSync(path.join('launcher', 'package.json'), 'utf8'))
+          const version = pkg.version
+          const dir = path.join('dist', 'installers')
+          const installerName = `AuraFolio-Setup-${version}.exe`
+          const installer = path.join(dir, installerName)
+          const manifestPath = path.join(dir, 'latest.yml')
+          if (!fs.existsSync(installer)) fail('missing NSIS installer: ' + installer)
+          if (!fs.existsSync(manifestPath)) fail('missing update manifest: ' + manifestPath)
+          const requireFromLauncher = createRequire(path.resolve('launcher', 'package.json'))
+          const yaml = requireFromLauncher('js-yaml')
+          const meta = yaml.load(fs.readFileSync(manifestPath, 'utf8'))
+          if (!meta || meta.version !== version) {
+            fail('latest.yml version ' + (meta && meta.version) + ' does not match launcher ' + version)
+          }
+          const file = Array.isArray(meta.files)
+            ? meta.files.find((entry) => entry && entry.url === installerName)
+            : null
+          if (!file) fail('latest.yml does not name ' + installerName)
+          const bytes = fs.readFileSync(installer)
+          const sha512 = crypto.createHash('sha512').update(bytes).digest('base64')
+          if (meta.sha512 !== sha512) fail('latest.yml top-level sha512 does not match the installer')
+          if (file.sha512 !== sha512) fail('latest.yml file sha512 does not match the installer')
+          if (Number(file.size) !== bytes.length) fail('latest.yml file size does not match the installer')
+          const updateConfig = path.join(dir, 'win-unpacked', 'resources', 'app-update.yml')
+          if (!fs.existsSync(updateConfig)) fail('missing packaged app-update.yml: ' + updateConfig)
+          const configText = fs.readFileSync(updateConfig, 'utf8')
+          if (!/provider:\s*generic/.test(configText)) fail('app-update.yml is not a generic provider')
+          if (!configText.includes('releases/download/aurafolio-feed/')) {
+            fail('app-update.yml does not point at the aurafolio-feed release')
+          }
+          const updaterPackage = path.join(
+            dir, 'win-unpacked', 'resources', 'app', 'node_modules', 'electron-updater', 'package.json',
+          )
+          if (!fs.existsSync(updaterPackage)) fail('packaged app is missing electron-updater')
+          console.log(JSON.stringify({
+            installer: installerName,
+            bytes: bytes.length,
+            sha512,
+            manifest: 'latest.yml',
+            appUpdateConfig: 'app-update.yml',
+          }))
+          NODE
+
       - name: Verify bundled cloudflared in the unpacked package
         # Byte-for-byte against the staged source: a truncated or deduplicated
         # copy must never reach a release. Both mac trees (arm64/x64) are checked.
@@ -177,6 +292,39 @@ jobs:
             echo "bundled cloudflared ok: $packed ($packed_bytes bytes, identical to source)"
           done
 
+      - name: Verify bundled Caddy in the unpacked package
+        # Phone access now depends on the native reverse proxy; never ship a
+        # truncated or missing Caddy binary.
+        run: |
+          set -euo pipefail
+          if [ "$TARGET" = "mac" ]; then
+            keys="darwin-arm64 darwin-x64"
+          else
+            keys="win32-x64"
+          fi
+          for key in $keys; do
+            name=caddy
+            [ "$key" = "win32-x64" ] && name=caddy.exe
+            src="launcher/assets/caddy/$key/$name"
+            packed="$(find dist/installers -type f \( -path "*/resources/caddy/$key/$name" -o -path "*/Resources/caddy/$key/$name" \) -print | head -n 1 || true)"
+            if [ -z "$packed" ]; then
+              echo "::error::resources/caddy/$key/$name is missing from dist/installers"
+              find dist/installers -maxdepth 4 -type d | head -40
+              exit 1
+            fi
+            src_bytes=$(wc -c < "$src" | tr -d ' ')
+            packed_bytes=$(wc -c < "$packed" | tr -d ' ')
+            if [ "$src_bytes" -lt 10485760 ]; then
+              echo "::error::$src is only $src_bytes bytes (< 10 MB)"
+              exit 1
+            fi
+            if [ "$src_bytes" != "$packed_bytes" ]; then
+              echo "::error::$packed has $packed_bytes bytes, source has $src_bytes"
+              exit 1
+            fi
+            echo "bundled Caddy ok: $packed ($packed_bytes bytes, identical to source)"
+          done
+
       - name: Verify mac child binary signature
         # The copy inside AuraFolio.app is the one Gatekeeper executes; verify it
         # after packaging, not just the staging copy.
@@ -187,6 +335,16 @@ jobs:
             bin="$(find dist/installers -type f -path "*/Contents/Resources/cloudflared/darwin-$arch/cloudflared" -print | head -n 1 || true)"
             if [ -z "$bin" ]; then
               echo "::error::signed cloudflared for darwin-$arch is missing from the .app"
+              exit 1
+            fi
+            codesign --verify --strict "$bin"
+            codesign -dv "$bin" 2>&1 | sed -n '1,12p'
+            echo "codesign --verify ok: $bin"
+          done
+          for arch in arm64 x64; do
+            bin="$(find dist/installers -type f -path "*/Contents/Resources/caddy/darwin-$arch/caddy" -print | head -n 1 || true)"
+            if [ -z "$bin" ]; then
+              echo "::error::signed Caddy for darwin-$arch is missing from the .app"
               exit 1
             fi
             codesign --verify --strict "$bin"
@@ -229,9 +387,9 @@ jobs:
 
       - name: Verify docs are inside every zip
         # unzip exists on macOS runners; 7z on Windows runners. Either index is
-        # enough — unpacking 100+ MB just to look for four files plus the tunnel
-        # binary is waste. Failures print the matching entries (or the error) and
-        # exit non-zero.
+        # enough — unpacking 100+ MB just to look for four files plus the two
+        # phone-access binaries is waste. Failures print matching entries (or the
+        # error) and exit non-zero.
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -299,6 +457,11 @@ jobs:
             printf '%s\n' "$listing" | grep -qiE "resources/cloudflared/$cfkey/$cfname([[:space:]]|$)" \
               || { echo "::error::$zip is missing resources/cloudflared/$cfkey/$cfname"; failed=1; }
             printf '%s\n' "$listing" | grep -i 'resources/cloudflared/' || true
+            cname=caddy
+            [ "$cfkey" = "win32-x64" ] && cname=caddy.exe
+            printf '%s\n' "$listing" | grep -qiE "resources/caddy/$cfkey/$cname([[:space:]]|$)" \
+              || { echo "::error::$zip is missing resources/caddy/$cfkey/$cname"; failed=1; }
+            printf '%s\n' "$listing" | grep -i 'resources/caddy/' || true
             echo "::endgroup::"
           done
           exit "$failed"
@@ -335,6 +498,51 @@ jobs:
           gh release upload "$TAG" "${zips[@]}" --clobber
           gh release view "$TAG" --json assets --jq '.assets[] | "\(.name) \(.size)"'
 
+      # The update feed is a separate rolling release with a fixed tag. It is
+      # replaced only by an explicit folio-v<version> tag or a manual dispatch
+      # with publish_feed=true, never by an ordinary main push. The installer is
+      # uploaded before latest.yml so a client never sees a manifest pointing at
+      # an asset that is not there yet. Versioned installer names preserve older
+      # builds for manual rollback; do not delete them in this step.
+      - name: Publish stable update feed
+        if: ${{ matrix.target == 'win' && (github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && github.event.inputs.publish_feed == 'true')) }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FEED_TAG: aurafolio-feed
+        run: |
+          set -euo pipefail
+          exe="dist/installers/AuraFolio-Setup-${VERSION}.exe"
+          manifest="dist/installers/latest.yml"
+          if [ ! -f "$exe" ]; then
+            echo "::error::missing update installer: $exe"
+            exit 1
+          fi
+          if [ ! -f "$manifest" ]; then
+            echo "::error::missing update manifest: $manifest"
+            exit 1
+          fi
+          for attempt in 1 2 3; do
+            if gh release view "$FEED_TAG" >/dev/null 2>&1; then
+              break
+            fi
+            if gh release create "$FEED_TAG" --target "$GITHUB_SHA" \
+                 --title "AuraFolio update feed" \
+                 --notes "Stable electron-updater feed for AuraFolio. latest.yml and versioned NSIS installers live here; older installers are retained for manual rollback."; then
+              break
+            fi
+            echo "feed release create attempt $attempt failed; retrying"
+            sleep 5
+          done
+          gh release view "$FEED_TAG" >/dev/null
+          gh release upload "$FEED_TAG" "$exe" --clobber
+          if [ -f "$exe.blockmap" ]; then
+            gh release upload "$FEED_TAG" "$exe.blockmap" --clobber
+          else
+            echo "::warning::missing differential blockmap: $exe.blockmap; full downloads will be used"
+          fi
+          gh release upload "$FEED_TAG" "$manifest" --clobber
+          gh release view "$FEED_TAG" --json assets --jq '.assets[] | "\(.name) \(.size)"'
+
       - name: Diagnostics on failure
         # Keeps the failure legible: the directory and the zip index are printed
         # in the same log, instead of a bare "step failed".
@@ -342,6 +550,11 @@ jobs:
         run: |
           echo "::group::dist/installers"
           ls -lah dist/installers || true
+          if [ -f dist/installers/latest.yml ]; then
+            echo "::group::latest.yml"
+            sed -n '1,80p' dist/installers/latest.yml
+            echo "::endgroup::"
+          fi
           echo "::endgroup::"
           shopt -s nullglob
           for zip in dist/installers/*.zip; do
@@ -349,5 +562,3 @@ jobs:
             (unzip -l "$zip" || 7z l "$zip") 2>&1 | head -200 || true
             echo "::endgroup::"
           done
-
-

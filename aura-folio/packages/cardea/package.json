@@ -3,7 +3,7 @@
   "version": "0.1.2",
   "private": true,
   "displayName": "AuraCardea",
-  "description": "AuraCardea — folds one Turn's intermediate chat rows (tool calls, reasoning, context injections, retries) into one line per kind, with live status, success/failure counts, per-kind duration and inline details.",
+  "description": "AuraCardea — 过程台账：按类聚合工具/推理/上下文，接入 DSH 0.3 工作步骤四模式，统计程序子调用、失败与耗时，并支持展开详情。",
   "type": "module",
   "main": "lib/index.js",
   "exports": {

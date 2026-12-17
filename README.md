@@ -13,16 +13,16 @@ AuraFolio does not reimplement chat, tools, permissions, or session storage. Tho
 ## AuraFolio
 
 - **Shell.** Electron today, Tauri 2 in migration. Windows only.
-- **Plugins.** Project stack (`rail`), turn fold with per-category durations (`cardea`), tool cards (`tools`), paper theme (`theme`), settings section (`settings`), composer behaviour (`core`).
+- **Plugins.** Project stack (`rail`), process ledger with per-category aggregation and DSH work-details modes (`cardea`), tool cards (`tools`), paper theme (`theme`), settings section (`settings`), composer behaviour (`core`).
 - **Host services.** Workspace memory (append-only records, rebuildable index), in-session loop, independent review (`/review` + `review_verdict`).
 - **Prerequisite.** Official DSH and its own dependencies; AuraFolio never bundles DSH.
-- **Compatibility.** `engines.dsh = ">=0.2.2-rc.5 <0.4.0"` — allows the whole 0.3 line, including 0.3.0 final; verified on 0.2.2-rc.5 and 0.3.0-rc.1.
+- **Compatibility.** `engines.dsh = ">=0.3.0-rc.1 <0.4.0"` — allows the whole 0.3 line, including 0.3.0 final; baseline verified on 0.3.0-rc.1.
 
 ### Install from a clone
 
 ```powershell
 $r = '<this repo>\aura-folio\packages'
-dsh plugin --profile aurafolio add "$r\core" "$r\cardea" "$r\rail" "$r\tools" "$r\theme" "$r\settings" "$r\bundle"
+dsh plugin --profile aurafolio add "$r\core" "$r\rail" "$r\tools" "$r\theme" "$r\settings" "$r\cardea" "$r\loop" "$r\memory" "$r\review" "$r\bundle"
 ```
 
 Sub-packages must be added explicitly: the bundle's `link:` dependencies do not land in the profile root, and only the bundle declares `dsh.bundle`.
@@ -31,11 +31,12 @@ Sub-packages must be added explicitly: the bundle's `link:` dependencies do not 
 
 | Artifact | How | Output |
 |---|---|---|
-| NSIS installer | `npx @tauri-apps/cli@2 build` in `aura-folio/launcher-tauri` | `target/release/bundle/nsis/*-setup.exe` |
-| Portable zip | `aura-folio/scripts/package-tauri.ps1` | `aura-folio/release/*-win-x64.zip` |
-| Electron portable zip | CI on every change under `aura-folio/` | GitHub pre-release `ci-win-*` |
+| Tauri NSIS installer (experimental) | `npx @tauri-apps/cli@2 build` in `aura-folio/launcher-tauri` | `target/release/bundle/nsis/*-setup.exe` |
+| Tauri portable zip | `aura-folio/scripts/package-tauri.ps1` | `aura-folio/release/*-win-x64.zip` |
+| Electron NSIS installer (updatable) | `electron-builder --win --publish never` in `aura-folio/launcher`; CI publishes the stable feed only from `folio-v<version>` | `aura-folio/dist/installers/AuraFolio-Setup-<version>.exe` |
+| Electron portable dist/zip | local `package.ps1` or CI build on every change under `aura-folio/` | `aura-folio/dist/AuraFolio` / GitHub pre-release `ci-win-*` |
 
-The Tauri installer carries `packages/` and `docs/` at its install root and embeds the WebView2 bootstrapper. GUI smoke test is still pending; the Electron launcher remains the feature-complete one.
+The Tauri installer carries `packages/` and `docs/` at its install root and embeds the WebView2 bootstrapper. GUI smoke test is still pending; the Electron launcher remains the feature-complete one. The Electron NSIS install shows **检查更新…** in its tray; the portable zip stays manual-update only.
 
 ### Source layout
 
@@ -51,9 +52,9 @@ aura-folio/
 
 ## Status
 
-- GitHub Actions workflow `aura-folio` builds the Electron portable zip from `aura-folio/` on every push that touches it, and publishes a `ci-win-*` pre-release.
+- The GitHub Actions workflow `aura-folio` builds the Electron NSIS installer and portable zip from `aura-folio/` on changes, and publishes a `ci-win-*` pre-release. The stable update feed (`aurafolio-feed`) is published only from an explicit `folio-v<version>` tag or manual dispatch; a real cross-version NSIS update has not yet been exercised.
 - The Tauri trio (installer, portable zip, bare exe) was built and the installer verified by a silent install: `packages/` and `docs/` land at the install root, and the uninstaller removes the tree.
-- Not verified yet: Tauri GUI launch, first-run plugin installation, updater, tray/file-bridge/phone-transport parity.
+- Not verified yet: Tauri GUI launch, first-run plugin installation, Tauri updater, and Tauri tray/file-bridge/phone-transport parity.
 
 ## License
 

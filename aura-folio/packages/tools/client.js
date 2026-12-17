@@ -236,8 +236,8 @@ window.__ModuleLoader__.load({
 
     /** One `read` call as an AuraFolio card. */
     function ReadCard(props) {
-      const { block, phase, toolName, cwd, openFile } = props
-      const [expanded, setExpanded] = React.useState(false)
+      const { block, phase, toolName, cwd, openFile, useDisclosure } = props
+      const { expanded, toggle } = useDisclosure()
 
       const rawPath = argText(block, 'file_path') || argText(block, 'path') || ''
       const shownPath = relPath(rawPath, cwd)
@@ -273,7 +273,7 @@ window.__ModuleLoader__.load({
             meta,
             tone: failed ? 'error' : 'normal',
             expanded,
-            onToggle: () => setExpanded((v) => !v),
+            onToggle: toggle,
             onOpenPath: (p) => openFile && openFile(rawPath || p),
           },
           h(Body, { text: errorText && !text ? '' : text, error: errorText }),
@@ -283,8 +283,8 @@ window.__ModuleLoader__.load({
 
     /** One shell command (`bash` / `pwsh`) as a card. */
     function CommandCard(props) {
-      const { block, phase, toolName } = props
-      const [expanded, setExpanded] = React.useState(false)
+      const { block, phase, toolName, useDisclosure } = props
+      const { expanded, toggle } = useDisclosure()
       const command = argText(block, 'command') || argText(block, 'cmd') || ''
       const settled = phase === 'result'
       const failed = settled && block && block.isError === true
@@ -315,7 +315,7 @@ window.__ModuleLoader__.load({
             meta,
             tone: failed ? 'error' : 'normal',
             expanded,
-            onToggle: () => setExpanded((v) => !v),
+            onToggle: toggle,
           },
           h(Body, { text, error: failed && !text ? '命令失败' : '' }),
         ),
@@ -356,8 +356,8 @@ window.__ModuleLoader__.load({
 
     /** One file mutation (`edit` / `write` / `apply_patch`) as a card. */
     function FileCard(props) {
-      const { block, phase, toolName, cwd, openFile } = props
-      const [expanded, setExpanded] = React.useState(false)
+      const { block, phase, toolName, cwd, openFile, useDisclosure } = props
+      const { expanded, toggle } = useDisclosure()
       const rawPath = argText(block, 'file_path') || argText(block, 'path') || ''
       const shown = relPath(rawPath, cwd)
       const before = argText(block, 'old_string')
@@ -384,7 +384,7 @@ window.__ModuleLoader__.load({
             meta,
             tone: failed ? 'error' : 'normal',
             expanded,
-            onToggle: () => setExpanded((v) => !v),
+            onToggle: toggle,
             onOpenPath: (p) => openFile && openFile(rawPath || p),
           },
           h('div', null, isEdit ? h(MiniDiff, { before, after }) : null, h(Body, { text, error: failed && !text ? '写入失败' : '' })),

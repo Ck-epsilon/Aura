@@ -13,16 +13,16 @@ AuraFolio 不重写聊天、工具、权限、会话存储：这些全部复用�
 ## AuraFolio
 
 - **外壳**：当前 Electron，迁移目标是 Tauri 2；仅支持 Windows。
-- **插件**：项目栈（`rail`）、回合折叠与分类耗时（`cardea`）、工具卡（`tools`）、纸感主题（`theme`）、设置分节（`settings`）、输入框行为（`core`）。
+- **插件**：项目栈（`rail`）、按类聚合的过程台账，接 DSH 工作步骤四模式（`cardea`）、工具卡（`tools`）、纸感主题（`theme`）、设置分节（`settings`）、输入框行为（`core`）。
 - **宿主服务**：工作区记忆（append-only 原文 + 可重建索引）、会话内循环、独立审查（`/review` + `review_verdict`）。
 - **前提**：用户机器上已有官方 DSH 及其依赖；AuraFolio 不打包 DSH。
-- **兼容区间**：`engines.dsh = ">=0.2.2-rc.5 <0.4.0"`——放行整个 0.3 线（含 0.3.0 正式版）；已在 0.2.2-rc.5 与 0.3.0-rc.1 上核对。
+- **兼容区间**：`engines.dsh = ">=0.3.0-rc.1 <0.4.0"`——放行整个 0.3 线（含 0.3.0 正式版）；基线已在 0.3.0-rc.1 上核对。
 
 ### 从克隆安装
 
 ```powershell
 $r = '<本仓库>\aura-folio\packages'
-dsh plugin --profile aurafolio add "$r\core" "$r\cardea" "$r\rail" "$r\tools" "$r\theme" "$r\settings" "$r\bundle"
+dsh plugin --profile aurafolio add "$r\core" "$r\rail" "$r\tools" "$r\theme" "$r\settings" "$r\cardea" "$r\loop" "$r\memory" "$r\review" "$r\bundle"
 ```
 
 子包必须显式添加：bundle 的 `link:` 依赖不会落到 profile 根，且只有 bundle 声明 `dsh.bundle`。
@@ -31,18 +31,19 @@ dsh plugin --profile aurafolio add "$r\core" "$r\cardea" "$r\rail" "$r\tools" "$
 
 | 产物 | 做法 | 输出 |
 |---|---|---|
-| NSIS 安装器 | 在 `aura-folio/launcher-tauri` 执行 `npx @tauri-apps/cli@2 build` | `target/release/bundle/nsis/*-setup.exe` |
-| 免安装 zip | `aura-folio/scripts/package-tauri.ps1` | `aura-folio/release/*-win-x64.zip` |
-| Electron 便携包 | 改动 `aura-folio/` 时由 CI 构建 | GitHub 预发布 `ci-win-*` |
+| Tauri NSIS 安装器（实验） | 在 `aura-folio/launcher-tauri` 执行 `npx @tauri-apps/cli@2 build` | `target/release/bundle/nsis/*-setup.exe` |
+| Tauri 免安装 zip | `aura-folio/scripts/package-tauri.ps1` | `aura-folio/release/*-win-x64.zip` |
+| Electron NSIS 安装器（可更新） | 在 `aura-folio/launcher` 执行 `electron-builder --win --publish never`；CI 只从 `folio-v<version>` 发布稳定 feed | `aura-folio/dist/installers/AuraFolio-Setup-<version>.exe` |
+| Electron 便携 dist/zip | 本地 `package.ps1` 或改动 `aura-folio/` 时 CI 构建 | `aura-folio/dist/AuraFolio` / GitHub 预发布 `ci-win-*` |
 
-Tauri 安装器在安装根目录带 `packages/` 与 `docs/`，并内嵌 WebView2 引导程序。GUI 冒烟尚未做；功能完整度仍以 Electron 版为准。
+Tauri 安装器在安装根目录带 `packages/` 与 `docs/`，并内嵌 WebView2 引导程序。GUI 冒烟尚未做；功能完整度仍以 Electron 版为准。Electron NSIS 安装版的托盘有 **检查更新…**；便携 zip 仍需手动覆盖。
 
 ### 源码结构
 
 ```
 aura-folio/
   packages/        客户端插件 + 宿主插件（由 bundle 汇总）
-  launcher/        Electron 启动器：拉起 dsh、窗口、托盘、手机代理、文件桥
+  launcher/        Electron 启动器：拉起 dsh、窗口、托盘、手机远程（Caddy 反代）、文件桥
   launcher-tauri/  Tauri 2 外壳：NSIS 安装器、免安装 zip、源码构建
   preview/         工具卡与项目栈预览壳
   docs/            产品、架构、兼容映射、验收
@@ -51,9 +52,9 @@ aura-folio/
 
 ## 状态
 
-- GitHub Actions 工作流 `aura-folio` 在每次触及 `aura-folio/` 的 push 上构建 Electron 便携包，并发布 `ci-win-*` 预发布。
+- GitHub Actions 工作流 `aura-folio` 在改动时构建 Electron NSIS 安装器与便携 zip，并发布 `ci-win-*` 预发布。稳定更新 feed（`aurafolio-feed`）只在显式 `folio-v<version>` 标签或手动触发时发布；真实跨版本 NSIS 升级尚未演练。
 - Tauri 三件套（安装器、免安装 zip、bare exe）已构建，安装器做过静默安装验证：`packages/` 与 `docs/` 落在安装根目录、卸载可清干净。
-- 尚未验证：Tauri GUI 启动、首启装插件、更新器、托盘/文件桥/手机通路的等价性。
+- 尚未验证：Tauri GUI 启动、首启装插件、Tauri 更新器、Tauri 托盘/文件桥/手机通路的等价性。
 
 ## 许可
 

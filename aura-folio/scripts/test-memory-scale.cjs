@@ -13,7 +13,12 @@ function corpus() {
   const files = [path.join(ROOT, '.aurafolio', 'plan.md'), path.join(ROOT, 'docs', 'STATUS.md')]
   for (const name of fs.readdirSync(path.join(ROOT, 'docs'))) if (name.endsWith('.md')) files.push(path.join(ROOT, 'docs', name))
   let raw = ''
-  for (const file of files) raw += fs.readFileSync(file, 'utf8') + '\n\n'
+  // .aurafolio/plan.md is a local working note, not a tracked input; a clean
+  // checkout must still be able to run the scale probe over docs/.
+  for (const file of files) {
+    if (!fs.existsSync(file)) continue
+    raw += fs.readFileSync(file, 'utf8') + '\n\n'
+  }
   return raw.split(/\n\s*\n/).filter((p) => p.trim() !== '')
 }
 
@@ -92,8 +97,9 @@ async function main() {
     },
   }
   engine.close()
-  fs.mkdirSync(path.join(ROOT, 'evidence'), { recursive: true })
-  const out = path.join(ROOT, 'evidence', 'memory-scale-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json')
+const outDir = path.join(ROOT, '.aurafolio')
+fs.mkdirSync(outDir, { recursive: true })
+const out = path.join(outDir, 'memory-scale-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json')
   fs.writeFileSync(out, JSON.stringify(report, null, 2))
   console.log(JSON.stringify(report, null, 2))
   console.log('written: ' + out)

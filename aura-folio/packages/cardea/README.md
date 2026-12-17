@@ -1,121 +1,95 @@
 # AuraCardea
 
-把一轮对话里**与回答正文无关的中间态**按类折叠的浏览器 UI 插件。
+把一轮对话里**与回答正文无关的中间态**收成一本可展开的**过程台账**：按类别聚合、统计、计时、给失败原因，同时完整接入 DSH 0.3 的「工作步骤展示」策略。
 
-名字取自罗马的门轴女神 **Cardea**：*cardo* 是铰链、枢轴（英文字 "cardinal" 同源），开与合
-只是同一个铰链的两面——这正是插件在做的：把过程折起来，需要时展开。
+名字取自罗马的门轴女神 **Cardea**：*cardo* 是铰链、枢轴（英文 "cardinal" 同源），开与合只是同一个铰链的两面。
 
-它只接管 `conversation.chat.node` 里 `turn-process` 一个渲染位，不动任何内置插件、不改
-DSH 安装产物；被折叠的行仍然挂载在 React 树里，靠一张按行 key 作用域的样式表隐藏。
+它只接管 `conversation.chat.node` 的 `turn-process` 一个渲染位，不改 DSH 安装产物。被折叠的行仍然挂在 React 树里，用一张按行 key 作用域的样式表隐藏；过程行和程序子调用没有丢失。
 
-## 效果
+## 四种工作步骤展示模式
 
-一轮结束后（或运行中）在轮次开头显示：
+Cardea 直接读取 `props.usePresentation`（DSH 0.3.0-rc.1 的节点槽位契约）：
 
-```
-● 正在运行 mcp__gui__gui_shot · 27 次工具调用        ✓25  ✗1   ›
-   › 思考 ×10
-   › cordis_define ×5            ✓5
-   › pwsh ×5                     ✓5                  Σ 7.5s
-   › 上下文注入 ×5
-   › mcp__gui__gui_find ×3       ✓2  ✗1  Error: {...}  Σ 11.5s
-   › mcp__gui__gui_shot ×5       ✓4  正在运行          Σ 5.3s
-```
+| DSH 模式 | `foldCompletedTurns` | `programCallsOpen` | Cardea 行为 |
+|---|---|---|---|
+| 简洁 | true | false | 折叠。台账只显示类别名、次数、✓/✗；不显示耗时、预览、失败文字、绝对时钟与序号 |
+| 标准 | true | false | 折叠。额外显示类别耗时、失败摘要、条目参数/思考预览和条目耗时 |
+| 详细 | true | false | 折叠。额外显示绝对时钟、`#` 序号、类别起止时间（`stepGrouping: history`） |
+| 完全展开 | false | true | **不折叠**。过程行、嵌套程序调用全部交还 DSH 原生视图；Cardea 只留只读台账头 |
 
-- **按类聚合**：同名工具聚成一行（`×N`），思考、上下文注入、重试各自一类
-- **统计**：每类 `✓成功 / ✗失败` + 失败摘要；`Σ` 是该类总耗时；汇总行给全轮合计
-- **展开就地**：点类别 → 该类每次调用的条目直接列在下面（状态符、参数摘要、耗时），
-  再点条目 → 完整参数 + 输出（超 4000 字符截断）
-- **图片**：`read_image` 之类结果里的图片直接出缩略图，双击放大，点空白/双击图/✕ 关闭
-- **失败原因聚合**：类别行汇总该类所有失败原因——全相同时写 `exit 1`；混合时写
-  `exit 1×6, +1 种`（最多的那个 + 种类数），悬停该文本用 title 给出完整分解
-  （`exit 1×6 / exit 2×2`）；条目行各自保留自己的 `exit 1` / `exit 2`
-- **退出码**：shell 命令的失败是「结果数据」而不是 `isError`，所以另外从输出尾部读
-  `[exit code: N]` / `[killed by signal: X]`：非零退出计入 ✗，并在条目上直接标
-  `exit 2` / `signal SIGKILL`，类别行的失败摘要也用它
-- **时序**：每条调用左侧带本地时钟 `22:44:12`（右边是耗时或「已运行 X」），类别行的 `Σ`
-  悬停显示该类起止时间 `22:40:12 → 22:44:39`；按类聚合不会打乱时间——条目仍按时间升序
-- **运行中动效**：类别行与条目行共用同一组三个「琴键」
-  一轮，透明度 0.3→0.85），一眼看出在动，但扫读时不抢注意力；`prefers-reduced-motion`
-  下退化为静态竖条
-- **运行中高亮随时间加深**：「注意」而非「警告」——始终在同一品牌色相里加强度，不借用
-  警告/错误色。左侧 2px 色条 + 底色，按已运行时长分三档：<2 分钟 蓝 12%/条 55%、
-  2–10 分钟 蓝 18–20%/条 80%、>10 分钟 蓝 24–26%/条 95%（类别行按该类最老的
-  在跑调用取档）；组件在有运行时每 15s 自刷一次，所以没有新事件时「已运行 5m16s」
-  与强度也会自己前进
-- **运行中底色**：正在跑的类别行与条目行都带浅蓝底色（圆角 5px），
-  叠加原有的呼吸点与「正在运行」文字
-- **运行中**：正在跑的那一类标「正在运行」；汇总行写「正在运行 X · N 次工具调用」，
-  并行时写 `×N`；单个条目显示「已运行 2m14s」，结算后换成精确耗时
+工作步骤模式不决定“哪条隐藏”：折叠态下 Cardea 自己画台账，并把该轮官方过程行/步骤分组藏起来；完全展开时**不发出任何隐藏规则**，官方行和程序调用原样可见。
+
+## 台账头与展开
+
+- 台账头沿用官方状态文案与时长：`已完成，用时 16s` / `处理失败` / `已停止` / `已完成`，并加上 Cardea 的 `· 4 次工具调用`、`✓2`、`✗2`
+- 整个轮次的展开状态就是 DSH 自己交给渲染位的 **`turnProcess.open`**。点台账头调用 `turnProcess.setOpen`，所以 DSH 的「回答结束后收起 / 下一次输入后收起」时机完全保留
+- 轮次收起时只显示头；展开后显示类别行；点类别行展开该类每次调用
+- `cardeaFold` 关闭时不再折叠（过程行保持可见），但台账头仍保留为只读摘要；这避免了旧实现“关闭后头部消失”的回归
+- 完全展开模式同理：Cardea 不接管过程行，也不替 DSH 决定展开/收起
+
+## 自有的价值
+
+- **按类聚合**：同名工具聚成一行（`×N`）；思考、上下文注入、重试各自一类
+- **程序调用不漏**：递归走 `ToolCallBlock.subCalls`。根调用和每个子调用都会进入对应工具类别并计入统计；条目上的 `↳N` 表示包含 N 个子调用。完全展开模式下则原样交还 DSH 的程序调用树
+- **失败聚合**：类别行汇总该类全部失败原因——全相同时写 `exit 1`；混合时写 `exit 1×6, +1 种`（最多的那个 + 种类数），悬停 title 给出完整分解
+- **退出码**：非零的 shell 结果（结果数据里的 `[exit code: N]` / `[killed by signal: X]`）计入 ✗，并在条目上直接标 `exit 2` / `signal SIGKILL`；`[exit code: null]` 等无数字标记按未知处理，不冒充成功
+- **统计**：类别 `✓/✗`、`Σ` 耗时、台账头全轮汇总；`Σ` 是类别内调用耗时之和，不是并行墙钟时间
+- **时序**：条目左侧本地时钟、右侧耗时；类别 `Σ` 悬停显示该类的起止时间
+- **操作**：条目展开完整参数与输出（超 4000 字符截断）；图片出缩略图，双击放大，`Esc` 或点空白关闭
+- **运行中**：一个轻量呼吸点 + 实时时长。live 时只保留 1 秒定时器，不再使用 60 Hz `requestAnimationFrame`、逐字符“琴键”或按已运行时长递增的三档高亮
+
+## 字体、动效、主题
+
+- 正文/类别/元数据使用宿主字体与字号令牌；时长、时钟、次数、序号使用 `--ds-font-family-code` 与 tabular-nums
+- 颜色全部走 `--dsw-alias-*`；没有自定义字体族、没有写死的品牌色（仅图片阴影为固定值）
+- 动效只有 Chevron 旋转、运行点呼吸与正文淡入；同时遵守 `prefers-reduced-motion` 和 AuraFolio 的「动效」开关
+- 页面级样式仍按需挂载；空闲轮次没有 Cardea 定时器（见下方测试命令与证据）
 
 ## 安装
 
-AuraCardea 同时声明了 `dsh.bundle` 和 `dsh.client`：bundle 负责把行挂进 DSH，client 负责浏览器半。
+Cardea 随 AuraFolio 安装，不再单独发布到 DSH 插件市场。开发环境的挂载属于 `@aurafolio/bundle`；手工命令见仓库根 `README.md`：
 
-> 当前 DSH 0.2.x 没有官方插件市场；`dsh.bundle` 让本包可以被任意配置的插件市场索引列出。
-
-**方式 A（插件市场 / Discover）**：在「插件 → 发现」添加包含 `aura-cardea` 的索引源并安装；bundle 的 `cordis.patch.yml` 会自动插入挂载行，不需要手改 patch。
-
-**方式 B（命令行 + 手动挂载）**：`dsh plugin --profile web add aura-cardea`，然后按下面挂载。
-
-挂在 `~/.dsh/profiles/web/cordis.patch.yml` 的末段：
-
-```yaml
-- insert:
-    - id: client-aura-cardea
-      name: 'aura-cardea'
+```powershell
+dsh plugin --profile aurafolio add <core> <rail> <tools> <theme> <settings> <cardea> <loop> <memory> <review> <bundle>
 ```
 
-宿主半（`lib/index.js`）是空插件，唯一作用是让 Loader 有这一行可挂载——`dsh.client`
-清单被发现后，浏览器半 `lib/client.js` 才会被登记进启动图并从 `/plugins` 提供。
-浏览器模块 id 必须等于包名（`aura-cardea`）。
+兼容区间为 `engines.dsh: ">=0.3.0-rc.1 <0.4.0"`。
 
-> 只对 DSH 0.2.x 的 web profile 有效；升级 DSH 后先跑 `check-kinds`。
-> 如果从旧版绝对路径迁移，删掉旧的 `client-aura-cardea` 段，再按上面任一种方式挂载，不要同时保留两行。
-
-## 关闭 / 回滚
-
-- 临时关闭：在那一行加 `disable: true`，或者在插件页停用它
-- 彻底移除：删掉 `insert` 段，重启 `dsh web`
-- 回滚整份补丁：恢复 `cordis.patch.yml.bak-auracardea-<时间戳>`
-
-## 依赖的 DOM 契约（改版时最需要先看这里）
+## 依赖的契约（改版时先看这里）
 
 | 契约 | 用途 | 缺失后果 |
 |---|---|---|
-| 座位外层 `data-chat-anchor-key` | 按行 key 隐藏被折叠的行 | 折叠失效，全部行照常显示 |
-| **行 key 的 `groupPart` 形态** | 0.2.1 起一条节点按部分渲染：`response`/无部分用节点 key，其余（含 `reasoning`）用 `JSON.stringify([key, "reasoning"])` | 思考行隐藏不掉（**工具行仍会隐藏，看起来像"只漏了思考"**） |
-| `data-chat-flow-kind="turn-process"` | 把被 seat 隐藏的控件行强制显示 | 运行中没有汇总行 |
-| 思考行 `data-variant="think"` | 内联思考的兜底隐藏 | 少量内联思考露出 |
-| shell 输出的 `[exit code: N]` / `[killed by signal: X]` 尾部标记 | 把命令失败算进 ✗ 并显示退出码 | 失败命令被计为成功（输出被 spill 截断时也会如此，因为没有标记可读） |
-| `turn-process` 节点数据 `turn / processStartSeq / toolCallCount / messageCount / subagentCount` | 类别归属与汇总文案 | 数字不对或类别为空 |
+| `usePresentation` | 四种工作步骤模式、折叠开关、`programCallsOpen` | 无法按模式收敛；Cardea 退回 detailed 默认 |
+| `turnProcess.open` / `setOpen` | 轮次台账的展开状态 | 台账展开与 DSH 收起时机脱节 |
+| `conversation.chat.node`（keyed `turn-process`, `priority: -1`） | 替换官方轮次头 | 不显示台账；0.3.0 官方也在 priority 0 注册 |
+| `data-chat-anchor-key` | 隐藏折叠行 | 折叠失效，官方行全露 |
+| `data-chat-turn`、`data-step-process`、`data-chat-group-key` | 折叠态下隐藏官方过程分组，避免重复组头 | 完全展开/下一轮输入收起时会出现官方组头重复 |
+| `data-chat-flow-kind="turn-process"` | 让被官方 seat 隐藏的轮次头重新显示 | 收起时没有台账头 |
+| `ToolCallBlock.subCalls` | 程序子调用递归 | 统计漏子调用；条目没有 `↳N` 标记 |
+| shell 输出的 `[exit code: N]` / `[killed by signal: X]` | 失败判定与退出码显示 | 失败命令被算成成功 |
+| 图片附件 `loadImage` / `loadImage.peek` | 缩略图与预览 | 图片条目显示加载占位 |
 
-别名键和 `groupPart` 两种形态都会发出去，所以 0.1.5（无 groupPart）与 0.2.1 都能用。
-
-## kind 清单与版本漂移
-
-节点 kind 是合并扩展的（`ChatNodeDataMap` 的键），随版本增长。当前 0.2.1 共 19 个：
-
-- **永不折叠**：`system-prompt` `user` `steering` `turn-process` `turn-error` `turn-max-tokens` `turn-tail` `question-reply`
-- **折叠**：`tool-call` `context` `model-retry`，以及按类别聚合的 `turn-trigger`（→「触发」）、`compaction`（→「上下文压缩」）、`command` / `command-input`（→「命令」）、`workflow-run`（→「工作流」）、`assistant-step`（思考并入口「思考」；无正文无思考的壳行直接折叠）
-
-升级后跑一条命令自查：
+## 测试
 
 ```powershell
-node ~/.dsh/profiles/web/node_modules/aura-cardea/tools/check-kinds.mjs C:\path\to\node_modules\@deepseek-ai
+node scripts/test-cardea.cjs
 ```
 
-它扫描已安装的 client bundle，取出所有 `conversation.chat.node` 的 key 与 key 域，与插件规则表做 diff；
-exit 0 = 全部有规则，1 = 有新增 kind（需决定收不收），2 = 没扫到任何包。
-运维时未知 kind 也会在控制台 `warn` 一次，不会静默混进别的类别。
+测试在 VM 中加载浏览器工厂，用桩 React 执行纯逻辑：
+
+- `collectProcess`：嵌套 `subCalls` 的类别、深度、递归统计、子代理计数、隐藏行只包含顶层节点
+- `__cardeaPresentation`：简洁/标准/详细/完全展开四模式的折叠与密度决策；`cardeaFold` 关闭和 `programCallsOpen` 时的让位
+
+浏览器端验证覆盖了在隔离 DSH 0.3.0-rc.1 home 中切换四种模式、`cardeaFold` 开关（无需刷新）、点击台账头展开/收起、按类别展开，并核对官方过程组隐藏与完全展开模式下不隐藏；同时测量到空闲轮次从基线 151 次/2.5s 的 rAF 调度降为 0。该测试会话没有真实程序调用，因此程序调用只验证了「完全展开交还官方视图」和纯逻辑递归路径，尚未在浏览器里对真实 `run_code` 会话做程序树的视觉回归。
 
 ## 已知边界
 
-- 折叠状态按轮次保存在组件内存里，切走会话再回来会收起
-- 被隐藏的文本是 `display:none`，浏览器 Ctrl+F 搜不到（有意的取舍）
-- 「系统提示词」行与轮次尾部（用量/用时）属于独立行，不参与折叠
-- 子智能体的内部步骤不在父会话里（设计如此），父会话只有 `subagent ×N` 一行与条目详情
-- 子智能体视图一次只挂一个对话，所以按轮次号作用域的思考兜底规则不会串到别的会话
+- 折叠状态：整个轮次用 DSH 的 `turnProcess.open`，类别内展开是组件内存；切走会话再回来，类别内展开会收起
+- 折叠态下类别内隐藏的是官方行，浏览器 Ctrl+F 搜不到；这是叠层折叠的取舍
+- `Σ` 是类别内调用耗时之和，不用于并行墙钟时间
+- 折叠态的类别条目会把程序子调用按工具名拆到类别里（不是嵌套视图）；需要看原嵌套树时切到「完全展开」
+- 子智能体的内部步骤不在父会话里（设计如此），父会话只计 `subagent ×N` 与条目
+- 官方过程分组的隐藏依赖 `data-chat-turn` / `data-step-process` / `data-chat-group-key`；DSH 升级若改这几个属性，先跑 `scripts/test-cardea.cjs` 并检查台账
 
 ## License
 

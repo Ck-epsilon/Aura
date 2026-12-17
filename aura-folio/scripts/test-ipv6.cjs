@@ -18,6 +18,7 @@ const path = require('node:path')
 
 const root = path.join(__dirname, '..')
 const ipv6 = require(path.join(root, 'launcher', 'ipv6.js'))
+const lan = require(path.join(root, 'launcher', 'lan.js'))
 const win32 = require(path.join(root, 'launcher', 'platform', 'win32.js'))
 const darwin = require(path.join(root, 'launcher', 'platform', 'darwin.js'))
 const { createRemote } = require(path.join(root, 'launcher', 'remote.js'))
@@ -188,11 +189,21 @@ checkAsync('detect uses netstat on darwin', async () => {
 
 /* ---- URL shape ---- */
 
-check('ipv6Url formats http://[addr]:port/?p=<pairing>', () => {
-  assert.strictEqual(ipv6.ipv6Url('2001:db8::1', 8123, 'abc123'), 'http://[2001:db8::1]:8123/?p=abc123')
-  assert.strictEqual(ipv6.ipv6Url('2001:db8::1', 80, ''), 'http://[2001:db8::1]:80/?p=')
+check('ipv6Origin formats http://[addr]:port', () => {
+  assert.strictEqual(ipv6.ipv6Origin('2001:db8::1', 8123), 'http://[2001:db8::1]:8123')
+  assert.strictEqual(ipv6.ipv6Origin('2001:db8::1', 80), 'http://[2001:db8::1]:80')
   // Zone ids never belong in a URL; a bracketed input is normalized.
-  assert.strictEqual(ipv6.ipv6Url('[2001:db8::1%12]', 9, 'x'), 'http://[2001:db8::1]:9/?p=x')
+  assert.strictEqual(ipv6.ipv6Origin('[2001:db8::1%12]', 9), 'http://[2001:db8::1]:9')
+})
+
+check('smart page inline script parses', () => {
+  const html = lan.smartPage({
+    candidates: [{ kind: 'lan', label: '局域网', url: 'http://192.168.1.2:1234', priority: 30 }],
+    pair: 'p',
+  })
+  const script = /<script>([\s\S]*?)<\/script>/.exec(html)
+  assert.ok(script, 'smart page script missing')
+  assert.doesNotThrow(() => new Function(script[1]))
 })
 
 /* ---- firewall command construction: asserted, never executed ---- */
@@ -339,13 +350,13 @@ function mockDsh() {
   })
 }
 
-function get(url) {
+function get(url, headers = {}) {
   return new Promise((resolve, reject) => {
-    const req = http.get(url, (res) => {
+    const req = http.get(url, { headers }, (res) => {
       let body = ''
       res.setEncoding('utf8')
       res.on('data', (chunk) => (body += chunk))
-      res.on('end', () => resolve({ status: res.statusCode, body }))
+      res.on('end', () => resolve({ status: res.statusCode, body, headers: res.headers }))
     })
     req.on('error', reject)
     req.setTimeout(10000, () => req.destroy(new Error('timeout')))
@@ -381,18 +392,24 @@ async function testDirect6Proxy() {
     }
     assert.strictEqual(info.mode, 'direct6')
     assert.strictEqual(info.address, '2001:db8::1')
-    const match = /^http:\/\/\[2001:db8::1\]:(\d+)\/\?p=([0-9a-f]+)$/.exec(info.url)
+    const match = /^http:\/\/\[2001:db8::1\]:(\d+)\/__aura\/smart\?p=([0-9a-f]+)$/.exec(info.url)
     assert.ok(match, 'unexpected direct6 URL: ' + info.url)
     assert.strictEqual(Number(match[1]), info.localPort)
-    const first = await get('http://[::1]:' + info.localPort + '/?p=' + match[2])
-    assert.strictEqual(first.status, 200)
-    assert.ok(first.body.includes('app ok'))
+    const smart = await get('http://[::1]:' + info.localPort + '/__aura/smart?p=' + match[2])
+    assert.strictEqual(smart.status, 200)
+    assert.ok(smart.body.includes('/__aura/claim'))
+    const claim = await get('http://[::1]:' + info.localPort + '/__aura/claim?p=' + match[2])
+    assert.strictEqual(claim.status, 303)
+    const cookie = [].concat(claim.headers['set-cookie'] || []).map((item) => String(item).split(';')[0]).join('; ')
+    const app = await get('http://[::1]:' + info.localPort + '/', { cookie })
+    assert.strictEqual(app.status, 200)
+    assert.ok(app.body.includes('app ok'))
     const state = remote.state()
     assert.strictEqual(state.mode, 'direct6')
     assert.strictEqual(state.active, true)
     assert.ok(state.pairedAt > 0, 'pairedAt was not stamped by the first paired request')
     assert.strictEqual(state.address, '2001:db8::1')
-    assert.ok(state.url.endsWith('/?p=' + match[2]))
+    assert.ok(state.url.endsWith('/__aura/smart?p=' + match[2]))
   } finally {
     remote.stop('test done')
     mock.close()

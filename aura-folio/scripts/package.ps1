@@ -56,13 +56,13 @@ if (Test-Path (Join-Path $Root 'launcher\extra-plugins.json')) {
 }
 Copy-Item (Join-Path $Root 'launcher\ui') (Join-Path $Dist 'app\ui') -Recurse -Force
 if (Test-Path (Join-Path $Root 'launcher\assets')) {
-  # cloudflared is shipped as resources/cloudflared/<platform>-<arch>, not as a
-  # launcher asset, so the portable dist and the electron-builder zip agree on
-  # one layout (and the app payload does not carry a duplicate copy).
+  # cloudflared and Caddy are shipped as resources/<tool>/<platform>-<arch>, not
+  # as launcher assets, so the portable dist and the electron-builder zip agree
+  # on one layout (and the app payload does not carry duplicate copies).
   $assetsTarget = Join-Path $Dist 'app\assets'
   New-Item -ItemType Directory -Force -Path $assetsTarget | Out-Null
   Get-ChildItem (Join-Path $Root 'launcher\assets') -Force |
-    Where-Object { $_.Name -ne 'cloudflared' } |
+    Where-Object { $_.Name -ne 'cloudflared' -and $_.Name -ne 'caddy' } |
     Copy-Item -Destination $assetsTarget -Recurse -Force
 }
 $bundledCloudflared = Join-Path $Root 'launcher\assets\cloudflared\win32-x64\cloudflared.exe'
@@ -73,6 +73,14 @@ if (Test-Path $bundledCloudflared) {
 } else {
   Write-Host 'cloudflared: not staged; phone access will download it on first use (run: node scripts/prepare-cloudflared.cjs win32-x64)'
 }
+$bundledCaddy = Join-Path $Root 'launcher\assets\caddy\win32-x64\caddy.exe'
+if (-not (Test-Path $bundledCaddy)) {
+  throw "Caddy missing: $bundledCaddy (run: node scripts/prepare-caddy.cjs win32-x64)"
+}
+$caddySource = Split-Path $bundledCaddy -Parent
+$caddyTarget = Join-Path $Dist 'resources\caddy\win32-x64'
+New-Item -ItemType Directory -Force -Path $caddyTarget | Out-Null
+Copy-Item (Join-Path $caddySource '*') $caddyTarget -Recurse -Force
 
 # 2. electron runtime (only when the copy is missing)
 $runtime = Join-Path $Root 'launcher\node_modules\electron\dist'

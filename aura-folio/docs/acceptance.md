@@ -5,14 +5,15 @@
 
 | # | 交付断言 | 状态 | 证据 | 复验方式 |
 |---|---|---|---|---|
-| D1 | 三条命令装好；一条命令卸载回滚 | ✅ | `evidence/M1.md`、`evidence/M5.md`（全新 home 自动完成） | 便携包双击，或 `dsh plugin add <6 包>` |
+| D1 | 三条命令装好；一条命令卸载回滚 | ✅ | `evidence/M1.md`、`evidence/M5.md`（全新 home 自动完成） | 便携包双击，或 `dsh plugin add <10 包>` |
 | D2 | 双击 → 窗口 → 可直接对话；无浏览器、无 URL、无端口选择 | 🟡 | `evidence/M5.md`、`evidence/M6-D8.md`（出窗、登录态、设置页）；`evidence/M6-D2-probe.md`（本地 stub 模型路由已被 Host 接受，但隔离 home 的 `session/create` 返回 403 → 无法在无凭据 home 内测对话） | 用真实 home（默认已共享 `%USERPROFILE%\.dsh`）双击 `AuraFolio.cmd`，登录后发一句话即完成本项 |
 | D3 | 工具卡自绘；左栏为 AuraFolio 项目栈形态，子入口零丢失 | 🟡 | `evidence/M2.md`（工具卡四态）、`evidence/M3.md`（面板 + 侧栏入口，**不做整列替换**） | 打开「项目栈」面板与一次会话查看卡片 |
 | D4 | 关窗后无孤儿；kill dsh 后自动恢复且会话不丢 | ✅ | `evidence/M5.md` C5.2 / C5.4（t+1s 归零；1s 退避重启 + 重连页） | 关窗后查进程；kill dsh 看自动重连 |
-| D5 | dsh 升级演练：命中条目有结论，改动文件数有记录 | ✅ | `docs/evidence/2026-12-14-dsh-0.3.0-rc.1.md`：rc.5 → 0.3.0-rc.1 真实演练，6 段约 90 条指南命中 3 条、代码改动 1 个文件（bundle 子包改 peerDeps），隔离 home 起服务 + 浏览器冒烟（侧栏/面板/设置/主题/会话/工具行/审批/控制台 0 错误） | 按 `docs/compat.md` 的升级清单执行 |
+| D5 | dsh 升级演练：命中条目有结论，改动文件数有记录 | ✅ | `docs/evidence/2026-12-14-dsh-0.3.0-rc.1.md`：rc.5 → 0.3.0-rc.1 真实演练，6 段约 90 条指南命中 4 条、代码改动 1 个文件（bundle 子包改 peerDeps），隔离 home 起服务 + 浏览器冒烟（侧栏/面板/设置/主题/会话/工具行/审批/控制台 0 错误）；T7 `usePresentation` 后续接入见 `docs/evidence/2026-12-15-cardea-v2.md` | 按 `docs/compat.md` 的升级清单执行 |
 | D6 | 文档：安装 / 升级 / 回滚 / 已知限制 | ✅ | `README.md` + `docs/compat.md` + `docs/dev-loop.md` + 本表 | 直接阅读 |
 | D7 | 证据包：每里程碑截图 / inspect / 命令回执 | ✅ | `evidence/S0.md`、`M0`–`M6`、`M3-contract.md`、`M5-tauri-attempt.md` | 目录浏览 |
 | D8 | 全量验收清单一次跑通（含负向与边界） | ✅ | `evidence/M6-D8.md`：打包产物 build 10 在全新 home 完成自举→出窗→关窗归零，并确认 build 标记、项目栈入口、主题持久化 | 按本表逐行执行 |
+| D9 | DSH 0.3 工作步骤表现兼容：Cardea 接 `usePresentation` / `programCallsOpen`，四模式折叠语义明确，完全展开不隐藏官方过程行与程序调用 | 🟡 | `docs/evidence/2026-12-15-cardea-v2.md`：四模式、台账头跟随 `turnProcess.open`、`cardeaFold` 开关、官方过程组隐藏、空闲 rAF 151→0 已实测；`scripts/test-cardea.cjs` 覆盖程序子调用递归与四模式决策。缺口：隔离 home 无真实 `run_code` 会话，程序调用的浏览器视觉回归待补 | `node scripts/test-cardea.cjs`；按 evidence 的表切换四模式 |
 
 ## 已知缺口（交付说明必须转述）
 
@@ -25,7 +26,11 @@
    误删了该目录下部分文件；事后实测 node / npm / corepack / clawhub / openclaw 均正常。
    过程与教训见 `docs/evidence/2026-12-14-dsh-0.3.0-rc.1.md`。
 4. 未实测：开机自启开关、深链；rail 的键盘漫游与虚拟化；设置持久化的单实例复验。
-5. 打包体积 268 MB（Electron 运行时为主），高于规格设想的 150 MB。
+5. 打包体积 371.8 MB（Electron 运行时 + 随包 cloudflared 55.5 MB + Caddy 52 MB），高于规格设想的 150 MB。
+6. 手机远程（2026-12-14 重构）：认证/设备管理改用 DSH 官方 token provider 与 device hub，本机反代改用随包 Caddy 2.11.9；为支持跨 origin 自动切换，代理把官方 cookie 的 `SameSite=Strict` 放宽为 `Lax`（Cookie 仍 HttpOnly，跨站 API/表单仍不携带）。官方「设置 → 远程连接」在 loopback 公告地址下不显示二维码，手机二维码由 AuraFolio helper 提供。官方设备登出要求发起端是已识别设备（桌面/手机官方页面）；Tauri 版尚未接入这条通路。本次没有达到“代码量 1/10 / 请求延迟 100×”：代码量、前后基准与浏览器验收记录保存在工作区 `.aurafolio/`（本地工作记录，未提交）。
+7. **应用更新（2026-12-15）**：Electron 版已加入 `electron-updater` + NSIS 的托盘手动检查/下载/重启安装；`scripts/test-update.cjs` 覆盖版本比较、feed 配置一致性与安装退出守卫，本地 electron-builder 已产出 `AuraFolio-Setup-0.1.2.exe` 与 `latest.yml` 并校验 SHA-512（见 `docs/evidence/2026-12-15-folio-updater.md`）。**尚未验证**：`aurafolio-feed` 的真实 GitHub Release 发布（需 `folio-v<version>` 标签或手动 `publish_feed=true`）、真实 NSIS 跨版本覆盖升级、SmartScreen 与 Authenticode 签名。发布前需做一次双版本真实升级演练；便携 zip 用户仍需手动安装一次 NSIS 版。
+8. **DSH 0.3 工作步骤表现（2026-12-15）**：Cardea 已按四模式接入 `usePresentation`，完全展开时不再隐藏官方过程行/程序调用；但隔离 home 没有真实 `run_code` 会话，程序子调用的浏览器视觉回归未做。另：`conversation.header.leading` 在 0.3 是 single 槽位，AuraFolio 目前占位可工作，但与其他占位插件存在冲突风险，长期自有座位/协调策略待定。
+9. **DSH 0.3 兼容收尾（2026-12-15）**：已修 `review_status`、工作区重命名、运行中归档确认、手机/LAN 假审查开关、工具卡 `useDisclosure`、新会话访问门、`/loop` 空 prompt 与 home 回退、子智能体运行指示、主题/轮询性能、启动器 `@aurafolio/bundle` 选择校验。`scripts/test-*.cjs` 共 20 个，18 个通过（明细与缺口见 `docs/evidence/2026-12-15-folio-0.3-compat.md`）；`test-lan-mode`/`test-pairing` 仍是硬编码旧 checkout 与 :1830 活 DSH 的旧 remote 集成测试。工作区改名、运行中归档确认、新会话访问门、tool 卡片展开重置等 UI 行为目前只有接线级/单测覆盖，需在桌面打包件里点验。
 
 ## 环境
 

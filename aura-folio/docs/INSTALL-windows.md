@@ -1,6 +1,6 @@
-# Windows 安装说明（未签名 zip）
+# Windows 安装与升级说明（NSIS / 便携 zip，未签名）
 
-AuraFolio 以**便携 zip** 分发：没有安装器、没有代码签名。解压即用，卸载就是删除目录。
+AuraFolio 以 **NSIS 安装包** 与 **便携 zip** 分发，均没有代码签名。NSIS 版一键安装，并支持在托盘里检查/安装更新；便携 zip 解压即用，升级靠手动覆盖（见 §6）。
 产品定位与隐私边界见同目录的 [PRODUCT.md](PRODUCT.md)；macOS 见 [INSTALL-macOS.md](INSTALL-macOS.md)。
 
 ## 1 前置
@@ -31,6 +31,8 @@ AuraFolio 以**便携 zip** 分发：没有安装器、没有代码签名。解�
 
 ## 2 解压到哪
 
+CI 同时产出 `AuraFolio-Setup-<ver>.exe`（NSIS，当前用户安装，不需要管理员权限，支持 §6 的托盘更新）和便携 zip。NSIS 版直接双击安装包；以下步骤用于便携 zip。
+
 zip 内没有顶层文件夹——`AuraFolio.exe` 和 `resources\` 就在压缩包根目录。
 
 1. 新建一个专用目录，例如 `C:\Apps\AuraFolio`。
@@ -40,6 +42,7 @@ zip 内没有顶层文件夹——`AuraFolio.exe` 和 `resources\` 就在压缩�
 3. 确认：
    - `C:\Apps\AuraFolio\AuraFolio.exe` 存在；
    - `C:\Apps\AuraFolio\resources\cloudflared\win32-x64\cloudflared.exe` 存在（手机远程随包的隧道客户端）；
+   - `C:\Apps\AuraFolio\resources\caddy\win32-x64\caddy.exe` 存在（手机远程随包的本机反向代理）；
    - `C:\Apps\AuraFolio\resources\docs\INSTALL-windows.md`（本文件）、`PRODUCT.md` 与 `THIRD-PARTY.md` 存在。
 
 升级：先退出应用（托盘 → 退出），再把新 zip 覆盖解压到同一目录。应用文件在 `resources\app` 与 `resources\packages`，用户数据不在安装目录里（见 §7）。
@@ -57,7 +60,7 @@ zip 内没有顶层文件夹——`AuraFolio.exe` 和 `resources\` 就在压缩�
 
 如果按钮被公司策略禁用，需要管理员放行；这与 AuraFolio 本身无关。
 
-随包启动的 `cloudflared.exe` 是 AuraFolio 的子进程，SmartScreen 只为应用本身弹一次提示；**不需要也不应该**单独为 `cloudflared.exe` 放行。
+随包启动的 `cloudflared.exe` 与 `caddy.exe` 都是 AuraFolio 的子进程，SmartScreen 只为应用本身弹一次提示；**不需要也不应该**单独为它们放行。
 
 ### 启动页的五步
 
@@ -76,7 +79,7 @@ zip 内没有顶层文件夹——`AuraFolio.exe` 和 `resources\` 就在压缩�
 ## 4 日常使用
 
 - 侧栏是 AuraFolio 的入口：**项目栈**、**手机远程**、**设置 → AuraFolio**（主题 / 卡片层数 / 动效 / 诊断）。
-- 关窗缩到托盘；托盘菜单：显示 AuraFolio、重新检测并启动、手机远程、开机自启、退出。
+- 关窗缩到托盘；托盘菜单：显示 AuraFolio、重新检测并启动、手机远程、检查更新（仅 NSIS 安装版）、开机自启、退出。
 - 有回合刚跑完时，任务栏闪烁并出现 ● 徽标，窗口标题也加 ●；窗口聚焦后清除。
 
 ## 5 手机远程需要什么网络
@@ -87,6 +90,7 @@ zip 内没有顶层文件夹——`AuraFolio.exe` 和 `resources\` 就在压缩�
 
 - 这台电脑能访问外网 **HTTPS 443** 到 `*.trycloudflare.com`；
 - **包内已含 cloudflared**（`resources\cloudflared\win32-x64\cloudflared.exe`，Apache-2.0，见 `resources\docs\THIRD-PARTY.md`），首次开启手机访问**不需要下载**，日志是 `remote: using bundled cloudflared (path)`；
+- **包内已含 Caddy**（`resources\caddy\win32-x64\caddy.exe`，Apache-2.0，见 `resources\docs\THIRD-PARTY.md`）：它是手机访问的本机反向代理，负责把请求转给 loopback 上的 dsh；没有运行时下载兜底，缺失时手机远程会明确报错；
 - 只有包内副本缺失、过小或被安全软件隔离后不可执行时，才回退到从 **GitHub Releases** 下载（约 55 MB）到 `%APPDATA%\aurafolio-launcher\tools\`；日志先出现 `remote: downloading cloudflared`，被代理/防火墙拦截时这一步会失败；
 - 手机能上网即可。**不需要**和电脑在同一局域网，也**不需要**开路由器端口或配置内网穿透。
 
@@ -102,19 +106,38 @@ netsh advfirewall firewall add rule name="AuraFolio" dir=in action=allow program
 netsh advfirewall firewall delete rule name="AuraFolio"
 ```
 
-链路：`手机 → Cloudflare 隧道 → AuraFolio 本地代理(127.0.0.1) → dsh`。隧道只在开启期间存在，退出应用即断开；随时可以点「断开手机访问」。
+链路：`手机 → Cloudflare 隧道 → AuraFolio 本地 Caddy 反代 → dsh`。隧道只在开启期间存在，退出应用即断开；随时可以点「断开手机访问」。
 
-**授权边界**：任何拿到二维码/链接的人都能操作这台机器（链接里含配对密钥，配对成功后手机持有 cookie）。请把它当作密码保管，不要转发；不用时立即断开。
+**授权边界**：任何拿到二维码/链接的人都能操作这台机器（二维码里是配对码，不是 dsh 启动 token）。扫码后手机用 DSH 官方 token 会话登录；设备可在 DSH 的「设置 → 远程连接」中查看并退出。请把它当作密码保管，不要转发；不用时立即断开。
 
 ## 6 升级
+
+### NSIS 安装版（推荐，支持托盘更新）
+
+1. 托盘 → **检查更新…**；
+2. 有新版本时确认「下载并更新」；
+3. 下载完成后确认「立即重启并安装」。启动器会先退出 dsh 与手机远程，再静默运行 NSIS 安装器，完成后启动新版本。
+
+更新源是 GitHub Release `aurafolio-feed` 的 `latest.yml` 与 `AuraFolio-Setup-<ver>.exe`；不点「检查更新…」时启动器不会请求更新源，也不会后台下载或安装。
+DSH home（`%USERPROFILE%\.dsh` 或回退 home）、会话与设置不会被安装器删除。当前没有 Authenticode 签名，更新时按 §3 的 SmartScreen 步骤放行。
+此前使用便携 zip 的用户没有自动更新入口，需要手动运行一次 `AuraFolio-Setup-<ver>.exe` 完成迁移；之后即可使用托盘更新。
+下载或校验失败时当前版本保持运行；NSIS 安装失败通常不会自动回滚，可重新运行 feed 中保留的旧版本安装包，或再次从托盘检查更新。
+
+### 便携 zip（手动升级）
 
 1. 托盘 → 退出；
 2. 用新版本 zip 覆盖解压到安装目录（`resources\app`、`resources\packages` 会被替换）；
 3. 重新启动。
 
-zip 文件名里的 `<ver>` 就是产品版本，来自 `launcher/package.json` 的 `version`；应用内「设置 → AuraFolio → 诊断」也会显示 build 与版本信息。
+手机远程升级：启动器会复用已持久化的配对密钥；旧二维码/书签里的
+`http://<地址>:<端口>/?p=<配对码>` 会重定向到新的官方会话入口，手机不需要重新配对。
+旧的自定义 cookie 不再使用；在面板里重设配对码后则需要重新扫码。
+
+zip / NSIS 文件名里的 `<ver>` 就是产品版本，来自 `launcher/package.json` 的 `version`；应用内「设置 → AuraFolio → 诊断」也会显示 build 与版本信息。
 
 ## 7 卸载
+
+NSIS 安装版有卸载项：Windows「设置 → 应用」→ AuraFolio → 卸载。便携 zip 版没有卸载器，删除安装目录即可。
 
 1. 托盘 → 退出，确认任务管理器里没有 `AuraFolio.exe` 与它拉起的 `dsh`；
 2. 删除安装目录（例如 `C:\Apps\AuraFolio`）。
@@ -147,7 +170,7 @@ zip 文件名里的 `<ver>` 就是产品版本，来自 `launcher/package.json` 
 | 「已有 dsh 在运行」 | 退出浏览器版或其它 dsh Host → 托盘「重新检测并启动」。 |
 | 卡在「正在重新连接 dsh…」 | 看 `launcher.log` 与 dsh 的 `startup-*.log`；托盘退出后重开；确认 `dsh --version` 仍可执行。 |
 | 设置页空白 / 插件功能不见了 | 多半是 dsh 版本不符，插件被禁用；核对版本门禁后重启。 |
-| 手机远程开不起来 | 在 `launcher.log` 搜 `remote:`：出现 `using bundled cloudflared` 说明用的是包内副本，检查外网 443 与 Windows 防火墙弹窗；出现 `downloading cloudflared` 说明包内副本不可用，检查 GitHub 可达性/代理与安全软件是否隔离了 `resources\cloudflared\`。 |
+| 手机远程开不起来 | 在 `launcher.log` 搜 `remote:`：出现 `using bundled cloudflared` 说明用的是包内副本，检查外网 443 与 Windows 防火墙弹窗；出现 `downloading cloudflared` 说明包内副本不可用，检查 GitHub 可达性/代理与安全软件是否隔离了 `resources\cloudflared\`；若报找不到 Caddy，确认 `resources\caddy\win32-x64\caddy.exe` 存在。已登录设备可在 DSH「设置 → 远程连接」退出。 |
 | 主题/卡片层数重置 | 1830 端口被占用后换了临时端口；日志里有 `port 1830 busy`。 |
 
 反馈问题时请附上：`AuraFolio-<ver>-win-x64.zip` 的文件名、`launcher.log`、以及最近的 `startup-*.log`。

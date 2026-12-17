@@ -23,7 +23,7 @@
 |---|---|---|
 | `packages/loop/index.js` | 任务表 + `Agent.followup` 注入 + 间隔/上限/过期 | 触发 + 执行 + 调度 |
 | `packages/rail/client.js` 的 `__auraf*` 钩子 | 页面内可读的状态 | 验收数据源（DOM/状态） |
-| `launcher/main.js` + `remote.js` | 读 `DSH_HOME/aurafolio/*`，LAN 代理 | 跨端上报（手机看同一份） |
+| `launcher/main.js` + `remote.js` | 读 `DSH_HOME/aurafolio/*`，手机 helper `/__aura/unread` | 跨端上报（手机看同一份） |
 | `scripts/test-*.cjs` | 单元契约 | 验收判定器的复用件 |
 | `scripts/__measure__.cjs`（待写） | 端到端跑一遍并出数 | 量化器 |
 
@@ -51,7 +51,7 @@
 1. `shell`：命令退出码 + stdout 匹配（如 `node scripts/test-indicator.cjs`）；
 2. `file`：路径存在/内容匹配（如 `evidence/hmr-probe.log` 有新行）；
 3. `dom`：左端 launcher eval 读页面状态（如 `[data-auraf-reading]` 是否存在）；
-4. `metric`：从第二条来源读到的数（如 LAN 代理 `GET /__aura/unread` 的计数）。
+4. `metric`：从第二条来源读到的数（如手机 helper `GET /__aura/unread` 的计数）。
 
 一条 loop 的 `checks` 是这四类的数组；全过才算 `passed`。
 

@@ -381,11 +381,6 @@ function ipv6Origin(address, port) {
   return 'http://[' + clean + ']:' + String(port)
 }
 
-/** The pairing URL, byte-for-byte the shape the QR encodes. */
-function ipv6Url(address, port, pairing) {
-  return ipv6Origin(address, port) + '/?p=' + encodeURIComponent(String(pairing || ''))
-}
-
 /**
  * Run one command and collect its output. Never rejects: a missing command is a
  * result with `code: -1` and an `error` string, which the callers map to the
@@ -737,7 +732,6 @@ module.exports = {
   parseAddressDetails,
   mergeAddressDetails,
   ipv6Origin,
-  ipv6Url,
   runCommand,
   detect,
   probeAddresses,

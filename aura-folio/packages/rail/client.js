@@ -675,6 +675,52 @@ const titleStyle = {
       return Number(retained.mainView) > 0
     }
 
+    function pageHidden() {
+      try {
+        return typeof document !== 'undefined' && document.visibilityState === 'hidden'
+      } catch (_noDocument) {
+        return false
+      }
+    }
+
+    /**
+     * The Host's list of running work from a `workspace/session-active` refusal,
+     * or null for any other archive failure. Client bundles do not share error
+     * class identity, so the check goes by the public error name and RPC code —
+     * the same classification the shipped workspace UI uses.
+     */
+    function archiveRefusalActivity(error) {
+      try {
+        if (!error || error.name !== 'WorkspaceArchiveError') return null
+        const rpc = error.rpcError
+        if (!rpc || rpc.code !== 'workspace/session-active') return null
+        const activity = rpc.details && rpc.details.activity
+        return Array.isArray(activity) ? activity : []
+      } catch (_noRpcError) {
+        return null
+      }
+    }
+
+    const ARCHIVE_ACTIVITY_LABELS = {
+      turn: '会话正在运行',
+      job: '后台任务',
+      subagent: '子智能体',
+      schedule: '定时任务',
+    }
+
+    /** Human-readable lines for the activity families named by an archive refusal. */
+    function describeArchiveActivity(activity) {
+      const out = []
+      for (const item of Array.isArray(activity) ? activity : []) {
+        const kind = String((item && item.kind) || '')
+        const label = ARCHIVE_ACTIVITY_LABELS[kind] || kind || '运行中工作'
+        const items = Array.isArray(item && item.items) ? item.items : []
+        const names = items.map((entry) => String((entry && (entry.label || entry.id)) || '')).filter(Boolean)
+        out.push(names.length > 0 ? label + '：' + names.join('、') : label)
+      }
+      return out
+    }
+
     // One set for every client of this machine.
     //
     // The set used to be browser-local, so the desk and the phone each told their own
@@ -994,17 +1040,26 @@ const titleStyle = {
       // The other client can mark or ack while this one is idle: pull the shared set
       // on mount, on focus, and on a slow tick. One small JSON, no Host call.
       React.useEffect(() => {
-        hydrateUnread()
-        const timer = setInterval(() => hydrateUnread(), 4000)
-        hydrateLoop()
-        const loopTimer = setInterval(() => hydrateLoop(), 5000)
+        const refreshShared = () => {
+          if (pageHidden()) return
+          hydrateUnread()
+          hydrateLoop()
+        }
+        refreshShared()
+        const timer = setInterval(refreshShared, 5000)
         installComposerPasteTrim()
-        const onFocus = () => hydrateUnread()
+        const onFocus = () => {
+          if (!pageHidden()) hydrateUnread()
+        }
+        const onVisible = () => {
+          if (!pageHidden()) refreshShared()
+        }
         window.addEventListener('focus', onFocus)
+        document.addEventListener('visibilitychange', onVisible)
         return () => {
           clearInterval(timer)
-          clearInterval(loopTimer)
           window.removeEventListener('focus', onFocus)
+          document.removeEventListener('visibilitychange', onVisible)
         }
       }, [])
       React.useEffect(() => () => {
@@ -1071,7 +1126,12 @@ const titleStyle = {
         if (ask === null && pending && ASK_KINDS[pending.kind] === true) {
           ask = { sessionId, interaction: pending }
         }
-        if ((session && session.running === true) || (status && status.running === true)) running = true
+        if (
+          (session && (session.running === true || Number(session.runningSubagents) > 0)) ||
+          (status && status.running === true)
+        ) {
+          running = true
+        }
       }
       if (ask !== null) {
         return {
@@ -1193,6 +1253,8 @@ const titleStyle = {
       }
       window.__aurafStopsToCheck = stopsToCheck
       window.__aurafRunningSubagentCount = runningSubagentCount
+      window.__aurafArchiveRefusal = archiveRefusalActivity
+      window.__aurafDescribeArchiveActivity = describeArchiveActivity
     } catch (_noWindow) {
       /* non-browser harness */
     }
@@ -1882,6 +1944,7 @@ const titleStyle = {
         { style: { marginTop: '10px', minWidth: 0 } },
         h('input', {
           type: 'search',
+          className: 'auraf-search',
           value: query,
           placeholder: '搜索标题…（Esc 关闭）',
           'aria-label': '搜索本项目会话',
@@ -1901,7 +1964,6 @@ const titleStyle = {
             background: 'var(--dsw-alias-bg-layer-2)',
             border: '1px solid var(--dsw-alias-border-l1)',
             borderRadius: 'var(--auraf-r-control, 7px)',
-            outline: 'none',
           },
         }),
         h(
@@ -1998,6 +2060,7 @@ const titleStyle = {
         onRename,
         onUnarchive,
         onMove,
+        canStartSession = true,
         otherWorkspaces,
         layers,
         unreadIds,
@@ -2204,28 +2267,30 @@ const titleStyle = {
       // The new-session action sits in the corner people actually reach for and is
       // always visible; ⋯ still appears with the pointer, for management only.
       // P22: it opens an EMPTY session. Memory lives in files, not in a composer.
-      const newSessionButton = h(
-        'button',
-        {
-          type: 'button',
-          className: 'auraf-new-btn',
-          title: '新建会话',
-          'aria-label': '新建会话',
-          onClick: (event) => {
-            event.preventDefault()
-            event.stopPropagation()
-            const start = typeof onNewSession === 'function' ? onNewSession : runtime.startSession
-            if (typeof start === 'function') {
-              try {
-                start(workspace.workspaceId)
-              } catch (error) {
-                console.error('[aurafolio] new session failed:', error)
-              }
-            }
-          },
-        },
-        '＋',
-      )
+      const newSessionButton = canStartSession
+        ? h(
+            'button',
+            {
+              type: 'button',
+              className: 'auraf-new-btn',
+              title: '新建会话',
+              'aria-label': '新建会话',
+              onClick: (event) => {
+                event.preventDefault()
+                event.stopPropagation()
+                const start = typeof onNewSession === 'function' ? onNewSession : runtime.startSession
+                if (typeof start === 'function') {
+                  try {
+                    start(workspace.workspaceId)
+                  } catch (error) {
+                    console.error('[aurafolio] new session failed:', error)
+                  }
+                }
+              },
+            },
+            '＋',
+          )
+        : null
 
       // Per-slot lifecycle: ⋯ appears with the pointer, the destructive item needs a
       // second click, and both actions come from the services the shell already owns.
@@ -2249,26 +2314,28 @@ const titleStyle = {
         ? h(
             'div',
             { className: 'auraf-menu', onClick: (event) => event.stopPropagation() },
-            h(
-              'button',
-              {
-                type: 'button',
-                className: 'auraf-menu-item',
-                onClick: (event) => {
-                  event.stopPropagation()
-                  const start = typeof onNewSession === 'function' ? onNewSession : runtime.startSession
-                  if (typeof start === 'function') {
-                    try {
-                      start(workspace.workspaceId)
-                    } catch (error) {
-                      console.error('[aurafolio] new session failed:', error)
-                    }
-                  }
-                  setMenu(null)
-                },
-              },
-              '新建会话',
-            ),
+            canStartSession
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'auraf-menu-item',
+                    onClick: (event) => {
+                      event.stopPropagation()
+                      const start = typeof onNewSession === 'function' ? onNewSession : runtime.startSession
+                      if (typeof start === 'function') {
+                        try {
+                          start(workspace.workspaceId)
+                        } catch (error) {
+                          console.error('[aurafolio] new session failed:', error)
+                        }
+                      }
+                      setMenu(null)
+                    },
+                  },
+                  '新建会话',
+                )
+              : null,
             h(
               'button',
               {
@@ -3381,6 +3448,9 @@ const titleStyle = {
       const remove = props.removeWorkspace
       const newSession = props.startSession
       const moveSession = props.moveSession
+      const notify = typeof props.notify === 'function' ? props.notify : null
+      const canStartSession =
+        typeof props.useRemoteAccess === 'function' ? props.useRemoteAccess('session/create') : true
       // Card material. `film` is a preview-only alternative the harness can select
       // with `?style=film`; the shipped default stays the slab.
       const variant = props.variant === 'film' ? 'film' : 'slab'
@@ -3441,6 +3511,7 @@ const titleStyle = {
       }, [projections, byId, statusMap])
       const [expandedId, setExpandedId] = React.useState(null)
       const [flips, setFlips] = React.useState({})
+      const [archiveConfirm, setArchiveConfirm] = React.useState(null)
       const layers = prefs && typeof prefs.get === 'function' ? prefs.get().railLayers : MAX_LAYERS
       const [, forceTick] = React.useState(0)
       const lastFlip = React.useRef(0)
@@ -3620,6 +3691,82 @@ const titleStyle = {
           return { ...current, [key]: next }
         })
       }, [])
+
+      const rename = React.useCallback(
+        (workspaceId, title) => {
+          if (typeof props.renameWorkspace !== 'function') return
+          const report = (error) => {
+            console.error('[aurafolio] workspace rename failed:', error)
+            try {
+              if (notify) notify('重命名失败：' + String((error && error.message) || error))
+            } catch (_noToast) {}
+          }
+          try {
+            const pending = props.renameWorkspace(workspaceId, title)
+            if (pending && typeof pending.catch === 'function') pending.catch(report)
+          } catch (error) {
+            report(error)
+          }
+        },
+        [notify, props.renameWorkspace],
+      )
+
+      // Archiving a Session with running work is refused by DSH 0.3. Surface the
+      // refusal and ask before stopping that work; never turn the refusal into a
+      // silent no-op by dropping the rejected promise.
+      const requestArchive = React.useCallback(
+        (sessionId) => {
+          if (!sessionId || typeof archive !== 'function') return
+          const id = String(sessionId)
+          const report = (error) => {
+            const activity = archiveRefusalActivity(error)
+            if (activity !== null) {
+              const session = byId && byId[id]
+              setArchiveConfirm({ sessionId: id, title: session ? titleOf(session) : id, activity })
+              return
+            }
+            console.error('[aurafolio] archive failed:', error)
+            try {
+              if (notify) notify('归档失败：' + String((error && error.message) || error))
+            } catch (_noToast) {}
+          }
+          try {
+            Promise.resolve(archive(id)).catch(report)
+          } catch (error) {
+            report(error)
+          }
+        },
+        [archive, byId, notify],
+      )
+
+      const archiveAfterStop = React.useCallback(() => {
+        if (!archiveConfirm) return
+        const target = archiveConfirm
+        setArchiveConfirm(null)
+        const report = (error) => {
+          console.error('[aurafolio] archive after stop failed:', error)
+          try {
+            if (notify) notify('归档失败：' + String((error && error.message) || error))
+          } catch (_noToast) {}
+        }
+        try {
+          Promise.resolve(archive(target.sessionId, { stopActivity: true })).catch(report)
+        } catch (error) {
+          report(error)
+        }
+      }, [archive, archiveConfirm, notify])
+
+      React.useEffect(() => {
+        if (!archiveConfirm) return undefined
+        const onKey = (event) => {
+          if (event.key !== 'Escape') return
+          event.preventDefault()
+          event.stopPropagation()
+          setArchiveConfirm(null)
+        }
+        document.addEventListener('keydown', onKey, true)
+        return () => document.removeEventListener('keydown', onKey, true)
+      }, [archiveConfirm])
 
       // Read-only probe for clients with no devtools (the phone): `?probe=aur`
       // renders exactly the numbers this panel just computed, so one screenshot can
@@ -3972,6 +4119,7 @@ const titleStyle = {
           h('h2', { style: { ...titleStyle, marginBottom: '0' } }, '项目栈'),
           h('input', {
             type: 'search',
+            className: 'auraf-search',
             value: globalQuery,
             placeholder: '搜索所有项目的会话…',
             'aria-label': '搜索所有项目的会话',
@@ -3986,7 +4134,6 @@ const titleStyle = {
               border: '1px solid var(--dsw-alias-border-l1)',
               background: 'var(--dsw-alias-bg-layer-2)',
               color: 'var(--dsw-alias-label-primary)',
-              outline: 'none',
             },
           }),
           props.createWorkspace
@@ -4194,10 +4341,12 @@ const titleStyle = {
               onToggleGroup: toggleGroup,
               onFlip: flip,
               onReset: resetFlip,
-              onArchive: archive,
+              onArchive: requestArchive,
               onRemove: remove,
               onNewSession: newSession,
               onMove: moveSession,
+              onRename: rename,
+              canStartSession,
               otherWorkspaces: (items || []).filter((item) => item.workspaceId !== group.workspace.workspaceId),
               variant,
               layers,
@@ -4207,7 +4356,204 @@ const titleStyle = {
           ),
         ),
         ),
+        archiveConfirm
+          ? h(
+              'div',
+              {
+                role: 'dialog',
+                'aria-modal': 'true',
+                'aria-label': '确认停止并归档会话',
+                style: {
+                  position: 'fixed',
+                  inset: 0,
+                  zIndex: 960,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: '16px',
+                  background: 'rgba(0,0,0,0.32)',
+                },
+                onClick: (event) => {
+                  if (event.target === event.currentTarget) setArchiveConfirm(null)
+                },
+              },
+              h(
+                'div',
+                {
+                  style: {
+                    width: 'min(420px, 100%)',
+                    boxSizing: 'border-box',
+                    padding: '16px',
+                    borderRadius: 'var(--auraf-r-card, 12px)',
+                    border: '1px solid var(--dsw-alias-border-l1)',
+                    background: 'var(--dsw-alias-bg-layer-1)',
+                    color: 'var(--dsw-alias-label-primary)',
+                    boxShadow: 'var(--auraf-shadow-pop, 0 18px 40px -20px rgba(0,0,0,.35))',
+                    font: '13px/1.5 ui-sans-serif, system-ui, "Segoe UI", sans-serif',
+                  },
+                },
+                h('h3', { style: { margin: '0 0 8px', fontSize: '14px' } }, '停止并归档会话？'),
+                h(
+                  'div',
+                  { style: { color: 'var(--dsw-alias-label-secondary)' } },
+                  '“' + String(archiveConfirm.title || archiveConfirm.sessionId) + '” 正在运行，归档前必须先停止它。',
+                ),
+                h(
+                  'div',
+                  { style: { marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '2px' } },
+                  describeArchiveActivity(archiveConfirm.activity).map((line, index) =>
+                    h('div', { key: index, style: { fontSize: '12px' } }, line),
+                  ),
+                ),
+                h(
+                  'div',
+                  { style: { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '14px' } },
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      autoFocus: true,
+                      onClick: () => setArchiveConfirm(null),
+                      style: {
+                        padding: '5px 12px',
+                        borderRadius: 'var(--auraf-r-pill, 999px)',
+                        border: '1px solid var(--dsw-alias-border-l1)',
+                        background: 'transparent',
+                        color: 'var(--dsw-alias-label-primary)',
+                        font: 'inherit',
+                        cursor: 'pointer',
+                      },
+                    },
+                    '取消',
+                  ),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      onClick: archiveAfterStop,
+                      style: {
+                        padding: '5px 12px',
+                        borderRadius: 'var(--auraf-r-pill, 999px)',
+                        border: '1px solid transparent',
+                        background: 'var(--dsw-alias-state-error-primary, #d70015)',
+                        color: '#fff',
+                        font: 'inherit',
+                        cursor: 'pointer',
+                      },
+                    },
+                    '停止并归档',
+                  ),
+                ),
+              ),
+            )
+          : null,
       )
+    }
+
+    /**
+     * Phone-only transport watchdog. The QR entry already probes once; this keeps
+     * the selected route honest after the phone changes networks. It uses the
+     * official login link (owner API) to move an existing session to another
+     * origin; no custom cross-origin credential is involved.
+     */
+    function installTransportFailover(api) {
+      if (typeof window === 'undefined' || isDesktopPage()) return () => {}
+      if (!api || typeof api.loginUrl !== 'function') return () => {}
+      let disposed = false
+      let candidates = []
+      let token = ''
+      let failures = 0
+      let switching = false
+      let lastSwitch = 0
+      const currentOrigin = () => location.origin
+      const probe = (url) =>
+        new Promise((resolve) => {
+          if (!url) { resolve(null); return }
+          const started = Date.now()
+          const controller = new AbortController()
+          const timer = setTimeout(() => { controller.abort(); resolve(null) }, 1400)
+          fetch(String(url).replace(/\/+$/, '') + '/__aura/ping', {
+            mode: 'no-cors',
+            cache: 'no-store',
+            signal: controller.signal,
+          })
+            .then(() => { clearTimeout(timer); resolve(Date.now() - started) })
+            .catch(() => { clearTimeout(timer); resolve(null) })
+        })
+      async function load() {
+        try {
+          const res = await fetch('/__aura/candidates', { credentials: 'same-origin', cache: 'no-store' })
+          if (!res.ok) return false
+          const data = await res.json()
+          const list = Array.isArray(data && data.candidates) ? data.candidates : []
+          if (list.length < 2) return false
+          candidates = list.filter((item) => item && typeof item.url === 'string' && item.url !== '')
+          try {
+            const result = await api.loginUrl()
+            if (result && result.ok === true) {
+              const link = String(result.value || '')
+              token = new URL(link).searchParams.get('token') || ''
+            }
+          } catch (_noLoginUrl) {}
+          return candidates.length > 1
+        } catch (_noCandidates) {
+          return false
+        }
+      }
+      async function switchBest() {
+        if (disposed || switching || candidates.length === 0) return
+        const now = Date.now()
+        if (now - lastSwitch < 8000) return
+        switching = true
+        try {
+          const results = await Promise.all(candidates.map(async (item) => ({ item, ms: await probe(item.url) })))
+          const reachable = results
+            .filter((entry) => entry.ms !== null)
+            .sort((a, b) => a.ms - b.ms || (b.item.priority || 0) - (a.item.priority || 0))
+          const best = reachable[0] && reachable[0].item
+          if (!best) return
+          const target = String(best.url).replace(/\/+$/, '')
+          if (target === currentOrigin()) return
+          if (!token) return
+          lastSwitch = Date.now()
+          location.replace(target + '/?token=' + encodeURIComponent(token))
+        } finally {
+          switching = false
+        }
+      }
+      async function tick() {
+        if (disposed) return
+        if (pageHidden()) return
+        if (candidates.length === 0) await load()
+        try {
+          const res = await fetch('/__aura/ping?t=' + Date.now(), { cache: 'no-store' })
+          if (res.ok || res.status === 204) { failures = 0; return }
+        } catch (_offline) {}
+        failures += 1
+        if (failures >= 2) {
+          failures = 0
+          // The current origin failing is exactly when a fresh HTTP request to
+          // it is impossible. Fall back to the candidate list cached at load.
+          let ready = candidates.length > 1
+          if (!ready) ready = await load()
+          if (ready) await switchBest()
+        }
+      }
+      const timer = setInterval(tick, 9000)
+      const onOnline = () => {
+        failures = 0
+        load().then(() => { if (candidates.length > 1) switchBest() }).catch(() => {})
+      }
+      const onVisible = () => { if (document.visibilityState === 'visible') tick().catch(() => {}) }
+      window.addEventListener('online', onOnline)
+      document.addEventListener('visibilitychange', onVisible)
+      load().catch(() => {})
+      return () => {
+        disposed = true
+        clearInterval(timer)
+        window.removeEventListener('online', onOnline)
+        document.removeEventListener('visibilitychange', onVisible)
+      }
     }
 
     return {
@@ -4280,12 +4626,32 @@ const titleStyle = {
           } catch (_noWindow) {}
         }
 
+        // Phone pages keep their own transport honest. The official Remote
+        // namespace supplies the login link for a candidate origin; the helper
+        // route supplies the candidate list and ping endpoint.
+        if (!isDesktopPage()) {
+          try {
+            ctx.inject(['remote.remoteConnection'], (scoped) => {
+              try {
+                scoped.effect(
+                  () => installTransportFailover(scoped.remote.remoteConnection),
+                  'aurafolio: phone transport failover',
+                )
+              } catch (error) {
+                console.error('[aurafolio] phone transport failover failed', error)
+              }
+            })
+          } catch (_noRemoteFailover) {
+            /* older settings: no official remote namespace, no failover */
+          }
+        }
+
         // The review badge polls the launcher's review store while at least one badge
         // is mounted. The interval belongs to this plugin scope, so an HMR re-apply
         // clears the old timer instead of stacking another one every rebuild.
         ctx.effect(() => {
           const timer = setInterval(() => {
-            if (REVIEW_STORE.hasListeners()) REVIEW_STORE.refresh()
+            if (!pageHidden() && REVIEW_STORE.hasListeners()) REVIEW_STORE.refresh()
           }, 20000)
           return () => clearInterval(timer)
         }, 'aurafolio: 审查徽标轮询')
@@ -4426,7 +4792,8 @@ const titleStyle = {
             '.auraf-thread[data-armed="true"] { opacity:1 }',
             '.auraf-thread[data-armed="true"] .auraf-thread-bar { height:40px; background: #f4f9ff }',
 	'.auraf-thread[data-armed="true"] .auraf-thread-glow { height:40px; opacity:.8 }',
-            '.auraf-thread:focus-visible { outline:none }',
+            '.auraf-search:focus-visible { outline:2px solid var(--dsw-alias-brand-primary); outline-offset:1px }',
+            '.auraf-thread:focus-visible { opacity:1; outline:none }',
             '.auraf-thread:focus-visible .auraf-thread-bar { height:40px; background:#f4f9ff }',
             '@keyframes auraf-thread-breathe { 0%,100% { opacity:.2; transform: translateY(-2px) } 50% { opacity:.6; transform: translateY(2px) } }',
 // Manage-workspace is a discovery entry, not a secret: a hover-only 20px dot was
@@ -4663,7 +5030,17 @@ const titleStyle = {
                   openSession,
                   formatRelative,
                   prefs: ctx.aurafolio.prefs,
-                  archiveSession: (sessionId) => ctx.uiWorkspace.archiveSession(sessionId),
+                  archiveSession: (sessionId, options) => ctx.uiWorkspace.archiveSession(sessionId, options),
+                  renameWorkspace: async (workspaceId, title) => {
+                    try {
+                      await ctx.workspaces.rename(workspaceId, title)
+                      return true
+                    } catch (error) {
+                      console.error('[aurafolio] workspace rename failed:', error)
+                      showPathToast('重命名失败：' + String((error && error.message) || error))
+                      return false
+                    }
+                  },
                   removeWorkspace: (workspaceId) => ctx.workspaces.delete(workspaceId),
                   startSession: (workspaceId) => startBlankSession(workspaceId, ctx.uiWorkspace),
                   moveSession: (sessionId, targetWorkspaceId) => ctx.workspaces.insertSessionBefore(targetWorkspaceId, sessionId),
@@ -4671,6 +5048,7 @@ const titleStyle = {
                     const dir = await ctx.uiWorkspace.pickDirectory()
                     if (dir) await ctx.workspaces.create({ path: dir })
                   },
+                  notify: showPathToast,
                 }),
               },
                 StackPanel,
@@ -5212,7 +5590,7 @@ const titleStyle = {
             for (const workspace of items) {
               for (const sessionId of workspace.sessionIds || []) {
                 const session = byId[sessionId]
-                if (session && session.running === true) return true
+                if (session && (session.running === true || Number(session.runningSubagents) > 0)) return true
               }
             }
             return false
@@ -5244,6 +5622,7 @@ const titleStyle = {
                 const isAsk = !!(pending && ASK_KINDS[pending.kind] === true)
                 const isRunning =
                   (session.running === true) ||
+                  Number(session.runningSubagents) > 0 ||
                   (status && status.running === true)
                 const sessionAt = updatedAtMs(session)
                 const isCurrent = sessionId === current

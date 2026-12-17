@@ -1,120 +1,200 @@
 'use strict'
 /**
- * Regression test for the pairing handshake.
- *
- * A mock dsh reproduces the exact loop observed on a phone: `GET /?token=...`
- * answers `303 ./` and sets a cookie; the same URL without that cookie keeps
- * redirecting. The proxy must follow that once, carry the cookie, and hand the
- * phone a 200 page — otherwise the browser reports ERR_TOO_MANY_REDIRECTS.
- *
- * Usage: node scripts/test-remote-mock.cjs
+ * Phone-remote integration test against a mock dsh:
+ *   helper QR entry -> official token exchange -> official cookie -> Caddy proxy.
+ * The real Caddy binary is used; no tunnel, no network, no real dsh.
  */
+const assert = require('node:assert')
 const fs = require('node:fs')
 const http = require('node:http')
+const net = require('node:net')
 const os = require('node:os')
 const path = require('node:path')
 const { createRemote } = require('../launcher/remote.js')
 
-// Mirrors the contract the real dsh exposes (verified against 0.2.2-rc.5 and
-// asserted by the proxy before every start): a foreign Host is fenced with 403,
-// an unauthenticated `/` answers 401, and `/?token=T` answers 303 + cookie.
-// Without the 401 the proxy's contract check fails and the test cannot start.
-const mock = http.createServer((req, res) => {
-  const url = new URL(req.url, 'http://local')
-  const cookie = String(req.headers.cookie || '')
-  // The original bug was the proxy re-appending the token on every request; the
-  // mock must make that shape fail, or the regression test is self-consistent but
-  // blind. A paired request carrying `?token=` is exactly that bug.
-  if (url.searchParams.get('token') && cookie.includes('sess=1')) {
-    res.writeHead(400, { 'content-type': 'text/plain' })
-    res.end('token must not be re-appended after the handshake')
-    return
+const checks = []
+function check(name, fn) {
+  try {
+    fn()
+    checks.push({ name, ok: true })
+  } catch (error) {
+    checks.push({ name, ok: false, error: String((error && error.message) || error) })
   }
-  if (!String(req.headers.host || '').startsWith('127.0.0.1')) {
-    res.writeHead(403, { 'content-type': 'text/plain' })
-    res.end('foreign host')
-    return
-  }
-  if (url.searchParams.get('token') === 'T' && !cookie.includes('sess=1')) {
-    res.writeHead(303, { location: './', 'set-cookie': 'sess=1; Domain=127.0.0.1; Path=/' })
-    res.end()
-    return
-  }
-  if (cookie.includes('sess=1')) {
-    res.writeHead(200, { 'content-type': 'text/html' })
-    res.end('<html>app ok</html>')
-    return
-  }
-  res.writeHead(401, { 'content-type': 'text/plain' })
-  res.end('auth required')
-})
-
-function get(url, headers) {
+}
+function request(port, method, pathname, headers = {}, body) {
   return new Promise((resolve, reject) => {
-    const req = http.get(url, { headers: headers || {} }, (res) => {
-      let body = ''
+    const req = http.request({ host: '127.0.0.1', port, method, path: pathname, headers: { host: 'phone.example', origin: 'http://phone.example', ...headers } }, (res) => {
+      let data = ''
       res.setEncoding('utf8')
-      res.on('data', (chunk) => (body += chunk))
-      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }))
+      res.on('data', (chunk) => (data += chunk))
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: data }))
     })
     req.on('error', reject)
-    req.setTimeout(10000, () => req.destroy(new Error('timeout')))
+    if (body !== undefined) req.write(body)
+    req.end()
   })
 }
-
-function cookieHeader(all) {
-  const list = Array.isArray(all) ? all : [all]
-  return list.filter(Boolean).map((item) => String(item).split(';')[0]).join('; ')
+function cookieOf(response) {
+  return [].concat(response.headers['set-cookie'] || []).map((item) => String(item).split(';')[0]).join('; ')
 }
-
 async function main() {
-  // A fake tunnel keeps this test hermetic; the real quick tunnel is rate-limited
-  // often enough that a red run told us nothing about the code.
-  const fakeTunnel = path.join(os.tmpdir(), 'auraf-fake-tunnel-' + process.pid + '.cjs')
-  fs.writeFileSync(
-    fakeTunnel,
-    "process.stdout.write('https://mock.trycloudflare.com\\n'); setInterval(() => {}, 1000)\n",
-    'utf8',
-  )
-  process.env.AURAFOLIO_TUNNEL_CMD = process.execPath
-  process.env.AURAFOLIO_TUNNEL_ARGS = JSON.stringify([fakeTunnel])
+  let mockPort = 0
+  const mock = http.createServer((req, res) => {
+    const loopback = '127.0.0.1:' + mockPort
+    const url = new URL(req.url, 'http://local')
+    const cookie = String(req.headers.cookie || '')
+    if (String(req.headers.host || '') !== loopback) {
+      res.writeHead(403, { 'content-type': 'text/plain' })
+      res.end('host was not rewritten')
+      return
+    }
+    if (req.headers.origin && req.headers.origin !== 'http://' + loopback) {
+      res.writeHead(403, { 'content-type': 'text/plain' })
+      res.end('origin was not rewritten')
+      return
+    }
+    if (url.searchParams.get('token') === 'T' && !cookie.includes('sess=1')) {
+      res.writeHead(303, { location: './', 'set-cookie': 'sess=1; Domain=127.0.0.1; Path=/; HttpOnly; SameSite=Strict' })
+      res.end()
+      return
+    }
+    if (url.pathname === '/redir' && cookie.includes('sess=1')) {
+      res.writeHead(302, { location: 'http://' + loopback + '/foo' })
+      res.end()
+      return
+    }
+    if (cookie.includes('sess=1')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'set-cookie': 'probe=1; Domain=127.0.0.1; Path=/; SameSite=Strict' })
+      res.end('<!doctype html><html><body>app ok</body></html>')
+      return
+    }
+    res.writeHead(401, { 'content-type': 'text/plain' })
+    res.end('auth required')
+  })
   await new Promise((resolve) => mock.listen(0, '127.0.0.1', resolve))
-  const port = mock.address().port
-  const remote = createRemote({ userData: path.join(os.tmpdir(), 'auraf-mock-test'), log: () => {} })
-  const info = await remote.start({ port, token: 'T' })
-  const secret = /\?p=([0-9a-f]+)/.exec(info.url)[1]
-  const base = 'http://127.0.0.1:' + info.localPort
-  const checks = []
+  mockPort = mock.address().port
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'auraf-remote-test-'))
+  const address = '2001:db8::5'
+  const remote = createRemote({
+    userData,
+    log: () => {},
+    addressWatchMs: 0,
+    addressProvider: async () => ({
+      addresses: [{ address, temporary: false }],
+      chosen: { address, temporary: false, reason: 'test' },
+      temporary: false,
+      reason: 'test',
+    }),
+  })
+  let unread = { unread: [], updatedAt: 0 }
+  remote.useUnreadStore(() => ({
+    read: () => unread,
+    apply: ({ mark = [], ack = [] } = {}) => {
+      const set = new Set(unread.unread)
+      for (const id of mark) set.add(id)
+      for (const id of ack) set.delete(id)
+      unread = { unread: [...set], updatedAt: Date.now() }
+      return unread
+    },
+  }))
+  remote.useLoopStore(() => ({ tasks: [{ id: 'loop-1' }] }))
+  let info = null
   try {
-    const first = await get(base + '/?p=' + secret)
-    const cookies = cookieHeader(first.headers['set-cookie'])
-    checks.push({ name: 'handshake ends on 200', ok: first.status === 200 && first.body.includes('app ok'), detail: String(first.status) })
-    checks.push({ name: 'pair + session cookies', ok: cookies.includes('auraf_pair=') && cookies.includes('sess=1') })
-    checks.push({ name: 'loopback cookie domain stripped', ok: !String(first.headers['set-cookie']).includes('Domain=') })
-    const paired = await get(base + '/', { cookie: cookies })
-    checks.push({ name: 'paired request is 200', ok: paired.status === 200, detail: String(paired.status) })
-    // The 401 path: pairing cookie intact, dsh session cookie gone. The proxy must
-    // re-handshake and retry in place; before the fix this threw a TDZ and 502'd.
-    const withoutSess = cookies
-      .split('; ')
-      .filter((item) => !item.startsWith('sess='))
-      .join('; ')
-    const reauth = await get(base + '/', { cookie: withoutSess })
-    checks.push({ name: 'paired request re-auths when the dsh cookie is gone', ok: reauth.status === 200, detail: String(reauth.status) })
-    const unpaired = await get(base + '/')
-    checks.push({ name: 'unpaired request is refused', ok: unpaired.status === 403, detail: String(unpaired.status) })
+    info = await remote.start({ port: mockPort, token: 'T', mode: 'direct6', address })
+    check('direct6 starts with Caddy and the helper', () => {
+      assert.strictEqual(info.active, true)
+      assert.strictEqual(info.phase, 'connected')
+      assert.ok(info.localPort > 0)
+    })
+    check('start URL is the protected smart entry with its secret', () => {
+      assert.match(info.url, new RegExp('^http://\\[2001:db8::5\\]:' + info.localPort + '/__aura/smart\\?p=[0-9a-f]{36}$'))
+    })
+    const ping = await request(info.localPort, 'GET', '/__aura/ping')
+    check('ping is anonymous 204', () => assert.strictEqual(ping.status, 204))
+    const smart = await request(info.localPort, 'GET', '/__aura/smart?p=' + info.pairing)
+    check('smart entry serves the claim page', () => {
+      assert.strictEqual(smart.status, 200)
+      assert.ok(smart.body.includes('/__aura/claim?p='))
+      assert.ok(smart.body.includes('/__aura/ping'))
+    })
+    const legacy = await request(info.localPort, 'GET', '/?p=' + info.pairing)
+    check('legacy root pairing URL redirects to the new claim entry', () => {
+      assert.strictEqual(legacy.status, 302)
+      assert.strictEqual(legacy.headers.location, '/__aura/claim?p=' + info.pairing)
+    })
+    const wrongSmart = await request(info.localPort, 'GET', '/__aura/smart?p=wrong')
+    check('smart entry rejects a wrong secret', () => assert.strictEqual(wrongSmart.status, 403))
+    const claim = await request(info.localPort, 'GET', '/__aura/claim?p=' + info.pairing, {
+      'user-agent': 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36',
+    })
+    check('claim exchanges the secret for the official session cookie', () => {
+      assert.strictEqual(claim.status, 303)
+      assert.strictEqual(claim.headers.location, '/')
+      assert.ok(String(claim.headers['set-cookie']).includes('sess=1'))
+      assert.ok(!String(claim.headers['set-cookie']).includes('Domain='))
+      assert.ok(String(claim.headers['set-cookie']).includes('SameSite=Lax'))
+      assert.ok(!String(claim.headers['set-cookie']).includes('SameSite=Strict'))
+    })
+    const cookie = cookieOf(claim)
+    const root = await request(info.localPort, 'GET', '/', { cookie })
+    check('authenticated app is proxied through Caddy', () => assert.strictEqual(root.status, 200))
+    check('Caddy strips a loopback Domain from response cookies', () => {
+      assert.ok(String(root.headers['set-cookie']).includes('probe=1'))
+      assert.ok(!String(root.headers['set-cookie']).includes('Domain='))
+      assert.ok(String(root.headers['set-cookie']).includes('SameSite=Lax'))
+      assert.ok(!String(root.headers['set-cookie']).includes('SameSite=Strict'))
+    })
+    const redirected = await request(info.localPort, 'GET', '/redir', { cookie })
+    check('Caddy rewrites an absolute loopback Location', () => {
+      assert.strictEqual(redirected.status, 302)
+      assert.strictEqual(redirected.headers.location, '/foo')
+    })
+    const noAuthCandidates = await request(info.localPort, 'GET', '/__aura/candidates')
+    check('candidates require the official session', () => assert.strictEqual(noAuthCandidates.status, 401))
+    const candidates = await request(info.localPort, 'GET', '/__aura/candidates', { cookie })
+    check('candidates are available behind the session', () => {
+      assert.strictEqual(candidates.status, 200)
+      const body = JSON.parse(candidates.body)
+      assert.ok(Array.isArray(body.candidates))
+      assert.ok(body.candidates.some((item) => item.kind === 'ipv6'))
+    })
+    const noAuthUnread = await request(info.localPort, 'GET', '/__aura/unread')
+    check('unread requires the official session', () => assert.strictEqual(noAuthUnread.status, 401))
+    const unreadRead = await request(info.localPort, 'GET', '/__aura/unread', { cookie })
+    check('unread read works', () => assert.deepStrictEqual(JSON.parse(unreadRead.body), unread))
+    const body = JSON.stringify({ mark: ['session-a'] })
+    const unreadWrite = await request(info.localPort, 'POST', '/__aura/unread', { cookie, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) }, body)
+    check('unread mark works', () => {
+      assert.strictEqual(unreadWrite.status, 200)
+      assert.deepStrictEqual(JSON.parse(unreadWrite.body).unread, ['session-a'])
+    })
+    const loop = await request(info.localPort, 'GET', '/__aura/loop', { cookie })
+    check('loop state is served', () => assert.deepStrictEqual(JSON.parse(loop.body), { tasks: [{ id: 'loop-1' }] }))
+    check('state exposes the pairing/request timestamps', () => {
+      const state = remote.state()
+      assert.ok(state.pairedAt > 0)
+      assert.ok(state.lastRequestAt > 0)
+    })
+    remote.stop('test complete')
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    check('stop tears the listener down', () => assert.strictEqual(remote.state().active, false))
+    check('stop removes the generated Caddy config', () => assert.strictEqual(fs.existsSync(path.join(userData, 'remote-caddy.json')), false))
+    const refused = await new Promise((resolve) => {
+      const socket = net.connect({ host: '127.0.0.1', port: info.localPort })
+      socket.once('connect', () => { socket.destroy(); resolve(false) })
+      socket.once('error', () => resolve(true))
+      setTimeout(() => { socket.destroy(); resolve(false) }, 1000).unref()
+    })
+    check('Caddy no longer listens after stop', () => assert.strictEqual(refused, true))
   } finally {
-    remote.stop('test done')
+    try { remote.stop('cleanup') } catch (_cleanupFailed) {}
     mock.close()
-    try {
-      fs.unlinkSync(fakeTunnel)
-    } catch (_cleanupFailed) {}
+    try { fs.rmSync(userData, { recursive: true, force: true }) } catch (_cleanupFailed) {}
   }
   const failed = checks.filter((item) => !item.ok)
   console.log(JSON.stringify({ pass: failed.length === 0, checks }, null, 2))
   process.exit(failed.length === 0 ? 0 : 1)
 }
-
 main().catch((error) => {
   console.log(JSON.stringify({ pass: false, error: String((error && error.message) || error) }))
   process.exit(1)

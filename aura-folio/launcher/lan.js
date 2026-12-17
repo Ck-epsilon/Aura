@@ -112,7 +112,7 @@ li[data-state="ok"] .state{color:#9dcaff}
     var started = Date.now();
     var controller = new AbortController();
     var timer = setTimeout(function () { controller.abort(); }, timeoutMs);
-    var url = item.url.replace(/\/+$/, '') + '/__aura/ping';
+    var url = item.url.replace(/\\/+$/, '') + '/__aura/ping';
     return fetch(url, { mode: 'no-cors', cache: 'no-store', signal: controller.signal })
       .then(function () { clearTimeout(timer); return Date.now() - started; })
       .catch(function () { clearTimeout(timer); return null; });
@@ -149,8 +149,8 @@ li[data-state="ok"] .state{color:#9dcaff}
       best = reachable[0].item;
       mark(best, 'best', '已选中');
       done = true;
-      var target = best.url.replace(/\/+$/, '') + '/?p=' + encodeURIComponent(config.pair);
-      if (best.url === currentOrigin) target = '/?p=' + encodeURIComponent(config.pair);
+      var target = best.url.replace(/\\/+$/, '') + '/__aura/claim?p=' + encodeURIComponent(config.pair);
+      if (best.url === currentOrigin) target = '/__aura/claim?p=' + encodeURIComponent(config.pair);
       document.getElementById('hint').textContent = '正在连接 ' + best.label.replace(/^[^·]+· /, '') + '…';
       setTimeout(function () { location.replace(target); }, 120);
     });
@@ -161,73 +161,9 @@ li[data-state="ok"] .state{color:#9dcaff}
 </script></body></html>`
 }
 
-/**
- * Injected into every app page: keeps the selected transport honest. It re-runs the
- * selection when the phone's network changes or when the page's own connection
- * starts failing, by walking back to the smart entry.
- */
-function watchScript() {
-  return `(function () {
-  var config = window.__AURAF_SMART__;
-  if (!config || !config.entry) return;
-  if (window.__AURAF_WATCH__) return;
-  window.__AURAF_WATCH__ = true;
-  var failures = 0;
-  var attempts = 0;
-  var lastHop = 0;
-  function backHome(reason) {
-    if (location.href.indexOf('/__aura/smart') >= 0) return;
-    var now = Date.now();
-    // Debounce: two failed pings in a row are a hint, not a verdict.
-    if (now - lastHop < 8000) return;
-    lastHop = now;
-    attempts += 1;
-    if (attempts > 3) return;
-    var entryOrigin = '';
-    try { entryOrigin = new URL(config.entry).origin; } catch (error) {}
-    if (entryOrigin === location.origin) {
-      // Same origin means "we are already where the entry would send us": a full
-      // navigation is just a reload. Let the app reconnect first; reload once the
-      // failure streak is real.
-      if (attempts >= 2) location.reload();
-      return;
-    }
-    location.replace(config.entry);
-  }
-  function ping() {
-    var controller = new AbortController();
-    var timer = setTimeout(function () { controller.abort(); }, 3500);
-    fetch('/__aura/ping?t=' + Date.now(), { cache: 'no-store', signal: controller.signal })
-      .then(function (response) { clearTimeout(timer); if (response.ok || response.status === 204) failures = 0; })
-      .catch(function () { clearTimeout(timer); failures += 1; if (failures >= 2) backHome('ping'); });
-  }
-  setInterval(ping, 9000);
-  window.addEventListener('online', function () {
-    // The old route may be gone; let the smart entry choose again.
-    backHome('online');
-  });
-  window.addEventListener('offline', function () { failures = 0; });
-  document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'visible') { ping(); }
-  });
-})();`
-}
-
-/** Insert one snippet before </body> (or </head>, or at the end). */
-function injectHtml(html, snippet) {
-  const source = String(html || '')
-  const body = source.search(/<\/body>/i)
-  if (body >= 0) return source.slice(0, body) + snippet + source.slice(body)
-  const head = source.search(/<\/head>/i)
-  if (head >= 0) return source.slice(0, head) + snippet + source.slice(head)
-  return source + snippet
-}
-
 module.exports = {
   listLanAddresses,
   lanCandidates,
   smartPage,
-  watchScript,
-  injectHtml,
   lanScore,
 }

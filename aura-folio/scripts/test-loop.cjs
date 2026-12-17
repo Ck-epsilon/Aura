@@ -17,7 +17,11 @@
     DYNAMIC_MIN_MS,
     DYNAMIC_MAX_MS,
     LOOP_MD_MAX_BYTES,
+    apply,
   } = await import('../packages/loop/index.js')
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
 
   const cases = []
   const push = (name, actual, expected) =>
@@ -67,6 +71,61 @@
   push('pending delivers on idle', planTick({ ...due, pending: true }, 5_000, 'idle').action, 'inject')
   push('a vanished session is dropped', planTick(due, 5_000, 'missing').action, 'drop')
   push('limits are the documented ones', [MIN_INTERVAL_MS, MAX_TASKS_PER_SESSION, EXPIRE_MS], [60_000, 50, 30 * 86_400_000])
+
+  // Stub-context command coverage: go through apply() and the registered /loop
+  // handler. `/loop 5m` without a prompt used to throw a ReferenceError on the
+  // undefined `interval` identifier before it could return its usage error.
+  const homeBackup = process.env.DSH_HOME
+  const isolatedHome = fs.mkdtempSync(path.join(os.tmpdir(), 'auraf-loop-home-'))
+  process.env.DSH_HOME = isolatedHome
+  try {
+    const tools = new Map()
+    const commands = new Map()
+    const disposers = []
+    const ctx = {
+      agents: { get: () => undefined },
+      tools: {
+        register(definition) {
+          tools.set(definition.name, definition)
+          return () => tools.delete(definition.name)
+        },
+      },
+      commands: {
+        register(definition) {
+          commands.set(definition.name, definition)
+          return () => commands.delete(definition.name)
+        },
+      },
+      effect(effect) {
+        const dispose = effect()
+        if (typeof dispose === 'function') disposers.push(dispose)
+        return () => {}
+      },
+    }
+    apply(ctx, {})
+    const loop = commands.get('loop')
+    push('loop command registers through apply()', Boolean(loop), true)
+    let errorResult = null
+    let errorThrown = null
+    try {
+      errorResult = loop.handler({ rawInput: '5m', agent: { id: 'loop-test' } })
+    } catch (error) {
+      errorThrown = String((error && error.message) || error)
+    }
+    push('missing prompt after an interval returns an error, not an exception', errorThrown, null)
+    push('missing prompt error names the missing prompt', errorResult && errorResult.kind, 'error')
+    const created = loop.handler({ rawInput: '5m check the deploy', agent: { id: 'loop-test' } })
+    push('a valid interval command still creates a loop', created && created.kind, 'success')
+    while (disposers.length > 0) {
+      try {
+        disposers.pop()()
+      } catch (_dispose) {}
+    }
+  } finally {
+    if (homeBackup === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = homeBackup
+    fs.rmSync(isolatedHome, { recursive: true, force: true })
+  }
 
   for (const c of cases) {
     console.log((c.pass ? 'PASS' : 'FAIL') + '  ' + c.name + '  actual=' + JSON.stringify(c.actual))

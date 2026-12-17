@@ -5,14 +5,14 @@
  * Covered, in the same order the product depends on them:
  *   1. guard decisions: failure 1/2/3 -> 5 s / 15 s / 45 s, failure 4 -> give up;
  *   2. auto-resume conditions from the persisted remotePref + remoteMode;
- *   3. pairing cookie sliding renewal (initial + every paired response);
- *   4. stable-only IPv6 address preference (Random is never chosen) and the
+ *   3. stable-only IPv6 address preference (Random is never chosen) and the
  *      rotation decision (keep / rebind / vanished / no-stable-address);
- *   5. a fake timer drives the real watcher: old address disappears -> new
+ *   4. a fake timer drives the real watcher: old address disappears -> new
  *      stable address in the URL, addressChanged + old/new exposed;
- *   6. a real guard loop: a fake cloudflared exits after printing a URL and the
+ *   5. a real guard loop: a fake cloudflared exits after printing a URL and the
  *      retry budget is exhausted with phase disconnected.
  *
+ * The live cases need the packed Caddy binary (scripts/prepare-caddy.cjs).
  * Usage: node scripts/test-remote-resilience.cjs
  */
 const assert = require('node:assert')
@@ -114,20 +114,7 @@ check('auto-resume requires remotePref + a recorded mode', () => {
   assert.strictEqual(remote.shouldAutoResume(null), false)
 })
 
-/* ---- 3. cookie renewal header ---- */
-
-check('pairing cookie is a one-year sliding credential', () => {
-  const header = remote.pairCookieHeader('secret')
-  assert.ok(header.includes('auraf_pair=secret'))
-  assert.ok(header.includes('Max-Age=31536000'))
-  assert.ok(header.includes('Path=/'))
-  assert.ok(header.includes('HttpOnly'))
-  assert.ok(header.includes('SameSite=Lax'))
-  assert.strictEqual(remote.PAIR_COOKIE_MAX_AGE, 31536000)
-  assert.ok(remote.pairCookieHeader('s', 60).includes('Max-Age=60'))
-})
-
-/* ---- 4. stable-only address preference + rotation ---- */
+/* ---- 3. stable-only address preference + rotation ---- */
 
 const STABLE = {
   iface: 'Ethernet',
@@ -376,24 +363,6 @@ check('detect with stable-only input still succeeds', () => {
 
 /* ---- live helpers ---- */
 
-function get(url, headers) {
-  return new Promise((resolve, reject) => {
-    const req = http.get(url, { headers: headers || {} }, (res) => {
-      let body = ''
-      res.setEncoding('utf8')
-      res.on('data', (chunk) => (body += chunk))
-      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }))
-    })
-    req.on('error', reject)
-    req.setTimeout(10000, () => req.destroy(new Error('timeout')))
-  })
-}
-
-function cookieHeader(all) {
-  const list = Array.isArray(all) ? all : [all]
-  return list.filter(Boolean).map((item) => String(item).split(';')[0]).join('; ')
-}
-
 function mockDsh() {
   return http.createServer((req, res) => {
     const url = new URL(req.url, 'http://local')
@@ -429,43 +398,7 @@ async function writeFakeTunnel(dir, exitAfterMs) {
   return file
 }
 
-/* ---- 5. live cookie sliding renewal ---- */
-
-checkAsync('paired responses re-issue auraf_pair with Max-Age=31536000', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'auraf-res-cookie-'))
-  const fakeTunnel = await writeFakeTunnel(dir, 0)
-  const previousCmd = process.env.AURAFOLIO_TUNNEL_CMD
-  const previousArgs = process.env.AURAFOLIO_TUNNEL_ARGS
-  process.env.AURAFOLIO_TUNNEL_CMD = process.execPath
-  process.env.AURAFOLIO_TUNNEL_ARGS = JSON.stringify([fakeTunnel])
-  const mock = mockDsh()
-  await new Promise((resolve) => mock.listen(0, '127.0.0.1', resolve))
-  const remoteAccess = remote.createRemote({ userData: dir, log: () => {} })
-  try {
-    const info = await remoteAccess.start({ port: mock.address().port, token: 'T' })
-    const secret = /\?p=([0-9a-f]+)/.exec(info.url)[1]
-    const base = 'http://127.0.0.1:' + info.localPort
-    const first = await get(base + '/?p=' + secret)
-    const initialCookie = String(first.headers['set-cookie'] || '')
-    assert.ok(first.status === 200, 'handshake status ' + first.status)
-    assert.ok(/auraf_pair=[0-9a-f]+.*Max-Age=31536000/i.test(initialCookie), 'initial cookie: ' + initialCookie)
-    const paired = await get(base + '/', { cookie: cookieHeader(first.headers['set-cookie']) })
-    assert.strictEqual(paired.status, 200)
-    const renewed = String(paired.headers['set-cookie'] || '')
-    assert.ok(/auraf_pair=/.test(renewed), 'paired response did not renew auraf_pair: ' + renewed)
-    assert.ok(/Max-Age=31536000/.test(renewed), 'renewal age wrong: ' + renewed)
-  } finally {
-    remoteAccess.stop('test done')
-    mock.close()
-    if (previousCmd === undefined) delete process.env.AURAFOLIO_TUNNEL_CMD
-    else process.env.AURAFOLIO_TUNNEL_CMD = previousCmd
-    if (previousArgs === undefined) delete process.env.AURAFOLIO_TUNNEL_ARGS
-    else process.env.AURAFOLIO_TUNNEL_ARGS = previousArgs
-    fs.rmSync(dir, { recursive: true, force: true })
-  }
-})
-
-/* ---- 6. real guard loop: tunnel dies repeatedly, budget exhausts ---- */
+/* ---- 4. real guard loop: tunnel dies repeatedly, budget exhausts ---- */
 
 checkAsync('a repeatedly dying tunnel exhausts three retries and disconnects', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'auraf-res-guard-'))

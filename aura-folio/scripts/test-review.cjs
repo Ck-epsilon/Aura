@@ -6,7 +6,7 @@
   const fs = await import('node:fs')
   const os = await import('node:os')
   const path = await import('node:path')
-  const { buildReviewRequest, validateVerdict } = await import('../packages/review/index.js')
+  const { buildReviewRequest, validateVerdict, apply } = await import('../packages/review/index.js')
   const { REVIEW_SYSTEM, collectTurnEvidence, whitelistCommands, buildEvidenceMessage, parseVerdict, shouldReview, appendVerdict, verdictNotice, reviewContextLine } =
     await import('../packages/review/auto.js')
 
@@ -137,6 +137,75 @@
   appendVerdict(file, { verdict: 'fail' })
   check('verdict log is append-only jsonl', fs.readFileSync(file, 'utf8').trim().split('\n').length, 2)
   fs.rmSync(dir, { recursive: true, force: true })
+
+  // Stub-context handler coverage: call the tool through the registered path,
+  // not only the pure helpers. This catches reflection/typo bugs such as the
+  // former `turnLogs` reference in review_status.
+  const createStubContext = () => {
+    const tools = new Map()
+    const commands = new Map()
+    const disposers = []
+    const ctx = {
+      tools: {
+        register(definition) {
+          tools.set(definition.name, definition)
+          return () => tools.delete(definition.name)
+        },
+      },
+      commands: {
+        register(definition) {
+          commands.set(definition.name, definition)
+          return () => commands.delete(definition.name)
+        },
+      },
+      on() {
+        return () => {}
+      },
+      effect(effect) {
+        const dispose = effect()
+        if (typeof dispose === 'function') disposers.push(dispose)
+        return () => {}
+      },
+      get() {
+        return undefined
+      },
+    }
+    return {
+      ctx,
+      tools,
+      commands,
+      cleanup() {
+        while (disposers.length > 0) {
+          try {
+            disposers.pop()()
+          } catch (_dispose) {}
+        }
+      },
+    }
+  }
+
+  const homeBackup = process.env.DSH_HOME
+  const isolatedHome = fs.mkdtempSync(path.join(os.tmpdir(), 'auraf-review-home-'))
+  process.env.DSH_HOME = isolatedHome
+  try {
+    const stub = createStubContext()
+    apply(stub.ctx)
+    const statusTool = stub.tools.get('review_status')
+    truthy('review_status is registered through apply()', Boolean(statusTool))
+    let statusResult = null
+    try {
+      statusResult = statusTool.execute({}, { agent: { id: 's1' } })
+    } catch (error) {
+      statusResult = { threw: String((error && error.message) || error) }
+    }
+    truthy('review_status executes through the registered tool path', Boolean(statusResult) && statusResult.threw === undefined)
+    check('review_status tracks its turn buffer map', statusResult && statusResult.trackedSessions, 0)
+    stub.cleanup()
+  } finally {
+    if (homeBackup === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = homeBackup
+    fs.rmSync(isolatedHome, { recursive: true, force: true })
+  }
 
   for (const item of cases) console.log((item.pass ? 'PASS' : 'FAIL') + '  ' + item.name + '  actual=' + JSON.stringify(item.actual))
   const failed = cases.filter((item) => !item.pass)

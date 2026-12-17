@@ -454,7 +454,7 @@ export function apply(ctx) {
         minIntervalMs: state.minIntervalMs,
         file: verdictFile(),
         running: running.has(sessionId),
-        trackedSessions: turnLogs.size,
+        trackedSessions: turnBuffers.size,
         counters: { ...counters },
         last: lastResult.get(sessionId) || null,
       }

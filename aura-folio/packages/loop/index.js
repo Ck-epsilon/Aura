@@ -19,6 +19,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 
 export const name = 'aurafolio-loop'
@@ -174,7 +175,9 @@ function writeJson(file, value) {
 
 /** `dsh` → the Host context. `env` carries DSH_HOME so the switch file is shared. */
 export function apply(ctx, config = {}) {
-  const home = String(process.env.DSH_HOME || config.home || '')
+  const home =
+    String(process.env.DSH_HOME || config.home || '').trim() ||
+    path.join(os.homedir(), '.dsh')
   const dir = home ? path.join(home, 'aurafolio') : ''
   const tasksFile = dir ? path.join(dir, 'loop-tasks.json') : ''
 
@@ -413,7 +416,7 @@ export function apply(ctx, config = {}) {
       // names each next delay (Claude Code's "let Claude choose the interval").
       const dynamic = parsed === null
       const promptText = dynamic ? raw : parsed.rest
-      if (promptText === '' && !interval) {
+      if (promptText === '' && !dynamic) {
         return { kind: 'error', text: '缺少提示词：/loop <间隔> <提示词>，或 /loop <提示词> 让 Claude 自己定间隔' }
       }
       const id = randomUUID().replace(/-/g, '').slice(0, 8)

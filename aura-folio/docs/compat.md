@@ -18,9 +18,9 @@
 | 主面板 | `main`（keyed `auraf` / `auraf-remote`） | `@aurafolio/rail` | 低 | ✅ 项目栈面板出内容（工作区/会话/时间） |
 | 左栏入口 | `sidebar.panellist`（list；**不替换 `sidebar`**） | `@aurafolio/rail` | 中 | ✅ 项目栈 / 手机远程 两个入口 |
 | 设置页 | `settings.section`（list，none） | `@aurafolio/settings` | 低 | ✅ 设置里出现 AuraFolio 页（build 299） |
-| 会话头左侧 | `conversation.header.leading`（list） | `@aurafolio/rail` | 低 | ✅ 会话头 chip 正常 |
+| 会话头左侧 | `conversation.header.leading`（**single**，0.3 契约） | `@aurafolio/rail` | 中（单座；与其它占位者冲突会抛错，当前官方无占位） | ✅ 会话头 chip 正常；长期自有座位或与官方协调策略待定 |
 | 会话头动作 | `conversation.session.header.actions`（list；`auraf-prev` order -6、`auraf-chip` order -4） | `@aurafolio/rail` | 中（窄行会被 `.titleCluster` 裁剪） | ✅ 窄屏已改 |
-| Chat 节点 | `conversation.chat.node`（keyed `turn-process`，`priority:-1`） | `@aurafolio/cardea` | 高（占位即替换，没有回退层） | ✅ 会话内 36 个 `.dcg-*` 节点、分类折叠与统计行全部渲染 |
+| Chat 节点 | `conversation.chat.node`（keyed `turn-process`，`priority:-1`；读 `usePresentation`） | `@aurafolio/cardea` | 高（占位即替换） | ✅ 0.3.0-rc.1：四模式折叠语义接入；完全展开无隐藏规则、官方过程行与程序调用可见；台账用 `turnProcess.open`；`cardeaFold` 关闭不丢头。程序子调用纯逻辑通过，真实 `run_code` 浏览器回归待补；空闲 rAF 151→0（见 `evidence/2026-12-15-cardea-v2.md`） |
 
 ## 标准 prop 依赖（不是槽位，但同样会变）
 
@@ -33,7 +33,8 @@
 真正会变的是 owner props：`useWorkspaces`、`useSessions`（`byId` /
 `projectionsBySession` / `retainedBy`）、`useSessionStatus`（`running` /
 `pendingInteraction` / `completionUnread`）、`useChat`、`turnProcess`、`loadImage`、
-`useDisclosure`。升级时优先看 `conversation.chat.node` / `tool.call.toolview` 两处。
+`useDisclosure`；0.3 起节点 renderer 还直接获得 `usePresentation`。升级时优先看
+`conversation.chat.node` / `tool.call.toolview` 两处。
 
 ## 槽位契约要点（实测）
 
@@ -43,7 +44,8 @@
    `ctx.slots.register` 必须 try/catch 兜底。
 3. `dsh.client.inject`（package.json）只排加载顺序；client 模块返回的 `inject: [...]`
    才是服务注入。两者不同层。
-4. 单包禁用 = 从 profile 依赖与 `bundles` 移除 + 重启；改链接包源码 = 免刷新即时生效。
+4. 单包禁用 = 从 profile 依赖与 `bundles` 移除 + 重启；改链接包源码后强制刷新页面可加载新
+   bundle，但 HMR 在本机 `--profile` 启动方式下不热重组；profile 组合/禁用变化仍需重启。
 
 ## 安装与选中语义（0.3.0 变了，实测）
 
@@ -97,6 +99,8 @@
   llm-deepseek `imageMaxBytes`）；代码改动 **1 个文件**（`packages/bundle/package.json`，
   deps → peerDeps），加 engines 10 个文件、profile 两条配置迁移与文档。
   冒烟见 `docs/evidence/2026-12-14-dsh-0.3.0-rc.1.md`。
+  - 后续 T7（2026-12-15）：cardea 已接入 `usePresentation` 并按四模式让位，见
+    `docs/evidence/2026-12-15-cardea-v2.md`；当日升级记录里的“待接入”状态已结束。
 - v0.2.2-rc.4 演练：1 条（web 搜索默认）→ 0 个文件。
 - 历史上真正命中客户端表面的条目（v0.2.1-rc.2 context-menu-services、v0.2.1-rc.4
   reasoning-body-props、v0.2.2-alpha.2 context-menu-target）均为「单 surface、单文件级」。

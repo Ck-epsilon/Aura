@@ -27,6 +27,8 @@
       "assets/**/*",
       "!assets/cloudflared",
       "!assets/cloudflared/**",
+      "!assets/caddy",
+      "!assets/caddy/**",
       "known-good.json",
       "extra-plugins.json",
       "extra-plugins.example.json",
@@ -47,6 +49,10 @@
         "to": "cloudflared/${platform}-${arch}"
       },
       {
+        "from": "assets/caddy/${platform}-${arch}",
+        "to": "caddy/${platform}-${arch}"
+      },
+      {
         "from": "../docs",
         "to": "docs",
         "filter": [
@@ -59,12 +65,27 @@
     ],
     "win": {
       "target": [
+        "nsis",
         "zip"
       ],
       "icon": "assets/folio-plate-1024.png"
-    }
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "AuraFolio-Setup-${version}.${ext}",
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://github.com/Ck-epsilon/Aura/releases/download/aurafolio-feed/"
+      }
+    ],
+    "electronUpdaterCompatibility": ">=2.16"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "qrcode-svg": "^1.1.0"
   }
 }

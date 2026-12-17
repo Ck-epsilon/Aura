@@ -220,17 +220,40 @@ window.__ModuleLoader__.load({
 
     /**
      * Tag the conversation column: the closest scrollable ancestor of the
-     * composer. Runs on a timer because the composer only exists once a session
-     * is open, and again after route changes. The class is removed on unload so
-     * removing the plugin leaves no marked node behind.
+     * composer. Poll only until the current column is tagged, then stop; session,
+     * panel and visibility changes re-arm a short lookup. The class is removed
+     * on unload so removing the plugin leaves no marked node behind.
      */
     function tagConversationFont(ctx) {
+      let interval = null
+      let retry = null
+
+      const stopInterval = () => {
+        if (interval === null) return
+        const dispose = interval
+        interval = null
+        try {
+          dispose()
+        } catch (_disposeFailed) {}
+      }
+      const stopRetry = () => {
+        if (retry === null) return
+        const dispose = retry
+        retry = null
+        try {
+          dispose()
+        } catch (_disposeFailed) {}
+      }
       const tag = () => {
-        if (document.querySelector('.' + TERM_CLASS)) return
+        if (typeof document === 'undefined') return false
+        if (document.visibilityState === 'hidden') return false
         const input =
+          document.querySelector('[data-conversation-content] [data-composer-input]') ||
+          document.querySelector('[data-conversation-content] [contenteditable="true"]') ||
+          document.querySelector('[data-conversation-content] textarea') ||
           document.querySelector('[contenteditable="true"]') ||
           document.querySelector('textarea')
-        if (!input) return
+        if (!input) return false
         let node = input
         for (let depth = 0; depth < 10 && node && node !== document.body; depth += 1) {
           node = node.parentElement
@@ -238,16 +261,67 @@ window.__ModuleLoader__.load({
           const style = window.getComputedStyle(node)
           const scrollable = /(auto|scroll)/.test(style.overflowY) || node.scrollHeight > node.clientHeight + 80
           if (scrollable && node.clientHeight > 240) {
-            node.classList.add(TERM_CLASS)
-            return
+            if (!node.classList.contains(TERM_CLASS)) node.classList.add(TERM_CLASS)
+            return true
           }
         }
+        return false
       }
-      tag()
-      ctx.effect(() => () => {
-        for (const node of document.querySelectorAll('.' + TERM_CLASS)) node.classList.remove(TERM_CLASS)
+      const scan = () => {
+        if (tag()) stopInterval()
+      }
+      const arm = () => {
+        if (interval !== null) return
+        interval = ctx.timer.interval(scan, 1500)
+      }
+      const retrigger = () => {
+        if (typeof document === 'undefined') return
+        stopRetry()
+        stopInterval()
+        retry = ctx.timer.timeout(() => {
+          retry = null
+          if (tag()) return
+          arm()
+        }, 250)
+      }
+
+      if (!tag()) arm()
+      ctx.effect(() => {
+        const onVisible = () => {
+          if (document.visibilityState !== 'hidden') retrigger()
+        }
+        document.addEventListener('visibilitychange', onVisible)
+        return () => {
+          document.removeEventListener('visibilitychange', onVisible)
+          stopRetry()
+          stopInterval()
+          for (const node of document.querySelectorAll('.' + TERM_CLASS)) node.classList.remove(TERM_CLASS)
+        }
       })
-      ctx.timer.interval(tag, 1500)
+
+      // A conversation remounts when the selected Session or the main panel
+      // changes. These are optional services: if a composition lacks them the
+      // visibility/focus-safe initial lookup still applies.
+      try {
+        ctx.inject(['uiSession'], (scope) => {
+          try {
+            const current = scope.uiSession && scope.uiSession.adapter && scope.uiSession.adapter.current
+            if (current && typeof current.subscribe === 'function') {
+              scope.effect(() => current.subscribe(() => retrigger()), 'aurafolio: retag conversation on session change')
+            }
+          } catch (_noUiSession) {}
+        })
+      } catch (_noInject) {}
+      try {
+        ctx.inject(['layout'], (scope) => {
+          try {
+            const info = scope.layout && scope.layout.panelInfo
+            if (info && typeof info.subscribe === 'function') {
+              scope.effect(() => info.subscribe(() => retrigger()), 'aurafolio: retag conversation on panel change')
+            }
+          } catch (_noLayout) {}
+        })
+      } catch (_noInject) {}
     }
 
     return {

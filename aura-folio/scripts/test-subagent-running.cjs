@@ -2,8 +2,9 @@
 // Loads the rail client factory without a browser and exercises the pure
 // functions only — no Host, no DOM. Result is printed as JSON for the receipt.
 const fs = require('fs')
+const path = require('path')
 const vm = require('vm')
-const code = fs.readFileSync('packages/rail/client.js', 'utf8')
+const code = fs.readFileSync(path.resolve(__dirname, '..', 'packages/rail/client.js'), 'utf8')
 
 const sandbox = {
   window: { __ModuleLoader__: { load: (spec) => { sandbox.__spec = spec } } },
@@ -30,10 +31,8 @@ factory((name) => {
   throw new Error('unexpected require ' + name)
 })
 
-const workspaceStatus = sandbox.window.__aurafWorkspaceStatus
 const runningSubagentCount = sandbox.window.__aurafRunningSubagentCount
 const indicatorFor = sandbox.window.__aurafIndicatorFor
-if (typeof workspaceStatus !== 'function') throw new Error('workspaceStatus not exposed')
 if (typeof runningSubagentCount !== 'function') throw new Error('runningSubagentCount not exposed')
 if (typeof indicatorFor !== 'function') throw new Error('indicatorFor not exposed')
 
@@ -44,49 +43,56 @@ const push = (name, actual, expected) => {
   cases.push({ name, actual, expected, pass: JSON.stringify(actual) === JSON.stringify(expected) })
 }
 
-// ── workspaceStatus: the run rule ─────────────────────────────────────────────
 const idle = { sessionId: 's1', running: false, updatedAt: RECENT }
+const oneSession = { workspaceId: 'w1', sessionIds: ['s1'] }
+const indicator = (sessions, statusMap = new Map()) => indicatorFor(oneSession, sessions, statusMap, new Set())
+// ── indicatorFor: the run rule (own turn or a running child) ──────────────────
 push(
   'runningSubagents:1 => running',
-  workspaceStatus([{ ...idle, runningSubagents: 1 }], 'w1').kind,
+  indicator({ s1: { ...idle, runningSubagents: 1 } }).kind,
   'running',
 )
 push(
   'runningSubagents:1 => label 运行中',
-  workspaceStatus([{ ...idle, runningSubagents: 1 }], 'w1').label,
+  indicator({ s1: { ...idle, runningSubagents: 1 } }).label,
   '运行中',
 )
 push(
   'runningSubagents:0 => not running',
-  workspaceStatus([{ ...idle, runningSubagents: 0 }], 'w1').kind,
+  indicator({ s1: { ...idle, runningSubagents: 0 } }).kind,
   'idle',
 )
 push(
   'no runningSubagents field => not running',
-  workspaceStatus([idle], 'w1').kind,
+  indicator({ s1: idle }).kind,
   'idle',
 )
 push(
   'own turn running => running',
-  workspaceStatus([{ ...idle, running: true }], 'w1').kind,
+  indicator({ s1: { ...idle, running: true } }).kind,
   'running',
 )
 push(
   'own idle + child running => running',
-  workspaceStatus([{ ...idle, running: false, runningSubagents: 2 }], 'w1').kind,
+  indicator({ s1: { ...idle, running: false, runningSubagents: 2 } }).kind,
   'running',
 )
 push(
   'one of two sessions has a running child => running',
-  workspaceStatus([idle, { sessionId: 's2', running: false, runningSubagents: 1, updatedAt: RECENT }], 'w1').kind,
+  indicatorFor(
+    { workspaceId: 'w1', sessionIds: ['s1', 's2'] },
+    { s1: idle, s2: { sessionId: 's2', running: false, runningSubagents: 1, updatedAt: RECENT } },
+    new Map(),
+    new Set(),
+  ).kind,
   'running',
 )
 push(
   'subagent wins over stale freshness',
-  workspaceStatus([{ sessionId: 's1', running: false, runningSubagents: 1, updatedAt: NOW - 8 * 86400000 }], 'w1').kind,
+  indicator({ s1: { sessionId: 's1', running: false, runningSubagents: 1, updatedAt: NOW - 8 * 86400000 } }).kind,
   'running',
 )
-push('empty list stays non-running', workspaceStatus([], 'w1').kind, 'idle')
+push('empty workspace stays non-running', indicator({}).kind, 'idle')
 
 // ── pending priority never conflicts with the run rule ───────────────────────
 const ask = { kind: 'question', sessionId: 's2', questions: [{ question: '要不要现在合并？', options: [{ label: '合并' }] }] }
@@ -108,7 +114,7 @@ push(
 )
 push(
   'pending ask does not suppress the run rule',
-  workspaceStatus([sessions.s2], 'w1').kind,
+  indicatorFor(ws, sessions, new Map(), new Set(), NOW).kind,
   'running',
 )
 push(

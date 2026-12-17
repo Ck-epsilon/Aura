@@ -150,6 +150,82 @@ window.__ModuleLoader__.load({
       return '容器 ' + firstFamily(term) + ' · 正文 ' + (markdown ? firstFamily(markdown) : '未命中')
     }
 
+    function reviewBridge() {
+      try {
+        const bridge = typeof window !== 'undefined' ? window.__aurafBridge : undefined
+        return bridge && typeof bridge.enqueue === 'function' ? bridge : undefined
+      } catch (_noWindow) {
+        return undefined
+      }
+    }
+
+    // 独立审查的开关镜像：读/写启动器的 review.json（与宿主插件同一份），
+    // 让设置页不必记住 `/review on|off`。数据缺失时开关显示为开（宿主默认开）。
+    // The bridge exists only on the desktop page; a phone/LAN page cannot read or
+    // write the launcher's file, so it must not render a switch that only fakes it.
+    function ReviewRow() {
+      const bridge = reviewBridge()
+      const [state, setState] = React.useState({ enabled: true, reviews: [] })
+      React.useEffect(() => {
+        if (!bridge) return undefined
+        let alive = true
+        const load = () => {
+          bridge
+            .enqueue({ op: 'review-read' }, 4000)
+            .then((payload) => {
+              if (alive && payload) setState(payload)
+            })
+            .catch(() => {})
+        }
+        load()
+        const timer = setInterval(() => {
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+          load()
+        }, 20000)
+        return () => {
+          alive = false
+          clearInterval(timer)
+        }
+      }, [bridge])
+      if (!bridge) {
+        return h(
+          'div',
+          { style: rowStyle },
+          h(
+            'div',
+            { style: labelStyle },
+            '独立审查',
+            h('div', { style: hintStyle }, '仅桌面端 AuraFolio 可用：手机/LAN 页面无法修改该开关'),
+          ),
+        )
+      }
+      const last = state.reviews && state.reviews.length > 0 ? state.reviews[state.reviews.length - 1] : null
+      const lastText = last ? ' · 上次 ' + String(last.verdict || '') : ''
+      return h(
+        'div',
+        { style: rowStyle },
+        h(
+          'div',
+          { style: labelStyle },
+          '独立审查',
+          h('div', { style: hintStyle }, '每轮有工具调用后自动审查（会话里不显示）；pass 需证据、fail 需缺口' + lastText),
+        ),
+        h(Switch, {
+          checked: state.enabled !== false,
+          label: '独立审查',
+          onChange: (next) => {
+            setState((current) => ({ ...current, enabled: next }))
+            bridge
+              .enqueue({ op: 'review-set', enabled: Boolean(next) }, 4000)
+              .then((payload) => {
+                if (payload) setState(payload)
+              })
+              .catch(() => {})
+          },
+        }),
+      )
+    }
+
     function SettingsPage(props) {
       const { theme, prefs, version, t, features } = props
       const [themeSnap, setThemeSnap] = React.useState(() =>
@@ -194,59 +270,6 @@ window.__ModuleLoader__.load({
           console.error('[aurafolio] setTheme failed', err)
         }
       }
-
-      
-// 独立审查的开关镜像：读/写启动器的 review.json（与宿主插件同一份），
-// 让设置页不必记住 `/review on|off`。数据缺失时开关显示为开（宿主默认开）。
-function ReviewRow() {
-  const [state, setState] = React.useState({ enabled: true, reviews: [] })
-  React.useEffect(() => {
-    let alive = true
-    const load = () => {
-      const bridge = typeof window !== 'undefined' ? window.__aurafBridge : undefined
-      if (!bridge || typeof bridge.enqueue !== 'function') return
-      bridge
-        .enqueue({ op: 'review-read' }, 4000)
-        .then((payload) => {
-          if (alive && payload) setState(payload)
-        })
-        .catch(() => {})
-    }
-    load()
-    const timer = setInterval(load, 20000)
-    return () => {
-      alive = false
-      clearInterval(timer)
-    }
-  }, [])
-  const last = state.reviews && state.reviews.length > 0 ? state.reviews[state.reviews.length - 1] : null
-  const lastText = last ? ' · 上次 ' + String(last.verdict || '') : ''
-  return h(
-    'div',
-    { style: rowStyle },
-    h(
-      'div',
-      { style: labelStyle },
-      '独立审查',
-      h('div', { style: hintStyle }, '每轮有工具调用后自动审查（会话里不显示）；pass 需证据、fail 需缺口' + lastText),
-    ),
-    h(Switch, {
-      checked: state.enabled !== false,
-      label: '独立审查',
-      onChange: (next) => {
-        setState({ ...state, enabled: next })
-        const bridge = typeof window !== 'undefined' ? window.__aurafBridge : undefined
-        if (!bridge || typeof bridge.enqueue !== 'function') return
-        bridge
-          .enqueue({ op: 'review-set', enabled: Boolean(next) }, 4000)
-          .then((payload) => {
-            if (payload) setState(payload)
-          })
-          .catch(() => {})
-      },
-    }),
-  )
-}
 
 // ── tool switches ─────────────────────────────────────────────────────
       // The launcher exposes a loopback control surface (/tools, /host/restart).

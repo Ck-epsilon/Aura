@@ -14,7 +14,7 @@
 | 包 | 作用 |
 |---|---|
 | `@aurafolio/rail` | 项目栈：工作区即项目、会话即卡片；左栏入口、会话头 chip、手机远程面板 |
-| `@aurafolio/cardea` | 回合折叠：按工具/推理/上下文/重试分类汇总，带每类耗时 |
+| `@aurafolio/cardea` | 过程台账：按类聚合工具/推理/上下文，接 DSH 工作步骤四模式，含程序子调用与失败统计 |
 | `@aurafolio/tools` | 工具卡：read / bash / pwsh / edit / write / apply_patch 的展示形态 |
 | `@aurafolio/theme` | 纸感主题：令牌覆盖 + 字体 |
 | `@aurafolio/settings` | 「设置 → AuraFolio」分节 |
@@ -27,7 +27,7 @@
 
 ```
 packages/       客户端插件与 Host 插件（bundle 汇总）
-launcher/       Electron 启动器：拉起 dsh、抓 URL、建窗、托盘、手机远程代理、文件桥
+launcher/       Electron 启动器：拉起 dsh、抓 URL、建窗、托盘、手机远程（Caddy 反代）、文件桥
 launcher-tauri/ Tauri 2 工程（实验）：换壳中的外壳，暂未接管启动
 preview/        工具卡与项目栈预览壳（mock module loader，加载真实 client.js）
 docs/           产品、架构、兼容映射、验收表
@@ -38,13 +38,13 @@ scripts/        打包与开发脚本
 
 - Windows 10/11（当前版本仅支持 Windows）。
 - 运行源码：Node ≥ 24.22.3（或 26.13.1+）。
-- 官方 DSH：`engines.dsh = ">=0.2.2-rc.5 <0.4.0"`；已验证 0.2.2-rc.5 与 0.3.0-rc.1，放行整个 0.3 线（含 0.3.0 正式版）。
+- 官方 DSH：`engines.dsh = ">=0.3.0-rc.1 <0.4.0"`；基线为 0.3.0-rc.1，放行整个 0.3 线（含 0.3.0 正式版）。
 
 ## 安装（源码）
 
 ```powershell
 $r = '<this repo>\packages'
-dsh plugin --profile aurafolio add "$r\core" "$r\cardea" "$r\rail" "$r\tools" "$r\theme" "$r\settings" "$r\bundle"
+dsh plugin --profile aurafolio add "$r\core" "$r\rail" "$r\tools" "$r\theme" "$r\settings" "$r\cardea" "$r\loop" "$r\memory" "$r\review" "$r\bundle"
 ```
 
 子包必须显式添加（bundle 的 `link:` 依赖不会自动落到 profile 根）；子包不声明 `dsh.bundle`，因此只作为普通依赖安装，只有 bundle 成为 profile 层。
@@ -53,9 +53,13 @@ dsh plugin --profile aurafolio add "$r\core" "$r\cardea" "$r\rail" "$r\tools" "$
 
 ```powershell
 $env:AURAFOLIO_HOME = '<home>'      # 可选；省略时用 launcher 的默认目录
+node scripts\prepare-cloudflared.cjs win32-x64   # 在仓库根目录运行；二进制不随源码提交
+node scripts\prepare-caddy.cjs win32-x64         # 同上；缺失时手机远程无法启动
 cd launcher
 node_modules\electron\dist\electron.exe .
 ```
+
+两个准备脚本在 `aura-folio/scripts/` 下，按平台目标下载并校验二进制；只打包而不运行源码时由 `scripts/package.ps1` / CI 调用。
 
 关窗 = 缩到托盘；要结束进程用托盘菜单的「退出」。
 
@@ -71,12 +75,13 @@ node_modules\electron\dist\electron.exe .
 
 - 同一 `DSH_HOME` 不要同时运行浏览器版 `dsh web` 与 AuraFolio（存储争用）。
 - 官方 `sidebar` 只向占位者提供 `{collapsed,width,drawer}`，替换会带走设置/搜索/会话行，因此采用**全局面板 + 侧栏入口**，不替换官方左栏。
-- 便携包体积较大（Electron 运行时 + 随包 cloudflared）。
+- 便携包体积较大（Electron 运行时 + 随包 cloudflared + Caddy）。
+- 托盘内更新只支持 Windows NSIS 安装版；便携 zip 仍需手动覆盖。安装包未签名，SmartScreen 会提示；更新入口只从托盘手动触发，启动时不会后台检查。
 
 ## 路线图
 
-- 启动器迁移到 Tauri 2（Rust），先瘦身再换壳：手机认证交给官方 `remote-connection`，folio 只保留通路（IPv6 直连 / cloudflared 隧道 / 局域网探测）。
-- 一键检查并安装更新（`tauri-plugin-updater` + NSIS）。
+- 启动器迁移到 Tauri 2（Rust），先瘦身再换壳；Electron 版手机远程已把登录/设备管理交给 DSH 官方 token provider 与设备目录，folio 只保留 Caddy 反代与通路（IPv6 直连 / cloudflared 隧道 / 局域网探测），Tauri 版仍需接入同一套通路。
+- 一键检查并安装更新：Electron 版已接入 `electron-updater` + NSIS，稳定更新源为 GitHub Release `aurafolio-feed`（以 `folio-v<version>` 标签或手动 `publish_feed=true` 发布；启动时不检查，托盘手动触发）；Tauri 版仍待迁移（`tauri-plugin-updater` + NSIS）。
 
 ## 许可
 
