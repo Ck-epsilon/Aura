@@ -27,6 +27,10 @@ dsh plugin --profile aurafolio add "$r\core" "$r\rail" "$r\tools" "$r\theme" "$r
 
 Sub-packages must be added explicitly: the bundle's `link:` dependencies do not land in the profile root, and only the bundle declares `dsh.bundle`.
 
+### Code signing, privacy and downloads
+
+AuraFolio is applying to the SignPath Foundation program for free open-source Windows code signing. Current builds are unsigned; the status and roles are recorded in the [code signing policy](aura-folio/docs/CODE_SIGNING_POLICY.md). The [privacy policy](aura-folio/docs/PRIVACY.md) describes local data and network behavior, and the [download guide](aura-folio/docs/DOWNLOAD.md) lists the NSIS installer and portable artifacts.
+
 ### Artifacts
 
 | Artifact | How | Output |
