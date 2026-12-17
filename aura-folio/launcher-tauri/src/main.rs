@@ -1,131 +1,520 @@
-// AuraFolio launcher — M5/C5.1.
+// AuraFolio launcher — Tauri 2 shell.
 //
-// Owns the dsh child process and the window: spawn `dsh --profile aurafolio
-// --no-open --port 0`, read the printed `dsh web: <url>` line, then open that
-// URL in a WebView. The token stays in memory; nothing is logged.
+// Owns the dsh child process and the window: bootstrap the profile against the
+// payload shipped beside the exe, spawn `dsh --profile aurafolio --no-open
+// --port 0`, read the printed `dsh web: <url>` line, then navigate the window to
+// it. The token stays in memory; nothing is logged.
+//
+// Shell lifecycle mirrors the Electron launcher: a second launch focuses the
+// existing window, closing the window hides it to the tray, and only the tray's
+// Quit (or an application exit) kills the dsh process tree.
+mod bootstrap;
+mod bridge;
+
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::{Mutex, OnceLock};
-use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::thread;
 
-static AGENT: OnceLock<Mutex<Option<Child>>> = OnceLock::new();
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 
-fn agent() -> &'static Mutex<Option<Child>> {
-    AGENT.get_or_init(|| Mutex::new(None))
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::webview::PageLoadEvent;
+use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+
+const MAIN_WINDOW: &str = "main";
+const TRAY_ID: &str = "aurafolio";
+const MENU_SHOW: &str = "show";
+const MENU_RESTART: &str = "restart";
+const MENU_CHECK_UPDATE: &str = "check-update";
+const MENU_QUIT: &str = "quit";
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+static QUITTING: AtomicBool = AtomicBool::new(false);
+static RUNTIME: OnceLock<Mutex<RuntimeState>> = OnceLock::new();
+
+/// One running dsh child. It is only installed by the launch whose generation is
+/// current, so a superseded launch can never replace the newer host.
+struct AgentProcess {
+    child: Child,
 }
 
-/// DSH home owned by the launcher; `AURAFOLIO_HOME` overrides it for testing.
-fn dsh_home() -> PathBuf {
-    if let Some(value) = std::env::var_os("AURAFOLIO_HOME") {
-        return PathBuf::from(value);
+struct RuntimeState {
+    generation: u64,
+    child: Option<AgentProcess>,
+}
+
+fn runtime() -> &'static Mutex<RuntimeState> {
+    RUNTIME.get_or_init(|| Mutex::new(RuntimeState { generation: 0, child: None }))
+}
+
+#[derive(Clone)]
+struct LaunchConfig {
+    home: PathBuf,
+    resource_dir: PathBuf,
+    splash_url: Arc<Mutex<Option<Url>>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MenuAction {
+    ShowWindow,
+    RestartAgent,
+    CheckUpdate,
+    Quit,
+}
+
+fn menu_action(id: &str) -> Option<MenuAction> {
+    match id {
+        MENU_SHOW => Some(MenuAction::ShowWindow),
+        MENU_RESTART => Some(MenuAction::RestartAgent),
+        MENU_CHECK_UPDATE => Some(MenuAction::CheckUpdate),
+        MENU_QUIT => Some(MenuAction::Quit),
+        _ => None,
     }
-    let mut path = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
-    path.push("AuraFolio");
-    path.push("dsh-home");
-    path
 }
 
 fn log(message: &str) {
     eprintln!("[aurafolio] {message}");
 }
 
+/// Show a line in the splash window. The splash is the only surface before dsh
+/// serves a page, so a bootstrap failure has to be legible here.
+fn splash_hint(app: &AppHandle, text: &str) {
+    let Some(window) = app.get_webview_window(MAIN_WINDOW) else { return };
+    let quoted = serde_json::to_string(text).unwrap_or_else(|_| "\"\"".into());
+    let _ = window.eval(&format!(
+        "document.getElementById('hint') && (document.getElementById('hint').textContent = {quoted})"
+    ));
+}
+
+fn generation_is_current(generation: u64) -> bool {
+    runtime().lock().unwrap().generation == generation
+}
+
+fn show_main_window(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
+        log("window is not available yet; ignoring show request");
+        return;
+    };
+    if window.is_minimized().unwrap_or(false) {
+        if let Err(err) = window.unminimize() {
+            log(&format!("unminimize failed: {err}"));
+        }
+    }
+    if let Err(err) = window.show() {
+        log(&format!("show window failed: {err}"));
+    }
+    if let Err(err) = window.set_focus() {
+        log(&format!("focus window failed: {err}"));
+    }
+}
+
+/// Return the webview to the local splash page while dsh restarts. The initial
+/// URL is captured from the first page-load event; if that never arrived,
+/// restarting still works, it just leaves the old page up until the new Host is
+/// ready.
+fn show_splash(app: &AppHandle, config: &LaunchConfig) {
+    let Some(url) = config.splash_url.lock().unwrap().clone() else {
+        log("splash URL was not captured; keeping the current page during restart");
+        return;
+    };
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(window) = handle.get_webview_window(MAIN_WINDOW) {
+            if let Err(err) = window.navigate(url) {
+                log(&format!("navigate to splash failed: {err}"));
+            }
+        }
+    });
+}
+
+fn setup_tray(app: &tauri::App, config: LaunchConfig) -> tauri::Result<()> {
+    let show = MenuItem::with_id(app, MENU_SHOW, "显示 AuraFolio", true, None::<&str>)?;
+    let restart = MenuItem::with_id(app, MENU_RESTART, "重新检测并启动", true, None::<&str>)?;
+    // T17 (tauri-plugin-updater + minisign) has not landed yet. Keep the entry
+    // visible but disabled so the menu shape is already in place; the handler
+    // below is where the updater check will be wired in.
+    let check_update = MenuItem::with_id(
+        app,
+        MENU_CHECK_UPDATE,
+        "检查更新…（Tauri 版尚未实现）",
+        false,
+        None::<&str>,
+    )?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let quit = MenuItem::with_id(app, MENU_QUIT, "退出", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &restart, &check_update, &separator, &quit])?;
+
+    let mut builder = TrayIconBuilder::with_id(TRAY_ID)
+        .tooltip("AuraFolio")
+        .menu(&menu)
+        // Right click opens the menu; left click focuses the window, matching the
+        // Electron tray behaviour users already know.
+        .show_menu_on_left_click(false)
+        .on_menu_event(move |app, event| handle_menu(app, event.id().as_ref(), &config))
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main_window(tray.app_handle());
+            }
+        });
+    match app.default_window_icon().cloned() {
+        Some(icon) => builder = builder.icon(icon),
+        None => log("tray: default window icon missing; building without an icon"),
+    }
+    builder.build(app)?;
+    log("tray ready");
+    Ok(())
+}
+
+fn handle_menu(app: &AppHandle, id: &str, config: &LaunchConfig) {
+    match menu_action(id) {
+        Some(MenuAction::ShowWindow) => show_main_window(app),
+        Some(MenuAction::RestartAgent) => {
+            log("tray: restarting dsh host");
+            show_main_window(app);
+            show_splash(app, config);
+            start_agent(app.clone(), config.clone());
+        }
+        Some(MenuAction::CheckUpdate) => {
+            // The menu entry is disabled until T17 wires the updater.
+            log("update check requested, but the updater is not implemented in the Tauri launcher yet");
+        }
+        Some(MenuAction::Quit) => quit(app),
+        None => log(&format!("unknown tray menu id: {id}")),
+    }
+}
+
+fn kill_process_tree(pid: u32) {
+    let pid = pid.to_string();
+    let mut command = Command::new("taskkill");
+    command
+        .args(["/PID", pid.as_str(), "/T", "/F"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+    let _ = command.status();
+}
+
+/// Kill the cmd wrapper and every dsh descendant. `taskkill /T /F` covers the
+/// tree; `kill`/`wait` reap the direct child handle afterwards.
+fn stop_tree(mut child: Child) {
+    match child.try_wait() {
+        // The handle outlives the process when dsh crashes. Never hand a stale
+        // PID to taskkill: Windows may have reused it for an unrelated process.
+        Ok(Some(_)) => return,
+        Ok(None) => {}
+        Err(err) => log(&format!("dsh process state unavailable: {err}")),
+    }
+    kill_process_tree(child.id());
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+fn stop_all_agents() {
+    let child = {
+        let mut state = runtime().lock().unwrap();
+        state.generation = state.generation.wrapping_add(1);
+        state.child.take().map(|agent| agent.child)
+    };
+    if let Some(child) = child {
+        stop_tree(child);
+    }
+}
+
+fn quit(app: &AppHandle) {
+    if QUITTING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    log("quit requested; stopping dsh");
+    stop_all_agents();
+    app.exit(0);
+}
+
+/// Atomically start (or restart) the Host. Starting a new generation invalidates
+/// any launch that is still bootstrapping; its thread notices the generation
+/// change and exits without touching the new child.
+fn start_agent(handle: AppHandle, config: LaunchConfig) {
+    let generation = {
+        let mut state = runtime().lock().unwrap();
+        state.generation = state.generation.wrapping_add(1);
+        state.generation
+    };
+    log(&format!("launching dsh host (generation {generation})"));
+    thread::spawn(move || {
+        let previous = {
+            let mut state = runtime().lock().unwrap();
+            if state.generation != generation {
+                return;
+            }
+            state.child.take().map(|agent| agent.child)
+        };
+        if let Some(child) = previous {
+            log("stopped previous dsh host");
+            stop_tree(child);
+        }
+        if !generation_is_current(generation) {
+            return;
+        }
+        run_launch(handle, config, generation);
+    });
+}
+
+fn run_launch(handle: AppHandle, config: LaunchConfig, generation: u64) {
+    let expected_version = bootstrap::resolve_known_good(&config.resource_dir);
+    let Some(packages_dir) = bootstrap::resolve_packages_dir(&config.resource_dir) else {
+        let message = "找不到插件目录（resources/packages），无法启动";
+        if generation_is_current(generation) {
+            log(message);
+            splash_hint(&handle, message);
+        }
+        return;
+    };
+    log(&format!("dsh home: {}", config.home.display()));
+    splash_hint(&handle, "正在检查插件…");
+    if !generation_is_current(generation) {
+        return;
+    }
+
+    let report = match bootstrap::bootstrap(&config.home, &packages_dir, &expected_version) {
+        Ok(report) => report,
+        Err(err) => {
+            if generation_is_current(generation) {
+                log(&format!("bootstrap failed: {err}"));
+                splash_hint(&handle, &format!("启动失败 — {err}"));
+            }
+            return;
+        }
+    };
+    if !generation_is_current(generation) {
+        return;
+    }
+    if !report.linked.is_empty() {
+        log(&format!("linked packages: {}", report.linked.join(", ")));
+    }
+    log(&format!("packages: {}", report.packages_dir.display()));
+    if report.created_profile {
+        log("created profile on first run");
+    }
+    if !report.dsh_version.is_empty() && report.dsh_version != report.expected_version {
+        log(&format!(
+            "dsh {} (known-good {})",
+            report.dsh_version, report.expected_version
+        ));
+    }
+    splash_hint(&handle, "正在启动 dsh…");
+    if !generation_is_current(generation) {
+        return;
+    }
+
+    let mut child = match Command::new("cmd")
+        .args(["/C", "dsh", "--profile", "aurafolio", "--no-open", "--port", "0"])
+        .env("DSH_HOME", &report.home)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(err) => {
+            if generation_is_current(generation) {
+                log(&format!("spawn failed: {err}"));
+                splash_hint(&handle, &format!("无法启动 dsh：{err}"));
+            }
+            return;
+        }
+    };
+
+    let Some(stdout) = child.stdout.take() else {
+        stop_tree(child);
+        if generation_is_current(generation) {
+            log("dsh stdout pipe unavailable");
+            splash_hint(&handle, "无法读取 dsh 的启动输出");
+        }
+        return;
+    };
+    {
+        let mut state = runtime().lock().unwrap();
+        if state.generation != generation {
+            drop(state);
+            stop_tree(child);
+            return;
+        }
+        state.child = Some(AgentProcess { child });
+    }
+
+    let mut reader = BufReader::new(stdout);
+    let mut found: Option<String> = None;
+    for line in (&mut reader).lines().map_while(Result::ok) {
+        if !generation_is_current(generation) {
+            return;
+        }
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("dsh web: ") {
+            let url = rest.trim();
+            if url.starts_with("http://") || url.starts_with("https://") {
+                found = Some(url.to_string());
+                break;
+            }
+        }
+    }
+
+    if !generation_is_current(generation) {
+        return;
+    }
+    let Some(url) = found else {
+        log("dsh did not print a startup URL");
+        splash_hint(&handle, "dsh 没有报告启动地址，请看控制台输出");
+        return;
+    };
+    // Keep reading the pipe after the startup URL: closing it while dsh still
+    // logs would make the Host hit a broken pipe. The URL line can carry the
+    // startup token, so later lines are drained without being logged.
+    thread::spawn(move || for _ in reader.lines().map_while(Result::ok) {});
+    let Ok(parsed) = url.parse() else {
+        log("dsh printed a URL that does not parse");
+        splash_hint(&handle, "dsh 报告的启动地址无法解析");
+        return;
+    };
+    log("dsh ready; opening window");
+
+    let nav_handle = handle.clone();
+    let _ = handle.run_on_main_thread(move || {
+        if !generation_is_current(generation) {
+            return;
+        }
+        if let Some(window) = nav_handle.get_webview_window(MAIN_WINDOW) {
+            if let Err(err) = window.navigate(parsed) {
+                log(&format!("navigate failed: {err}"));
+            }
+        }
+    });
+}
+
 fn main() {
     tauri::Builder::default()
+        // Register first: the plugin has to hand a second launch to this instance
+        // before any other setup runs.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            log("second instance launched; focusing the existing window");
+            show_main_window(app);
+        }))
         .setup(|app| {
             let handle = app.handle().clone();
-            std::thread::spawn(move || {
-                let home = dsh_home();
-                log(&format!("dsh home: {}", home.display()));
-                let mut child = match Command::new("cmd")
-                    .args([
-                        "/C",
-                        "dsh",
-                        "--profile",
-                        "aurafolio",
-                        "--no-open",
-                        "--port",
-                        "0",
-                    ])
-                    .env("DSH_HOME", &home)
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::inherit())
-                    .spawn()
-                {
-                    Ok(child) => child,
-                    Err(err) => {
-                        log(&format!("spawn failed: {err}"));
+            let resource_dir = app
+                .path()
+                .resource_dir()
+                .unwrap_or_else(|_| PathBuf::from("."));
+            let app_home = app
+                .path()
+                .app_data_dir()
+                .unwrap_or_else(|_| PathBuf::from("."))
+                .join("dsh-home");
+            let app_data = app
+                .path()
+                .app_data_dir()
+                .unwrap_or_else(|_| PathBuf::from("."));
+            let home = bootstrap::resolve_home(&app_home);
+            let bridge = bridge::Bridge::prepare(home.clone(), app_data)?;
+
+            // The first successful page load is the local splash; remember its URL
+            // so the tray's restart can navigate back to it.
+            let splash_url = Arc::new(Mutex::new(None));
+            let splash_capture = splash_url.clone();
+            let window = WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()))
+                .title("AuraFolio")
+                .inner_size(1280.0, 880.0)
+                .min_inner_size(960.0, 640.0)
+                // Marks the page as the desktop surface before its own scripts run:
+                // the rail installs `window.__aurafBridge` only there, and the phone
+                // page must keep falling back to the proxy routes. The drainer lets
+                // the shell answer that queue over a token-guarded loopback port.
+                .initialization_script(bridge.initialization_script())
+                .on_page_load(move |_window, payload| {
+                    if payload.event() != PageLoadEvent::Started {
                         return;
                     }
-                };
+                    let url = payload.url();
+                    if !(url.path().ends_with("index.html") || url.path() == "/") {
+                        return;
+                    }
+                    let mut slot = splash_capture.lock().unwrap();
+                    if slot.is_none() {
+                        *slot = Some(url.clone());
+                    }
+                })
+                .build()?;
+            bridge.attach(window);
 
-                let stdout = match child.stdout.take() {
-                    Some(stdout) => stdout,
-                    None => return,
-                };
-                *agent().lock().unwrap() = Some(child);
-
-                let mut found: Option<String> = None;
-                for line in BufReader::new(stdout).lines().flatten() {
-                    let trimmed = line.trim();
-                    if let Some(rest) = trimmed.strip_prefix("dsh web: ") {
-                        let url = rest.trim();
-                        if url.starts_with("http://") || url.starts_with("https://") {
-                            found = Some(url.to_string());
-                            break;
-                        }
+            let config = LaunchConfig {
+                home,
+                resource_dir,
+                splash_url,
+            };
+            if let Err(err) = setup_tray(app, config.clone()) {
+                // A tray failure must not prevent the window from opening; this
+                // mirrors Electron's "tray failed" log-only path.
+                log(&format!("tray setup failed: {err}"));
+            }
+            start_agent(handle, config);
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() != MAIN_WINDOW {
+                return;
+            }
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if !QUITTING.load(Ordering::SeqCst) {
+                    // Close means "hide to tray", as in the Electron launcher.
+                    api.prevent_close();
+                    if let Err(err) = window.hide() {
+                        log(&format!("hide window to tray failed: {err}"));
+                    } else {
+                        log("window hidden to tray");
                     }
                 }
-
-                let Some(url) = found else {
-                    log("dsh did not print a startup URL");
-                    return;
-                };
-                log("dsh ready; opening window");
-
-                let parsed = match url.parse() {
-                    Ok(parsed) => parsed,
-                    Err(err) => {
-                        log(&format!("bad URL: {err}"));
-                        return;
-                    }
-                };
-
-                let app_handle = handle.clone();
-                let _ = handle.run_on_main_thread(move || {
-                    let window = WebviewWindowBuilder::new(
-                        &app_handle,
-                        "main",
-                        WebviewUrl::External(parsed),
-                    )
-                    .title("AuraFolio")
-                    .inner_size(1280.0, 880.0)
-                    .min_inner_size(960.0, 640.0)
-                    .build();
-                    if let Err(err) = window {
-                        log(&format!("window failed: {err}"));
-                    }
-                });
-            });
-            Ok(())
+            }
         })
         .build(tauri::generate_context!())
         .expect("error while building AuraFolio")
-        .run(|_app, event| {
-            if let RunEvent::Exit = event {
-                if let Some(mut child) = agent().lock().unwrap().take() {
-                    // Kill the process tree: the wrapper is cmd.exe, dsh is its child.
-                    let pid = child.id().to_string();
-                    let _ = Command::new("taskkill")
-                        .args(["/PID", &pid, "/T", "/F"])
-                        .stdout(Stdio::null())
-                        .stderr(Stdio::null())
-                        .status();
-                    let _ = child.kill();
-                    let _ = child.wait();
+        .run(|app, event| match event {
+            RunEvent::ExitRequested { api, .. } => {
+                // Losing the last window is not how this app quits: the tray owns
+                // the lifecycle. Programmatic exits (tray Quit) set QUITTING first.
+                if !QUITTING.load(Ordering::SeqCst) && app.get_webview_window(MAIN_WINDOW).is_some()
+                {
+                    api.prevent_exit();
                 }
             }
+            RunEvent::Exit => {
+                // Covers exits that did not go through the tray (OS shutdown,
+                // programmatic exit): never leave a dsh tree behind.
+                stop_all_agents();
+            }
+            _ => {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tray_menu_ids_map_to_actions() {
+        assert_eq!(menu_action("show"), Some(MenuAction::ShowWindow));
+        assert_eq!(menu_action("restart"), Some(MenuAction::RestartAgent));
+        assert_eq!(menu_action("check-update"), Some(MenuAction::CheckUpdate));
+        assert_eq!(menu_action("quit"), Some(MenuAction::Quit));
+        assert_eq!(menu_action("not-a-menu-item"), None);
+    }
 }

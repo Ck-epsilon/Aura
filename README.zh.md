@@ -40,7 +40,7 @@ AuraFolio 正在申请 SignPath Foundation 的免费开源 Windows 代码签名�
 | Electron NSIS 安装器（可更新） | 在 `aura-folio/launcher` 执行 `electron-builder --win --publish never`；CI 只从 `folio-v<version>` 发布稳定 feed | `aura-folio/dist/installers/AuraFolio-Setup-<version>.exe` |
 | Electron 便携 dist/zip | 本地 `package.ps1` 或改动 `aura-folio/` 时 CI 构建 | `aura-folio/dist/AuraFolio` / GitHub 预发布 `ci-win-*` |
 
-Tauri 安装器在安装根目录带 `packages/` 与 `docs/`，并内嵌 WebView2 引导程序。GUI 冒烟尚未做；功能完整度仍以 Electron 版为准。Electron NSIS 安装版的托盘有 **检查更新…**；便携 zip 仍需手动覆盖。
+Tauri 安装器在安装根目录带 `packages/` 与 `docs/`，并内嵌 WebView2 引导程序。部分隔离 GUI 冒烟已通过（窗口启动、托盘、单实例聚焦、关窗隐藏）；真实 Host 与安装态冒烟尚未做，Tauri 外壳仍是实验性。功能完整度仍以 Electron 版为准。Electron NSIS 安装版的托盘有 **检查更新…**；便携 zip 仍需手动覆盖。
 
 ### 源码结构
 
@@ -58,7 +58,7 @@ aura-folio/
 
 - GitHub Actions 工作流 `aura-folio` 在改动时构建 Electron NSIS 安装器与便携 zip，并发布 `ci-win-*` 预发布。稳定更新 feed（`aurafolio-feed`）只在显式 `folio-v<version>` 标签或手动触发时发布；0.1.3 已发布到 feed，2026-12-17 完成了真实 `0.1.2 → 0.1.3` NSIS 升级验证（见[更新证据](aura-folio/docs/evidence/2026-12-17-folio-updater-0.1.3.md)）。
 - Tauri 三件套（安装器、免安装 zip、bare exe）已构建，安装器做过静默安装验证：`packages/` 与 `docs/` 落在安装根目录、卸载可清干净。
-- 尚未验证：Tauri GUI 启动、首启装插件、Tauri 更新器、Tauri 托盘/文件桥/手机通路的等价性。
+- Tauri 状态：首启 profile/插件 bootstrap、托盘、单实例、关窗到托盘与首批文件桥 op 已进代码；隔离 stub-dsh 冒烟验证了窗口启动、托盘创建、单实例聚焦与关窗隐藏。尚未验证：外部 Host 防护、托盘菜单点击、真实 dsh Host、真实 dsh 上的首启 bootstrap、更新器、手机通路、其余文件桥 op，以及 NSIS 安装态的 GUI 冒烟。在补齐外部 Host 检测前，只应在隔离的 `AURAFOLIO_HOME` 下运行。当前分工见 [launcher-tauri/README.md](aura-folio/launcher-tauri/README.md)。
 
 ## 许可
 

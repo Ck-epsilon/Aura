@@ -40,7 +40,7 @@ AuraFolio is applying to the SignPath Foundation program for free open-source Wi
 | Electron NSIS installer (updatable) | `electron-builder --win --publish never` in `aura-folio/launcher`; CI publishes the stable feed only from `folio-v<version>` | `aura-folio/dist/installers/AuraFolio-Setup-<version>.exe` |
 | Electron portable dist/zip | local `package.ps1` or CI build on every change under `aura-folio/` | `aura-folio/dist/AuraFolio` / GitHub pre-release `ci-win-*` |
 
-The Tauri installer carries `packages/` and `docs/` at its install root and embeds the WebView2 bootstrapper. GUI smoke test is still pending; the Electron launcher remains the feature-complete one. The Electron NSIS install shows **检查更新…** in its tray; the portable zip stays manual-update only.
+The Tauri installer carries `packages/` and `docs/` at its install root and embeds the WebView2 bootstrapper. A partial isolated GUI smoke has passed (window start, tray, single-instance focus, close-to-tray); real-host and installed-NSIS smoke are still pending, and the Tauri shell remains experimental. The Electron launcher is the feature-complete one. The Electron NSIS install shows **检查更新…** in its tray; the portable zip stays manual-update only.
 
 ### Source layout
 
@@ -58,7 +58,7 @@ aura-folio/
 
 - The GitHub Actions workflow `aura-folio` builds the Electron NSIS installer and portable zip from `aura-folio/` on changes, and publishes a `ci-win-*` pre-release. The stable update feed (`aurafolio-feed`) is published only from an explicit `folio-v<version>` tag or manual dispatch. Release 0.1.3 was published to the feed and a real `0.1.2 → 0.1.3` NSIS update was verified on 2026-12-17 (see the [update evidence](aura-folio/docs/evidence/2026-12-17-folio-updater-0.1.3.md)).
 - The Tauri trio (installer, portable zip, bare exe) was built and the installer verified by a silent install: `packages/` and `docs/` land at the install root, and the uninstaller removes the tree.
-- Not verified yet: Tauri GUI launch, first-run plugin installation, Tauri updater, and Tauri tray/file-bridge/phone-transport parity.
+- Tauri status: first-run profile/package bootstrap, tray, single-instance, close-to-tray, and the first file-bridge ops are in the tree. An isolated stub-dsh smoke verified window start, tray creation, single-instance focus, and close-to-tray. Still pending: exclusive-host protection, tray menu clicks, a real dsh host, first-run bootstrap against a real dsh, the updater, phone transport, remaining bridge ops, and installed-NSIS GUI smoke. Until the exclusive-host guard lands, only run it with an isolated `AURAFOLIO_HOME`. See [launcher-tauri/README.md](aura-folio/launcher-tauri/README.md) for the current split.
 
 ## License
 

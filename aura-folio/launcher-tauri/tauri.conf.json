@@ -18,7 +18,8 @@
     "icon": ["../launcher/assets/folio-plate.ico"],
     "resources": {
       "../packages": "packages",
-      "../docs": "docs"
+      "../docs": "docs",
+      "../launcher/known-good.json": "known-good.json"
     },
     "windows": {
       "webviewInstallMode": {
