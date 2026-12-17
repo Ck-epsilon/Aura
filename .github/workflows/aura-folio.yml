@@ -1,8 +1,10 @@
 name: aura-folio
 
-# Windows-only packaging. The launcher is unsigned on purpose (recipient steps
-# in docs/INSTALL-windows.md). macOS is not supported in this release; the
-# mac-guarded steps below are kept dormant so a future Mac build can revive them.
+# Windows-only packaging. The launcher is currently unsigned; the signing
+# status and scope are recorded in docs/CODE_SIGNING_POLICY.md. Recipient steps
+# in docs/INSTALL-windows.md cover the SmartScreen warning. macOS is not
+# supported in this release; the mac-guarded steps below are kept dormant so a
+# future Mac build can revive them.
 #
 # Every zip ships resources/docs/{INSTALL-<os>.md,PRODUCT.md,THIRD-PARTY.md},
 # resources/cloudflared/<platform>-<arch>/ and resources/caddy/<platform>-<arch>/
@@ -489,7 +491,7 @@ jobs:
               break
             fi
             if gh release create "$TAG" --title "AuraFolio $VERSION (${{ matrix.target }})" \
-                 --notes "Automated package build for $GITHUB_SHA" --prerelease; then
+                 --notes "Automated package build for $GITHUB_SHA. This is a CI pre-release, not the stable update feed. [Code signing policy](https://github.com/Ck-epsilon/Aura/blob/main/aura-folio/docs/CODE_SIGNING_POLICY.md) - signing status, scope, and release process." --prerelease; then
               break
             fi
             echo "release create attempt $attempt failed; retrying"
@@ -511,6 +513,7 @@ jobs:
           FEED_TAG: aurafolio-feed
         run: |
           set -euo pipefail
+          notes=$'Stable electron-updater feed for AuraFolio. latest.yml and versioned NSIS installers live here; older installers are retained for manual rollback.\n\nAuraFolio is a Windows desktop launcher and UI suite for DeepSeek Harness (DSH). See the [download guide](https://github.com/Ck-epsilon/Aura/blob/main/aura-folio/docs/DOWNLOAD.md) for what it does and which artifacts are available.\n\n[Code signing policy](https://github.com/Ck-epsilon/Aura/blob/main/aura-folio/docs/CODE_SIGNING_POLICY.md) - signing status, scope, and release process.'
           exe="dist/installers/AuraFolio-Setup-${VERSION}.exe"
           manifest="dist/installers/latest.yml"
           if [ ! -f "$exe" ]; then
@@ -527,13 +530,14 @@ jobs:
             fi
             if gh release create "$FEED_TAG" --target "$GITHUB_SHA" \
                  --title "AuraFolio update feed" \
-                 --notes "Stable electron-updater feed for AuraFolio. latest.yml and versioned NSIS installers live here; older installers are retained for manual rollback."; then
+                 --notes "$notes"; then
               break
             fi
             echo "feed release create attempt $attempt failed; retrying"
             sleep 5
           done
           gh release view "$FEED_TAG" >/dev/null
+          gh release edit "$FEED_TAG" --notes "$notes"
           gh release upload "$FEED_TAG" "$exe" --clobber
           if [ -f "$exe.blockmap" ]; then
             gh release upload "$FEED_TAG" "$exe.blockmap" --clobber

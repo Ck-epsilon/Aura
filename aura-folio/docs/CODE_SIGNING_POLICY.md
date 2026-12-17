@@ -1,25 +1,26 @@
 # Code signing policy
 
-AuraFolio is applying to the **SignPath Foundation** program for free code signing of its open-source Windows releases. Once the subscription and signing policy are active, release artifacts will be signed by **SignPath.io** with a certificate issued to **SignPath Foundation**.
+AuraFolio is preparing an application to the **SignPath Foundation** program for free code signing of its open-source Windows releases. Once the subscription and signing policy are active, release artifacts will be signed by **SignPath.io** with a certificate issued to **SignPath Foundation**.
 
 > Free code signing provided by SignPath.io, certificate by SignPath Foundation.
 
-Current status: **application pending — published AuraFolio builds are not yet signed.** This page will be updated when SignPath signing is enabled.
+Current status: **application not yet submitted — published AuraFolio builds are not yet signed.** This page will be updated when the application is submitted and when SignPath signing is enabled.
 
 ## Project
 
 - Project: AuraFolio / Aura
 - Repository: <https://github.com/Ck-epsilon/Aura>
 - License: MIT (OSI-approved; no commercial dual license)
+- Home page: <https://github.com/Ck-epsilon/Aura>
 - Download/release page: <https://github.com/Ck-epsilon/Aura/releases>
 - Privacy policy: [PRIVACY.md](PRIVACY.md)
 - Download and artifact guide: [DOWNLOAD.md](DOWNLOAD.md)
 
-AuraFolio is actively maintained. The source, issue tracker, CI history, compatibility notes, and release artifacts are public. The repository contains no proprietary code for the signed product; the Windows installer bundles open-source Electron, cloudflared, and Caddy components, which are included under their own open-source licenses. Upstream binaries may be included unsigned; the SignPath certificate covers the AuraFolio-built package and its own binaries.
+AuraFolio is actively maintained. The source, issue tracker, CI history, compatibility notes, and release artifacts are public. The project contains only open-source code and has no proprietary components or commercial dual licensing for the signed product. The Windows installer bundles the open-source Electron runtime, cloudflared, Caddy, and other open-source dependencies under their own open-source licenses. Upstream binaries are included unsigned; the SignPath Foundation certificate is planned for the NSIS installer only, as described below.
 
 ## Team and roles
 
-The project currently has one maintainer. The same person holds all roles; the single-maintainer arrangement applies while there is only one maintainer. If additional maintainers join, the roles will be split so the release committer and signing approver are not the same person and each change is reviewed by a team member.
+The project currently has one maintainer. The same person holds the roles below while there is only one maintainer. The CI build user submits signing requests; a project maintainer reviews the source and build and manually approves each signing request. If additional maintainers join, roles will be split and each change will be reviewed by a team member before release.
 
 | Role | Member |
 |---|---|
@@ -27,21 +28,37 @@ The project currently has one maintainer. The same person holds all roles; the s
 | Reviewer | [Ck-epsilon](https://github.com/Ck-epsilon) |
 | Signing approver | [Ck-epsilon](https://github.com/Ck-epsilon) |
 
-Maintainers must enable multi-factor authentication for their GitHub and SignPath accounts. External changes are handled through pull requests and reviewed before release.
+All maintainers must enable multi-factor authentication for their GitHub and SignPath accounts. External changes are handled through pull requests and reviewed before merge. Reviews cover the full change, including CI and build scripts; a release is built only from a reviewed commit on `main`.
 
 ## What is signed
 
-- The Windows NSIS installer built by the repository's GitHub Actions workflow.
-- AuraFolio-built executables and the installer payload produced from this repository.
+The planned signing scope is the Windows NSIS installer produced by the repository's GitHub Actions workflow:
 
-The update feed (GitHub Release `aurafolio-feed`) carries the signed installer and its `latest.yml` manifest once signing is enabled.
+- `AuraFolio-Setup-<version>.exe`, built from a reviewed commit on `main`.
+
+The following are outside the current SignPath Foundation signing scope:
+
+- The application executable inside the installer (the Electron-based `AuraFolio.exe`), which is currently unsigned.
+- The bundled upstream Electron runtime, Caddy, cloudflared, and other third-party binaries. These are included under their own open-source licenses and are not signed with the SignPath Foundation certificate.
+- Portable `.zip` archives, which contain the unsigned application executable, and source archives. Neither is Authenticode-signed.
+- Non-PE update metadata (`latest.yml`, `.blockmap`), which SignPath does not Authenticode-sign.
+- The experimental Tauri 2 installer. It is not built by the release workflow and is not part of the current signing scope.
+
+Once signing is enabled, the stable update feed (GitHub Release `aurafolio-feed`) will carry the signed installer and its `latest.yml` manifest. Because signing changes the installer bytes, the feed manifest and differential blockmap will be regenerated and verified from the signed installer before publication; after signing is enabled, the feed will not reference an unsigned or mismatched installer.
 
 ## Release and signing process
 
+Once the SignPath subscription is active, the signing process is:
+
 1. A release is prepared from a reviewed commit on `main`.
-2. GitHub Actions builds and tests the Windows NSIS installer and portable artifacts.
-3. The installer artifact is submitted to SignPath for signing through the project's SignPath policy.
-4. The signed installer, blockmap, and `latest.yml` are published to the update feed using `folio-v<version>` tags or an explicitly approved manual dispatch.
-5. Signing approval is recorded separately from the build; a failed or rejected signing request does not publish a feed manifest.
+2. GitHub Actions builds and tests the Windows NSIS installer and portable artifacts. The installer is uploaded as a GitHub Actions workflow artifact for signing; SignPath verifies the repository, commit, allowed ref, workflow, and build job.
+3. The CI build user submits a signing request to SignPath for the installer, using the project's signing policy and artifact configuration.
+4. A project maintainer manually approves the signing request.
+5. After signing, the workflow regenerates the differential blockmap and `latest.yml` hashes from the signed installer and verifies them. The signed installer, blockmap, and `latest.yml` are published to `aurafolio-feed` using a `folio-v<version>` tag or an explicitly approved manual dispatch.
+6. Signing approval is recorded separately from the build; a failed or rejected signing request does not publish a feed manifest.
 
 AuraFolio does not auto-download or install updates without an explicit user action.
+
+## Certificate and publisher identity
+
+SignPath Foundation certificates are issued in the name of **SignPath Foundation**, not AuraFolio. A signed release will show SignPath Foundation as the publisher. AuraFolio does not control the certificate or its revocation. The project will follow the [SignPath Foundation terms](https://signpath.org/terms) and code of conduct.

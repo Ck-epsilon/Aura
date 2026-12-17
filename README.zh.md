@@ -27,9 +27,9 @@ dsh plugin --profile aurafolio add "$r\core" "$r\rail" "$r\tools" "$r\theme" "$r
 
 子包必须显式添加：bundle 的 `link:` 依赖不会落到 profile 根，且只有 bundle 声明 `dsh.bundle`。
 
-### 代码签名、隐私与下载
+### 代码签名策略（Code signing policy）
 
-AuraFolio 正在申请 SignPath Foundation 的免费开源 Windows 代码签名；当前构建尚未签名，状态与团队角色见[代码签名策略](aura-folio/docs/CODE_SIGNING_POLICY.md)。本地数据与网络行为见[隐私政策](aura-folio/docs/PRIVACY.md)，NSIS 安装包与便携产物见[下载指南](aura-folio/docs/DOWNLOAD.md)。
+AuraFolio 正在准备向 SignPath Foundation 申请免费开源 Windows 代码签名；尚未提交申请，当前构建也未签名。项目、角色、计划签名范围和发布流程见 [Code signing policy](aura-folio/docs/CODE_SIGNING_POLICY.md)。本地数据与网络行为见[隐私政策](aura-folio/docs/PRIVACY.md)，NSIS 安装包、便携产物与功能说明见[下载指南](aura-folio/docs/DOWNLOAD.md)。
 
 ### 产物
 

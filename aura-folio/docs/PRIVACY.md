@@ -17,7 +17,14 @@ AuraFolio itself contacts another system only for a function you request:
 - **Deep links and local files.** Opening a local file or a transcript path happens only in response to your action.
 - **DSH and model providers.** AuraFolio launches the DSH you installed. DSH and any model provider or integration you configure communicate with their own endpoints under their own terms and privacy policies. AuraFolio does not bundle DSH or model credentials.
 
-AuraFolio includes third-party open-source components (including Electron, qrcode-svg, cloudflared, and Caddy). Their network behavior applies when they are used, and their own licenses and privacy policies apply. The Tauri prototype may use the Microsoft WebView2 bootstrapper, which can download the WebView2 runtime from Microsoft if it is not already installed.
+AuraFolio includes third-party open-source components. Their licenses and privacy terms apply when they are used; the bundled licenses are listed in [THIRD-PARTY.md](THIRD-PARTY.md). The links below identify the relevant projects and privacy policies.
+
+- **Electron** — the application framework: <https://www.electronjs.org/>. Electron adds no analytics to AuraFolio's behavior; network connections are those described above.
+- **Caddy** — the bundled local reverse proxy: <https://caddyserver.com/>. The Caddy server has no telemetry; it only proxies the connections you configure.
+- **cloudflared / Cloudflare Quick Tunnel** — <https://github.com/cloudflare/cloudflared>. When you enable the optional quick tunnel, traffic passes through Cloudflare; Cloudflare's privacy policy: <https://www.cloudflare.com/privacypolicy/>.
+- **qrcode-svg** — a local QR code generator library; it makes no network connections.
+- **Microsoft WebView2** — the experimental Tauri prototype may use the WebView2 runtime: <https://learn.microsoft.com/microsoft-edge/webview2/>. WebView2's data and privacy documentation: <https://learn.microsoft.com/microsoft-edge/webview2/concepts/data-privacy>; Microsoft privacy statement: <https://www.microsoft.com/en-us/privacy/privacystatement>. The Tauri prototype may use the WebView2 bootstrapper, which can download the runtime from Microsoft if it is not already installed.
+- **DeepSeek Harness (DSH)** — installed by the user, not bundled; DeepSeek Harness privacy policy: <https://www.deepseek.com/en/harness/privacy/>.
 
 ## SignPath code signing
 
