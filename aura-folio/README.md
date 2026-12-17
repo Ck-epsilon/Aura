@@ -81,7 +81,7 @@ node_modules\electron\dist\electron.exe .
 ## 路线图
 
 - 启动器迁移到 Tauri 2（Rust），先瘦身再换壳；Electron 版手机远程已把登录/设备管理交给 DSH 官方 token provider 与设备目录，folio 只保留 Caddy 反代与通路（IPv6 直连 / cloudflared 隧道 / 局域网探测）。Tauri 版已接入同一官方 token/cookie 会话、Caddy 反代与隧道/自动/局域网/IPv6 直连通路，以及首启 profile/插件 bootstrap、托盘、单实例、外部 Host 检测、文件桥（含 `open`/`read`/`write`/`stat`）、窗口状态记忆、崩溃退避与重连页、GUI 发布日志与更新器；IPv6 直连的自动化测试已覆盖检测、防火墙/UAC 计划、地址轮换与首扫判定，但真实 UAC/防火墙弹窗与真实手机尚未验证。cloudflared 运行期下载与其余桌面细节仍在迁移。
-- 一键检查并安装更新：Electron 版已接入 `electron-updater` + NSIS，稳定更新源为 GitHub Release `aurafolio-feed`（以 `folio-v<version>` 标签或手动 `publish_feed=true` 发布；启动时不检查，托盘手动触发）；0.1.3 的 feed 发布与真实 `0.1.2 → 0.1.3` 升级已验证（见 [更新证据](docs/evidence/2026-12-17-folio-updater-0.1.3.md)）。Tauri 版已接入 `tauri-plugin-updater` + NSIS，更新源是独立的 `aurafolio-tauri-feed`（以 `folio-tauri-v<version>` 标签或手动 `publish_tauri_feed=true` 发布；启动时不检查）；安装前只停止本启动器拥有的 Host 与手机远程，安装器启动失败时恢复 Host；载荷签名绑定版本，只用于应用内更新校验。首次生产 feed 更新验证随 0.1.1 发布补记。
+- 一键检查并安装更新：Electron 版已接入 `electron-updater` + NSIS，稳定更新源为 GitHub Release `aurafolio-feed`（以 `folio-v<version>` 标签或手动 `publish_feed=true` 发布；启动时不检查，托盘手动触发）；0.1.3 的 feed 发布与真实 `0.1.2 → 0.1.3` 升级已验证（见 [更新证据](docs/evidence/2026-12-17-folio-updater-0.1.3.md)）。Tauri 版已接入 `tauri-plugin-updater` + NSIS，更新源是独立的 `aurafolio-tauri-feed`（以 `folio-tauri-v<version>` 标签或手动 `publish_tauri_feed=true` 发布；启动时不检查）；安装前只停止本启动器拥有的 Host 与手机远程，安装器启动失败时恢复 Host；载荷签名绑定版本，只用于应用内更新校验。生产 feed 的 0.1.0 → 0.1.1 已实测通过（见[证据](docs/evidence/2026-12-18-tauri-updater.md)）。
 
 ## 许可
 

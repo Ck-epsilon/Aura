@@ -92,6 +92,6 @@ Tauri 实验版（`AuraFolio-Tauri-Setup-<ver>.exe`，当前仅 Windows x64）�
 
 - Windows：[INSTALL-windows.md](INSTALL-windows.md)
 - macOS：[INSTALL-macOS.md](INSTALL-macOS.md)
-- Tauri 实验版：[launcher-tauri/README.md](https://github.com/Ck-epsilon/Aura/blob/main/aura-folio/launcher-tauri/README.md)；更新器验证见 [2026-12-18-tauri-updater.md](evidence/2026-12-18-tauri-updater.md)（生产 feed 验证后补齐）
+- Tauri 实验版：[launcher-tauri/README.md](https://github.com/Ck-epsilon/Aura/blob/main/aura-folio/launcher-tauri/README.md)；更新器验证见 [2026-12-18-tauri-updater.md](evidence/2026-12-18-tauri-updater.md)（生产 feed 的 0.1.0 → 0.1.1 已验证）
 - 仓库内：`docs/compat.md`（兼容映射）、`docs/acceptance.md`（验收表）、`docs/DELIVERY.md`（交付状态）、`docs/dev-loop.md`（开发内层循环）。
 - 第三方组件与许可证：[THIRD-PARTY.md](THIRD-PARTY.md)。

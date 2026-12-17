@@ -29,7 +29,6 @@ AuraFolio 的 Tauri 2 外壳（Windows）。它负责：检查/准备 `dsh` prof
 - **T22 剩余（运行期下载）**：cloudflared 只使用随包副本或 `<app data>/tools/` 缓存副本，没有 Electron 的运行期 GitHub 下载回退，缺失时需重新准备资源或重装。
 - **桌面细节与迁移**：开机自启、`aurafolio://` 深链、`extra-plugins.json` 额外插件、启动时清理 WebView 缓存，以及与 Electron 版现有 userData/设置的迁移（Tauri app data 目录与 Electron 不同）。Electron 的 IPv6 DDNS `window-state.json` `remote6.hostname` 也未移植：Tauri 二维码始终内嵌所选 IPv6 字面量。
 - **T21 验证缺口**：无其它 Host 时由 Tauri 自己启动真实 dsh Host 并进入会话、真实 Host 的崩溃恢复，以及在 Windows 通知区域用鼠标实际点击 Tauri 托盘图标，尚未验证。已通过的项目见下文“验证状态”。
-- **T17 验证缺口**：更新器的隔离环境验证已通过（见“验证状态”）；真实 GitHub `aurafolio-tauri-feed` 的首次发布与 0.1.0 → 0.1.1 升级验证见发布后的证据记录。
 - **T22 验证缺口**：真实手机扫码、真实公网 quick tunnel、安装态由真实 dsh Host 驱动的手机访问，以及 IPv6 的真实 UAC/防火墙弹窗、路由器入站与手机蜂窝 IPv6 链路尚未验证；自动化测试注入探测/防火墙 runner，不执行真实提权、netsh 或修改本机防火墙。
 
 ## 验证状态
@@ -40,8 +39,8 @@ AuraFolio 的 Tauri 2 外壳（Windows）。它负责：检查/准备 `dsh` prof
 - **崩溃恢复**：结束 Host 后出现重连页（第 1 次/1000 ms、第 3 次/4000 ms），日志显示 1、2、4 秒退避；其余档位与上限由单元测试覆盖；模式恢复为可启动后自动重连成功。
 - **窗口**：150% DPI 下保存的 1000×650、位置 70,50 恢复为客户区 1500×975、外框位置 105,75；移动后立即关窗会立即写入新几何。保存 x=50000 与 x=-2000 的窗口启动后都出现在可见区域，随后文件中的坏坐标被实际几何覆盖。
 - **托盘与安装**：关窗隐藏、托盘左键显示、托盘命令重启与退出通过（Windows 通知区域的实体鼠标点击未验证）；最终 NSIS 安装器的静默安装/卸载、与 Electron 并装互不覆盖，以及安装态在真实 `:3080` Host 存在时显示 busy 页且不启动第二个 Host，均通过。
-- **更新器（T17）**：在隔离环境中用临时 minisign 密钥和本地 feed 完成安装版 0.1.0 → 0.1.1 升级；下载阶段拒绝清单版本与签名版本不一致、以及被篡改的载荷；安装器启动失败时恢复本启动器拥有的 Host 并保持 0.1.1。`cargo test --locked` 2026-12-18 最终为 **83 passed**。真实生产 `aurafolio-tauri-feed` 的首次发布升级待验证。详见 [Tauri 更新器验证](../docs/evidence/2026-12-18-tauri-updater.md)。
-- **CI（T20）**：`aura-folio` workflow 的 Windows Tauri job 已通过（Rust 测试、`--locked` NSIS 构建与 artifact 上传）。2026-12-18 提交 `49338c4` 的 [run 50123417077](https://github.com/Ck-epsilon/Aura/actions/runs/50123417077) 整体 success，Tauri job 5m48s（75 tests）、Electron package job 3m15s。
+- **更新器（T17）**：在隔离环境中用临时 minisign 密钥和本地 feed 完成安装版 0.1.0 → 0.1.1 升级；下载阶段拒绝清单版本与签名版本不一致、以及被篡改的载荷；安装器启动失败时恢复本启动器拥有的 Host 并保持 0.1.1。生产 `aurafolio-tauri-feed` 已发布 0.1.1（源 tag `folio-tauri-v0.1.1`）。该 feed 首次发布只有 0.1.1，生产 E2E 用本地生产配置构建的 0.1.0 基线，在受控环境中完成 0.1.0 → 0.1.1：更新器报告下载完成并通过签名校验，重启后为 0.1.1，再次检查显示已是最新；真实 `:3080` Host 与 Electron 主进程未受影响。触发方式与受控环境边界见证据。`cargo test --locked` 2026-12-18 为 **83 passed**。详见 [Tauri 更新器验证](../docs/evidence/2026-12-18-tauri-updater.md)。
+- **CI（T20）**：`aura-folio` workflow 的 Windows Tauri job 已通过（Rust 测试、`--locked` NSIS 构建与 artifact 上传）。2026-12-18 提交 `b17fd34` 的 main [run 50137911511](https://github.com/Ck-epsilon/Aura/actions/runs/50137911511) 整体 success，Tauri job 6m53s、Electron package job 3m5s；`folio-tauri-v0.1.1` 的 tag [run 50139363564](https://github.com/Ck-epsilon/Aura/actions/runs/50139363564) 整体 success，Tauri job 6m46s（83 tests）并发布签名 feed，package job 按配置跳过。
 - **手机远程（T22）**：`cargo test --locked`（T22 完成时 75 passed，连续两次；T17 加入后全量 83 passed）覆盖真实开发态 Caddy + loopback helper + 模拟 dsh 的完整配对/登录/cookie/helper/吊销链路，真实 Caddy 根路由的 WebSocket 101 Upgrade 与双向回显，Node 假 cloudflared 下的隧道重连与 Caddy 重建、隧道失败后的局域网退路与重试耗尽、缺 Caddy、错误 token、Host generation 竞争，以及桥的 `remote-*`/`ipv6-*` 操作。IPv6 部分另有 16 项单元测试和 10 项 remote 集成测试：检测/选路、路由解析、防火墙计划与 UAC 取消/失败映射、60 秒判定、地址轮换、重连后守护继续、启动超时只清除 `remotePref`、自动恢复、Host 停止不被探测/UAC 阻塞，以及 `ipv6-detect` 对无稳定地址的诊断回退。NSIS 安装包与便携 zip 的资源布局也已核对：安装/解压根目录含 `caddy/win32-x64/caddy.exe`、`cloudflared/win32-x64/cloudflared.exe`、`known-good.json`、`packages/` 与 `docs/`。未验证：真实手机扫码、真实公网 quick tunnel、安装态由真实 dsh Host 驱动的手机访问，以及 IPv6 的真实 UAC/防火墙弹窗、路由器入站和手机蜂窝 IPv6 链路。详见 [Tauri 手机远程验证](../docs/evidence/2026-12-18-tauri-remote.md)。
 
 ## 前置
