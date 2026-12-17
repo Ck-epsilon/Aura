@@ -29,7 +29,7 @@ dsh plugin --profile aurafolio add "$r\core" "$r\rail" "$r\tools" "$r\theme" "$r
 
 ### 代码签名策略（Code signing policy）
 
-AuraFolio 正在准备向 SignPath Foundation 申请免费开源 Windows 代码签名；尚未提交申请，当前构建也未签名。项目、角色、计划签名范围和发布流程见 [Code signing policy](aura-folio/docs/CODE_SIGNING_POLICY.md)。本地数据与网络行为见[隐私政策](aura-folio/docs/PRIVACY.md)，NSIS 安装包、便携产物与功能说明见[下载指南](aura-folio/docs/DOWNLOAD.md)。
+AuraFolio 已向 SignPath Foundation 提交免费开源 Windows 代码签名申请（2026-12-17），目前正在等待审核，当前构建仍未签名。项目、角色、计划签名范围和发布流程见 [Code signing policy](aura-folio/docs/CODE_SIGNING_POLICY.md)。本地数据与网络行为见[隐私政策](aura-folio/docs/PRIVACY.md)，NSIS 安装包、便携产物与功能说明见[下载指南](aura-folio/docs/DOWNLOAD.md)。
 
 ### 产物
 

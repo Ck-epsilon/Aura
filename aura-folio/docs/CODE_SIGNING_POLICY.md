@@ -1,10 +1,10 @@
 # Code signing policy
 
-AuraFolio is preparing an application to the **SignPath Foundation** program for free code signing of its open-source Windows releases. Once the subscription and signing policy are active, release artifacts will be signed by **SignPath.io** with a certificate issued to **SignPath Foundation**.
+AuraFolio has applied to the **SignPath Foundation** program for free code signing of its open-source Windows releases. The application was submitted on 2026-12-17 and is pending review; once the subscription and signing policy are active, release artifacts will be signed by **SignPath.io** with a certificate issued to **SignPath Foundation**.
 
 > Free code signing provided by SignPath.io, certificate by SignPath Foundation.
 
-Current status: **application not yet submitted — published AuraFolio builds are not yet signed.** This page will be updated when the application is submitted and when SignPath signing is enabled.
+Current status: **application submitted on 2026-12-17 and pending review — published AuraFolio builds are not yet signed.** This page will be updated when SignPath signing is enabled.
 
 ## Project
 

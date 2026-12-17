@@ -16,7 +16,7 @@ The installer is per-user and does not require administrator rights. It installs
 
 ## Code signing policy
 
-AuraFolio's code signing policy: Free code signing provided by SignPath.io, certificate by SignPath Foundation. AuraFolio is preparing an application to the SignPath Foundation program for free open-source Windows code signing. Current status: **application not yet submitted; published builds are not yet signed.**
+AuraFolio's code signing policy: Free code signing provided by SignPath.io, certificate by SignPath Foundation. AuraFolio has applied to the SignPath Foundation program for free open-source Windows code signing. Current status: **application submitted on 2026-12-17 and pending review; published builds are not yet signed.**
 
 Once the SignPath subscription is active, the NSIS installer will be signed by SignPath.io with a certificate issued to SignPath Foundation. See the [Code signing policy](CODE_SIGNING_POLICY.md) and [privacy policy](PRIVACY.md). Until signing is active, Windows SmartScreen may show a warning for the unsigned installer.
 
