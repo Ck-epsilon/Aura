@@ -11,6 +11,7 @@
 mod bootstrap;
 mod bridge;
 mod host;
+mod workspace;
 
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;

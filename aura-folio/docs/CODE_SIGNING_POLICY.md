@@ -42,7 +42,7 @@ The following are outside the current SignPath Foundation signing scope:
 - The bundled upstream Electron runtime, Caddy, cloudflared, and other third-party binaries. These are included under their own open-source licenses and are not signed with the SignPath Foundation certificate.
 - Portable `.zip` archives, which contain the unsigned application executable, and source archives. Neither is Authenticode-signed.
 - Non-PE update metadata (`latest.yml`, `.blockmap`), which SignPath does not Authenticode-sign.
-- The experimental Tauri 2 installer. It is not built by the release workflow and is not part of the current signing scope.
+- The experimental Tauri 2 installer. It is built as a workflow test artifact only, not published to a release, and is not part of the current signing scope.
 
 Once signing is enabled, the stable update feed (GitHub Release `aurafolio-feed`) will carry the signed installer and its `latest.yml` manifest. Because signing changes the installer bytes, the feed manifest and differential blockmap will be regenerated and verified from the signed installer before publication; after signing is enabled, the feed will not reference an unsigned or mismatched installer.
 

@@ -40,7 +40,7 @@ AuraFolio 已向 SignPath Foundation 提交免费开源 Windows 代码签名申�
 | Electron NSIS 安装器（可更新） | 在 `aura-folio/launcher` 执行 `electron-builder --win --publish never`；CI 只从 `folio-v<version>` 发布稳定 feed | `aura-folio/dist/installers/AuraFolio-Setup-<version>.exe` |
 | Electron 便携 dist/zip | 本地 `package.ps1` 或改动 `aura-folio/` 时 CI 构建 | `aura-folio/dist/AuraFolio` / GitHub 预发布 `ci-win-*` |
 
-Tauri 安装器在安装根目录带 `packages/` 与 `docs/`，并内嵌 WebView2 引导程序。部分隔离 GUI 冒烟已通过（窗口启动、托盘、单实例聚焦、关窗隐藏）；真实 Host 与安装态冒烟尚未做，Tauri 外壳仍是实验性。功能完整度仍以 Electron 版为准。Electron NSIS 安装版的托盘有 **检查更新…**；便携 zip 仍需手动覆盖。
+Tauri 安装器在安装根目录带 `packages/` 与 `docs/`，并内嵌 WebView2 引导程序。Tauri 外壳仍是实验性：隔离 stub-dsh 冒烟已通过（窗口启动、托盘、单实例聚焦、关窗隐藏）；NSIS 安装器已与 Electron 版并装/卸载验证；安装后的二进制在另一个 dsh Host 占用端口时显示 busy 页、未启动第二个 Host。无其它 Host 时由 Tauri 自己启动真实 dsh Host 仍待验证。功能完整度仍以 Electron 版为准。Electron NSIS 安装版的托盘有 **检查更新…**；便携 zip 仍需手动覆盖。
 
 ### 源码结构
 
@@ -57,8 +57,8 @@ aura-folio/
 ## 状态
 
 - GitHub Actions 工作流 `aura-folio` 在改动时构建 Electron NSIS 安装器与便携 zip，并发布 `ci-win-*` 预发布。稳定更新 feed（`aurafolio-feed`）只在显式 `folio-v<version>` 标签或手动触发时发布；0.1.3 已发布到 feed，2026-12-17 完成了真实 `0.1.2 → 0.1.3` NSIS 升级验证（见[更新证据](aura-folio/docs/evidence/2026-12-17-folio-updater-0.1.3.md)）。
-- Tauri 三件套（安装器、免安装 zip、bare exe）已构建，安装器做过静默安装验证：`packages/` 与 `docs/` 落在安装根目录、卸载可清干净。
-- Tauri 状态：首启 profile/插件 bootstrap、托盘、单实例、关窗到托盘与首批文件桥 op 已进代码；隔离 stub-dsh 冒烟验证了窗口启动、托盘创建、单实例聚焦与关窗隐藏。尚未验证：外部 Host 防护、托盘菜单点击、真实 dsh Host、真实 dsh 上的首启 bootstrap、更新器、手机通路、其余文件桥 op，以及 NSIS 安装态的 GUI 冒烟。在补齐外部 Host 检测前，只应在隔离的 `AURAFOLIO_HOME` 下运行。当前分工见 [launcher-tauri/README.md](aura-folio/launcher-tauri/README.md)。
+- Tauri 三件套（安装器、免安装 zip、bare exe）已构建，安装器做过静默安装/卸载验证（含与 Electron 版并装）：`packages/` 与 `docs/` 落在安装根目录，Tauri 的安装身份与快捷方式独立于 Electron，卸载会删除安装目录。
+- Tauri 状态：首启 profile/插件 bootstrap、托盘、单实例、关窗到托盘、外部 Host 检测与 `host.json` 残留回收，以及 Electron 文件桥的 op（`open`/`write` 按工作区范围校验，`read`/`stat` 与 Electron 版一样不检查范围）已进代码。隔离 stub-dsh 冒烟、真实 Host 占用时的 busy 路径以及上面的 NSIS 安装/卸载验证均已通过。`aura-folio` 工作流中的 Windows Tauri CI job 会构建并测试启动器与安装器，但不发布。尚未完成：托盘菜单重启/退出点击、无其它 Host 时由 Tauri 自己启动真实 dsh Host、更新器、手机通路与 IPv6 防火墙（含 `remote-*` / `ipv6-*` 桥 op）、窗口状态与崩溃恢复、发布构建的 GUI 子系统与文件日志。当前分工见 [launcher-tauri/README.md](aura-folio/launcher-tauri/README.md)。
 
 ## 许可
 
