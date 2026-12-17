@@ -70,3 +70,7 @@
 
 - [launcher-tauri/README.md](../../launcher-tauri/README.md)
 - [acceptance.md](../acceptance.md)
+
+## 后续（2026-12-18）
+
+T17 更新器合入后，`cargo test --locked` 全量为 83 passed（T22 的测试仍在其中，见 [Tauri 更新器验证](2026-12-18-tauri-updater.md)）。Tauri 构建默认仍上传 workflow artifact；只有显式 `folio-tauri-v<version>` tag 或 `publish_tauri_feed=true` 手动触发时，才会发布带 minisign 签名的 `aurafolio-tauri-feed`。安装包仍无 Authenticode 签名。

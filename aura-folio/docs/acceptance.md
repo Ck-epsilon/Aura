@@ -1,4 +1,4 @@
-# AuraFolio 交付验收（D1–D8）
+# AuraFolio 交付验收（D1–D10）
 
 > 状态：✅ 通过（有证据）· 🟡 部分通过（说明缺口）· 未做
 > 证据目录：`evidence/`；逐条复验命令见各行的「复验」列。
@@ -14,6 +14,7 @@
 | D7 | 证据包：每里程碑截图 / inspect / 命令回执 | ✅ | `evidence/S0.md`、`M0`–`M6`、`M3-contract.md`、`M5-tauri-attempt.md` | 目录浏览 |
 | D8 | 全量验收清单一次跑通（含负向与边界） | ✅ | `evidence/M6-D8.md`：打包产物 build 10 在全新 home 完成自举→出窗→关窗归零，并确认 build 标记、项目栈入口、主题持久化 | 按本表逐行执行 |
 | D9 | DSH 0.3 工作步骤表现兼容：Cardea 接 `usePresentation` / `programCallsOpen`，四模式折叠语义明确，完全展开不隐藏官方过程行与程序调用 | 🟡 | `docs/evidence/2026-12-15-cardea-v2.md`：四模式、台账头跟随 `turnProcess.open`、`cardeaFold` 开关、官方过程组隐藏、空闲 rAF 151→0 已实测；`scripts/test-cardea.cjs` 覆盖程序子调用递归与四模式决策。缺口：隔离 home 无真实 `run_code` 会话，程序调用的浏览器视觉回归待补 | `node scripts/test-cardea.cjs`；按 evidence 的表切换四模式 |
+| D10 | Tauri 实验外壳的安装版支持托盘手动检查/下载/安装更新；版本错配与签名篡改被拒绝；安装器启动失败时恢复 Host | 🟡 | `docs/evidence/2026-12-18-tauri-updater.md`：隔离环境完成 0.1.0 → 0.1.1 升级，拒绝清单/签名版本不一致与篡改载荷，安装器启动失败后恢复 Host；`cargo test --locked` 83 passed。缺口：真实生产 `aurafolio-tauri-feed` 的首次发布升级待验证，且安装器仍无 Authenticode | 从托盘「检查更新…」对生产 feed 执行 0.1.0 → 0.1.1 升级 |
 
 ## 已知缺口（交付说明必须转述）
 
@@ -31,6 +32,7 @@
 7. **应用更新（2026-12-15 实现，2026-12-17 实测）**：Electron 版通过 `electron-updater` + NSIS 提供托盘手动检查/下载/重启安装；`0.1.3` 已通过 GitHub Release `aurafolio-feed` 发布，main/tag CI 均成功；真实 `0.1.2 → 0.1.3` NSIS 升级已验证，更新期间已有的独立 DSH Host（`:3080`）未中断，新启动器未启动第二个 Host（见 `docs/evidence/2026-12-17-folio-updater-0.1.3.md`）。**仍缺**：Authenticode 签名与 SmartScreen（SignPath 状态见 `docs/CODE_SIGNING_POLICY.md`）；便携 zip 用户仍需手动安装一次 NSIS 版。
 8. **DSH 0.3 工作步骤表现（2026-12-15）**：Cardea 已按四模式接入 `usePresentation`，完全展开时不再隐藏官方过程行/程序调用；但隔离 home 没有真实 `run_code` 会话，程序子调用的浏览器视觉回归未做。另：`conversation.header.leading` 在 0.3 是 single 槽位，AuraFolio 目前占位可工作，但与其他占位插件存在冲突风险，长期自有座位/协调策略待定。
 9. **DSH 0.3 兼容收尾（2026-12-15）**：已修 `review_status`、工作区重命名、运行中归档确认、手机/LAN 假审查开关、工具卡 `useDisclosure`、新会话访问门、`/loop` 空 prompt 与 home 回退、子智能体运行指示、主题/轮询性能、启动器 `@aurafolio/bundle` 选择校验。`scripts/test-*.cjs` 共 20 个，18 个通过（明细与缺口见 `docs/evidence/2026-12-15-folio-0.3-compat.md`）；`test-lan-mode`/`test-pairing` 仍是硬编码旧 checkout 与 :1830 活 DSH 的旧 remote 集成测试。工作区改名、运行中归档确认、新会话访问门、tool 卡片展开重置等 UI 行为目前只有接线级/单测覆盖，需在桌面打包件里点验。
+10. **Tauri 更新器（T17，2026-12-18）**：安装版只提供托盘手动入口；隔离验证覆盖 0.1.0 → 0.1.1、版本错配/篡改拒绝和安装器启动失败恢复 Host（`docs/evidence/2026-12-18-tauri-updater.md`）。生产 `aurafolio-tauri-feed` 首次发布升级待验证；minisign 只用于应用内校验，安装器仍无 Authenticode；安装器一旦开始执行，其失败不在 Tauri 自动回滚范围内；更新器会在 `%TEMP%` 留下 `AuraFolio Tauri-<ver>-updater-*` 解压目录。
 
 ## 环境
 

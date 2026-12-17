@@ -16,6 +16,7 @@
 **AuraFolio 不是另一个 harness。** 它不实现模型调用、工具、权限、会话存储；这些全部由 DSH Host 提供，AuraFolio 只替换"怎么启动、怎么显示"。
 
 - **启动器**（Electron 主进程）：拉起并守护 `dsh`、抓取 Host URL、开 WebView 窗口、托盘与单实例、清理上次残留的 Host、版本门禁、手机远程（Caddy 反代、隧道/IPv6/局域网探测）、文件桥。
+- **Tauri 2 外壳（实验）**：用 Rust/Tauri 实现同一启动器职责；已接入托盘、单实例、手机远程与文件桥，0.1.1 起接入独立更新器。尚未移植 cloudflared 运行期下载、开机自启、深链、Electron userData 迁移等桌面细节，当前功能完整度仍以 Electron 版为准。
 - **客户端插件包**（`@aurafolio/*`）：装进名为 `aurafolio` 的 DSH profile，通过 DSH 的客户端插槽补充项目栈、卡片、主题等显示形态。
 - **安装单元**：profile 里以 `@aurafolio/bundle` 为入口；子包由启动器在首次启动时显式安装。
 - **兼容策略**：按 `docs/compat.md` 的插槽表面做兼容，dsh 升级时只需处理命中的包；启动器用 `known-good.json` 做版本门禁，版本不符会明确弹窗，而不是静默降级。
@@ -46,6 +47,8 @@ AuraFolio.app/
   Contents/Resources/docs/
 ```
 
+Tauri 实验版（`AuraFolio-Tauri-Setup-<ver>.exe`，当前仅 Windows x64）：安装根包含 `aurafolio.exe`、`uninstall.exe`、`packages/`、`docs/`、`known-good.json`、`caddy/` 与 `cloudflared/`，以 **AuraFolio Tauri** 独立安装，可与 Electron 版并装。它的更新源是单独的 `aurafolio-tauri-feed`，不是 Electron 的 `aurafolio-feed`；详见 [Tauri 外壳说明](https://github.com/Ck-epsilon/Aura/blob/main/aura-folio/launcher-tauri/README.md)。
+
 ### 包内已含 cloudflared + Caddy（无需首次下载）
 
 手机远程所需的 `cloudflared` 与 Caddy 随每个 zip 提供：Windows x64、macOS arm64、macOS x64 各带对应架构的一份。首次开启手机访问不再访问 GitHub，启动器日志为 `remote: using bundled cloudflared (path)`；只有 cloudflared 副本缺失、过小或不可执行时，才回退到原有下载（日志 `remote: downloading cloudflared`）。Caddy 没有运行时下载兜底：包内副本缺失时手机远程会明确报错，打包脚本也会失败。
@@ -63,7 +66,7 @@ AuraFolio.app/
 1. 模型服务：DSH Host 按你的配置访问模型 API；
 2. 手机远程：开启时建立 Cloudflare 隧道；`cloudflared` 与 Caddy 随包提供，首次开启不需要下载（cloudflared 包内副本不可用时才回退到从 GitHub 下载）。Caddy 只监听本机与当前模式需要的网络地址，认证由 DSH 官方 token 会话完成，没有额外的 AuraFolio 账号；
 3. 你主动使用的联网工具（例如 `web_search` / `web_fetch`）；
-4. 手动「检查更新…」：仅在托盘点击后访问 GitHub Releases 的 `aurafolio-feed` release，读取 `latest.yml` 并下载 NSIS 安装包；启动时不会后台检查。
+4. 手动「检查更新…」：仅在托盘点击后访问 GitHub Releases。Electron 版读取 `aurafolio-feed` 的 `latest.yml` 并下载 NSIS 安装包；实验性 Tauri 安装版读取独立的 `aurafolio-tauri-feed` 的 `latest.json` 并下载带 minisign 签名的 Setup EXE。两者启动时都不会后台检查。
 
 **二维码即授权**：任何拿到二维码或链接的人都能操作这台机器。二维码里是 AuraFolio 配对码，不是 dsh 启动 token；手机用官方 token 会话登录后持有 DSH 的 `HttpOnly` 会话 cookie。设备可在 DSH 的「设置 → 远程连接」里查看和退出；不需要时立即「断开手机访问」，退出应用会关闭隧道。
 
@@ -71,22 +74,24 @@ AuraFolio.app/
 
 **日志位置**：
 
-- 启动器：`%APPDATA%\aurafolio-launcher\launcher.log`（超过 5 MB 轮转为 `.1`）；macOS 为 `~/Library/Application Support/aurafolio-launcher/launcher.log`；
+- Electron 启动器：`%APPDATA%\aurafolio-launcher\launcher.log`（超过 5 MB 轮转为 `.1`）；macOS 为 `~/Library/Application Support/aurafolio-launcher/launcher.log`；
+- Tauri 实验版：`%APPDATA%\dev.aurafolio.desktop\launcher.log`（同样按 5 MB 轮转）；
 - DSH Host：`<dsh home>\logs\startup-*.log`（默认 `%USERPROFILE%\.dsh\logs\`；macOS 为 `~/.dsh/logs/`）。
 
 日志可能含本机路径、会话标题、端口等，外发前请自行检查。DSH 自身可能在 home 里维护匿名标识（例如 `.anonymous-user-id`），那属于 DSH 的官方行为；AuraFolio 插件不额外收集或上报。
 
-**更新由你发起**：启动器不做后台静默更新，也不会在启动时检查更新。Windows 安装版可在托盘选择「检查更新…」，确认后才下载并运行 NSIS 安装器；安装前会先退出 dsh 与手机远程。便携 zip 不会自动更新，仍按各平台安装说明手动覆盖。安装包未签名，首次安装或更新时可能触发 SmartScreen。
+**更新由你发起**：启动器不做后台静默更新，也不会在启动时检查更新。Windows 的 Electron 安装版可在托盘选择「检查更新…」，确认后才下载并运行 NSIS 安装器；安装前会先退出 dsh 与手机远程。实验性 Tauri 安装版也从托盘手动检查独立 feed，确认后才下载；它只停止本启动器启动的 Host 与手机远程，若安装器无法启动则恢复 Host 并保留当前版本。便携 zip 不会自动更新，仍按安装说明手动覆盖。两者都未获得 Authenticode 签名，首次安装或更新时可能触发 SmartScreen；Tauri 的 minisign 签名只用于应用内更新校验，不是 Authenticode。
 
 ## 5 版本与支持范围
 
-- 产品版本唯一来源：`launcher/package.json` 的 `version`；zip 名、NSIS 安装包名、更新 feed 的 `latest.yml` 与 `build-info.json` 都取这个值。
+- Electron 产品版本唯一来源：`launcher/package.json` 的 `version`；zip 名、NSIS 安装包名、更新 feed 的 `latest.yml` 与 `build-info.json` 都取这个值。Tauri 实验版的版本来源是 `launcher-tauri/tauri.conf.json`，必须与 `launcher-tauri/Cargo.toml` 一致；`aurafolio-tauri-feed` 的 `latest.json` 与安装器文件名取该版本。
 - dsh 基线：`launcher/known-good.json`；启动器在启动时比对 `dsh --version`。
-- 支持：Windows x64、macOS arm64 / x64。产物未签名，按平台安装说明绕过 Gatekeeper / SmartScreen。
+- 支持：Electron 版为 Windows x64、macOS arm64 / x64；Tauri 实验版当前只构建和发布 Windows x64。产物未获 Authenticode 签名，按平台安装说明绕过 Gatekeeper / SmartScreen。
 
 ## 6 文档
 
 - Windows：[INSTALL-windows.md](INSTALL-windows.md)
 - macOS：[INSTALL-macOS.md](INSTALL-macOS.md)
+- Tauri 实验版：[launcher-tauri/README.md](https://github.com/Ck-epsilon/Aura/blob/main/aura-folio/launcher-tauri/README.md)；更新器验证见 [2026-12-18-tauri-updater.md](evidence/2026-12-18-tauri-updater.md)（生产 feed 验证后补齐）
 - 仓库内：`docs/compat.md`（兼容映射）、`docs/acceptance.md`（验收表）、`docs/DELIVERY.md`（交付状态）、`docs/dev-loop.md`（开发内层循环）。
 - 第三方组件与许可证：[THIRD-PARTY.md](THIRD-PARTY.md)。

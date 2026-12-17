@@ -29,18 +29,19 @@ dsh plugin --profile aurafolio add "$r\core" "$r\rail" "$r\tools" "$r\theme" "$r
 
 ### 代码签名策略（Code signing policy）
 
-AuraFolio 已向 SignPath Foundation 提交免费开源 Windows 代码签名申请（2026-12-17），目前正在等待审核，当前构建仍未签名。项目、角色、计划签名范围和发布流程见 [Code signing policy](aura-folio/docs/CODE_SIGNING_POLICY.md)。本地数据与网络行为见[隐私政策](aura-folio/docs/PRIVACY.md)，NSIS 安装包、便携产物与功能说明见[下载指南](aura-folio/docs/DOWNLOAD.md)。
+AuraFolio 已向 SignPath Foundation 提交免费开源 Windows 代码签名申请（2026-12-17），目前正在等待审核，当前构建仍未获得 Authenticode 签名。实验性 Tauri 更新 feed 另带 minisign 签名，只用于应用内更新校验，不是 Authenticode 签名。项目、角色、计划签名范围和发布流程见 [Code signing policy](aura-folio/docs/CODE_SIGNING_POLICY.md)。本地数据与网络行为见[隐私政策](aura-folio/docs/PRIVACY.md)，Electron 与实验性 Tauri 产物见[下载指南](aura-folio/docs/DOWNLOAD.md)。
 
 ### 产物
 
 | 产物 | 做法 | 输出 |
 |---|---|---|
 | Tauri NSIS 安装器（实验） | 按 `launcher-tauri/README.md` 先准备 Caddy/cloudflared，再在 `aura-folio/launcher-tauri` 执行 `npx @tauri-apps/cli@2 build -- --locked` | `target/release/bundle/nsis/*-setup.exe` |
+| Tauri 签名更新 feed（实验） | 工作流 tag `folio-tauri-v<version>` 或带 `publish_tauri_feed=true` 的手动触发；构建使用 `tauri.release.conf.json` 与仓库签名 secrets | 预发布 `aurafolio-tauri-feed`：`AuraFolio-Tauri-Setup-<version>.exe`、`.exe.sig`、`latest.json` |
 | Tauri 免安装 zip | `aura-folio/scripts/package-tauri.ps1` | `aura-folio/release/*-win-x64.zip` |
 | Electron NSIS 安装器（可更新） | 在 `aura-folio/launcher` 执行 `electron-builder --win --publish never`；CI 只从 `folio-v<version>` 发布稳定 feed | `aura-folio/dist/installers/AuraFolio-Setup-<version>.exe` |
 | Electron 便携 dist/zip | 本地 `package.ps1` 或改动 `aura-folio/` 时 CI 构建 | `aura-folio/dist/AuraFolio` / GitHub 预发布 `ci-win-*` |
 
-Tauri 安装器在安装根目录带 `packages/`、`docs/`、`known-good.json`、`caddy/` 与 `cloudflared/`，并内嵌 WebView2 引导程序。Tauri 外壳仍是实验性：隔离 Host 测试已覆盖启动、托盘显示/隐藏/重启/退出操作、单实例聚焦、关窗隐藏、崩溃退避与重连页、窗口状态保存/恢复；手机远程支持 cloudflared 隧道、隧道加局域网的自动模式、局域网模式与 IPv6 直连模式，官方 token/cookie 会话、Caddy helper、二维码配对、地址轮换、Windows 防火墙/UAC 计划、吊销与重连均有 Rust 集成测试覆盖，但真实 UAC/防火墙弹窗与真实手机尚未验证。NSIS 安装器已与 Electron 版并装/卸载验证；安装后的二进制在另一个 dsh Host 占用端口时显示 busy 页、未启动第二个 Host。无其它 Host 时由 Tauri 自己启动真实 dsh Host 仍待验证。功能完整度仍以 Electron 版为准。Electron NSIS 安装版的托盘有 **检查更新…**；便携 zip 仍需手动覆盖。
+Tauri 安装器在安装根目录带 `packages/`、`docs/`、`known-good.json`、`caddy/` 与 `cloudflared/`，并内嵌 WebView2 引导程序。Tauri 外壳仍是实验性：隔离 Host 测试已覆盖启动、托盘显示/隐藏/重启/退出操作、单实例聚焦、关窗隐藏、崩溃退避与重连页、窗口状态保存/恢复；手机远程支持 cloudflared 隧道、隧道加局域网的自动模式、局域网模式与 IPv6 直连模式，官方 token/cookie 会话、Caddy helper、二维码配对、地址轮换、Windows 防火墙/UAC 计划、吊销与重连均有 Rust 集成测试覆盖，但真实 UAC/防火墙弹窗与真实手机尚未验证。NSIS 安装器已与 Electron 版并装/卸载验证；安装后的二进制在另一个 dsh Host 占用端口时显示 busy 页、未启动第二个 Host。无其它 Host 时由 Tauri 自己启动真实 dsh Host 仍待验证。功能完整度仍以 Electron 版为准。Electron NSIS 安装版的托盘有 **检查更新…**；Tauri 安装版另有面向独立实验 feed 的手动托盘更新；便携 zip 仍需手动覆盖。
 
 ### 源码结构
 
@@ -57,8 +58,9 @@ aura-folio/
 ## 状态
 
 - GitHub Actions 工作流 `aura-folio` 在改动时构建 Electron NSIS 安装器与便携 zip，并发布 `ci-win-*` 预发布。稳定更新 feed（`aurafolio-feed`）只在显式 `folio-v<version>` 标签或手动触发时发布；0.1.3 已发布到 feed，2026-12-17 完成了真实 `0.1.2 → 0.1.3` NSIS 升级验证（见[更新证据](aura-folio/docs/evidence/2026-12-17-folio-updater-0.1.3.md)）。
+- 实验性 Tauri 更新 feed（`aurafolio-tauri-feed`）是独立的预发布。工作流只在显式 `folio-tauri-v<version>` 标签或带 `publish_tauri_feed=true` 的手动触发时发布 `AuraFolio-Tauri-Setup-<version>.exe`、对应的 `.exe.sig` 和 `latest.json`；minisign 签名只用于应用内更新校验，不是 Authenticode。Tauri 安装版仅在用户从托盘选择 **检查更新…** 时访问该 feed。
 - Tauri 三件套（安装器、免安装 zip、bare exe）已构建，安装器做过静默安装/卸载验证（含与 Electron 版并装）：`packages/` 与 `docs/` 落在安装根目录，Tauri 的安装身份与快捷方式独立于 Electron，卸载会删除安装目录。当前安装器与免安装 zip 还带有 `caddy/`、`cloudflared/` 与 `known-good.json`；这些资源的布局已核对，但尚未用带这些资源的新安装器重新做安装/卸载验证。
-- Tauri 状态：首启 profile/插件 bootstrap、托盘、单实例、关窗到托盘、外部 Host 检测与 `host.json` 残留回收、窗口状态记忆、崩溃恢复与重连页、GUI 子系统发布日志，以及 Electron 文件桥的 op（`open`/`write` 按工作区范围校验，`read`/`stat` 与 Electron 版一样不检查范围）已进代码。手机远程已支持 cloudflared 隧道、隧道加局域网的自动模式、局域网模式与 IPv6 直连模式，包含随包 Caddy helper 反代、DSH 官方 token/cookie 会话、二维码配对、Device Hub 吊销、重连、Host 生命周期钩子、稳定地址检测、地址轮换监视、按程序限定的 Windows 防火墙规则/UAC 流程与首扫判定；`ipv6-*` 桥 op 已接线，Caddy/helper/隧道/IPv6 集成测试均已通过。NSIS 与免安装包也带上了所需二进制；`aura-folio` 工作流中的 Windows Tauri CI job 会先准备这些不提交的二进制，再测试启动器并构建、上传安装器，但不发布。隔离 Host 测试、崩溃/重连路径、窗口状态保存/恢复、真实 Host busy 路径以及上面的 NSIS 安装/卸载验证均已通过。尚未完成：无其它 Host 时由 Tauri 自己启动真实 dsh Host、在通知区域用鼠标实际点击托盘图标、与 Electron 现有 userData/设置的迁移、更新器、真实 UAC/防火墙弹窗与真实手机验证、cloudflared 运行期下载回退，以及其余桌面细节。当前分工见 [launcher-tauri/README.md](aura-folio/launcher-tauri/README.md)。
+- Tauri 状态：首启 profile/插件 bootstrap、托盘、单实例、关窗到托盘、外部 Host 检测与 `host.json` 残留回收、窗口状态记忆、崩溃恢复与重连页、GUI 子系统发布日志、手动更新器，以及 Electron 文件桥的 op（`open`/`write` 按工作区范围校验，`read`/`stat` 与 Electron 版一样不检查范围）已进代码。更新器在安装前只停止本启动器拥有的 Host 与手机远程；安装器无法启动时恢复 Host；下载阶段校验与清单版本绑定的 minisign 签名。手机远程已支持 cloudflared 隧道、隧道加局域网的自动模式、局域网模式与 IPv6 直连模式，包含随包 Caddy helper 反代、DSH 官方 token/cookie 会话、二维码配对、Device Hub 吊销、重连、Host 生命周期钩子、稳定地址检测、地址轮换监视、按程序限定的 Windows 防火墙规则/UAC 流程与首扫判定；`ipv6-*` 桥 op 已接线，Caddy/helper/隧道/IPv6 集成测试均已通过。NSIS 与免安装包也带上了所需二进制；`aura-folio` 工作流中的 Windows Tauri CI job 会先准备这些不提交的二进制，再测试启动器并构建、上传安装器；签名 feed 只在显式 tag 或手动触发时发布。隔离 Host 测试、崩溃/重连路径、窗口状态保存/恢复、真实 Host busy 路径以及上面的 NSIS 安装/卸载验证均已通过。尚未完成：无其它 Host 时由 Tauri 自己启动真实 dsh Host、在通知区域用鼠标实际点击托盘图标、与 Electron 现有 userData/设置的迁移、Tauri 生产 feed 更新验证、真实 UAC/防火墙弹窗与真实手机验证、cloudflared 运行期下载回退，以及其余桌面细节。当前分工见 [launcher-tauri/README.md](aura-folio/launcher-tauri/README.md)。
 
 ## 许可
 

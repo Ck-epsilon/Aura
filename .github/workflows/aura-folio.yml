@@ -18,8 +18,12 @@ name: aura-folio
 # folio-v<version> tag or a manual workflow_dispatch with publish_feed=true.
 #
 # The separate `tauri` job builds the experimental Tauri NSIS installer and
-# uploads it as a workflow artifact only. It is not published to a release and
-# is not part of the Electron update feed or the current signing scope.
+# uploads it as a workflow artifact. On a folio-tauri-v<version> tag, or a
+# manual workflow_dispatch with publish_tauri_feed=true, it also builds with the
+# updater release config, minisign-signs the NSIS installer, and publishes the
+# installer, its .sig and latest.json to the fixed pre-release
+# "aurafolio-tauri-feed". That minisign signature protects in-app updates only;
+# it is not Windows Authenticode. The Tauri signing scope is unchanged.
 permissions:
   contents: write
 
@@ -28,6 +32,7 @@ on:
     branches: [main]
     tags:
       - 'folio-v*'
+      - 'folio-tauri-v*'
     paths:
       - 'aura-folio/**'
       - '.github/workflows/aura-folio.yml'
@@ -40,9 +45,17 @@ on:
           - 'false'
           - 'true'
         default: 'false'
+      publish_tauri_feed:
+        description: 'Publish the signed Tauri installer, its .sig and latest.json to the aurafolio-tauri-feed pre-release'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+        default: 'false'
 
 jobs:
   package:
+    if: ${{ !(github.ref_type == 'tag' && startsWith(github.ref_name, 'folio-tauri-v')) }}
     strategy:
       fail-fast: false
       matrix:
@@ -572,7 +585,7 @@ jobs:
           done
 
   tauri:
-    name: Tauri 2 (Windows, artifact only)
+    name: Tauri 2 (Windows, signed feed on release)
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -591,6 +604,54 @@ jobs:
         with:
           node-version: '24'
 
+      - name: Resolve Tauri version and release mode
+        id: release
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          PUBLISH_INPUT: ${{ github.event.inputs.publish_tauri_feed }}
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./tauri.conf.json").version')"
+          crate_version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+          if [ -z "$version" ] || [ "$version" != "$crate_version" ]; then
+            echo "::error::tauri.conf.json version '$version' does not match Cargo.toml '$crate_version'"
+            exit 1
+          fi
+          if ! [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tauri version '$version' is not valid semver"
+            exit 1
+          fi
+          publish=false
+          if [ "$REF_TYPE" = "tag" ]; then
+            case "$REF_NAME" in
+              folio-tauri-v*)
+                tag_version="${REF_NAME#folio-tauri-v}"
+                if [ "$tag_version" != "$version" ]; then
+                  echo "::error::tag $REF_NAME does not match Tauri version $version"
+                  exit 1
+                fi
+                publish=true
+                echo "Tauri release tag validated: $REF_NAME"
+                ;;
+            esac
+          fi
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$PUBLISH_INPUT" = "true" ]; then
+            if [ "$REF_TYPE" = "tag" ] && [[ "$REF_NAME" != folio-tauri-v* ]]; then
+              echo "::error::publish_tauri_feed on a tag requires a folio-tauri-v<version> tag"
+              exit 1
+            fi
+            publish=true
+          fi
+          echo "TAURI_VERSION=$version" >> "$GITHUB_ENV"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "Tauri version $version; signed feed publish: $publish"
+
+      - name: Test updater manifest tooling
+        run: node ../scripts/test-tauri-updater-manifest.cjs
+
       - name: Prepare phone remote binaries
         # The bundled Caddy helper proxy and cloudflared tunnel are required
         # resources of the Tauri package; neither binary is committed.
@@ -604,9 +665,62 @@ jobs:
       - name: Build NSIS installer
         # The Tauri CLI also downloads NSIS and the WebView2 bootstrapper from
         # upstream, so this job needs network access beyond the npm registry.
-        run: npx --yes @tauri-apps/cli@2 build -- --locked
+        # Pin the CLI for reproducible update signatures: 2.11.5+ records the
+        # app version in the minisign trusted comment, which the installed app
+        # requires via plugins.updater.requireSignedVersion.
+        env:
+          TAURI_PUBLISH: ${{ steps.release.outputs.publish }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          cli=@tauri-apps/cli@2.13.1
+          if [ "$TAURI_PUBLISH" = "true" ]; then
+            if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ] || [ -z "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ]; then
+              echo "::error::TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD are required for a signed Tauri release"
+              exit 1
+            fi
+            npx --yes "$cli" build --config tauri.release.conf.json -- --locked 2>&1 | tee tauri-release-build.log
+            if grep -q "does not match the public key" tauri-release-build.log; then
+              echo "::error::the updater signing secret does not match plugins.updater.pubkey in tauri.conf.json"
+              exit 1
+            fi
+          else
+            npx --yes "$cli" build -- --locked
+          fi
 
-      - name: Upload Tauri artifacts
+      - name: Stage signed Tauri update artifacts
+        if: steps.release.outputs.publish == 'true'
+        run: |
+          set -euo pipefail
+          version="$TAURI_VERSION"
+          feed_tag=aurafolio-tauri-feed
+          installer="target/release/bundle/nsis/AuraFolio Tauri_${version}_x64-setup.exe"
+          signature="${installer}.sig"
+          for path in "$installer" "$signature"; do
+            if [ ! -f "$path" ]; then
+              echo "::error::missing signed Tauri NSIS installer artifact: $path"
+              ls -la target/release/bundle/nsis || true
+              exit 1
+            fi
+          done
+          staging="../../aura-folio/release/tauri-feed"
+          rm -rf "$staging"
+          mkdir -p "$staging"
+          installer_name="AuraFolio-Tauri-Setup-${version}.exe"
+          cp "$installer" "$staging/$installer_name"
+          cp "$signature" "$staging/$installer_name.sig"
+          manifest_notes=$'Experimental AuraFolio Tauri update for Windows x64. Check for updates from the tray. The Setup EXE has a minisign signature for in-app update verification, which is not Windows Authenticode; the installer is not Authenticode-signed and SmartScreen may warn. Download guide: https://github.com/Ck-epsilon/Aura/blob/main/aura-folio/docs/DOWNLOAD.md'
+          node ../scripts/tauri-updater-manifest.cjs \
+            --version "$version" \
+            --url "https://github.com/Ck-epsilon/Aura/releases/download/${feed_tag}/${installer_name}" \
+            --signature-file "$staging/$installer_name.sig" \
+            --output "$staging/latest.json" \
+            --notes "$manifest_notes"
+          ls -lh "$staging"
+
+      - name: Upload Tauri build artifact
+        if: steps.release.outputs.publish != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: aurafolio-tauri-win-x64
@@ -614,3 +728,60 @@ jobs:
             aura-folio/launcher-tauri/target/release/aurafolio.exe
             aura-folio/launcher-tauri/target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
+
+      - name: Upload signed Tauri release artifacts
+        if: steps.release.outputs.publish == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: aurafolio-tauri-win-x64-release
+          retention-days: 14
+          path: |
+            aura-folio/launcher-tauri/target/release/aurafolio.exe
+            aura-folio/launcher-tauri/target/release/bundle/nsis/*-setup.exe
+            aura-folio/launcher-tauri/target/release/bundle/nsis/*.exe.sig
+            aura-folio/release/tauri-feed/latest.json
+          if-no-files-found: error
+
+      - name: Publish signed Tauri update feed
+        if: steps.release.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FEED_TAG: aurafolio-tauri-feed
+        run: |
+          set -euo pipefail
+          version="$TAURI_VERSION"
+          staging="../../aura-folio/release/tauri-feed"
+          feed_title="AuraFolio Tauri update feed (experimental)"
+          release_notes=$'Experimental Tauri update feed for AuraFolio on Windows x64. Each release keeps its versioned Setup EXE, its minisign .sig, and latest.json here for manual installs and rollback.\n\nThe in-app updater checks only when selected from the tray. The Setup EXE is signed with minisign bound to its app version; that signature is not Windows Authenticode. The installer is not Authenticode-signed and Windows SmartScreen may warn.\n\nAuraFolio is a Windows desktop launcher and UI suite for DeepSeek Harness (DSH). See the [download guide](https://github.com/Ck-epsilon/Aura/blob/main/aura-folio/docs/DOWNLOAD.md) for what it does and which artifacts are available.\n\n[Code signing policy](https://github.com/Ck-epsilon/Aura/blob/main/aura-folio/docs/CODE_SIGNING_POLICY.md) - signing status, scope, and release process.'
+          installer="$staging/AuraFolio-Tauri-Setup-${version}.exe"
+          signature="${installer}.sig"
+          manifest="$staging/latest.json"
+          for path in "$installer" "$signature" "$manifest"; do
+            [ -f "$path" ] || { echo "::error::missing Tauri feed artifact: $path"; exit 1; }
+          done
+          for attempt in 1 2 3; do
+            if gh release view "$FEED_TAG" >/dev/null 2>&1; then
+              break
+            fi
+            if gh release create "$FEED_TAG" --target "$GITHUB_SHA" --title "$feed_title" --notes "$release_notes" --prerelease; then
+              break
+            fi
+            echo "Tauri feed release create attempt $attempt failed; retrying"
+            sleep 5
+          done
+          gh release view "$FEED_TAG" >/dev/null
+          gh release edit "$FEED_TAG" --title "$feed_title" --notes "$release_notes" --prerelease
+          gh release upload "$FEED_TAG" "$installer" "$signature" --clobber
+          gh release upload "$FEED_TAG" "$manifest" --clobber
+          gh release view "$FEED_TAG" --json assets --jq '.assets[] | "\(.name) \(.size)"'
+
+      - name: Show Tauri bundle outputs on failure
+        if: failure()
+        run: |
+          ls -lah target/release/bundle/nsis || true
+          ls -lah ../../aura-folio/release/tauri-feed || true
+          if [ -f tauri-release-build.log ]; then
+            echo "::group::Tauri release build log tail"
+            tail -n 120 tauri-release-build.log
+            echo "::endgroup::"
+          fi

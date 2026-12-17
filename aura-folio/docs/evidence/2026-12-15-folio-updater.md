@@ -70,3 +70,6 @@ node aura-folio/scripts/test-cloudflared-bundled.cjs
   [CODE_SIGNING_POLICY.md](../CODE_SIGNING_POLICY.md)。
 - 便携 zip 不是自动更新目标，用户仍需手动安装一次 NSIS 版才能进入更新通道。
 - Tauri 版尚未移植更新器（见 `launcher-tauri/README.md`）。
+
+> 后续（2026-12-18）：Tauri 版更新器已在 0.1.1 实现并完成隔离验证，见
+> [2026-12-18-tauri-updater.md](2026-12-18-tauri-updater.md)。本页保留当时 Electron 更新器的状态。

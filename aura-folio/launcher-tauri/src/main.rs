@@ -20,6 +20,7 @@ mod ipv6;
 mod logging;
 mod remote;
 mod store;
+mod updater;
 mod window_state;
 mod workspace;
 
@@ -270,14 +271,14 @@ fn setup_tray(app: &tauri::App, config: LaunchConfig) -> tauri::Result<()> {
     // The remote panel lives in the rail inside the WebView. Like Electron's
     // tray item, this entry only brings that window forward.
     let remote = MenuItem::with_id(app, MENU_REMOTE, "手机远程…", true, None::<&str>)?;
-    // T17 (tauri-plugin-updater + minisign) has not landed yet. Keep the entry
-    // visible but disabled so the menu shape is already in place; the handler
-    // below is where the updater check will be wired in.
+    // Only NSIS installs can update in place; portable builds keep the entry
+    // visible but disabled and are updated by replacing the zip.
+    let (update_label, update_enabled) = updater::tray_entry(updater::is_installed());
     let check_update = MenuItem::with_id(
         app,
         MENU_CHECK_UPDATE,
-        "检查更新…（Tauri 版尚未实现）",
-        false,
+        update_label,
+        update_enabled,
         None::<&str>,
     )?;
     let separator = PredefinedMenuItem::separator(app)?;
@@ -314,6 +315,10 @@ fn setup_tray(app: &tauri::App, config: LaunchConfig) -> tauri::Result<()> {
 }
 
 fn handle_menu(app: &AppHandle, id: &str, config: &LaunchConfig) {
+    if updater::is_installing() {
+        log("tray: menu action ignored while an update installation is pending");
+        return;
+    }
     match menu_action(id) {
         Some(MenuAction::ShowWindow) => show_main_window(app),
         Some(MenuAction::RestartAgent) => {
@@ -322,10 +327,7 @@ fn handle_menu(app: &AppHandle, id: &str, config: &LaunchConfig) {
             show_splash(app, config);
             start_agent(app.clone(), config.clone());
         }
-        Some(MenuAction::CheckUpdate) => {
-            // The menu entry is disabled until T17 wires the updater.
-            log("update check requested, but the updater is not implemented in the Tauri launcher yet");
-        }
+        Some(MenuAction::CheckUpdate) => updater::check_for_updates(app.clone(), config.clone()),
         Some(MenuAction::Quit) => quit(app),
         None => log(&format!("unknown tray menu id: {id}")),
     }
@@ -785,6 +787,8 @@ fn main() {
             log("second instance launched; focusing the existing window");
             show_main_window(app);
         }))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let handle = app.handle().clone();
             let resource_dir = app
@@ -895,6 +899,12 @@ fn main() {
                         } else {
                             log("window hidden to tray");
                         }
+                    } else if updater::is_installing() {
+                        // The updater owns the exit while the installer is being
+                        // handed over. Do not let a close request exit the process
+                        // before ShellExecuteW has launched the installer.
+                        api.prevent_close();
+                        log("window close ignored while an update installation is pending");
                     }
                 }
                 WindowEvent::Destroyed => window_state::flush(),
@@ -907,7 +917,8 @@ fn main() {
             RunEvent::ExitRequested { api, .. } => {
                 // Losing the last window is not how this app quits: the tray owns
                 // the lifecycle. Programmatic exits (tray Quit) set QUITTING first.
-                if !QUITTING.load(Ordering::SeqCst) && app.get_webview_window(MAIN_WINDOW).is_some()
+                if (updater::is_installing() || !QUITTING.load(Ordering::SeqCst))
+                    && app.get_webview_window(MAIN_WINDOW).is_some()
                 {
                     api.prevent_exit();
                 }

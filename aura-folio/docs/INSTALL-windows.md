@@ -1,12 +1,13 @@
-# Windows 安装与升级说明（NSIS / 便携 zip，未签名）
+# Windows 安装与升级说明（Electron 版 NSIS / 便携 zip，未签名）
 
-AuraFolio 以 **NSIS 安装包** 与 **便携 zip** 分发，均没有代码签名。NSIS 版一键安装，并支持在托盘里检查/安装更新；便携 zip 解压即用，升级靠手动覆盖（见 §6）。
+AuraFolio 以 **NSIS 安装包** 与 **便携 zip** 分发，均没有 Authenticode 代码签名。NSIS 版一键安装，并支持在托盘里检查/安装更新；便携 zip 解压即用，升级靠手动覆盖（见 §6）。
+本文件以 Electron 版为准；实验性的 Tauri 外壳以 **AuraFolio Tauri** 单独安装，见 §9（仓库说明：<https://github.com/Ck-epsilon/Aura/blob/main/aura-folio/launcher-tauri/README.md>）。两者的安装身份、数据目录和更新 feed 都不同。
 产品定位与隐私边界见同目录的 [PRODUCT.md](PRODUCT.md)；macOS 见 [INSTALL-macOS.md](INSTALL-macOS.md)。
 
 ## 1 前置
 
 - Windows 10 / 11 **x64**。
-- **Node ≥ 24.9.0**（dsh 0.2.2 系列的运行要求；`node --version` 确认）。
+- **Node ≥ 24.22.3 或 ≥ 26.13.1**（dsh 0.3.0-rc.1 的运行要求；`node --version` 确认）。
 - **dsh 已全局安装，且在当前用户 PATH 上**。AuraFolio 不自带 dsh：启动时调用 `dsh` 命令、做版本门禁，再由它提供会话、工具、权限与模型调用。
 
   ```powershell
@@ -53,7 +54,7 @@ zip 内没有顶层文件夹——`AuraFolio.exe` 和 `resources\` 就在压缩�
 
 ### SmartScreen
 
-首次运行 Windows 会显示「Windows 已保护你的电脑」。这是**未签名应用**的正常提示，不是报错：
+首次运行 Windows 会显示「Windows 已保护你的电脑」。这是**未获 Authenticode 签名应用**的正常提示，不是报错：
 
 1. 点「**更多信息**」；
 2. 点「**仍要运行**」。
@@ -110,7 +111,7 @@ netsh advfirewall firewall delete rule name="AuraFolio"
 
 **授权边界**：任何拿到二维码/链接的人都能操作这台机器（二维码里是配对码，不是 dsh 启动 token）。扫码后手机用 DSH 官方 token 会话登录；设备可在 DSH 的「设置 → 远程连接」中查看并退出。请把它当作密码保管，不要转发；不用时立即断开。
 
-## 6 升级
+## 6 升级（Electron 版）
 
 ### NSIS 安装版（推荐，支持托盘更新）
 
@@ -174,3 +175,13 @@ NSIS 安装版有卸载项：Windows「设置 → 应用」→ AuraFolio → 卸
 | 主题/卡片层数重置 | 1830 端口被占用后换了临时端口；日志里有 `port 1830 busy`。 |
 
 反馈问题时请附上：`AuraFolio-<ver>-win-x64.zip` 的文件名、`launcher.log`、以及最近的 `startup-*.log`。
+
+## 9 Tauri 实验版（AuraFolio Tauri）
+
+> 这一版是独立安装的实验外壳，不是 Electron 升级包；与 Electron 版可并装。以下只列差异，其余产品边界以 [Product overview](PRODUCT.md) 和仓库中的 Tauri 说明为准。
+
+1. **下载与安装**：安装包在预发布 `aurafolio-tauri-feed` 中，文件名 `AuraFolio-Tauri-Setup-<ver>.exe`；同目录还有 `.exe.sig`（minisign 更新签名）和 `latest.json`。安装后在 Windows「设置 → 应用」中显示为 **AuraFolio Tauri**，安装根含 `aurafolio.exe`、`uninstall.exe`、`packages/`、`docs/`、`known-good.json`、`caddy/` 与 `cloudflared/`。Node、dsh、pnpm 的前置要求同 §1；WebView2 Evergreen 一般已随 Windows 提供，安装器内嵌引导程序。
+2. **更新**：只有安装版托盘的 **检查更新…** 会读取 `latest.json`；启动时不会检查。更新需要用户确认，下载阶段校验 minisign 签名并要求签名版本与清单一致。安装前只停止本启动器拥有的 dsh Host 与手机远程；安装器无法启动时恢复 Host、保留当前版本并显示错误。安装器启动后的失败由 NSIS 处理，不在 Tauri 的自动回滚范围内。Tauri 更新器会在 `%TEMP%` 留下 `AuraFolio Tauri-<ver>-updater-*` 解压目录，当前版本不自动清理。
+3. **签名**：该安装器没有 Authenticode 签名，SmartScreen 仍可能提示；`.exe.sig` 只用于应用内更新校验，不是 Authenticode。`aurafolio-tauri-feed` 与 Electron 的 `aurafolio-feed` 是两个不同 feed，不要混用。
+4. **日志与卸载**：Tauri 启动器日志在 `%APPDATA%\dev.aurafolio.desktop\launcher.log`。卸载通过「设置 → 应用」里的 **AuraFolio Tauri** 项，或运行安装根目录的 `uninstall.exe`；不要卸载 Electron 版来升级它。
+5. **Tauri 版没有的东西**：开机自启、`aurafolio://` 深链、cloudflared 运行期下载回退、Electron userData 迁移和其余桌面细节尚未移植；完整分工见仓库的 `launcher-tauri/README.md`。Tauri 安装包当前只在 Windows x64 构建和发布。

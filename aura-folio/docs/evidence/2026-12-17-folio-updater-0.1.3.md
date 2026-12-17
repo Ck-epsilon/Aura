@@ -48,6 +48,9 @@
 - GitHub Release CDN 对多段 Range 预检返回 HTTP 501 时，electron-updater 自动回退到整包下载；当前 feed 会走这条兼容路径，不影响最终的 SHA-512 校验。
 - 仍未覆盖：Authenticode 签名与 SmartScreen（见 [CODE_SIGNING_POLICY.md](../CODE_SIGNING_POLICY.md)），以及 Tauri 版更新器。
 
+> 后续（2026-12-18）：Tauri 版更新器已在 0.1.1 实现并完成隔离验证，见
+> [2026-12-18-tauri-updater.md](2026-12-18-tauri-updater.md)。本页保留 Electron 0.1.3 升级验证的当时结论。
+
 ## 相关
 
 - 更新器实现与本地构建：[2026-12-15-folio-updater.md](2026-12-15-folio-updater.md)
