@@ -16,6 +16,7 @@
 mod bootstrap;
 mod bridge;
 mod host;
+mod ipv6;
 mod logging;
 mod remote;
 mod store;

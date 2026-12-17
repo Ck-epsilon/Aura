@@ -28,7 +28,7 @@
 ```
 packages/       客户端插件与 Host 插件（bundle 汇总）
 launcher/       Electron 启动器：拉起 dsh、抓 URL、建窗、托盘、手机远程（Caddy 反代）、文件桥
-launcher-tauri/ Tauri 2 工程（实验）：已接入首启、托盘、文件桥与手机远程（隧道/自动/局域网），尚待更新器与 IPv6 直连等
+launcher-tauri/ Tauri 2 工程（实验）：已接入首启、托盘、文件桥与手机远程（隧道/自动/局域网/IPv6 直连），尚待更新器与 cloudflared 运行期下载等
 preview/        工具卡与项目栈预览壳（mock module loader，加载真实 client.js）
 docs/           产品、架构、兼容映射、验收表
 scripts/        打包与开发脚本
@@ -80,7 +80,7 @@ node_modules\electron\dist\electron.exe .
 
 ## 路线图
 
-- 启动器迁移到 Tauri 2（Rust），先瘦身再换壳；Electron 版手机远程已把登录/设备管理交给 DSH 官方 token provider 与设备目录，folio 只保留 Caddy 反代与通路（IPv6 直连 / cloudflared 隧道 / 局域网探测）。Tauri 版已接入同一官方 token/cookie 会话、Caddy 反代与隧道/自动/局域网通路，以及首启 profile/插件 bootstrap、托盘、单实例、外部 Host 检测、文件桥（含 `open`/`read`/`write`/`stat`）、窗口状态记忆、崩溃退避与重连页、GUI 发布日志；IPv6 直连/防火墙、cloudflared 运行期下载、更新器与其余桌面细节仍在迁移。
+- 启动器迁移到 Tauri 2（Rust），先瘦身再换壳；Electron 版手机远程已把登录/设备管理交给 DSH 官方 token provider 与设备目录，folio 只保留 Caddy 反代与通路（IPv6 直连 / cloudflared 隧道 / 局域网探测）。Tauri 版已接入同一官方 token/cookie 会话、Caddy 反代与隧道/自动/局域网/IPv6 直连通路，以及首启 profile/插件 bootstrap、托盘、单实例、外部 Host 检测、文件桥（含 `open`/`read`/`write`/`stat`）、窗口状态记忆、崩溃退避与重连页、GUI 发布日志；IPv6 直连的自动化测试已覆盖检测、防火墙/UAC 计划、地址轮换与首扫判定，但真实 UAC/防火墙弹窗与真实手机尚未验证。cloudflared 运行期下载、更新器与其余桌面细节仍在迁移。
 - 一键检查并安装更新：Electron 版已接入 `electron-updater` + NSIS，稳定更新源为 GitHub Release `aurafolio-feed`（以 `folio-v<version>` 标签或手动 `publish_feed=true` 发布；启动时不检查，托盘手动触发）；0.1.3 的 feed 发布与真实 `0.1.2 → 0.1.3` 升级已验证（见 [更新证据](docs/evidence/2026-12-17-folio-updater-0.1.3.md)）。Tauri 版仍待迁移（`tauri-plugin-updater` + NSIS）。
 
 ## 许可

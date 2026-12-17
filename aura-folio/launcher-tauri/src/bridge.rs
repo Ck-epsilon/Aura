@@ -533,15 +533,15 @@ fn dispatch(state: &BridgeState, op: &serde_json::Value) -> (bool, serde_json::V
         "remote-status" => (true, state.remote.status()),
         "remote-start" => {
             let mode = op.get("mode").and_then(|v| v.as_str()).unwrap_or("tunnel");
-            (true, state.remote.start(mode))
+            match op.get("address").and_then(|v| v.as_str()) {
+                Some(address) => (true, state.remote.start_with_address(mode, Some(address))),
+                None => (true, state.remote.start(mode)),
+            }
         }
         "remote-stop" => (true, state.remote.stop("user")),
         "remote-retry" => (true, state.remote.retry()),
         "remote-ack" => (true, state.remote.ack()),
         "remote-revoke" => (true, state.remote.revoke()),
-        // IPv6 direct connect is not part of the Tauri port yet. Answer with
-        // the same payload shapes the rail reads, so it shows a clear disabled
-        // state instead of waiting for a bridge timeout.
         "ipv6-start" => (true, state.remote.ipv6_start()),
         "ipv6-status" => (true, state.remote.ipv6_status()),
         "ipv6-stop" => (true, state.remote.ipv6_stop()),
@@ -573,10 +573,11 @@ mod tests {
             app_data: home.join("appdata"),
             window: Arc::new(Mutex::new(None)),
             host_origin: Arc::new(Mutex::new(None)),
-            remote: RemoteService::new(
+            remote: RemoteService::with_options(
                 home.to_path_buf(),
                 home.join("appdata"),
                 home.to_path_buf(),
+                crate::remote::RemoteOptions::test_defaults(),
             ),
         }
     }
@@ -810,7 +811,7 @@ mod tests {
     }
 
     #[test]
-    fn bridge_dispatches_remote_ops_and_ipv6_answers_as_not_ported() {
+    fn bridge_dispatches_remote_ops_and_ipv6_ops() {
         let home = tempfile::tempdir().unwrap();
         let state = test_state(home.path());
 
@@ -826,28 +827,32 @@ mod tests {
         assert!(ok);
         assert_eq!(
             started["error"],
-            serde_json::json!("Tauri 版尚未移植 IPv6 直连")
+            serde_json::json!("dsh 还没有就绪，请稍后再试")
         );
 
         let (ok, ipv6) = dispatch(&state, &serde_json::json!({ "op": "ipv6-start" }));
         assert!(ok);
         assert_eq!(ipv6["ok"], serde_json::json!(false));
         assert_eq!(ipv6["phase"], serde_json::json!("failed"));
-        assert_eq!(ipv6["failure"]["code"], serde_json::json!("not-ported"));
-        assert_eq!(
-            ipv6["failure"]["message"],
-            serde_json::json!("Tauri 版尚未移植 IPv6 直连")
-        );
+        assert_eq!(ipv6["failure"]["code"], serde_json::json!("host-not-ready"));
+        assert_eq!(ipv6["detection"], serde_json::json!(null));
+        assert_eq!(ipv6["firewall"], serde_json::json!(null));
 
         let (ok, detect) = dispatch(&state, &serde_json::json!({ "op": "ipv6-detect" }));
         assert!(ok);
-        assert_eq!(detect["ok"], serde_json::json!(false));
+        assert_eq!(detect["ok"], serde_json::json!(true));
+        assert_eq!(detect["detection"]["supported"], serde_json::json!(false));
+        assert_eq!(detect["failure"]["code"], serde_json::json!("no-default-route"));
+        assert_eq!(detect["firewall"]["mode"], serde_json::json!("auto"));
+        assert_eq!(detect["firewall"]["rule"], serde_json::json!("AuraFolio IPv6"));
+        assert_eq!(detect["test"]["phase"], serde_json::json!("idle"));
         let (ok, firewall) = dispatch(
             &state,
             &serde_json::json!({ "op": "ipv6-firewall-revoke" }),
         );
         assert!(ok);
         assert_eq!(firewall["ok"], serde_json::json!(false));
+        assert_eq!(firewall["code"], serde_json::json!("uac-cancelled"));
 
         // These remain wired even when no Host session exists, so the rail gets
         // a status response instead of waiting for the bridge timeout.

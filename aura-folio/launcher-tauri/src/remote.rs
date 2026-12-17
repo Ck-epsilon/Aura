@@ -25,12 +25,15 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tiny_http::Server;
 
+use crate::ipv6;
+
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use crate::store;
 
 const CANCELLED: &str = "start cancelled";
-const IPV6_NOT_PORTED: &str = "Tauri 版尚未移植 IPv6 直连";
+const DIRECT6_TEST_POLL_MS: u64 = 1_000;
+const DEFAULT_ADDRESS_WATCH_MS: u64 = 10_000;
 const QR_WIDTH: u32 = 300;
 const QR_QUIET_ZONE: i32 = 2;
 const QR_FOREGROUND: &str = "#141416";
@@ -49,6 +52,10 @@ const TUNNEL_BUFFER_LIMIT: usize = 64 * 1024;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 type LanProvider = Arc<dyn Fn(u16) -> Vec<LanCandidate> + Send + Sync>;
+type Ipv6Detector = Arc<dyn Fn() -> ipv6::Detection + Send + Sync>;
+type Ipv6Prober = Arc<dyn Fn() -> ipv6::Probe + Send + Sync>;
+type Ipv6FirewallRunner =
+    Arc<dyn Fn(&ipv6::CommandSpec, u64) -> ipv6::CommandOutput + Send + Sync>;
 
 #[derive(Clone)]
 pub(crate) struct RemoteOptions {
@@ -66,6 +73,13 @@ pub(crate) struct RemoteOptions {
     remote_ttl_ms: u64,
     guard_poll_ms: u64,
     lan_provider: Option<LanProvider>,
+    ipv6_detector: Option<Ipv6Detector>,
+    ipv6_prober: Option<Ipv6Prober>,
+    ipv6_firewall_runner: Option<Ipv6FirewallRunner>,
+    ipv6_test_timeout_ms: u64,
+    ipv6_test_poll_ms: u64,
+    address_watch_ms: u64,
+    app_path: Option<PathBuf>,
 }
 
 impl RemoteOptions {
@@ -112,6 +126,13 @@ impl RemoteOptions {
             remote_ttl_ms,
             guard_poll_ms: DEFAULT_GUARD_POLL_MS,
             lan_provider: None,
+            ipv6_detector: None,
+            ipv6_prober: None,
+            ipv6_firewall_runner: None,
+            ipv6_test_timeout_ms: ipv6::TEST_TIMEOUT_MS,
+            ipv6_test_poll_ms: DIRECT6_TEST_POLL_MS,
+            address_watch_ms: DEFAULT_ADDRESS_WATCH_MS,
+            app_path: None,
         }
     }
 
@@ -121,6 +142,33 @@ impl RemoteOptions {
             self.platform,
             if self.arch == "arm64" { "arm64" } else { "x64" }
         )
+    }
+
+    /// Deterministic defaults for unit tests that do not exercise IPv6. They
+    /// never invoke PowerShell, a UAC prompt or a background watcher.
+    #[cfg(test)]
+    pub(crate) fn test_defaults() -> Self {
+        let mut options = Self::from_env();
+        options.platform = "win32".to_string();
+        options.address_watch_ms = 0;
+        options.ipv6_detector = Some(Arc::new(|| ipv6::unsupported_detection("win32")));
+        options.ipv6_prober = Some(Arc::new(|| ipv6::Probe {
+            addresses: Vec::new(),
+            chosen: None,
+            available: false,
+            temporary: false,
+            reason: "没有全局 IPv6 地址".to_string(),
+            stable_count: 0,
+            metadata_missing: false,
+            detail_error: String::new(),
+        }));
+        options.ipv6_firewall_runner = Some(Arc::new(|_, _| ipv6::CommandOutput {
+            code: ipv6::UAC_CANCELLED,
+            stdout: String::new(),
+            stderr: String::new(),
+            error: String::new(),
+        }));
+        options
     }
 }
 
@@ -134,6 +182,7 @@ struct Prefs {
     remote_mode: String,
     remote_pairing: String,
     remote_lan_port: u16,
+    direct6: bool,
 }
 
 impl Prefs {
@@ -166,6 +215,10 @@ impl Prefs {
             .filter(|port| *port > 0 && *port < 65_536)
             .map(|port| port as u16)
             .unwrap_or(0);
+        prefs.direct6 = value
+            .get("direct6")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         prefs
     }
 
@@ -177,6 +230,7 @@ impl Prefs {
                 "remoteMode": self.remote_mode,
                 "remotePairing": self.remote_pairing,
                 "remoteLanPort": self.remote_lan_port,
+                "direct6": self.direct6,
             }),
         )
     }
@@ -199,6 +253,8 @@ struct Session {
     mode: String,
     pairing: String,
     lan_port: u16,
+    address: String,
+    address_reason: String,
 }
 
 struct StartSpec {
@@ -207,6 +263,8 @@ struct StartSpec {
     token: String,
     pairing: String,
     lan_port: u16,
+    address: String,
+    address_reason: String,
 }
 
 struct HelperInfo {
@@ -268,6 +326,11 @@ struct State {
     retry_at: u64,
     previous_url: String,
     url_changed: bool,
+    address: String,
+    address_temporary: bool,
+    address_reason: String,
+    address_changed_from: String,
+    address_changed_to: String,
     address_changed: bool,
     address_warning: String,
     resume_error: String,
@@ -299,6 +362,11 @@ impl State {
             retry_at: 0,
             previous_url: String::new(),
             url_changed: false,
+            address: String::new(),
+            address_temporary: false,
+            address_reason: String::new(),
+            address_changed_from: String::new(),
+            address_changed_to: String::new(),
             address_changed: false,
             address_warning: String::new(),
             resume_error: String::new(),
@@ -326,6 +394,19 @@ struct Core {
     stable_epoch: AtomicU64,
     paired_at: Arc<AtomicU64>,
     last_request_at: Arc<AtomicU64>,
+    direct6_test: Mutex<Option<Direct6Test>>,
+    direct6_epoch: AtomicU64,
+}
+
+#[derive(Clone)]
+struct Direct6Test {
+    phase: String,
+    started_at: u64,
+    deadline: u64,
+    verified_at: u64,
+    detection: Option<ipv6::Detection>,
+    failure: Option<Value>,
+    firewall: Option<Value>,
 }
 
 #[derive(Clone)]
@@ -426,6 +507,8 @@ impl RemoteService {
                 stable_epoch: AtomicU64::new(0),
                 paired_at: Arc::new(AtomicU64::new(0)),
                 last_request_at: Arc::new(AtomicU64::new(0)),
+                direct6_test: Mutex::new(None),
+                direct6_epoch: AtomicU64::new(0),
             }),
         }
     }
@@ -438,13 +521,82 @@ impl RemoteService {
         self.core.stop_epoch.load(Ordering::SeqCst)
     }
 
+    fn direct6_epoch(&self) -> u64 {
+        self.core.direct6_epoch.load(Ordering::SeqCst)
+    }
+
+    fn cancel_direct6_test(&self) {
+        self.core.direct6_epoch.fetch_add(1, Ordering::SeqCst);
+        *lock_or_recover(&self.core.direct6_test) = None;
+    }
+
+    fn ipv6_detection(&self) -> ipv6::Detection {
+        if let Some(provider) = &self.core.options.ipv6_detector {
+            provider()
+        } else {
+            ipv6::detect(&self.core.options.platform)
+        }
+    }
+
+    fn ipv6_probe(&self) -> ipv6::Probe {
+        if let Some(provider) = &self.core.options.ipv6_prober {
+            provider()
+        } else {
+            ipv6::probe(&self.core.options.platform)
+        }
+    }
+
+    fn ipv6_firewall_plan(&self) -> ipv6::FirewallPlan {
+        let app_path = self
+            .core
+            .options
+            .app_path
+            .clone()
+            .or_else(|| std::env::current_exe().ok())
+            .unwrap_or_default();
+        ipv6::firewall_plan(
+            &self.core.options.platform,
+            &app_path.to_string_lossy(),
+        )
+    }
+
+    fn run_ipv6_firewall(
+        &self,
+        command: &ipv6::CommandSpec,
+        timeout_ms: u64,
+    ) -> ipv6::CommandOutput {
+        if let Some(runner) = &self.core.options.ipv6_firewall_runner {
+            runner(command, timeout_ms)
+        } else {
+            ipv6::run_command(command, timeout_ms)
+        }
+    }
+
+    fn direct6_snapshot(&self) -> Value {
+        let test = lock_or_recover(&self.core.direct6_test).clone();
+        let remote = self.snapshot_now();
+        match test {
+            Some(test) => json!({
+                "phase": test.phase,
+                "startedAt": test.started_at,
+                "deadline": test.deadline,
+                "verifiedAt": test.verified_at,
+                "detection": test.detection,
+                "failure": test.failure,
+                "firewall": test.firewall,
+                "remote": remote,
+            }),
+            None => json!({ "phase": "idle", "remote": remote }),
+        }
+    }
+
     fn snapshot_from(&self, state: &State) -> Value {
         let candidates = smart_candidates(&state.mode, &state.lan, &state.public_url);
         json!({
             "active": state.active(),
             "phase": state.phase,
             "mode": state.mode,
-            "address": "",
+            "address": state.address,
             "url": state.smart_entry,
             "pairing": state.pairing,
             "smart": state.smart_entry,
@@ -469,10 +621,10 @@ impl RemoteService {
             "retryExhausted": state.retry_exhausted,
             "retryAt": state.retry_at,
             "addressChanged": state.address_changed,
-            "addressChangedFrom": "",
-            "addressChangedTo": "",
-            "addressTemporary": false,
-            "addressReason": "",
+            "addressChangedFrom": state.address_changed_from,
+            "addressChangedTo": state.address_changed_to,
+            "addressTemporary": state.address_temporary,
+            "addressReason": state.address_reason,
             "addressWarning": state.address_warning,
             "hostname": "",
             "urlChanged": state.url_changed,
@@ -679,6 +831,7 @@ impl RemoteService {
             return None;
         }
         self.core.stop_epoch.fetch_add(1, Ordering::SeqCst);
+        self.cancel_direct6_test();
         self.stop_locked("host restart", true);
         Some(self.status())
     }
@@ -700,6 +853,7 @@ impl RemoteService {
             return None;
         }
         self.core.stop_epoch.fetch_add(1, Ordering::SeqCst);
+        self.cancel_direct6_test();
         self.stop_locked(reason, true);
         Some(self.status())
     }
@@ -707,6 +861,7 @@ impl RemoteService {
     pub fn on_host_stopped(&self, reason: &str) -> Value {
         self.core.stop_epoch.fetch_add(1, Ordering::SeqCst);
         let _op = self.lock_op();
+        self.cancel_direct6_test();
         self.stop_locked(reason, true);
         self.status()
     }
@@ -714,21 +869,54 @@ impl RemoteService {
     pub fn stop(&self, reason: &str) -> Value {
         self.core.stop_epoch.fetch_add(1, Ordering::SeqCst);
         let _op = self.lock_op();
+        self.cancel_direct6_test();
         self.stop_locked(reason, false);
         self.status()
     }
 
     pub fn start(&self, requested_mode: &str) -> Value {
+        self.start_with_address(requested_mode, None)
+    }
+
+    pub fn start_with_address(&self, requested_mode: &str, address: Option<&str>) -> Value {
         let entry_epoch = self.stop_epoch();
         let _op = self.lock_op();
         if self.stop_epoch() != entry_epoch {
             return self.error_status(CANCELLED);
         }
         let wanted = normalize_mode(requested_mode);
-        if wanted == "direct6" {
-            return self.error_status(IPV6_NOT_PORTED);
-        }
+        self.cancel_direct6_test();
         let now = now_ms();
+        let mut direct6_address = String::new();
+        let mut direct6_reason = String::new();
+        if wanted == "direct6" {
+            let host_ready = {
+                let state = lock_or_recover(&self.core.state);
+                state.host.is_some()
+            };
+            if !host_ready {
+                return self.error_status("dsh 还没有就绪，请稍后再试");
+            }
+            if let Some(address) = address {
+                let clean = ipv6::normalize_address(address);
+                if !ipv6::is_global_ipv6(&clean) {
+                    return self.error_status("不是可用的公网 IPv6 地址");
+                }
+                direct6_address = clean;
+            } else {
+                let detection = self.ipv6_detection();
+                let Some(chosen) = detection.chosen.clone() else {
+                    let failure = ipv6::detection_failure(&detection);
+                    let message = failure
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("IPv6 直连不可用");
+                    return self.error_status(message);
+                };
+                direct6_address = chosen.address;
+                direct6_reason = chosen.reason;
+            }
+        }
         let reusable = {
             let state = lock_or_recover(&self.core.state);
             state.phase == "connected"
@@ -737,6 +925,7 @@ impl RemoteService {
                 && state.caddy.is_some()
                 && state.helper.is_some()
                 && (state.expires_at == 0 || now < state.expires_at)
+                && (wanted != "direct6" || state.address == direct6_address)
         };
         if reusable {
             let snapshot = self.snapshot_now();
@@ -757,6 +946,8 @@ impl RemoteService {
             token: host.token,
             pairing: prefs.remote_pairing,
             lan_port: prefs.remote_lan_port,
+            address: direct6_address,
+            address_reason: direct6_reason,
         };
         match self.start_locked(spec, entry_epoch) {
             Ok(()) => {
@@ -793,12 +984,42 @@ impl RemoteService {
             return;
         };
         if mode == "direct6" {
-            let message = format!("自动恢复失败：{IPV6_NOT_PORTED}");
-            {
+            let detection = self.ipv6_detection();
+            if !detection.supported {
+                let failure = ipv6::detection_failure(&detection);
+                let message = format!(
+                    "自动恢复失败：{}",
+                    failure
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("IPv6 直连不可用")
+                );
                 let mut state = lock_or_recover(&self.core.state);
-                state.resume_error = message.clone();
+                state.resume_error = message;
+                drop(state);
+                crate::log(&format!(
+                    "remote: auto-resume direct6 skipped ({})",
+                    detection.reason
+                ));
+                return;
             }
-            crate::log(&format!("remote: auto-resume direct6 skipped ({IPV6_NOT_PORTED})"));
+            let Some(chosen) = detection.chosen.clone() else {
+                let mut state = lock_or_recover(&self.core.state);
+                state.resume_error = "自动恢复失败：没有稳定的 IPv6 地址".to_string();
+                drop(state);
+                crate::log("remote: auto-resume direct6 skipped (no stable address)");
+                return;
+            };
+            let spec = StartSpec {
+                mode,
+                port: host.port,
+                token: host.token,
+                pairing: prefs.remote_pairing,
+                lan_port: prefs.remote_lan_port,
+                address: chosen.address,
+                address_reason: chosen.reason,
+            };
+            self.auto_resume_start(spec, entry_epoch);
             return;
         }
         let spec = StartSpec {
@@ -807,7 +1028,13 @@ impl RemoteService {
             token: host.token,
             pairing: prefs.remote_pairing,
             lan_port: prefs.remote_lan_port,
+            address: String::new(),
+            address_reason: String::new(),
         };
+        self.auto_resume_start(spec, entry_epoch);
+    }
+
+    fn auto_resume_start(&self, spec: StartSpec, entry_epoch: u64) {
         match self.start_locked(spec, entry_epoch) {
             Ok(()) => {
                 let snapshot = self.snapshot_now();
@@ -877,6 +1104,7 @@ impl RemoteService {
 
     pub fn revoke(&self) -> Value {
         let _op = self.lock_op();
+        self.cancel_direct6_test();
         let credentials = {
             let state = lock_or_recover(&self.core.state);
             state
@@ -919,56 +1147,407 @@ impl RemoteService {
     }
 
     pub fn ipv6_start(&self) -> Value {
-        let message = IPV6_NOT_PORTED;
-        {
-            let mut state = lock_or_recover(&self.core.state);
-            state.resume_error = message.to_string();
+        let stop_epoch = self.stop_epoch();
+        let platform = self.core.options.platform.clone();
+        let test_epoch = {
+            let _op = self.lock_op();
+            if self.stop_epoch() != stop_epoch {
+                return self.error_status(CANCELLED);
+            }
+            self.cancel_direct6_test();
+            let test_epoch = self.direct6_epoch();
+            let host = {
+                let state = lock_or_recover(&self.core.state);
+                state.host.clone()
+            };
+            if host.is_none() {
+                let failure = json!({
+                    "code": "host-not-ready",
+                    "message": "dsh 还没有就绪，稍后再试",
+                    "hint": "等 AuraFolio 面板加载完后再启用 IPv6 直连。",
+                });
+                {
+                    let mut state = lock_or_recover(&self.core.state);
+                    state.resume_error = failure
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                }
+                let prefs = self.prefs_snapshot();
+                return json!({
+                    "ok": false,
+                    "phase": "failed",
+                    "platform": platform,
+                    "detection": null,
+                    "failure": failure,
+                    "firewall": null,
+                    "pref": prefs.direct6 || prefs.remote_pref,
+                });
+            }
+            test_epoch
+        };
+        // Detection runs OS commands; keep the operation lock free so a Host
+        // stop/restart or quit can cancel the start while it is in progress.
+        let detection = self.ipv6_detection();
+        let (chosen, plan, mut firewall) = {
+            let _op = self.lock_op();
+            if self.stop_epoch() != stop_epoch || self.direct6_epoch() != test_epoch {
+                return self.error_status(CANCELLED);
+            }
+            if !detection.supported {
+                let failure = ipv6::detection_failure(&detection);
+                let message = failure
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("IPv6 直连不可用")
+                    .to_string();
+                {
+                    let mut state = lock_or_recover(&self.core.state);
+                    state.resume_error = message;
+                }
+                *lock_or_recover(&self.core.direct6_test) = Some(Direct6Test {
+                    phase: "failed".to_string(),
+                    started_at: 0,
+                    deadline: 0,
+                    verified_at: 0,
+                    detection: Some(detection.clone()),
+                    failure: Some(failure.clone()),
+                    firewall: None,
+                });
+                let prefs = self.prefs_snapshot();
+                return json!({
+                    "ok": false,
+                    "phase": "failed",
+                    "platform": platform,
+                    "detection": detection,
+                    "failure": failure,
+                    "firewall": null,
+                    "pref": prefs.direct6 || prefs.remote_pref,
+                });
+            }
+            let Some(chosen) = detection.chosen.clone() else {
+                let failure = ipv6::detection_failure(&detection);
+                let message = failure
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("IPv6 直连不可用")
+                    .to_string();
+                {
+                    let mut state = lock_or_recover(&self.core.state);
+                    state.resume_error = message;
+                }
+                *lock_or_recover(&self.core.direct6_test) = Some(Direct6Test {
+                    phase: "failed".to_string(),
+                    started_at: 0,
+                    deadline: 0,
+                    verified_at: 0,
+                    detection: Some(detection.clone()),
+                    failure: Some(failure.clone()),
+                    firewall: None,
+                });
+                let prefs = self.prefs_snapshot();
+                return json!({
+                    "ok": false,
+                    "phase": "failed",
+                    "platform": platform,
+                    "detection": detection,
+                    "failure": failure,
+                    "firewall": null,
+                    "pref": prefs.direct6 || prefs.remote_pref,
+                });
+            };
+            crate::log(&format!(
+                "direct6: chosen stable address {} ({}); {}",
+                chosen.address, chosen.origin_label, chosen.reason
+            ));
+            let plan = self.ipv6_firewall_plan();
+            let summary = plan.summary();
+            let firewall = json!({
+                "mode": summary.mode,
+                "rule": summary.rule,
+                "note": summary.note,
+                "applied": false,
+            });
+            (chosen, plan, firewall)
+        };
+        let firewall_outcome = if plan.mode == "auto" {
+            crate::log(&format!(
+                "direct6: requesting firewall rule \"{}\" for {}",
+                plan.rule,
+                self.core
+                    .options
+                    .app_path
+                    .clone()
+                    .or_else(|| std::env::current_exe().ok())
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            ));
+            // The UAC prompt can stay open for minutes. Do not hold the
+            // operation lock while it waits: Host stop/restart and quit must
+            // still be able to cancel this start.
+            Some(ipv6::apply_firewall(&plan, &|spec, timeout| {
+                self.run_ipv6_firewall(spec, timeout)
+            }))
+        } else {
+            None
+        };
+        let _op = self.lock_op();
+        if self.stop_epoch() != stop_epoch || self.direct6_epoch() != test_epoch {
+            return self.error_status(CANCELLED);
         }
-        let pref = self.prefs_snapshot().remote_pref;
-        json!({
-            "ok": false,
-            "phase": "failed",
-            "platform": self.core.options.platform,
-            "detection": null,
-            "failure": {
-                "code": "not-ported",
-                "message": message,
-                "hint": "请改用隧道、自动或局域网模式。",
+        if let Some(outcome) = &firewall_outcome {
+            if !outcome.ok {
+                let failure = ipv6::firewall_failure(outcome);
+                let message = failure
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("防火墙规则添加失败")
+                    .to_string();
+                {
+                    let mut state = lock_or_recover(&self.core.state);
+                    state.resume_error = message;
+                }
+                *lock_or_recover(&self.core.direct6_test) = Some(Direct6Test {
+                    phase: "failed".to_string(),
+                    started_at: 0,
+                    deadline: 0,
+                    verified_at: 0,
+                    detection: Some(detection.clone()),
+                    failure: Some(failure.clone()),
+                    firewall: Some(firewall.clone()),
+                });
+                let prefs = self.prefs_snapshot();
+                return json!({
+                    "ok": false,
+                    "phase": "failed",
+                    "platform": platform,
+                    "detection": detection,
+                    "failure": failure,
+                    "firewall": firewall,
+                    "pref": prefs.direct6,
+                });
+            }
+            if let Some(map) = firewall.as_object_mut() {
+                map.insert("applied".to_string(), json!(true));
+            }
+        }
+        // Re-check the Host after the UAC prompt; the Host can disappear while
+        // the user is deciding whether to allow the rule.
+        let host = {
+            let state = lock_or_recover(&self.core.state);
+            state.host.clone()
+        };
+        let Some(host) = host else {
+            let failure = json!({
+                "code": "host-not-ready",
+                "message": "dsh 还没有就绪，稍后再试",
+                "hint": "等 AuraFolio 面板加载完后再启用 IPv6 直连。",
+            });
+            {
+                let mut state = lock_or_recover(&self.core.state);
+                state.resume_error = failure
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+            }
+            *lock_or_recover(&self.core.direct6_test) = Some(Direct6Test {
+                phase: "failed".to_string(),
+                started_at: 0,
+                deadline: 0,
+                verified_at: 0,
+                detection: Some(detection.clone()),
+                failure: Some(failure.clone()),
+                firewall: Some(firewall.clone()),
+            });
+            let prefs = self.prefs_snapshot();
+            return json!({
+                "ok": false,
+                "phase": "failed",
+                "platform": platform,
+                "detection": detection,
+                "failure": failure,
+                "firewall": firewall,
+                "pref": prefs.direct6,
+            });
+        };
+        let prefs = self.prefs_snapshot();
+        let spec = StartSpec {
+            mode: "direct6".to_string(),
+            port: host.port,
+            token: host.token,
+            pairing: prefs.remote_pairing,
+            lan_port: prefs.remote_lan_port,
+            address: chosen.address.clone(),
+            address_reason: if chosen.reason.is_empty() {
+                detection.address_reason.clone()
+            } else {
+                chosen.reason.clone()
             },
-            "firewall": null,
-            "pref": pref,
-        })
+        };
+        match self.start_locked(spec, stop_epoch) {
+            Ok(()) => {
+                if self.stop_epoch() != stop_epoch {
+                    return self.error_status(CANCELLED);
+                }
+                let snapshot = self.snapshot_now();
+                self.mark_started_prefs(&snapshot);
+                {
+                    let mut state = lock_or_recover(&self.core.state);
+                    state.resume_error.clear();
+                }
+                let started_at = now_ms();
+                let timeout_ms = self.core.options.ipv6_test_timeout_ms.max(1);
+                let deadline = started_at.saturating_add(timeout_ms);
+                {
+                    *lock_or_recover(&self.core.direct6_test) = Some(Direct6Test {
+                        phase: "waiting".to_string(),
+                        started_at,
+                        deadline,
+                        verified_at: 0,
+                        detection: Some(detection.clone()),
+                        failure: None,
+                        firewall: Some(firewall.clone()),
+                    });
+                }
+                self.spawn_direct6_monitor(test_epoch, started_at, timeout_ms, stop_epoch);
+                let prefs = self.prefs_snapshot();
+                // Like Electron, expose the remote snapshot at the top level
+                // (its phase/startedAt win over the test fields), while also
+                // keeping a nested copy for callers that read `remote`.
+                let mut payload = snapshot.clone();
+                if let Some(map) = payload.as_object_mut() {
+                    map.insert("ok".to_string(), json!(true));
+                    map.insert("platform".to_string(), json!(platform));
+                    map.insert("detection".to_string(), json!(detection));
+                    map.insert("failure".to_string(), Value::Null);
+                    map.insert("firewall".to_string(), firewall);
+                    map.insert("pref".to_string(), json!(prefs.direct6));
+                    map.insert("deadline".to_string(), json!(deadline));
+                    map.insert("remote".to_string(), snapshot.clone());
+                }
+                payload
+            }
+            Err(error) => {
+                if error == CANCELLED
+                    || self.stop_epoch() != stop_epoch
+                    || self.direct6_epoch() != test_epoch
+                {
+                    return self.error_status(CANCELLED);
+                }
+                let failure = json!({
+                    "code": "proxy-start-failed",
+                    "message": format!("IPv6 代理启动失败：{error}"),
+                    "hint": "换一个网络/地址重试，或改用隧道模式。",
+                });
+                {
+                    let mut state = lock_or_recover(&self.core.state);
+                    state.resume_error = failure
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                }
+                *lock_or_recover(&self.core.direct6_test) = Some(Direct6Test {
+                    phase: "failed".to_string(),
+                    started_at: 0,
+                    deadline: 0,
+                    verified_at: 0,
+                    detection: Some(detection.clone()),
+                    failure: Some(failure.clone()),
+                    firewall: Some(firewall.clone()),
+                });
+                let prefs = self.prefs_snapshot();
+                json!({
+                    "ok": false,
+                    "phase": "failed",
+                    "platform": platform,
+                    "detection": detection,
+                    "failure": failure,
+                    "firewall": firewall,
+                    "pref": prefs.direct6,
+                })
+            }
+        }
     }
 
     pub fn ipv6_status(&self) -> Value {
-        let snapshot = self.snapshot_now();
-        let pref = self.prefs_snapshot().remote_pref;
+        let mut snapshot = self.direct6_snapshot();
+        let prefs = self.prefs_snapshot();
+        let pref = prefs.direct6 || prefs.remote_pref;
         let remote_status = self.status();
-        json!({
-            "ok": true,
-            "pref": pref,
-            "phase": "idle",
-            "remote": snapshot,
-            "remoteStatus": remote_status,
-        })
+        if let Some(map) = snapshot.as_object_mut() {
+            map.insert("ok".to_string(), json!(true));
+            map.insert("pref".to_string(), json!(pref));
+            map.insert("remoteStatus".to_string(), remote_status);
+        }
+        snapshot
     }
 
     pub fn ipv6_stop(&self) -> Value {
-        // Tauri never runs the IPv6 mode; only a pending test would be cleared.
+        let _op = self.lock_op();
+        let running = {
+            let state = lock_or_recover(&self.core.state);
+            state.mode == "direct6"
+        };
+        self.cancel_direct6_test();
+        if running {
+            self.stop_locked("user", false);
+        }
         let remote_status = self.status();
         json!({ "ok": true, "phase": "idle", "remoteStatus": remote_status })
     }
 
     pub fn ipv6_detect(&self) -> Value {
+        let detection = self.ipv6_detection();
+        let failure = if detection.supported {
+            Value::Null
+        } else {
+            ipv6::detection_failure(&detection)
+        };
+        let chosen = match detection.chosen.clone() {
+            Some(choice) => json!(choice),
+            // Electron's ipv6-detect falls back to the first address with the
+            // detection-level reason when no stable address was chosen. Keep
+            // that diagnostic shape for bridge/preview consumers.
+            None => detection
+                .addresses
+                .first()
+                .map(|first| {
+                    json!({
+                        "address": first.address,
+                        "iface": first.iface,
+                        "suffixOrigin": first.suffix_origin,
+                        "prefixOrigin": first.prefix_origin,
+                        "state": first.state,
+                        "skipAsSource": first.skip_as_source,
+                        "metadataMissing": first.metadata_missing,
+                        "reason": detection.address_reason,
+                    })
+                })
+                .unwrap_or(Value::Null),
+        };
+        let plan = self.ipv6_firewall_plan();
+        let prefs = self.prefs_snapshot();
         json!({
-            "ok": false,
-            "error": "Tauri 版尚未移植 IPv6 直连检测",
+            "ok": true,
+            "detection": detection,
+            "chosen": chosen,
+            "failure": failure,
+            "pref": prefs.direct6 || prefs.remote_pref,
             "platform": self.core.options.platform,
+            "firewall": plan.summary(),
+            "test": self.direct6_snapshot(),
         })
     }
 
     pub fn ipv6_firewall_revoke(&self) -> Value {
-        json!({ "ok": false, "error": "Tauri 版尚未移植 IPv6 防火墙撤销" })
+        let plan = self.ipv6_firewall_plan();
+        let result = ipv6::revoke_firewall(&plan, &|spec, timeout| {
+            self.run_ipv6_firewall(spec, timeout)
+        });
+        serde_json::to_value(result).unwrap_or_else(|_| json!({ "ok": false, "error": "撤销结果序列化失败" }))
     }
 
     fn check_cancelled(&self, entry_epoch: u64) -> Result<(), String> {
@@ -981,9 +1560,6 @@ impl RemoteService {
 
     fn start_locked(&self, spec: StartSpec, entry_epoch: u64) -> Result<(), String> {
         let wanted = normalize_mode(&spec.mode);
-        if wanted == "direct6" {
-            return Err(IPV6_NOT_PORTED.to_string());
-        }
         self.check_cancelled(entry_epoch)?;
         self.stop_locked("restart", false);
         self.check_cancelled(entry_epoch)?;
@@ -1000,6 +1576,16 @@ impl RemoteService {
                 mode: wanted.clone(),
                 pairing: pairing.clone(),
                 lan_port: 0,
+                address: if wanted == "direct6" {
+                    spec.address.clone()
+                } else {
+                    String::new()
+                },
+                address_reason: if wanted == "direct6" {
+                    spec.address_reason.clone()
+                } else {
+                    String::new()
+                },
             });
             state.phase = "starting".to_string();
             state.mode = wanted.clone();
@@ -1017,6 +1603,11 @@ impl RemoteService {
             state.retry_at = 0;
             state.previous_url.clear();
             state.url_changed = false;
+            state.address.clear();
+            state.address_temporary = false;
+            state.address_reason.clear();
+            state.address_changed_from.clear();
+            state.address_changed_to.clear();
             state.address_changed = false;
             state.address_warning.clear();
         }
@@ -1133,11 +1724,13 @@ impl RemoteService {
         self.spawn_guard(GuardKind::Caddy, generation, caddy_pid, entry_epoch);
 
         let lan = match wanted.as_str() {
-            "lan" | "auto" => self.lan_candidates(listener_port),
+            "lan" | "auto" | "direct6" => self.lan_candidates(listener_port),
             _ => Vec::new(),
         };
         let public_url = if wanted == "lan" {
             lan.first().map(|item| item.url.clone()).unwrap_or_default()
+        } else if wanted == "direct6" {
+            ipv6::ipv6_origin(&spec.address, listener_port)
         } else {
             String::new()
         };
@@ -1145,6 +1738,15 @@ impl RemoteService {
             let mut state = lock_or_recover(&self.core.state);
             state.lan = lan.clone();
             state.public_url = public_url.clone();
+            if wanted == "direct6" {
+                state.address = spec.address.clone();
+                state.address_reason = spec.address_reason.clone();
+                state.address_temporary = false;
+            } else {
+                state.address.clear();
+                state.address_reason.clear();
+                state.address_temporary = false;
+            }
             if wanted == "lan" && public_url.is_empty() {
                 state.last_error = "未发现局域网地址".to_string();
             }
@@ -1174,6 +1776,10 @@ impl RemoteService {
                     }
                 ));
             }
+            "direct6" => crate::log(&format!(
+                "remote: IPv6 proxy on :{listener_port} for {} ({}; {})",
+                spec.address, public_url, spec.address_reason
+            )),
             _ => crate::log(&format!("remote: proxy on 127.0.0.1:{listener_port}")),
         }
         if let Err(error) = self.check_cancelled(entry_epoch) {
@@ -1259,6 +1865,13 @@ impl RemoteService {
             state.retry_at = 0;
         }
         self.core.stable_epoch.fetch_add(1, Ordering::SeqCst);
+        if wanted == "direct6" {
+            let generation = {
+                let state = lock_or_recover(&self.core.state);
+                state.generation
+            };
+            self.spawn_address_watch(generation, entry_epoch);
+        }
         Ok(())
     }
 
@@ -1293,6 +1906,11 @@ impl RemoteService {
             state.retry_at = 0;
             state.previous_url.clear();
             state.url_changed = false;
+            state.address.clear();
+            state.address_temporary = false;
+            state.address_reason.clear();
+            state.address_changed_from.clear();
+            state.address_changed_to.clear();
             state.address_changed = false;
             state.address_warning.clear();
             if reason == "user" || reason == "host restart" {
@@ -1448,7 +2066,86 @@ impl RemoteService {
             )
         };
         if mode == "direct6" {
-            return Err(IPV6_NOT_PORTED.to_string());
+            let probe = self.ipv6_probe();
+            let Some(choice) = probe.chosen.clone() else {
+                return Err(if probe.reason.is_empty() {
+                    "没有稳定的 IPv6 地址（no-stable-address）".to_string()
+                } else {
+                    probe.reason
+                });
+            };
+            let old = if session.address.is_empty() {
+                {
+                    let state = lock_or_recover(&self.core.state);
+                    state.address.clone()
+                }
+            } else {
+                session.address.clone()
+            };
+            if !has_caddy || !has_helper || listener_port == 0 {
+                let spec = StartSpec {
+                    mode: session.mode,
+                    port: session.port,
+                    token: session.token,
+                    pairing: session.pairing,
+                    lan_port: session.lan_port,
+                    address: choice.address.clone(),
+                    address_reason: choice.reason.clone(),
+                };
+                self.start_locked(spec, entry_epoch)?;
+                let changed = !old.is_empty() && old != choice.address;
+                if changed {
+                    let mut state = lock_or_recover(&self.core.state);
+                    state.address_changed = true;
+                    state.address_changed_from = old;
+                    state.address_changed_to = choice.address.clone();
+                }
+                return Ok(());
+            }
+            let old = if old.is_empty() {
+                choice.address.clone()
+            } else {
+                old
+            };
+            if old != choice.address {
+                let new_origin = ipv6::ipv6_origin(&choice.address, listener_port);
+                let helper_info = {
+                    let mut state = lock_or_recover(&self.core.state);
+                    state.address = choice.address.clone();
+                    state.address_temporary = false;
+                    state.address_reason = choice.reason.clone();
+                    state.address_changed = true;
+                    state.address_changed_from = old.clone();
+                    state.address_changed_to = choice.address.clone();
+                    state.public_url = new_origin.clone();
+                    if let Some(session) = state.session.as_mut() {
+                        session.address = choice.address.clone();
+                        session.address_reason = choice.reason.clone();
+                    }
+                    refresh_entry(&mut state);
+                    state.qr = qr_svg(&state.smart_entry);
+                    state.helper.as_ref().map(|handle| handle.info.clone())
+                };
+                if let Some(info) = helper_info {
+                    let mut info = lock_or_recover(&info);
+                    info.public_url = new_origin;
+                }
+                crate::log(&format!(
+                    "remote: IPv6 address changed {} -> {}; QR regenerated",
+                    old, choice.address
+                ));
+            }
+            {
+                let mut state = lock_or_recover(&self.core.state);
+                state.phase = "connected".to_string();
+                state.reconnect_attempt = 0;
+                state.retry_exhausted = false;
+                state.retry_at = 0;
+                state.last_error.clear();
+                state.address_warning.clear();
+            }
+            self.mark_stable_soon();
+            return Ok(());
         }
         if !has_caddy || !has_helper || listener_port == 0 {
             let spec = StartSpec {
@@ -1457,6 +2154,8 @@ impl RemoteService {
                 token: session.token,
                 pairing: session.pairing,
                 lan_port: session.lan_port,
+                address: String::new(),
+                address_reason: String::new(),
             };
             return self.start_locked(spec, entry_epoch);
         }
@@ -1584,6 +2283,246 @@ impl RemoteService {
                 }
             }
             service.stop_locked("expired", false);
+        });
+    }
+
+    fn spawn_address_watch(&self, generation: u64, stop_epoch: u64) {
+        let interval = self.core.options.address_watch_ms;
+        if interval == 0 {
+            return;
+        }
+        let service = self.clone();
+        thread::spawn(move || loop {
+            thread::sleep(Duration::from_millis(interval));
+            if service.stop_epoch() != stop_epoch {
+                return;
+            }
+            {
+                let state = lock_or_recover(&service.core.state);
+                if state.generation != generation || state.mode != "direct6" {
+                    return;
+                }
+                // Match Electron's persistent interval: a transient reconnect
+                // pauses the probe instead of ending the watcher, so later
+                // address rotations are still noticed.
+                if state.phase != "connected" || state.caddy.is_none() {
+                    continue;
+                }
+            }
+            let probe = service.ipv6_probe();
+            let _op = service.lock_op();
+            if service.stop_epoch() != stop_epoch {
+                return;
+            }
+            let active = {
+                let state = lock_or_recover(&service.core.state);
+                if state.generation != generation || state.mode != "direct6" {
+                    return;
+                }
+                state.phase == "connected" && state.caddy.is_some()
+            };
+            if !active {
+                continue;
+            }
+            let current = {
+                let state = lock_or_recover(&service.core.state);
+                state.address.clone()
+            };
+            if current.is_empty() {
+                continue;
+            }
+            let decision = ipv6::rotation_decision(&current, &probe.addresses);
+            match decision.action.as_str() {
+                "keep" => {
+                    let mut state = lock_or_recover(&service.core.state);
+                    state.address_temporary = false;
+                    if !decision.reason.is_empty() {
+                        state.address_reason = decision.reason.clone();
+                    }
+                    state.address_warning = if decision.reason.contains("元数据不可用") {
+                        "地址元数据不可用，无法验证稳定地址".to_string()
+                    } else {
+                        String::new()
+                    };
+                }
+                "vanished" => {
+                    service.schedule_reconnect_locked("本机 IPv6 地址已消失");
+                }
+                "unavailable" => {
+                    {
+                        let mut state = lock_or_recover(&service.core.state);
+                        state.address_warning =
+                            "没有稳定的 IPv6 地址（no-stable-address）".to_string();
+                    }
+                    service.schedule_reconnect_locked("没有稳定的 IPv6 地址（no-stable-address）");
+                }
+                "rebind" => {
+                    let origin = ipv6::ipv6_origin(&decision.address, {
+                        let state = lock_or_recover(&service.core.state);
+                        state.listener_port
+                    });
+                    let helper_info = {
+                        let mut state = lock_or_recover(&service.core.state);
+                        state.address = decision.address.clone();
+                        state.address_temporary = false;
+                        state.address_reason = decision.reason.clone();
+                        state.address_warning.clear();
+                        state.address_changed = true;
+                        state.address_changed_from = current.clone();
+                        state.address_changed_to = decision.address.clone();
+                        state.public_url = origin.clone();
+                        if let Some(session) = state.session.as_mut() {
+                            session.address = decision.address.clone();
+                            session.address_reason = decision.reason.clone();
+                        }
+                        refresh_entry(&mut state);
+                        state.qr = qr_svg(&state.smart_entry);
+                        state.last_error.clear();
+                        state.helper.as_ref().map(|handle| handle.info.clone())
+                    };
+                    if let Some(info) = helper_info {
+                        let mut info = lock_or_recover(&info);
+                        info.public_url = origin;
+                    }
+                    crate::log(&format!(
+                        "remote: IPv6 address changed {} -> {}; QR regenerated",
+                        current, decision.address
+                    ));
+                }
+                _ => {}
+            }
+        });
+    }
+
+    fn spawn_direct6_monitor(
+        &self,
+        test_epoch: u64,
+        started_at: u64,
+        timeout_ms: u64,
+        stop_epoch: u64,
+    ) {
+        let service = self.clone();
+        let poll = self.core.options.ipv6_test_poll_ms.max(1);
+        thread::spawn(move || loop {
+            thread::sleep(Duration::from_millis(poll));
+            let _op = service.lock_op();
+            if service.stop_epoch() != stop_epoch
+                || service.core.direct6_epoch.load(Ordering::SeqCst) != test_epoch
+            {
+                return;
+            }
+            let phase = {
+                let test = lock_or_recover(&service.core.direct6_test);
+                match test.as_ref() {
+                    Some(test) => test.phase.clone(),
+                    None => return,
+                }
+            };
+            if phase != "waiting" {
+                return;
+            }
+            let paired_at = service.core.paired_at.load(Ordering::SeqCst);
+            let last_request_at = service.core.last_request_at.load(Ordering::SeqCst);
+            let now = now_ms();
+            match ipv6::evaluate_test(
+                started_at,
+                paired_at,
+                last_request_at,
+                now,
+                timeout_ms,
+            ) {
+                ipv6::TestVerdict::Idle => return,
+                ipv6::TestVerdict::Waiting => {}
+                ipv6::TestVerdict::Verified => {
+                    let detection_label = {
+                        let pending = lock_or_recover(&service.core.direct6_test);
+                        pending.as_ref().and_then(|test| {
+                            test.detection.as_ref().and_then(|detection| {
+                                detection.chosen.as_ref().map(|chosen| {
+                                    (chosen.address.clone(), chosen.origin_label.clone())
+                                })
+                            })
+                        })
+                    };
+                    let verified_at = now_ms();
+                    {
+                        let mut test = lock_or_recover(&service.core.direct6_test);
+                        if let Some(test) = test.as_mut() {
+                            if test.phase != "waiting" {
+                                return;
+                            }
+                            test.phase = "verified".to_string();
+                            test.verified_at = verified_at;
+                            test.failure = None;
+                        }
+                    }
+                    {
+                        let mut state = lock_or_recover(&service.core.state);
+                        state.resume_error.clear();
+                    }
+                    service.update_prefs(|prefs| {
+                        let mut changed = false;
+                        if !prefs.direct6 {
+                            prefs.direct6 = true;
+                            changed = true;
+                        }
+                        if !prefs.remote_pref {
+                            prefs.remote_pref = true;
+                            changed = true;
+                        }
+                        if prefs.remote_mode != "direct6" {
+                            prefs.remote_mode = "direct6".to_string();
+                            changed = true;
+                        }
+                        changed
+                    });
+                    crate::log(&format!(
+                        "direct6: verified by a paired request after {} ms; preference saved{}",
+                        verified_at.saturating_sub(started_at),
+                        detection_label
+                            .map(|(address, label)| format!(" (stable {address}, {label})"))
+                            .unwrap_or_default()
+                    ));
+                    return;
+                }
+                ipv6::TestVerdict::Timeout => {
+                    let failure = json!({
+                        "code": "timeout",
+                        "message": format!("{} 秒内没有收到手机的配对请求", timeout_ms / 1000),
+                        "reasons": ipv6::timeout_reasons(),
+                    });
+                    // Settle the proxy and preferences before publishing the
+                    // terminal "timeout" phase, so a status read that observes
+                    // timeout also observes remotePref=false and no proxy.
+                    service.stop_locked("direct6 test timeout", false);
+                    service.update_prefs(|prefs| {
+                        if !prefs.remote_pref {
+                            return false;
+                        }
+                        prefs.remote_pref = false;
+                        true
+                    });
+                    {
+                        let mut state = lock_or_recover(&service.core.state);
+                        state.resume_error = format!(
+                            "IPv6 测试超时：{} 秒内没有收到手机的配对请求",
+                            timeout_ms / 1000
+                        );
+                    }
+                    {
+                        let mut test = lock_or_recover(&service.core.direct6_test);
+                        if let Some(test) = test.as_mut() {
+                            if test.phase != "waiting" {
+                                return;
+                            }
+                            test.phase = "timeout".to_string();
+                            test.failure = Some(failure.clone());
+                        }
+                    }
+                    crate::log("direct6: test timed out; proxy stopped, remotePref cleared");
+                    return;
+                }
+            }
         });
     }
 
@@ -2026,6 +2965,13 @@ fn smart_candidates(mode: &str, lan: &[LanCandidate], public_url: &str) -> Vec<S
             url: public_url.to_string(),
             priority: 1,
         });
+    } else if !public_url.is_empty() && mode == "direct6" {
+        list.push(SmartCandidate {
+            kind: "ipv6".to_string(),
+            label: "IPv6 直连".to_string(),
+            url: public_url.to_string(),
+            priority: 2,
+        });
     }
     list
 }
@@ -2051,7 +2997,7 @@ fn refresh_entry(state: &mut State) {
                 .unwrap_or_default()
         }
     } else if state.mode == "direct6" {
-        String::new()
+        state.public_url.clone()
     } else {
         state.public_url.clone()
     };
@@ -2404,6 +3350,7 @@ mod tests {
     use super::*;
     use std::fs;
     use std::io::Write as _;
+    use std::sync::atomic::{AtomicI32, AtomicUsize};
 
     struct RemoteHarness {
         service: RemoteService,
@@ -2714,7 +3661,19 @@ mod tests {
         headers: &[(&str, &str)],
         body: Option<&str>,
     ) -> PhoneReply {
-        let url = format!("http://127.0.0.1:{port}{path}");
+        phone_call_at(agent, "127.0.0.1", port, method, path, headers, body)
+    }
+
+    fn phone_call_at(
+        agent: &ureq::Agent,
+        host: &str,
+        port: u16,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: Option<&str>,
+    ) -> PhoneReply {
+        let url = format!("http://{host}:{port}{path}");
         let mut request = agent
             .request(method, &url)
             .set("Host", "phone.example")
@@ -2769,6 +3728,63 @@ mod tests {
                 priority: 30,
             }]
         })
+    }
+
+    struct Direct6Fixture {
+        options: RemoteOptions,
+        address: Arc<Mutex<String>>,
+        firewall_code: Arc<AtomicI32>,
+        firewall_calls: Arc<AtomicUsize>,
+    }
+
+    fn direct6_fixture(address: &str) -> Direct6Fixture {
+        let address = Arc::new(Mutex::new(address.to_string()));
+        let firewall_code = Arc::new(AtomicI32::new(0));
+        let firewall_calls = Arc::new(AtomicUsize::new(0));
+        let detector_address = address.clone();
+        let prober_address = address.clone();
+        let runner_code = firewall_code.clone();
+        let runner_calls = firewall_calls.clone();
+        let mut options = test_options();
+        options.platform = "win32".to_string();
+        options.ipv6_test_timeout_ms = 5_000;
+        options.ipv6_test_poll_ms = 20;
+        options.address_watch_ms = 0;
+        options.app_path = Some(PathBuf::from(r"C:\Program Files\AuraFolio\AuraFolio.exe"));
+        options.ipv6_detector = Some(Arc::new(move || {
+            let current = lock_or_recover(&detector_address).clone();
+            if current.is_empty() {
+                ipv6::unsupported_detection("win32")
+            } else {
+                ipv6::test_detection(&current)
+            }
+        }));
+        options.ipv6_prober = Some(Arc::new(move || {
+            let current = lock_or_recover(&prober_address).clone();
+            if current.is_empty() {
+                ipv6::Probe {
+                    reason: "没有全局 IPv6 地址".to_string(),
+                    ..ipv6::Probe::default()
+                }
+            } else {
+                ipv6::test_probe(&current)
+            }
+        }));
+        options.ipv6_firewall_runner = Some(Arc::new(move |_, _| {
+            runner_calls.fetch_add(1, Ordering::SeqCst);
+            ipv6::CommandOutput {
+                code: runner_code.load(Ordering::SeqCst),
+                stdout: String::new(),
+                stderr: String::new(),
+                error: String::new(),
+            }
+        }));
+        Direct6Fixture {
+            options,
+            address,
+            firewall_code,
+            firewall_calls,
+        }
     }
 
     fn tunnel_pid(service: &RemoteService) -> Option<u32> {
@@ -2833,6 +3849,13 @@ mod tests {
             remote_ttl_ms: 0,
             guard_poll_ms: 25,
             lan_provider: None,
+            ipv6_detector: None,
+            ipv6_prober: None,
+            ipv6_firewall_runner: None,
+            ipv6_test_timeout_ms: 60_000,
+            ipv6_test_poll_ms: 1_000,
+            address_watch_ms: 0,
+            app_path: None,
         }
     }
 
@@ -3677,5 +4700,432 @@ mod tests {
         let restarted = service.on_host_launch(7).unwrap();
         assert_eq!(restarted["phase"], "idle");
         assert!(lock_or_recover(&service.core.state).host.is_none());
+    }
+
+    #[test]
+    fn ipv6_start_checks_host_then_stops_cleanly_on_uac_cancel() {
+        let Direct6Fixture {
+            options,
+            firewall_code,
+            firewall_calls,
+            ..
+        } = direct6_fixture("2001:db8::1");
+        let harness = RemoteHarness::new("ipv6-uac-cancel", options);
+        let service = &harness.service;
+
+        let missing = service.ipv6_start();
+        assert_eq!(missing["ok"], false);
+        assert_eq!(missing["phase"], "failed");
+        assert_eq!(missing["failure"]["code"], "host-not-ready");
+        assert_eq!(missing["detection"], Value::Null);
+        assert_eq!(missing["firewall"], Value::Null);
+        assert_eq!(firewall_calls.load(Ordering::SeqCst), 0);
+        assert!(caddy_pid(service).is_none());
+
+        let mock = MockDsh::start();
+        service.set_host(mock.port, "T".to_string(), 1);
+        firewall_code.store(ipv6::UAC_CANCELLED, Ordering::SeqCst);
+        let started = service.ipv6_start();
+        assert_eq!(started["ok"], false, "{started}");
+        assert_eq!(started["phase"], "failed");
+        assert_eq!(started["failure"]["code"], "uac-cancelled");
+        assert_eq!(started["firewall"]["mode"], "auto");
+        assert_eq!(started["firewall"]["applied"], false);
+        assert_eq!(started["firewall"]["rule"], ipv6::FIREWALL_RULE);
+        assert_eq!(firewall_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(started["detection"]["supported"], true);
+        assert!(caddy_pid(service).is_none(), "UAC cancel must not start the proxy");
+        let status = service.ipv6_status();
+        assert_eq!(status["phase"], "failed");
+        assert_eq!(status["failure"]["code"], "uac-cancelled");
+        assert_eq!(status["remote"]["active"], false);
+    }
+
+    #[test]
+    fn ipv6_start_host_stop_does_not_wait_for_detection() {
+        use std::sync::mpsc;
+
+        let Direct6Fixture { mut options, .. } = direct6_fixture("2001:db8::1");
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let release_rx = Arc::new(Mutex::new(release_rx));
+        options.ipv6_detector = Some(Arc::new(move || {
+            let _ = entered_tx.send(());
+            let _ = lock_or_recover(&release_rx).recv();
+            ipv6::test_detection("2001:db8::1")
+        }));
+        let harness = RemoteHarness::new("ipv6-detection-lock", options);
+        let service = &harness.service;
+        let mock = MockDsh::start();
+        service.set_host(mock.port, "T".to_string(), 1);
+
+        let starter = service.clone();
+        let start_thread = thread::spawn(move || starter.ipv6_start());
+        entered_rx
+            .recv_timeout(Duration::from_secs(3))
+            .expect("IPv6 start should reach detection");
+
+        let stopper = service.clone();
+        let (stopped_tx, stopped_rx) = mpsc::channel();
+        let stop_thread = thread::spawn(move || {
+            let result = stopper.on_host_stopped_for(1, "host restart");
+            let _ = stopped_tx.send(result.is_some());
+        });
+        let stopped_during_detection = stopped_rx.recv_timeout(Duration::from_secs(2)).is_ok();
+        let _ = release_tx.send(());
+        let started = start_thread.join().unwrap();
+        let _ = stop_thread.join().unwrap();
+
+        assert!(
+            stopped_during_detection,
+            "Host stop must not wait for IPv6 address detection"
+        );
+        assert_eq!(started["error"], CANCELLED, "{started}");
+        assert_eq!(service.ipv6_status()["phase"], "idle");
+        assert!(caddy_pid(service).is_none());
+    }
+
+    #[test]
+    fn ipv6_start_host_stop_does_not_wait_for_uac() {
+        use std::sync::mpsc;
+
+        let Direct6Fixture { mut options, .. } = direct6_fixture("2001:db8::1");
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let release_rx = Arc::new(Mutex::new(release_rx));
+        options.ipv6_firewall_runner = Some(Arc::new(move |_, _| {
+            let _ = entered_tx.send(());
+            let _ = lock_or_recover(&release_rx).recv();
+            ipv6::CommandOutput {
+                code: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+                error: String::new(),
+            }
+        }));
+        let harness = RemoteHarness::new("ipv6-uac-lock", options);
+        let service = &harness.service;
+        let mock = MockDsh::start();
+        service.set_host(mock.port, "T".to_string(), 1);
+
+        let starter = service.clone();
+        let start_thread = thread::spawn(move || starter.ipv6_start());
+        entered_rx
+            .recv_timeout(Duration::from_secs(3))
+            .expect("IPv6 start should reach the firewall step");
+
+        let stopper = service.clone();
+        let (stopped_tx, stopped_rx) = mpsc::channel();
+        let stop_thread = thread::spawn(move || {
+            let result = stopper.on_host_stopped_for(1, "host restart");
+            let _ = stopped_tx.send(result.is_some());
+        });
+        let stopped_during_prompt = stopped_rx.recv_timeout(Duration::from_secs(2)).is_ok();
+        let _ = release_tx.send(());
+        let started = start_thread.join().unwrap();
+        let _ = stop_thread.join().unwrap();
+
+        assert!(
+            stopped_during_prompt,
+            "Host stop must not wait for an unanswered UAC prompt"
+        );
+        assert_eq!(started["error"], CANCELLED, "{started}");
+        assert_eq!(service.ipv6_status()["phase"], "idle");
+        assert!(caddy_pid(service).is_none());
+    }
+
+    #[test]
+    fn ipv6_detect_falls_back_to_the_first_address_for_diagnostics() {
+        let Direct6Fixture { mut options, .. } = direct6_fixture("2001:db8::1");
+        options.ipv6_detector = Some(Arc::new(|| ipv6::Detection {
+            supported: false,
+            addresses: vec![ipv6::AddressInfo {
+                address: "2001:db8::9".to_string(),
+                iface: "Ethernet".to_string(),
+                suffix_origin: "random".to_string(),
+                prefix_origin: "routeradvertisement".to_string(),
+                state: "preferred".to_string(),
+                skip_as_source: false,
+                metadata_missing: false,
+            }],
+            chosen: None,
+            address_reason: "只有临时/随机 IPv6 地址；需要稳定地址（no-stable-address）".to_string(),
+            reason: "no-stable-address".to_string(),
+            platform: "win32".to_string(),
+            ..ipv6::Detection::default()
+        }));
+        let harness = RemoteHarness::new("ipv6-detect-fallback", options);
+        let detect = harness.service.ipv6_detect();
+        assert_eq!(detect["ok"], true);
+        assert_eq!(detect["chosen"]["address"], "2001:db8::9");
+        assert_eq!(detect["chosen"]["iface"], "Ethernet");
+        assert_eq!(detect["chosen"]["suffixOrigin"], "random");
+        assert_eq!(detect["chosen"]["prefixOrigin"], "routeradvertisement");
+        assert_eq!(detect["chosen"]["state"], "preferred");
+        assert_eq!(detect["chosen"]["skipAsSource"], false);
+        assert_eq!(detect["chosen"]["metadataMissing"], false);
+        assert_eq!(
+            detect["chosen"]["reason"],
+            detect["detection"]["addressReason"]
+        );
+        assert!(detect["chosen"].get("stable").is_none());
+        assert_eq!(detect["failure"]["code"], "no-stable-address");
+    }
+
+    #[test]
+    fn direct6_start_serves_ipv6_phone_and_verifies_pairing() {
+        let Direct6Fixture {
+            options,
+            firewall_calls,
+            ..
+        } = direct6_fixture("2001:db8::1");
+        let harness = RemoteHarness::new("ipv6-verified", options);
+        let service = &harness.service;
+        let mock = MockDsh::start();
+        service.set_host(mock.port, "T".to_string(), 1);
+
+        let started = service.ipv6_start();
+        assert_eq!(started["ok"], true, "{started}");
+        assert_eq!(started["phase"], "connected");
+        assert_eq!(started["active"], true);
+        assert_eq!(started["mode"], "direct6");
+        assert_eq!(started["address"], "2001:db8::1");
+        assert!(started["qr"]
+            .as_str()
+            .is_some_and(|qr| qr.starts_with("<svg ")));
+        assert_eq!(started["firewall"]["applied"], true);
+        assert_eq!(firewall_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(started["remote"]["phase"], "connected");
+        assert_eq!(started["remote"]["mode"], "direct6");
+        assert_eq!(started["remote"]["address"], "2001:db8::1");
+        let url = started["remote"]["url"].as_str().unwrap_or_default();
+        assert!(
+            url.starts_with("http://[2001:db8::1]:"),
+            "unexpected IPv6 entry: {url}"
+        );
+        assert!(url.contains("/__aura/smart?p="), "{url}");
+        assert!(started["remote"]["qr"]
+            .as_str()
+            .is_some_and(|qr| qr.starts_with("<svg ")));
+        let candidates = started["remote"]["candidates"].as_array().unwrap();
+        assert!(candidates
+            .iter()
+            .any(|item| item["kind"] == "ipv6" && item["label"] == "IPv6 直连"));
+        let port = started["remote"]["localPort"].as_u64().unwrap() as u16;
+        let pairing = started["remote"]["pairing"].as_str().unwrap().to_string();
+        assert_eq!(service.ipv6_status()["phase"], "waiting");
+
+        let agent = phone_agent();
+        let claim_path = format!("/__aura/claim?p={pairing}");
+        let claim = phone_call_at(
+            &agent,
+            "[::1]",
+            port,
+            "GET",
+            &claim_path,
+            &[],
+            None,
+        );
+        assert_eq!(claim.status, 303, "{}", claim.body);
+        assert_eq!(claim.header("location"), Some("/"));
+        assert_eq!(claim.cookies().len(), 1);
+
+        let verified = wait_until(Duration::from_secs(3), || {
+            service.ipv6_status()["phase"] == "verified"
+        });
+        assert!(verified, "{}", service.ipv6_status());
+        let status = service.ipv6_status();
+        assert_eq!(status["phase"], "verified");
+        assert_eq!(status["failure"], Value::Null);
+        assert!(status["verifiedAt"].as_u64().unwrap() > 0);
+        assert_eq!(status["pref"], true);
+        assert_eq!(status["remote"]["active"], true);
+        assert_eq!(status["remote"]["address"], "2001:db8::1");
+        let prefs = service.prefs_snapshot();
+        assert!(prefs.direct6);
+        assert!(prefs.remote_pref);
+        assert_eq!(prefs.remote_mode, "direct6");
+
+        let stopped = service.ipv6_stop();
+        assert_eq!(stopped["ok"], true);
+        assert_eq!(stopped["phase"], "idle");
+        assert_eq!(stopped["remoteStatus"]["active"], false);
+        assert_eq!(stopped["remoteStatus"]["pref"], false);
+        assert_eq!(service.ipv6_status()["phase"], "idle");
+    }
+
+    #[test]
+    fn direct6_test_timeout_stops_proxy_and_clears_saved_preference() {
+        let Direct6Fixture { mut options, .. } = direct6_fixture("2001:db8::1");
+        options.ipv6_test_timeout_ms = 350;
+        let harness = RemoteHarness::new("ipv6-timeout", options);
+        let service = &harness.service;
+        let mock = MockDsh::start();
+        service.set_host(mock.port, "T".to_string(), 1);
+        let started = service.ipv6_start();
+        assert_eq!(started["ok"], true, "{started}");
+        assert_eq!(started["phase"], "connected");
+        assert_eq!(service.ipv6_status()["pref"], true);
+
+        let timed_out = wait_until(Duration::from_secs(3), || {
+            service.ipv6_status()["phase"] == "timeout"
+        });
+        assert!(timed_out, "{}", service.ipv6_status());
+        let status = service.ipv6_status();
+        assert_eq!(status["phase"], "timeout");
+        assert_eq!(status["failure"]["code"], "timeout");
+        assert_eq!(status["failure"]["reasons"].as_array().unwrap().len(), 3);
+        assert!(status["failure"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("秒内没有收到手机的配对请求")));
+        assert_eq!(status["remote"]["active"], false);
+        assert_eq!(status["remote"]["mode"], "");
+        assert!(caddy_pid(service).is_none());
+        let prefs = service.prefs_snapshot();
+        assert!(!prefs.remote_pref, "timeout must clear remotePref");
+        assert!(!prefs.direct6);
+        let resumed = service.status();
+        assert!(resumed["resumeError"]
+            .as_str()
+            .is_some_and(|error| error.starts_with("IPv6 测试超时：")));
+    }
+
+    #[test]
+    fn direct6_auto_resume_reuses_the_verified_preference() {
+        let Direct6Fixture { options, .. } = direct6_fixture("2001:db8::1");
+        let harness = RemoteHarness::new("ipv6-auto-resume", options);
+        let service = &harness.service;
+        let mock = MockDsh::start();
+        service.set_host(mock.port, "T".to_string(), 1);
+        let started = service.ipv6_start();
+        assert_eq!(started["ok"], true, "{started}");
+
+        // A non-user stop keeps the preference, like a Host restart.
+        service.stop("test pause");
+        let stopped = service.status();
+        assert_eq!(stopped["active"], false);
+        assert_eq!(stopped["pref"], true);
+        assert_eq!(stopped["savedMode"], "direct6");
+
+        service.auto_resume();
+        let resumed = service.status();
+        assert_eq!(resumed["active"], true, "{resumed}");
+        assert_eq!(resumed["mode"], "direct6");
+        assert_eq!(resumed["address"], "2001:db8::1");
+        assert_eq!(resumed["pref"], true);
+        assert_eq!(service.ipv6_status()["phase"], "idle");
+    }
+
+    #[test]
+    fn direct6_auto_resume_reports_detection_failure() {
+        let Direct6Fixture { options, .. } = direct6_fixture("");
+        let harness = RemoteHarness::new("ipv6-auto-resume-fail", options);
+        let service = &harness.service;
+        let mock = MockDsh::start();
+        service.set_host(mock.port, "T".to_string(), 1);
+        service.update_prefs(|prefs| {
+            prefs.remote_pref = true;
+            prefs.remote_mode = "direct6".to_string();
+            true
+        });
+
+        service.auto_resume();
+        let status = service.status();
+        assert_eq!(status["active"], false);
+        assert!(status["resumeError"]
+            .as_str()
+            .is_some_and(|error| error.starts_with("自动恢复失败：")));
+        assert!(caddy_pid(service).is_none());
+    }
+
+    #[test]
+    fn direct6_address_watcher_rebinds_and_regenerates_entry() {
+        let Direct6Fixture {
+            mut options,
+            address,
+            ..
+        } = direct6_fixture("2001:db8::1");
+        options.address_watch_ms = 25;
+        options.ipv6_test_timeout_ms = 10_000;
+        let harness = RemoteHarness::new("ipv6-watch", options);
+        let service = &harness.service;
+        let mock = MockDsh::start();
+        service.set_host(mock.port, "T".to_string(), 1);
+        let started = service.ipv6_start();
+        assert_eq!(started["ok"], true, "{started}");
+        let before = service.status();
+        assert_eq!(before["address"], "2001:db8::1");
+        let first_url = before["url"].as_str().unwrap().to_string();
+        let first_qr = before["qr"].as_str().unwrap().to_string();
+        let port = before["localPort"].as_u64().unwrap();
+
+        *lock_or_recover(&address) = "2001:db8::2".to_string();
+        let rebound = wait_until(Duration::from_secs(3), || {
+            service.status()["address"] == "2001:db8::2"
+        });
+        assert!(rebound, "{}", service.status());
+        let after = service.status();
+        assert_eq!(after["address"], "2001:db8::2");
+        assert_eq!(after["addressChanged"], true);
+        assert_eq!(after["addressChangedFrom"], "2001:db8::1");
+        assert_eq!(after["addressChangedTo"], "2001:db8::2");
+        let new_url = after["url"].as_str().unwrap();
+        assert!(
+            new_url.starts_with("http://[2001:db8::2]:"),
+            "{new_url}"
+        );
+        assert_ne!(new_url, first_url);
+        assert_ne!(after["qr"].as_str().unwrap(), first_qr);
+        assert_eq!(after["active"], true);
+        assert_eq!(after["localPort"], port);
+        assert!(caddy_pid(service).is_some());
+    }
+
+    #[test]
+    fn direct6_address_watcher_survives_a_reconnect() {
+        let Direct6Fixture {
+            mut options,
+            address,
+            ..
+        } = direct6_fixture("2001:db8::1");
+        options.address_watch_ms = 25;
+        options.retry_delays_ms = vec![80, 300];
+        options.ipv6_test_timeout_ms = 10_000;
+        let harness = RemoteHarness::new("ipv6-watch-reconnect", options);
+        let service = &harness.service;
+        let mock = MockDsh::start();
+        service.set_host(mock.port, "T".to_string(), 1);
+        let started = service.ipv6_start();
+        assert_eq!(started["ok"], true, "{started}");
+
+        // The address disappears. The watcher asks for a reconnect and the
+        // service transitions to reconnecting; the watcher itself must keep
+        // running while Caddy stays available for the retry.
+        *lock_or_recover(&address) = String::new();
+        let reconnecting = wait_until(Duration::from_secs(3), || {
+            service.status()["phase"] == "reconnecting"
+        });
+        assert!(reconnecting, "{}", service.status());
+
+        *lock_or_recover(&address) = "2001:db8::2".to_string();
+        let resumed = wait_until(Duration::from_secs(3), || {
+            let status = service.status();
+            status["phase"] == "connected" && status["address"] == "2001:db8::2"
+        });
+        assert!(resumed, "{}", service.status());
+        assert!(caddy_pid(service).is_some());
+
+        // A rotation after the reconnect still has a watcher. Without a
+        // persistent watcher this address would never be picked up.
+        *lock_or_recover(&address) = "2001:db8::3".to_string();
+        let rotated = wait_until(Duration::from_secs(3), || {
+            service.status()["address"] == "2001:db8::3"
+        });
+        assert!(rotated, "{}", service.status());
+        let after = service.status();
+        assert_eq!(after["addressChanged"], true);
+        assert_eq!(after["addressChangedFrom"], "2001:db8::2");
+        assert_eq!(after["addressChangedTo"], "2001:db8::3");
+        assert_eq!(after["phase"], "connected");
     }
 }
