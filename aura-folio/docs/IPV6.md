@@ -8,7 +8,7 @@
 | 外部依赖 | 无（不用 cloudflared、不用账号） | cloudflared（内置或下载）+ Cloudflare |
 | 适用 | 本机有稳定的公网 IPv6、路由器允许入站 | 任何能上网的网络 |
 
-IPv6 直连不经过任何账号或隧道：Caddy 监听本机需要的地址，二维码里是
+IPv6 直连不经过任何账号或隧道：Caddy 在所选端口上监听全部地址（含 IPv6），二维码里是
 `http://[<全局 IPv6>]:<端口>/__aura/smart?p=<配对码>`（扫码页选中可达线路后跳到
 `/__aura/claim?p=<配对码>`）。首尾两端都在公网 IPv6 上，所以能连；这也意味着
 **任何拿到二维码的人都能操作这台机器**，不要转发截图。
@@ -27,7 +27,9 @@ Electron 与 Tauri 两个启动器都已支持 IPv6 直连。Tauri 用 Rust 重�
   - Tauri 的 `ipv6-start` 在探测与 UAC 前先要求 Host 就绪，UAC 后再检查一次；等待 UAC 时不持有远程操作锁，所以 Host 停止/重启可以立即完成，待 UAC 返回后该次启动会取消。
   - Tauri 的 `remote-start` 在 `mode: 'direct6'` 时只接受显式且合法的全局 IPv6 地址；未提供地址时先检测，空字符串与非全局地址直接拒绝。这样不会把空地址或通配地址写进二维码。
   - Windows 的数值型 `SuffixOrigin`/`AddressState` 在 Tauri 中会先归一化为字符串再参与选择（Electron 的评分逻辑只认字符串）。Tauri 的输出因此使用归一化后的状态/来源。
+  - Tauri 的 `ipv6-start` 每次都会重建已连接的直连会话；面板在已连接时不会重复发起，但直接调用桥会重启一次并换二维码。
 - 尚未移植：IPv6 DDNS hostname、Electron 旧版 userData 偏好迁移，以及运行期 cloudflared 下载（后者不影响 IPv6 直连）。真实 UAC/防火墙弹窗与真实手机路径仍未验证，见文末。
+- Tauri 目前只发布 Windows；macOS 的检测与防火墙说明只有 Rust 单元测试，没有 macOS 分发。
 
 ## 要求
 
@@ -78,7 +80,7 @@ Electron 与 Tauri 两个启动器都已支持 IPv6 直连。Tauri 用 Rust 重�
 1. 点击后立即弹窗：大二维码 + 一行必要说明 + 关闭按钮；检测结果/失败原因在弹窗
    下方一行显示。关闭弹窗只关 UI，不会断开连接。
 2. Windows 每次显式启用都会弹一次 UAC（取消则提示重试，不启动代理）→ 二维码出现。
-   Host 重启后的自动恢复不会重复弹 UAC，而是复用上一次启用时已有的防火墙规则。
+   Host 重启后的自动恢复不会重复弹 UAC，而是沿用上一次启用时已有的防火墙规则（若规则已被删除，需要重新启用并再次授权）。
 3. 60 秒内手机请求到达即「已验证」；超时则停止代理并给出一行原因。
 4. 启用成功即保存 `remotePref: true` 与 `remoteMode: 'direct6'`，手机首次配对成功后保存 `direct6: true`；宿主重启后自动恢复。
 5. 守护每 10 秒检查选中的稳定地址：地址消失或换成另一个稳定地址时重新绑定、
@@ -108,8 +110,8 @@ Electron 与 Tauri 两个启动器都已支持 IPv6 直连。Tauri 用 Rust 重�
   链路更长；cloudflared 已随包提供，Electron 缺失时会回退下载，Tauri 目前只使用随包或缓存副本、缺失时报错。
 
 两者共用 Caddy 反代的安全边界：二维码里是 AuraFolio 配对码，不是 dsh 启动 token；
-手机用官方 token provider 换取 DSH 的 `HttpOnly` 会话 cookie。Caddy 只监听当前模式
-需要的地址并把 Host/Origin 改写到 loopback；设备管理使用 DSH 官方设备目录。
+手机用官方 token provider 换取 DSH 的 `HttpOnly` 会话 cookie。Caddy 按模式监听
+（隧道仅 loopback，直连/LAN/自动监听当前端口）并把 Host/Origin 改写到 loopback；设备管理使用 DSH 官方设备目录。
 
 ## DDNS（可选，仅 Electron）
 

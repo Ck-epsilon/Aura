@@ -9,7 +9,7 @@
 - 反代：随包 Caddy 2.11.9 监听 loopback 或局域网，请求 Host/Origin 改写为 loopback；响应 `Set-Cookie` 去掉 Domain、`SameSite=Strict` 放宽为 `Lax`，loopback 绝对 `Location` 改写为站内路径；根路由保留 WebSocket Upgrade。
 - helper：`/__aura/*` 与旧 `/?p=` 入口；配对码校验、smart 入口、二维码、DSH 官方启动 token 换取并复用官方 cookie、候选地址、未读/loop 数据，以及通过 Device Hub 请求其它手机设备登出。
 - 守护与生命周期：隧道/Caddy 异常重连与重建，隧道失败后自动模式退回局域网并重试，重试耗尽后可手动重试；Host 停止/退出/重启时停止入口并保留偏好与配对，Host 就绪后自动恢复；用户停止关闭偏好，吊销清空配对。Host generation 防止过期的启动/停止事件误伤新会话。
-- IPv6 直连：Windows 通过 `Get-NetIPAddress`/`Get-NetRoute` 的 PowerShell 查询取得地址元数据与默认路由，只选来源稳定的全局 IPv6（EUI-64/DHCP），拒绝 Random/临时地址与无默认路由的情况；数值型 `SuffixOrigin`/`AddressState` 先归一化再参与选择。启动时用一次 UAC 添加仅对当前程序生效的入站 TCP 规则（先删旧规则再加），macOS 仅给人工放行说明。代理起来后 60 秒内收到首个带正确配对码的 claim 即验证成功并保存 `direct6`/`remotePref`/`remoteMode`；超时则停止代理、只清除 `remotePref`。10 秒地址守护在地址消失或变化时重新绑定并重新生成二维码，重连后继续运行；Host 重启后的自动恢复不重复 UAC。探测与 UAC 期间释放远程操作锁，Host 停止/重启可以立即完成，待 UAC 返回后该次启动取消。
+- IPv6 直连：Windows 通过 `Get-NetIPAddress`/`Get-NetRoute` 的 PowerShell 查询取得地址元数据与默认路由，只选来源稳定的全局 IPv6（EUI-64/DHCP），拒绝 Random/临时地址与无默认路由的情况；数值型 `SuffixOrigin`/`AddressState` 先归一化再参与选择。启动时用一次 UAC 添加仅对当前程序生效的入站 TCP 规则（先删旧规则再加），macOS 仅给人工放行说明。代理起来时保存 `remotePref` 与 `remoteMode: 'direct6'`；60 秒内收到首个带正确配对码的 claim 即验证成功并保存 `direct6`，超时则停止代理、只清除 `remotePref`。10 秒地址守护在地址消失或变化时重新绑定并重新生成二维码，重连后继续运行；Host 重启后的自动恢复不重复 UAC。探测与 UAC 期间释放远程操作锁，Host 停止/重启可以立即完成，待 UAC 返回后该次启动取消。
 - 托盘：新增“手机远程…”入口（只聚焦窗口，远程面板仍在 Web UI 的 rail 中）。
 - 构建：NSIS 与免安装包都携带 `caddy/`、`cloudflared/` 与 `known-good.json`；Tauri CI job 在测试和打包前运行 Caddy/cloudflared 准备脚本。
 
@@ -43,6 +43,11 @@
 - 2026-12-18 本机最终构建：`npx --yes @tauri-apps/cli@2 build -- --locked` 成功（release 编译 1m44s，NSIS 29.70 MiB），随后执行 `scripts/package-tauri.ps1 -SkipBuild` 生成免安装 zip。最终 `target/release/aurafolio.exe` 为 7,592,448 bytes，NSIS 安装器为 31,142,764 bytes，便携 zip 为 39,708,245 bytes；安装包仍为 0.1.0，未签名。
 - 通过列出 NSIS 安装器与免安装 zip 核对布局：两者都在应用根目录包含 `aurafolio.exe`、`caddy/win32-x64/caddy.exe`、`cloudflared/win32-x64/cloudflared.exe`、`known-good.json`、`packages/bundle/package.json`、`docs/evidence/2026-12-18-tauri-remote.md`，Caddy 的 `LICENSE`/`README.md` 也随包；根目录没有额外的 `resources/` 前缀，与 Windows 上安装态的 exe 目录布局一致。
 - `scripts/package-tauri.ps1` 要求 Caddy/cloudflared 已准备，缺失即失败；CI 的 `aura-folio` workflow Tauri job 在跑测试与构建前调用两个准备脚本，仅上传 workflow artifact，不发布 Release 或更新 feed。
+
+## CI
+
+- 提交 `49338c4` 的 `aura-folio` workflow [run 50123417077](https://github.com/Ck-epsilon/Aura/actions/runs/50123417077) 于 2026-12-18 整体 success。Tauri job [154551317961](https://github.com/Ck-epsilon/Aura/actions/runs/50123417077/job/154551317961) 耗时 5m48s：准备随包二进制、`cargo test --locked` **75 passed**（2.11s）、`--locked` NSIS 构建与 workflow artifact 上传均通过。Electron package job [154551317196](https://github.com/Ck-epsilon/Aura/actions/runs/50123417077/job/154551317196) 耗时 3m15s，也通过。
+- CI 的 cloudflared 由 `latest` 下载为 2026.12.2（56,006,800 bytes），本机最终产物用的是 2026.11.2（55,470,800 bytes）。工作流没有固定 cloudflared 版本，所以不同日期构建的包内版本和哈希可能不同；测试使用 Node 假 cloudflared，未创建真实公网隧道。
 
 ## 与 Electron 的差异
 
