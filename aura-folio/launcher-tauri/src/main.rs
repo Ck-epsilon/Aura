@@ -8,9 +8,16 @@
 // Shell lifecycle mirrors the Electron launcher: a second launch focuses the
 // existing window, closing the window hides it to the tray, and only the tray's
 // Quit (or an application exit) kills the dsh process tree.
+#![cfg_attr(
+    all(not(debug_assertions), target_os = "windows"),
+    windows_subsystem = "windows"
+)]
+
 mod bootstrap;
 mod bridge;
 mod host;
+mod logging;
+mod window_state;
 mod workspace;
 
 use std::io::{BufRead, BufReader};
@@ -19,6 +26,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
+use std::time::Duration;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -35,6 +43,10 @@ const MENU_RESTART: &str = "restart";
 const MENU_CHECK_UPDATE: &str = "check-update";
 const MENU_QUIT: &str = "quit";
 
+const HEALTH_POLL_MS: u64 = 500;
+const BACKOFF_BASE_MS: u64 = 1_000;
+const BACKOFF_MAX_MS: u64 = 30_000;
+
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -50,10 +62,19 @@ struct AgentProcess {
 struct RuntimeState {
     generation: u64,
     child: Option<AgentProcess>,
+    attempts: u32,
+    restart_pending: bool,
 }
 
 fn runtime() -> &'static Mutex<RuntimeState> {
-    RUNTIME.get_or_init(|| Mutex::new(RuntimeState { generation: 0, child: None }))
+    RUNTIME.get_or_init(|| {
+        Mutex::new(RuntimeState {
+            generation: 0,
+            child: None,
+            attempts: 0,
+            restart_pending: false,
+        })
+    })
 }
 
 #[derive(Clone)]
@@ -82,8 +103,8 @@ fn menu_action(id: &str) -> Option<MenuAction> {
     }
 }
 
-fn log(message: &str) {
-    eprintln!("[aurafolio] {message}");
+pub(crate) fn log(message: &str) {
+    logging::write(message);
 }
 
 /// Show a line in the splash window. The splash is the only surface before dsh
@@ -103,17 +124,7 @@ fn show_busy(app: &AppHandle, config: &LaunchConfig, ports: &[u16], generation: 
     if !generation_is_current(generation) {
         return;
     }
-    let base = {
-        let mut found = None;
-        for _ in 0..20 {
-            if let Some(url) = config.splash_url.lock().unwrap().clone() {
-                found = Some(url);
-                break;
-            }
-            thread::sleep(std::time::Duration::from_millis(50));
-        }
-        found
-    };
+    let base = wait_for_splash(config);
     let Some(base) = base else {
         if !generation_is_current(generation) {
             return;
@@ -143,6 +154,55 @@ fn show_busy(app: &AppHandle, config: &LaunchConfig, ports: &[u16], generation: 
                 log(&format!("navigate to busy page failed: {err}"));
             }
         }
+    });
+}
+
+/// The first page load is asynchronous. A notice shown immediately after a
+/// launch failure has to wait briefly for its own asset origin to be known.
+fn wait_for_splash(config: &LaunchConfig) -> Option<Url> {
+    for _ in 0..20 {
+        if let Some(url) = config.splash_url.lock().unwrap().clone() {
+            return Some(url);
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    None
+}
+
+fn show_reconnect(
+    app: &AppHandle,
+    config: &LaunchConfig,
+    generation: u64,
+    attempt: u32,
+    delay_ms: u64,
+) {
+    if !generation_is_current(generation) {
+        return;
+    }
+    let Some(base) = wait_for_splash(config) else {
+        if !generation_is_current(generation) {
+            return;
+        }
+        log("splash URL was not captured; showing the reconnect notice in the splash");
+        splash_hint(app, "dsh 已退出，AuraFolio 正在按退避策略重新启动它");
+        return;
+    };
+    let Ok(mut target) = base.join("reconnect.html") else {
+        log("failed to build the reconnect page URL");
+        return;
+    };
+    target.set_query(Some(&format!("attempt={attempt}&delay={delay_ms}")));
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if !generation_is_current(generation) {
+            return;
+        }
+        if let Some(window) = handle.get_webview_window(MAIN_WINDOW) {
+            if let Err(err) = window.navigate(target) {
+                log(&format!("navigate to reconnect page failed: {err}"));
+            }
+        }
+        show_main_window(&handle);
     });
 }
 
@@ -287,6 +347,8 @@ fn stop_all_agents() {
     let child = {
         let mut state = runtime().lock().unwrap();
         state.generation = state.generation.wrapping_add(1);
+        state.attempts = 0;
+        state.restart_pending = false;
         state.child.take().map(|agent| agent.child)
     };
     host::clear_state();
@@ -300,19 +362,19 @@ fn quit(app: &AppHandle) {
         return;
     }
     log("quit requested; stopping dsh");
+    window_state::flush();
     stop_all_agents();
     app.exit(0);
 }
 
-/// Atomically start (or restart) the Host. Starting a new generation invalidates
-/// any launch that is still bootstrapping; its thread notices the generation
-/// change and exits without touching the new child.
-fn start_agent(handle: AppHandle, config: LaunchConfig) {
-    let generation = {
-        let mut state = runtime().lock().unwrap();
-        state.generation = state.generation.wrapping_add(1);
-        state.generation
-    };
+fn backoff_delay(attempt: u32) -> u64 {
+    let exponent = attempt.saturating_sub(1).min(5);
+    (BACKOFF_BASE_MS * (1u64 << exponent)).min(BACKOFF_MAX_MS)
+}
+
+/// Run a launch generation. Any older generation's child and Host state are
+/// released first; a superseded thread stops before it can start another Host.
+fn launch_generation(handle: AppHandle, config: LaunchConfig, generation: u64) {
     log(&format!("launching dsh host (generation {generation})"));
     thread::spawn(move || {
         let previous = {
@@ -326,11 +388,11 @@ fn start_agent(handle: AppHandle, config: LaunchConfig) {
                 // installing a new host and writing its own host.json.
                 host::clear_state();
             }
+            // The old Host is stopping (or was already gone): stop accepting bridge
+            // requests from its origin until the new Host prints its URL.
+            *config.bridge_origin.lock().unwrap() = None;
             previous
         };
-        // The old Host is stopping (or was already gone): stop accepting bridge
-        // requests from its origin until the new Host prints its URL.
-        *config.bridge_origin.lock().unwrap() = None;
         if let Some(child) = previous {
             log("stopped previous dsh host");
             stop_tree(child);
@@ -339,6 +401,126 @@ fn start_agent(handle: AppHandle, config: LaunchConfig) {
             return;
         }
         run_launch(handle, config, generation);
+    });
+}
+
+/// Atomically start (or restart) the Host. Starting a new generation invalidates
+/// any launch that is still bootstrapping; its thread notices the generation
+/// change and exits without touching the new child.
+fn start_agent(handle: AppHandle, config: LaunchConfig) {
+    let generation = {
+        let mut state = runtime().lock().unwrap();
+        // A queued backoff restart owns the next launch. A manual start cancels
+        // it (the generation bump invalidates the timer) and resets the ladder;
+        // an in-flight automatic launch keeps its attempt count.
+        if state.restart_pending {
+            state.restart_pending = false;
+            state.attempts = 0;
+        }
+        state.generation = state.generation.wrapping_add(1);
+        state.generation
+    };
+    launch_generation(handle, config, generation);
+}
+
+/// Once dsh has printed its URL, a crash must restart it. Polling the child
+/// handle is enough and avoids a separate helper process per launch.
+fn monitor_host(handle: AppHandle, config: LaunchConfig, generation: u64) {
+    loop {
+        thread::sleep(Duration::from_millis(HEALTH_POLL_MS));
+        let probe = {
+            let mut state = runtime().lock().unwrap();
+            if state.generation != generation {
+                return;
+            }
+            match state.child.as_mut() {
+                Some(agent) => agent.child.try_wait().map(|status| status.map(|s| s.code())),
+                None => return,
+            }
+        };
+        match probe {
+            Ok(None) => {}
+            Ok(Some(code)) => {
+                log(&format!(
+                    "dsh exited (code {})",
+                    code.map(|code| code.to_string())
+                        .unwrap_or_else(|| "unknown".into())
+                ));
+                recover_host(&handle, &config, generation, "exited");
+                return;
+            }
+            Err(err) => {
+                log(&format!("dsh process state unavailable: {err}"));
+                recover_host(&handle, &config, generation, "process state unavailable");
+                return;
+            }
+        }
+    }
+}
+
+/// A Host crash, or a Host that never printed a usable URL, is handled in one
+/// place: take ownership of this generation's child exactly once, clear the old
+/// Host state, then show the reconnect page and queue a backoff restart.
+fn recover_host(handle: &AppHandle, config: &LaunchConfig, generation: u64, reason: &str) {
+    if QUITTING.load(Ordering::SeqCst) {
+        return;
+    }
+    let child = {
+        let mut state = runtime().lock().unwrap();
+        if state.generation != generation {
+            return;
+        }
+        let Some(agent) = state.child.take() else {
+            return;
+        };
+        host::clear_state();
+        *config.bridge_origin.lock().unwrap() = None;
+        agent.child
+    };
+    log(&format!("dsh host stopped ({reason})"));
+    stop_tree(child);
+    schedule_restart(handle, config, generation, reason);
+}
+
+fn schedule_restart(handle: &AppHandle, config: &LaunchConfig, generation: u64, reason: &str) {
+    if QUITTING.load(Ordering::SeqCst) {
+        return;
+    }
+    let (attempt, delay) = {
+        let mut state = runtime().lock().unwrap();
+        if state.generation != generation || state.restart_pending {
+            return;
+        }
+        let attempt = state.attempts.saturating_add(1);
+        let delay = backoff_delay(attempt);
+        state.attempts = attempt;
+        state.restart_pending = true;
+        (attempt, delay)
+    };
+    log(&format!(
+        "dsh {reason}; restarting in {delay}ms (attempt {attempt})"
+    ));
+    show_reconnect(handle, config, generation, attempt, delay);
+    let timer_handle = handle.clone();
+    let timer_config = config.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_millis(delay));
+        if QUITTING.load(Ordering::SeqCst) {
+            return;
+        }
+        let next_generation = {
+            let mut state = runtime().lock().unwrap();
+            if state.generation != generation
+                || !state.restart_pending
+                || state.child.is_some()
+            {
+                return;
+            }
+            state.restart_pending = false;
+            state.generation = state.generation.wrapping_add(1);
+            state.generation
+        };
+        launch_generation(timer_handle, timer_config, next_generation);
     });
 }
 
@@ -411,7 +593,7 @@ fn run_launch(handle: AppHandle, config: LaunchConfig, generation: u64) {
         .args(["/C", "dsh", "--profile", "aurafolio", "--no-open", "--port", "0"])
         .env("DSH_HOME", &report.home)
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
+        .stderr(Stdio::piped())
         .spawn()
     {
         Ok(child) => child,
@@ -423,6 +605,21 @@ fn run_launch(handle: AppHandle, config: LaunchConfig, generation: u64) {
             return;
         }
     };
+
+    // The Host logs through stderr. In the windowed release build there is no
+    // console, so mirror Electron and keep those diagnostics in launcher.log.
+    if let Some(stderr) = child.stderr.take() {
+        thread::spawn(move || {
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                let line = line.trim_end();
+                if line.is_empty() {
+                    continue;
+                }
+                let capped: String = line.chars().take(400).collect();
+                log(&format!("dsh: {capped}"));
+            }
+        });
+    }
 
     let Some(stdout) = child.stdout.take() else {
         stop_tree(child);
@@ -443,6 +640,9 @@ fn run_launch(handle: AppHandle, config: LaunchConfig, generation: u64) {
         state.child = Some(AgentProcess { child });
         host::write_current(pid);
     }
+    let monitor_handle = handle.clone();
+    let monitor_config = config.clone();
+    thread::spawn(move || monitor_host(monitor_handle, monitor_config, generation));
 
     let mut reader = BufReader::new(stdout);
     let mut found: Option<String> = None;
@@ -465,7 +665,7 @@ fn run_launch(handle: AppHandle, config: LaunchConfig, generation: u64) {
     }
     let Some(url) = found else {
         log("dsh did not print a startup URL");
-        splash_hint(&handle, "dsh 没有报告启动地址，请看控制台输出");
+        recover_host(&handle, &config, generation, "did not print a startup URL");
         return;
     };
     // Keep reading the pipe after the startup URL: closing it while dsh still
@@ -474,21 +674,33 @@ fn run_launch(handle: AppHandle, config: LaunchConfig, generation: u64) {
     thread::spawn(move || for _ in reader.lines().map_while(Result::ok) {});
     let Ok(parsed) = url.parse::<Url>() else {
         log("dsh printed a URL that does not parse");
-        splash_hint(&handle, "dsh 报告的启动地址无法解析");
+        recover_host(&handle, &config, generation, "printed an unparseable startup URL");
         return;
     };
     let origin = parsed.origin().ascii_serialization();
     if origin == "null" {
         log("dsh printed a URL without a usable origin");
-        splash_hint(&handle, "dsh 报告的启动地址没有可用的 origin");
+        recover_host(&handle, &config, generation, "printed a URL without a usable origin");
         return;
     }
-    *config.bridge_origin.lock().unwrap() = Some(origin);
+    let origin_slot = config.bridge_origin.clone();
+    {
+        let mut state = runtime().lock().unwrap();
+        if state.generation != generation || state.restart_pending || state.child.is_none() {
+            return;
+        }
+        state.attempts = 0;
+        *origin_slot.lock().unwrap() = Some(origin.clone());
+    }
     log("dsh ready; opening window");
 
     let nav_handle = handle.clone();
+    let expected_origin = origin;
     let _ = handle.run_on_main_thread(move || {
         if !generation_is_current(generation) {
+            return;
+        }
+        if origin_slot.lock().unwrap().as_deref() != Some(expected_origin.as_str()) {
             return;
         }
         if let Some(window) = nav_handle.get_webview_window(MAIN_WINDOW) {
@@ -513,15 +725,18 @@ fn main() {
                 .path()
                 .resource_dir()
                 .unwrap_or_else(|_| PathBuf::from("."));
-            let app_home = app
-                .path()
-                .app_data_dir()
-                .unwrap_or_else(|_| PathBuf::from("."))
-                .join("dsh-home");
             let app_data = app
                 .path()
                 .app_data_dir()
                 .unwrap_or_else(|_| PathBuf::from("."));
+            let app_home = app_data.join("dsh-home");
+            logging::init(&app_data);
+            window_state::init(app_data.clone());
+            let saved_window = window_state::load(&app_data);
+            log(&format!(
+                "starting AuraFolio Tauri v{}",
+                env!("CARGO_PKG_VERSION")
+            ));
             let home = bootstrap::resolve_home(&app_home);
             // host.json lives with the app's own data, not the shared DSH home.
             host::init(&app_data);
@@ -532,9 +747,13 @@ fn main() {
             // so the tray's restart can navigate back to it.
             let splash_url = Arc::new(Mutex::new(None));
             let splash_capture = splash_url.clone();
-            let window = WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()))
+            let mut builder = WebviewWindowBuilder::new(
+                app,
+                MAIN_WINDOW,
+                WebviewUrl::App("index.html".into()),
+            )
                 .title("AuraFolio")
-                .inner_size(1280.0, 880.0)
+                .inner_size(saved_window.width, saved_window.height)
                 .min_inner_size(960.0, 640.0)
                 // Marks the page as the desktop surface before its own scripts run:
                 // the rail installs `window.__aurafBridge` only there, and the phone
@@ -553,8 +772,20 @@ fn main() {
                     if slot.is_none() {
                         *slot = Some(url.clone());
                     }
-                })
-                .build()?;
+                });
+            if let (Some(x), Some(y)) = (saved_window.x, saved_window.y) {
+                builder = builder.position(x, y);
+            }
+            let window = builder.build()?;
+            // A monitor may have been unplugged since the position was saved.
+            window_state::ensure_visible(&window);
+            // Windows may clamp an off-screen position while creating the window
+            // (winit's position can be outside every monitor). Persist what the
+            // window manager actually gave us so the next launch does not have to
+            // correct the same bad file again.
+            if let Some(state) = window_state::capture(&window) {
+                window_state::record(state);
+            }
             bridge.attach(window);
 
             let config = LaunchConfig {
@@ -575,16 +806,29 @@ fn main() {
             if window.label() != MAIN_WINDOW {
                 return;
             }
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                if !QUITTING.load(Ordering::SeqCst) {
-                    // Close means "hide to tray", as in the Electron launcher.
-                    api.prevent_close();
-                    if let Err(err) = window.hide() {
-                        log(&format!("hide window to tray failed: {err}"));
-                    } else {
-                        log("window hidden to tray");
+            match event {
+                WindowEvent::Resized(_) | WindowEvent::Moved(_) => {
+                    if let Some(state) = window_state::capture(window) {
+                        window_state::record(state);
                     }
                 }
+                WindowEvent::CloseRequested { api, .. } => {
+                    if let Some(state) = window_state::capture(window) {
+                        window_state::record(state);
+                    }
+                    window_state::flush();
+                    if !QUITTING.load(Ordering::SeqCst) {
+                        // Close means "hide to tray", as in the Electron launcher.
+                        api.prevent_close();
+                        if let Err(err) = window.hide() {
+                            log(&format!("hide window to tray failed: {err}"));
+                        } else {
+                            log("window hidden to tray");
+                        }
+                    }
+                }
+                WindowEvent::Destroyed => window_state::flush(),
+                _ => {}
             }
         })
         .build(tauri::generate_context!())
@@ -601,6 +845,7 @@ fn main() {
             RunEvent::Exit => {
                 // Covers exits that did not go through the tray (OS shutdown,
                 // programmatic exit): never leave a dsh tree behind.
+                window_state::flush();
                 stop_all_agents();
             }
             _ => {}
@@ -618,5 +863,16 @@ mod tests {
         assert_eq!(menu_action("check-update"), Some(MenuAction::CheckUpdate));
         assert_eq!(menu_action("quit"), Some(MenuAction::Quit));
         assert_eq!(menu_action("not-a-menu-item"), None);
+    }
+
+    #[test]
+    fn retry_backoff_doubles_and_caps() {
+        assert_eq!(backoff_delay(1), BACKOFF_BASE_MS);
+        assert_eq!(backoff_delay(2), 2_000);
+        assert_eq!(backoff_delay(3), 4_000);
+        assert_eq!(backoff_delay(4), 8_000);
+        assert_eq!(backoff_delay(5), 16_000);
+        assert_eq!(backoff_delay(6), BACKOFF_MAX_MS);
+        assert_eq!(backoff_delay(100), BACKOFF_MAX_MS);
     }
 }

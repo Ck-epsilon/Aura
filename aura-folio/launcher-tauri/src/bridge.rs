@@ -421,9 +421,9 @@ fn workspace_roots(state: &BridgeState) -> Vec<PathBuf> {
         Err(error) => {
             static WARNED: OnceLock<()> = OnceLock::new();
             if WARNED.set(()).is_ok() {
-                eprintln!(
-                    "[aurafolio] workspace roots unavailable ({error}); bridge writes refused (fail-closed)"
-                );
+                crate::log(&format!(
+                    "workspace roots unavailable ({error}); bridge writes refused (fail-closed)"
+                ));
             }
             Vec::new()
         }

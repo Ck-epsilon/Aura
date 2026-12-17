@@ -35,9 +35,9 @@ if (-not $SkipBuild) {
   Push-Location $tauriDir
   try {
     if ($NoBundle) {
-      npx --yes @tauri-apps/cli@2 build --no-bundle
+      npx --yes @tauri-apps/cli@2 build --no-bundle -- --locked
     } else {
-      npx --yes @tauri-apps/cli@2 build
+      npx --yes @tauri-apps/cli@2 build -- --locked
     }
     if ($LASTEXITCODE -ne 0) { throw "tauri build failed with exit code $LASTEXITCODE" }
   } finally {

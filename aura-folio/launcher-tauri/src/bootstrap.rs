@@ -192,7 +192,9 @@ pub fn bootstrap(home: &Path, packages_dir: &Path, expected_version: &str) -> Re
     {
         // A warning, not a block: the launcher must still open on a slightly newer
         // dsh (the npm `latest` can move), and the splash reports the mismatch.
-        eprintln!("[aurafolio] dsh {dsh_version} differs from known-good {expected_version}");
+        crate::log(&format!(
+            "dsh {dsh_version} differs from known-good {expected_version}"
+        ));
     }
 
     let profile_dir = home.join("profiles").join(PROFILE);

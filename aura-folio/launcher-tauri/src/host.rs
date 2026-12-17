@@ -58,16 +58,16 @@ fn write_state(path: &Path, pid: u32) {
         "profile": PROFILE,
     });
     if let Err(err) = std::fs::create_dir_all(parent) {
-        eprintln!("[aurafolio] host state directory failed: {err}");
+        crate::log(&format!("host state directory failed: {err}"));
         return;
     }
     let tmp = path.with_extension("json.tmp");
     if let Err(err) = std::fs::write(&tmp, serde_json::to_vec(&body).unwrap_or_default()) {
-        eprintln!("[aurafolio] host state write failed: {err}");
+        crate::log(&format!("host state write failed: {err}"));
         return;
     }
     if let Err(err) = std::fs::rename(&tmp, path) {
-        eprintln!("[aurafolio] host state rename failed: {err}");
+        crate::log(&format!("host state rename failed: {err}"));
         let _ = std::fs::remove_file(&tmp);
     }
 }
@@ -137,15 +137,15 @@ pub fn find_other_hosts() -> Vec<u16> {
             Ok(output) if output.status.code() == Some(3) => Vec::new(),
             Ok(output) => {
                 let stderr = String::from_utf8_lossy(&output.stderr);
-                eprintln!(
-                    "[aurafolio] host detection failed (exit {:?}): {}",
+                crate::log(&format!(
+                    "host detection failed (exit {:?}): {}",
                     output.status.code(),
                     stderr.trim().chars().take(300).collect::<String>()
-                );
+                ));
                 Vec::new()
             }
             Err(err) => {
-                eprintln!("[aurafolio] host detection could not run PowerShell: {err}");
+                crate::log(&format!("host detection could not run PowerShell: {err}"));
                 Vec::new()
             }
         }

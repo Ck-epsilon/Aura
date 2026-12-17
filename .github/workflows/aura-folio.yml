@@ -597,7 +597,7 @@ jobs:
       - name: Build NSIS installer
         # The Tauri CLI also downloads NSIS and the WebView2 bootstrapper from
         # upstream, so this job needs network access beyond the npm registry.
-        run: npx --yes @tauri-apps/cli@2 build
+        run: npx --yes @tauri-apps/cli@2 build -- --locked
 
       - name: Upload Tauri artifacts
         uses: actions/upload-artifact@v4

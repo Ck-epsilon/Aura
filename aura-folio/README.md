@@ -80,7 +80,7 @@ node_modules\electron\dist\electron.exe .
 
 ## 路线图
 
-- 启动器迁移到 Tauri 2（Rust），先瘦身再换壳；Electron 版手机远程已把登录/设备管理交给 DSH 官方 token provider 与设备目录，folio 只保留 Caddy 反代与通路（IPv6 直连 / cloudflared 隧道 / 局域网探测），Tauri 版仍需接入同一套通路。Tauri 版已接入首启 profile/插件 bootstrap、托盘、单实例、外部 Host 检测与文件桥（含 `open`/`read`/`write`/`stat`）；更新器、手机通路与窗口状态/崩溃恢复仍在迁移。
+- 启动器迁移到 Tauri 2（Rust），先瘦身再换壳；Electron 版手机远程已把登录/设备管理交给 DSH 官方 token provider 与设备目录，folio 只保留 Caddy 反代与通路（IPv6 直连 / cloudflared 隧道 / 局域网探测），Tauri 版仍需接入同一套通路。Tauri 版已接入首启 profile/插件 bootstrap、托盘、单实例、外部 Host 检测、文件桥（含 `open`/`read`/`write`/`stat`）、窗口状态记忆、崩溃退避与重连页、GUI 发布日志；更新器、手机通路与其余桥 op 仍在迁移。
 - 一键检查并安装更新：Electron 版已接入 `electron-updater` + NSIS，稳定更新源为 GitHub Release `aurafolio-feed`（以 `folio-v<version>` 标签或手动 `publish_feed=true` 发布；启动时不检查，托盘手动触发）；0.1.3 的 feed 发布与真实 `0.1.2 → 0.1.3` 升级已验证（见 [更新证据](docs/evidence/2026-12-17-folio-updater-0.1.3.md)）。Tauri 版仍待迁移（`tauri-plugin-updater` + NSIS）。
 
 ## 许可
