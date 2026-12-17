@@ -19,6 +19,7 @@ pub struct Bridge {
     pub port: u16,
     pub token: String,
     window: Arc<Mutex<Option<WebviewWindow>>>,
+    host_origin: Arc<Mutex<Option<String>>>,
     home: PathBuf,
     app_data: PathBuf,
 }
@@ -28,9 +29,13 @@ pub struct Bridge {
 fn drainer_script(port: u16, token: &str) -> String {
     format!(
         r#"(function () {{
+  var host = window.location.hostname;
+  if (host !== '127.0.0.1' && host !== 'localhost' && host !== 'tauri.localhost' && host !== '::1' && host !== '[::1]') return;
   window.__AURAFOLIO_DESKTOP__ = true;
   var endpoint = 'http://127.0.0.1:{port}/op';
   var token = '{token}';
+  var nativeFetch = window.fetch ? window.fetch.bind(window) : null;
+  if (!nativeFetch) return;
   var busy = false;
   function settleAll(entries) {{
     var bridge = window.__aurafBridge;
@@ -47,11 +52,14 @@ fn drainer_script(port: u16, token: &str) -> String {
     try {{ ops = bridge.take(); }} catch (_) {{ return; }}
     if (!ops || ops.length === 0) return;
     busy = true;
-    fetch(endpoint, {{
+    nativeFetch(endpoint, {{
       method: 'POST',
       headers: {{ 'content-type': 'application/json', 'x-aura-token': token }},
       body: JSON.stringify({{ ops: ops }})
-    }}).then(function (res) {{ return res.json(); }})
+    }}).then(function (res) {{
+      if (!res.ok) throw new Error('bridge ' + res.status);
+      return res.json();
+    }})
       .then(function (payload) {{ settleAll(payload.results || []); }})
       .catch(function () {{
         settleAll(ops.map(function (op) {{ return {{ id: op.id, ok: false, data: 'bridge unavailable' }}; }}));
@@ -64,22 +72,11 @@ fn drainer_script(port: u16, token: &str) -> String {
     )
 }
 
-fn random_token() -> String {
-    use std::hash::{Hash, Hasher};
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let mut out = String::with_capacity(48);
-    for round in 0..3u64 {
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-            .hash(&mut hasher);
-        std::process::id().hash(&mut hasher);
-        round.hash(&mut hasher);
-        out.push_str(&format!("{:016x}", hasher.finish()));
-    }
-    out
+fn random_token() -> std::io::Result<String> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes)
+        .map_err(|err| std::io::Error::other(format!("OS random source unavailable: {err}")))?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 impl Bridge {
@@ -88,11 +85,13 @@ impl Bridge {
     pub fn prepare(home: PathBuf, app_data: PathBuf) -> std::io::Result<Self> {
         let listener = TcpListener::bind(("127.0.0.1", 0))?;
         let port = listener.local_addr()?.port();
-        let token = random_token();
+        let token = random_token()?;
+        let host_origin = Arc::new(Mutex::new(None));
         let bridge = Self {
             port,
             token: token.clone(),
             window: Arc::new(Mutex::new(None)),
+            host_origin: host_origin.clone(),
             home,
             app_data,
         };
@@ -101,6 +100,7 @@ impl Bridge {
             home: bridge.home.clone(),
             app_data: bridge.app_data.clone(),
             window: bridge.window.clone(),
+            host_origin,
         });
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
@@ -117,6 +117,14 @@ impl Bridge {
         *self.window.lock().unwrap() = Some(window);
     }
 
+    /// The Host origin becomes known only after dsh prints its URL. The bridge
+    /// reads this shared slot on every request, so requests from any other page
+    /// in the WebView (or from another local process that learned the port) are
+    /// rejected even if they somehow obtained the token.
+    pub fn origin_handle(&self) -> Arc<Mutex<Option<String>>> {
+        self.host_origin.clone()
+    }
+
     pub fn initialization_script(&self) -> String {
         drainer_script(self.port, &self.token)
     }
@@ -127,6 +135,7 @@ struct BridgeState {
     home: PathBuf,
     app_data: PathBuf,
     window: Arc<Mutex<Option<WebviewWindow>>>,
+    host_origin: Arc<Mutex<Option<String>>>,
 }
 
 fn read_request(stream: &mut TcpStream) -> std::io::Result<(String, Vec<(String, String)>, Vec<u8>)> {
@@ -154,6 +163,12 @@ fn read_request(stream: &mut TcpStream) -> std::io::Result<(String, Vec<(String,
                 .find(|(k, _)| k == "content-length")
                 .and_then(|(_, v)| v.parse::<usize>().ok())
                 .unwrap_or(0);
+            if length > 4 * 1024 * 1024 {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "request body too large",
+                ));
+            }
             let body_start = pos + 4;
             let mut body = raw[body_start..].to_vec();
             while body.len() < length {
@@ -173,33 +188,85 @@ fn find_header_end(raw: &[u8]) -> Option<usize> {
     raw.windows(4).position(|w| w == b"\r\n\r\n")
 }
 
-fn respond(stream: &mut TcpStream, status: &str, body: &str) {
+fn respond(stream: &mut TcpStream, status: &str, body: &str, allow_origin: Option<&str>) {
+    let cors = allow_origin
+        .map(|origin| {
+            format!(
+                "Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\nAccess-Control-Allow-Headers: content-type, x-aura-token\r\nAccess-Control-Allow-Methods: POST, OPTIONS\r\n"
+            )
+        })
+        .unwrap_or_default();
     let response = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: content-type, x-aura-token\r\nAccess-Control-Allow-Methods: POST, OPTIONS\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{cors}Connection: close\r\n\r\n{body}",
         body.len()
     );
     let _ = stream.write_all(response.as_bytes());
     let _ = stream.flush();
 }
 
+fn origin_allowed(request_origin: Option<&str>, host_origin: Option<&str>) -> bool {
+    request_origin.map_or(true, |origin| host_origin == Some(origin))
+}
+
+fn token_matches(provided: &str, expected: &str) -> bool {
+    let provided = provided.as_bytes();
+    let expected = expected.as_bytes();
+    if provided.len() != expected.len() {
+        return false;
+    }
+    provided
+        .iter()
+        .zip(expected)
+        .fold(0u8, |diff, (a, b)| diff | (a ^ b))
+        == 0
+}
+
 fn serve(state: Arc<BridgeState>, mut stream: TcpStream) -> std::io::Result<()> {
     let (request_line, headers, body) = read_request(&mut stream)?;
     let method = request_line.split_whitespace().next().unwrap_or_default();
+    let path = request_line
+        .split_whitespace()
+        .nth(1)
+        .unwrap_or_default()
+        .split('?')
+        .next()
+        .unwrap_or_default();
+    let request_origin = headers
+        .iter()
+        .find(|(k, _)| k == "origin")
+        .map(|(_, v)| v.as_str());
+    let host_origin = state.host_origin.lock().unwrap().clone();
+    let host_origin = host_origin.as_deref();
+    let origin_ok = origin_allowed(request_origin, host_origin);
+    let cors_origin = if origin_ok { request_origin } else { None };
     if method == "OPTIONS" {
-        respond(&mut stream, "204 No Content", "");
+        if origin_ok {
+            respond(&mut stream, "204 No Content", "", cors_origin);
+        } else {
+            respond(&mut stream, "403 Forbidden", r#"{"results":[]}"#, None);
+        }
         return Ok(());
     }
-    if method != "POST" || !request_line.contains("/op") {
-        respond(&mut stream, "404 Not Found", r#"{"results":[]}"#);
+    if !origin_ok {
+        respond(&mut stream, "403 Forbidden", r#"{"results":[]}"#, None);
+        return Ok(());
+    }
+    if method != "POST" || path != "/op" {
+        respond(&mut stream, "404 Not Found", r#"{"results":[]}"#, cors_origin);
         return Ok(());
     }
     let authorized = headers
         .iter()
         .find(|(k, _)| k == "x-aura-token")
-        .map(|(_, v)| v == &state.token)
+        .map(|(_, v)| token_matches(v, &state.token))
         .unwrap_or(false);
     if !authorized {
-        respond(&mut stream, "401 Unauthorized", r#"{"results":[]}"#);
+        respond(
+            &mut stream,
+            "401 Unauthorized",
+            r#"{"results":[]}"#,
+            cors_origin,
+        );
         return Ok(());
     }
     let payload: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
@@ -210,7 +277,12 @@ fn serve(state: Arc<BridgeState>, mut stream: TcpStream) -> std::io::Result<()> 
         let (ok, data) = dispatch(&state, &op);
         results.push(serde_json::json!({ "id": id, "ok": ok, "data": data }));
     }
-    respond(&mut stream, "200 OK", &serde_json::json!({ "results": results }).to_string());
+    respond(
+        &mut stream,
+        "200 OK",
+        &serde_json::json!({ "results": results }).to_string(),
+        cors_origin,
+    );
     Ok(())
 }
 
@@ -361,5 +433,45 @@ fn dispatch(state: &BridgeState, op: &serde_json::Value) -> (bool, serde_json::V
             false,
             serde_json::json!(format!("{other} 尚未在 Tauri 版移植")),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{origin_allowed, random_token, token_matches};
+
+    #[test]
+    fn tokens_are_unique_hex() {
+        let first = random_token().expect("OS random source");
+        let second = random_token().expect("OS random source");
+        assert_eq!(first.len(), 64);
+        assert!(first.chars().all(|ch| ch.is_ascii_hexdigit()));
+        assert!(second.chars().all(|ch| ch.is_ascii_hexdigit()));
+        assert_ne!(first, second);
+    }
+
+    #[test]
+    fn origin_gate_is_exact() {
+        assert!(origin_allowed(None, None));
+        assert!(origin_allowed(
+            Some("http://127.0.0.1:1234"),
+            Some("http://127.0.0.1:1234")
+        ));
+        assert!(!origin_allowed(
+            Some("http://127.0.0.1:1234"),
+            Some("http://127.0.0.1:9999")
+        ));
+        assert!(!origin_allowed(
+            Some("http://127.0.0.1:1234"),
+            Some("http://localhost:1234")
+        ));
+        assert!(!origin_allowed(Some("http://evil.example"), None));
+    }
+
+    #[test]
+    fn token_comparison_requires_exact_match() {
+        assert!(token_matches("abc123", "abc123"));
+        assert!(!token_matches("abc124", "abc123"));
+        assert!(!token_matches("abc12", "abc123"));
     }
 }

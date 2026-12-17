@@ -3,6 +3,8 @@
 AuraFolio 的 Tauri 2 外壳（Windows）。它负责：检查/准备 `dsh` profile 与插件、拉起 `dsh --profile aurafolio`、读它打印的 `dsh web: <url>`、在该 URL 上开 WebView 窗口；单实例、托盘、关窗收进托盘、退出时收回子进程树。
 
 > 状态：**可构建、可产出三种分发物，但仍是实验性外壳，尚不可替代 Electron 版日常使用**。T18 的托盘 / 单实例 / 关窗到托盘 / 子进程树生命周期 / 外部 Host 检测与 `host.json` 残留回收已接入；T16 的首启 profile 创建、插件链接与 `@aurafolio/bundle` 选中校验已接入；T19 的文件桥只覆盖第一批 op，其余 op 会明确返回“尚未在 Tauri 版移植”。
+>
+> 在正式替代 Electron 之前，安装器的显示名/安装目录/快捷方式暂用 **AuraFolio Tauri**，以免和同机仍安装的 Electron 版 AuraFolio 共用快捷方式与 `Software\aurafolio\AuraFolio` 安装位置值。内部 identifier 仍是 `dev.aurafolio.desktop`。正式替换时再改回 `AuraFolio` 并补迁移。
 
 ## 已实现
 
@@ -12,7 +14,7 @@ AuraFolio 的 Tauri 2 外壳（Windows）。它负责：检查/准备 `dsh` prof
 - **托盘**（`tray-icon` feature）：显示 AuraFolio、重新检测并启动（重启 dsh）、退出。**检查更新…** 目前是禁用占位项，留给 T17 的更新器接线。左键单击托盘图标聚焦窗口，右键打开菜单。
 - **单实例**：`tauri-plugin-single-instance`；第二次启动会转交参数并退出，已有窗口会被显示、取消最小化并聚焦。
 - **生命周期**：关闭窗口只隐藏到托盘，不退出；托盘“退出”用 `taskkill /T /F` 结束 `cmd` 包装器与 dsh 子树后再退出。启动代次（generation）会作废尚未完成的旧启动，重启/退出不会留下旧 dsh。`RunEvent::Exit` 兜底清理子进程。
-- **文件桥**（T19 首批）：`flash`、`clear`、`unread-read`、`unread-apply`、`loop-read`、`review-read`、`review-set`。其余 op 返回明确的“尚未在 Tauri 版移植”。
+- **文件桥**（T19 首批）：`flash`、`clear`、`unread-read`、`unread-apply`、`loop-read`、`review-read`、`review-set`。桥 token 改用 OS 随机源（`getrandom`）；loopback 服务只接受 dsh Host 当前 origin 的浏览器请求并反射 CORS；初始化脚本只在本机 hostname 激活，并在注入时绑定原生 `fetch`。其余 op 返回明确的“尚未在 Tauri 版移植”。
 
 ## 尚未实现
 
@@ -20,7 +22,7 @@ AuraFolio 的 Tauri 2 外壳（Windows）。它负责：检查/准备 `dsh` prof
 - **T22 通路移植**：Caddy / cloudflared、反向代理 / WS / 隧道 / IPv6 防火墙 / LAN 选路，以及手机远程与“手机远程…”托盘入口。
 - **T19 其余文件桥 op**：打开 transcript 路径等需要工作区根校验的 op，以及其余 Electron 桥能力。
 - **崩溃恢复 / 桌面细节**：dsh 异常退出后的自动重启/退避与重连页；窗口位置/大小记忆、开机自启、`aurafolio://` 深链、`extra-plugins.json` 额外插件、启动时清理 WebView 缓存。
-- **T20 / T21 / 移动端**：Tauri CI job、完整 GUI 冒烟、Android/iOS 目标。已验证：隔离 stub-dsh 冒烟（启动、托盘创建、单实例聚焦、关窗隐藏）；真实 `:3080` Host 存在时的外部 Host 检测（busy 页带端口、未启动第二个 Host、未写 `host.json`）；受控进程验证残留 PID 回收；用 Tauri bootstrap 的等价 dsh 命令验证真实 dsh 0.3.0-rc.1 + pnpm 11.22.0 的隔离首启（profile 创建、10 个包链接、`@aurafolio/bundle` 选中）。尚未点验：托盘菜单的重启/退出点击、无其它 Host 时 Tauri 自己启动真实 dsh 并进入会话、NSIS 安装态。
+- **T21 / 移动端**：完整 GUI 冒烟、Android/iOS 目标。T20 的 Tauri CI job 已接入（Windows + Rust 测试 + NSIS 构建，只上传 workflow artifact，不发布到 Release 或更新 feed）。已验证：隔离 stub-dsh 冒烟（启动、托盘创建、单实例聚焦、关窗隐藏）；真实 `:3080` Host 存在时的外部 Host 检测（busy 页带端口、未启动第二个 Host、未写 `host.json`）；受控进程验证残留 PID 回收；用 Tauri bootstrap 的等价 dsh 命令验证真实 dsh 0.3.0-rc.1 + pnpm 11.22.0 的隔离首启（profile 创建、10 个包链接、`@aurafolio/bundle` 选中）。尚未点验：托盘菜单的重启/退出点击、无其它 Host 时 Tauri 自己启动真实 dsh 并进入会话、NSIS 安装态。
 
 ## 前置
 
@@ -48,7 +50,7 @@ cargo test
 
 # 1) 安装器（NSIS，per-user，内嵌 WebView2 引导）
 npx --yes @tauri-apps/cli@2 build
-#    -> target/release/bundle/nsis/AuraFolio_<ver>_x64-setup.exe
+#    -> target/release/bundle/nsis/AuraFolio Tauri_<ver>_x64-setup.exe
 
 # 2) 免安装 exe（不生成安装包）
 npx --yes @tauri-apps/cli@2 build --no-bundle
@@ -75,7 +77,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ..\scripts\package-tauri.ps1
 | 产物 | 大小（0.1.0 早期实测，随依赖变化以实际构建为准） | 适用 |
 |---|---|---|
 | `aurafolio.exe` | 约 6.6 MB | 源码构建输出 / 调试 |
-| `AuraFolio_0.1.0_x64-setup.exe` | 见构建日志 | 普通用户，一键安装 + 卸载项 |
+| `AuraFolio Tauri_0.1.0_x64-setup.exe` | 见构建日志 | 普通用户，一键安装 + 卸载项（与 Electron 版并装互不覆盖） |
 | `AuraFolio-tauri-0.1.0-win-x64.zip` | 约 20 MB（含 cloudflared） | 免安装 |
 
 ## 与 Electron 版的边界

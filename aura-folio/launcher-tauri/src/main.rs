@@ -60,6 +60,7 @@ struct LaunchConfig {
     home: PathBuf,
     resource_dir: PathBuf,
     splash_url: Arc<Mutex<Option<Url>>>,
+    bridge_origin: Arc<Mutex<Option<String>>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -326,6 +327,9 @@ fn start_agent(handle: AppHandle, config: LaunchConfig) {
             }
             previous
         };
+        // The old Host is stopping (or was already gone): stop accepting bridge
+        // requests from its origin until the new Host prints its URL.
+        *config.bridge_origin.lock().unwrap() = None;
         if let Some(child) = previous {
             log("stopped previous dsh host");
             stop_tree(child);
@@ -467,11 +471,18 @@ fn run_launch(handle: AppHandle, config: LaunchConfig, generation: u64) {
     // logs would make the Host hit a broken pipe. The URL line can carry the
     // startup token, so later lines are drained without being logged.
     thread::spawn(move || for _ in reader.lines().map_while(Result::ok) {});
-    let Ok(parsed) = url.parse() else {
+    let Ok(parsed) = url.parse::<Url>() else {
         log("dsh printed a URL that does not parse");
         splash_hint(&handle, "dsh 报告的启动地址无法解析");
         return;
     };
+    let origin = parsed.origin().ascii_serialization();
+    if origin == "null" {
+        log("dsh printed a URL without a usable origin");
+        splash_hint(&handle, "dsh 报告的启动地址没有可用的 origin");
+        return;
+    }
+    *config.bridge_origin.lock().unwrap() = Some(origin);
     log("dsh ready; opening window");
 
     let nav_handle = handle.clone();
@@ -514,6 +525,7 @@ fn main() {
             // host.json lives with the app's own data, not the shared DSH home.
             host::init(&app_data);
             let bridge = bridge::Bridge::prepare(home.clone(), app_data)?;
+            let bridge_origin = bridge.origin_handle();
 
             // The first successful page load is the local splash; remember its URL
             // so the tray's restart can navigate back to it.
@@ -548,6 +560,7 @@ fn main() {
                 home,
                 resource_dir,
                 splash_url,
+                bridge_origin,
             };
             if let Err(err) = setup_tray(app, config.clone()) {
                 // A tray failure must not prevent the window from opening; this
