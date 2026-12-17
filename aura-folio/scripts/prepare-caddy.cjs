@@ -44,6 +44,29 @@ function versionOf(file, target) {
   const probe = spawnSync(file, ['version'], { encoding: 'utf8', windowsHide: true })
   return String(probe.stdout || probe.stderr || '').trim().split(/\r?\n/)[0] || ''
 }
+function extractArchive(archive, destination) {
+  // GitHub's Windows runners put Git's GNU tar first on PATH. GNU tar cannot
+  // extract a zip and reads `C:\...` as a remote `C:` host ("Cannot connect to
+  // C: resolve failed"), so Windows zip extraction must not go through `tar`.
+  if (process.platform === 'win32' && archive.toLowerCase().endsWith('.zip')) {
+    const quote = (value) => "'" + String(value).replace(/'/g, "''") + "'"
+    const powershell = process.env.SystemRoot
+      ? path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+      : 'powershell.exe'
+    const result = spawnSync(
+      powershell,
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
+        'Expand-Archive -LiteralPath ' + quote(archive) + ' -DestinationPath ' + quote(destination) + ' -Force'],
+      { stdio: 'inherit' },
+    )
+    if (result.error) throw result.error
+    if (result.status !== 0) throw new Error('PowerShell Expand-Archive failed with exit code ' + result.status)
+    return
+  }
+  const result = spawnSync('tar', ['-xf', archive, '-C', destination], { stdio: 'inherit' })
+  if (result.error) throw result.error
+  if (result.status !== 0) throw new Error('tar failed with exit code ' + result.status)
+}
 function report(state, target, file) {
   console.log(JSON.stringify({
     state,
@@ -79,9 +102,7 @@ async function prepare(target) {
     const actual = crypto.createHash('sha512').update(archive).digest('hex')
     if (expected !== actual) throw new Error('checksum mismatch for ' + asset)
     fs.writeFileSync(tmp, archive)
-    const tar = spawnSync('tar', ['-xf', tmp, '-C', dir], { stdio: 'inherit' })
-    if (tar.error) throw tar.error
-    if (tar.status !== 0) throw new Error('tar failed with exit code ' + tar.status)
+    extractArchive(tmp, dir)
     if (!fs.existsSync(dest)) throw new Error('archive did not contain ' + name + ' (expected at ' + dest + ')')
     const size = fs.statSync(dest).size
     if (size < CADDY_MIN_BYTES) throw new Error('caddy is too small after extraction: ' + size + ' bytes')
