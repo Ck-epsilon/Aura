@@ -19,6 +19,8 @@
     "resources": {
       "../packages": "packages",
       "../docs": "docs",
+      "../launcher/assets/caddy": "caddy",
+      "../launcher/assets/cloudflared": "cloudflared",
       "../launcher/known-good.json": "known-good.json"
     },
     "windows": {

@@ -2,7 +2,7 @@
 
 AuraFolio 的 Tauri 2 外壳（Windows）。它负责：检查/准备 `dsh` profile 与插件、拉起 `dsh --profile aurafolio`、读它打印的 `dsh web: <url>`、在该 URL 上开 WebView 窗口；单实例、托盘、关窗收进托盘、退出时收回子进程树。
 
-> 状态：**可构建、可产出三种分发物，但仍是实验性外壳，尚不可替代 Electron 版日常使用**。T18 的托盘 / 单实例 / 关窗到托盘 / 子进程树生命周期 / 外部 Host 检测与 `host.json` 残留回收已接入；T16 的首启 profile 创建、插件链接与 `@aurafolio/bundle` 选中校验已接入；T19 的桥已覆盖 Electron 的文件桥（`open`/`read`/`write`/`stat` 已补齐），`remote-*`/`ipv6-*` op 仍会明确返回“尚未在 Tauri 版移植”；窗口状态记忆、Host 崩溃退避重启与重连页、GUI 发布构建和 `launcher.log` 也已接入。
+> 状态：**可构建、可产出三种分发物，但仍是实验性外壳，尚不可替代 Electron 版日常使用**。T18 的托盘 / 单实例 / 关窗到托盘 / 子进程树生命周期 / 外部 Host 检测与 `host.json` 残留回收已接入；T16 的首启 profile 创建、插件链接与 `@aurafolio/bundle` 选中校验已接入；T19 的桥已覆盖 Electron 的文件桥全部文件 op（`open`/`read`/`write`/`stat` 已补齐）；T22 已接入手机远程的隧道 / 自动 / 局域网模式、随包 Caddy 反代、官方 token/cookie 会话、helper、二维码、重连与 `remote-*` 桥 op（IPv6 直连与 `ipv6-*` 仍明确返回“尚未在 Tauri 版移植”）；窗口状态记忆、Host 崩溃退避重启与重连页、GUI 发布构建和 `launcher.log` 也已接入。
 >
 > 在正式替代 Electron 之前，安装器的显示名/安装目录/快捷方式暂用 **AuraFolio Tauri**，以免和同机仍安装的 Electron 版 AuraFolio 共用快捷方式与 `Software\aurafolio\AuraFolio` 安装位置值。内部 identifier 仍是 `dev.aurafolio.desktop`。正式替换时再改回 `AuraFolio` 并补迁移。
 
@@ -12,18 +12,19 @@ AuraFolio 的 Tauri 2 外壳（Windows）。它负责：检查/准备 `dsh` prof
 - **外部 Host 检测 / 残留回收**：启动自己的 dsh 前扫描所有 dsh Host 及其监听端口；已有 Host 时直接显示带端口号的 busy 页，不启动第二个 Host。托盘“重新检测并启动”走同一条路径。自己的 dsh 启动后写 `host.json`；下次启动只回收 PID 命令行仍匹配 `dsh` 与 `--profile aurafolio` 的残留树。
 - **窗口与 Host**：splash 页先显示，后台等 dsh 打印 `dsh web:` 后导航到该 URL；启动 URL 所在的 stdout 行不写日志，之后 stdout 持续排空；stderr 按行（每条最多 400 字符）写入 `launcher.log`。
 - **崩溃恢复**：Host 进程退出，或没有打印出可用的启动 URL 时，清空本次 Host 状态并显示 `ui/reconnect.html` 重连页（显示第几次自动重试与下一次等待时间）；自动重启按 1、2、4、8、16、30 秒退避，只有读到有效启动 URL 才清零。托盘“重新检测并启动”会取消待执行的重启、清零退避并立即重开一代 Host；过期的启动/恢复线程会被 generation 检查丢弃。
-- **托盘**（`tray-icon` feature）：右键打开原生菜单，包含显示 AuraFolio、重新检测并启动（重启 dsh）、检查更新…和退出。**检查更新…** 目前是禁用占位项，留给 T17 的更新器接线；左键单击托盘图标聚焦窗口。
+- **托盘**（`tray-icon` feature）：右键打开原生菜单，包含显示 AuraFolio、重新检测并启动（重启 dsh）、手机远程…、检查更新…和退出。**手机远程…** 只把窗口带到前台，远程面板在 Web UI 的 rail 内（与 Electron 版相同）；**检查更新…** 目前是禁用占位项，留给 T17 的更新器接线；左键单击托盘图标聚焦窗口。
 - **单实例**：`tauri-plugin-single-instance`；第二次启动会转交参数并退出，已有窗口会被显示、取消最小化并聚焦。
 - **生命周期**：关闭窗口只隐藏到托盘，不退出；关闭、隐藏和退出前把最新窗口几何落盘。托盘“退出”先停止 dsh 子树、清空 `host.json`，再退出；启动代次（generation）会作废尚未完成的旧启动，重启/退出不会留下旧 dsh。`RunEvent::Exit` 兜底清理子进程。
 - **窗口状态**：`<app data>/window-state.json`（Windows 上 app data 为 `%APPDATA%\dev.aurafolio.desktop`）。保存逻辑（DPI 无关）外框位置与客户区内尺寸，默认 1280×880、最小 960×640；移动/缩放后 400 ms 防抖写入，窗口隐藏或退出时立即 flush，最小化时不保存。文件损坏回退默认值，宽高越界被限幅，坐标只有一半时丢弃；启动时若窗口位置不在任何显示器上会尝试居中；Windows 创建窗口时也可能先把极端坐标钳制回可见区域，启动后会记录窗口实际得到的几何。
 - **GUI 构建与日志**：Windows 发布 exe 使用 GUI 子系统，无控制台；日志写 `<app data>/launcher.log`，每行带 UTC `[HH:MM:SS]`，超过 5 MB 轮转为 `.1`，并同时镜像到 stderr。从 stdout 读取的 `dsh web:` 启动 URL 行可能携带启动 token，不写入日志。
-- **CI（T20）**：`aura-folio` workflow 的 Windows Tauri job 运行 `cargo test --locked`、构建 NSIS 安装器并上传 workflow artifact，不发布到 Release 或更新 feed。
-- **文件桥**（T19）：`flash`、`clear`、`unread-read`、`unread-apply`、`loop-read`、`review-read`、`review-set`、`open`、`read`、`write`、`stat`。工作区根只从 dsh 的 `storages/workspace.json` 读取：`write` 只允许已登记工作区的 `.aurafolio/`（md/json/jsonl/txt 或 assets）与该工作区根的 `AGENTS.md`；`open` 只允许已登记工作区内的路径，并按 Electron 的扩展名黑名单拒绝可执行文件；`read`/`stat` 保持 Electron 版的语义，不检查工作区范围。读不到 `storages/workspace.json` 时写入和打开一律拒绝（fail-closed）。桥 token 使用 OS 随机源（`getrandom`）；loopback 服务只接受 dsh Host 当前 origin 的浏览器请求并反射 CORS；请求体上限 16 MiB，单次写入上限 4 MiB；初始化脚本只在本机 hostname 激活，并在注入时绑定原生 `fetch`。`remote-*`/`ipv6-*` op 仍返回明确的“尚未在 Tauri 版移植”。
+- **CI（T20）**：`aura-folio` workflow 的 Windows Tauri job 先准备不提交的 Caddy/cloudflared，再运行 `cargo test --locked`、构建 NSIS 安装器并上传 workflow artifact，不发布到 Release 或更新 feed。
+- **文件桥**（T19）：`flash`、`clear`、`unread-read`、`unread-apply`、`loop-read`、`review-read`、`review-set`、`open`、`read`、`write`、`stat`。工作区根只从 dsh 的 `storages/workspace.json` 读取：`write` 只允许已登记工作区的 `.aurafolio/`（md/json/jsonl/txt 或 assets）与该工作区根的 `AGENTS.md`；`open` 只允许已登记工作区内的路径，并按 Electron 的扩展名黑名单拒绝可执行文件；`read`/`stat` 保持 Electron 版的语义，不检查工作区范围。读不到 `storages/workspace.json` 时写入和打开一律拒绝（fail-closed）。桥 token 使用 OS 随机源（`getrandom`）；loopback 服务只接受 dsh Host 当前 origin 的浏览器请求并反射 CORS；请求体上限 16 MiB，单次写入上限 4 MiB；初始化脚本只在本机 hostname 激活，并在注入时绑定原生 `fetch`。`remote-*` 已由 T22 接入，`ipv6-*` 仍返回未移植错误。
+- **手机远程**（T22，2026-12-18）：桥已接入 `remote-status`/`remote-start`/`remote-stop`/`remote-retry`/`remote-ack`/`remote-revoke` 与 `ipv6-*`。模式支持 `tunnel`（随包 cloudflared）、`auto`（隧道优先，失败时保留局域网入口）与 `lan`（局域网直连）；`direct6` 暂不移植。随包 Caddy 2.11.9 做本机反代：改写请求 Host/Origin 到 loopback，去掉响应 `Set-Cookie` 的 Domain、把 `SameSite=Strict` 放宽为 `Lax`，改写 loopback 绝对 `Location`，并保留 WebSocket Upgrade（测试验证 101 与双向回显）；`/__aura/*` 与旧 `/?p=` 入口交给 loopback helper。helper 校验配对码，提供 smart 入口与二维码，用 DSH 官方启动 token 换取并复用官方 cookie，提供候选地址、未读/loop 数据，并在吊销时通过 Device Hub 请求其它手机设备登出。隧道/代理异常按 5/15/45 秒重连，稳定 30 秒后清零；Caddy 退出会重建 Caddy、helper 和隧道。Host 停止、退出或重启时关闭入口并保留偏好/配对，新 Host 就绪后自动恢复；用户停止会关闭偏好，吊销会清空配对。IPv6 相关 op 与 `remote-start` 的 `direct6` 返回明确的未移植错误，不探测地址、不改防火墙。
 
 ## 尚未实现
 
 - **T17 更新器**：`tauri-plugin-updater` + minisign、更新前停止 dsh、安装与回滚；托盘里的“检查更新…”目前禁用。
-- **T22 通路移植**：Caddy / cloudflared、反向代理 / WS / 隧道 / IPv6 防火墙 / LAN 选路，以及手机远程与“手机远程…”托盘入口；桥里的 `remote-*` / `ipv6-*` op 也随 T22 未移植。
+- **T22 剩余（IPv6 与运行期下载）**：IPv6 直连（稳定地址检测、地址监视、Windows 防火墙规则 / UAC、首扫判定）尚未移植，`ipv6-*` 与 `direct6` 返回未移植错误；cloudflared 只使用随包副本或 `<app data>/tools/` 缓存副本，没有 Electron 的运行期 GitHub 下载回退，缺失时需重新准备资源或重装。
 - **桌面细节与迁移**：开机自启、`aurafolio://` 深链、`extra-plugins.json` 额外插件、启动时清理 WebView 缓存，以及与 Electron 版现有 userData/设置的迁移（Tauri app data 目录与 Electron 不同）。
 - **T21 验证缺口**：无其它 Host 时由 Tauri 自己启动真实 dsh Host 并进入会话、真实 Host 的崩溃恢复，以及在 Windows 通知区域用鼠标实际点击 Tauri 托盘图标，尚未验证。已通过的项目见下文“验证状态”。
 
@@ -36,6 +37,7 @@ AuraFolio 的 Tauri 2 外壳（Windows）。它负责：检查/准备 `dsh` prof
 - **窗口**：150% DPI 下保存的 1000×650、位置 70,50 恢复为客户区 1500×975、外框位置 105,75；移动后立即关窗会立即写入新几何。保存 x=50000 与 x=-2000 的窗口启动后都出现在可见区域，随后文件中的坏坐标被实际几何覆盖。
 - **托盘与安装**：关窗隐藏、托盘左键显示、托盘命令重启与退出通过（Windows 通知区域的实体鼠标点击未验证）；最终 NSIS 安装器的静默安装/卸载、与 Electron 并装互不覆盖，以及安装态在真实 `:3080` Host 存在时显示 busy 页且不启动第二个 Host，均通过。
 - **CI（T20）**：`aura-folio` workflow 的 Windows Tauri job 已通过（Rust 测试、`--locked` NSIS 构建与 artifact 上传）。
+- **手机远程（T22）**：`cargo test --locked`（49 passed）覆盖真实开发态 Caddy + loopback helper + 模拟 dsh 的完整配对/登录/cookie/helper/吊销链路，真实 Caddy 根路由的 WebSocket 101 Upgrade 与双向回显，Node 假 cloudflared 下的隧道重连与 Caddy 重建、隧道失败后的局域网退路与重试耗尽、缺 Caddy、错误 token、Host generation 竞争，以及桥的 `remote-*` 操作与 IPv6 未移植响应。NSIS 安装包与便携 zip 的资源布局也已核对：安装/解压根目录含 `caddy/win32-x64/caddy.exe`、`cloudflared/win32-x64/cloudflared.exe`、`known-good.json`、`packages/` 与 `docs/`。未验证：真实手机扫码、真实公网 quick tunnel、安装态由真实 dsh Host 驱动的手机访问；IPv6 直连/防火墙尚未移植。详见 [Tauri 手机远程验证](../docs/evidence/2026-12-18-tauri-remote.md)。
 
 ## 前置
 
@@ -61,6 +63,10 @@ cd aura-folio\launcher-tauri
 cargo check --locked
 cargo test --locked
 
+# 手机远程二进制（不提交；CI 也会在测试和构建前运行）
+node ..\scripts\prepare-caddy.cjs win32-x64
+node ..\scripts\prepare-cloudflared.cjs win32-x64
+
 # 1) 安装器（NSIS，per-user，内嵌 WebView2 引导）
 npx --yes @tauri-apps/cli@2 build -- --locked
 #    -> target/release/bundle/nsis/AuraFolio Tauri_<ver>_x64-setup.exe
@@ -74,9 +80,9 @@ npx --yes @tauri-apps/cli@2 dev
 #    或 cargo build --release --locked
 ```
 
-`cargo check --locked`/`cargo test --locked` 只验证 Rust 与前端资源嵌入；托盘图标、单实例、关窗隐藏、退出清理和安装态路径仍应以真实窗口/安装包验证（见上文“验证状态”）。其中托盘实体点击与真实 Host 启动尚未验证。首次拉取新依赖（托盘 feature、`tauri-plugin-single-instance`）如遇网络问题，可设置代理后再重跑。
+`cargo check --locked`/`cargo test --locked` 只验证 Rust 与前端资源嵌入；托盘图标、单实例、关窗隐藏、退出清理和安装态路径仍应以真实窗口/安装包验证（见上文“验证状态”）。手机远程用例会直接启动开发态 `launcher/assets/caddy/win32-x64/caddy.exe`，并用 PATH 上的 `node` 充当假 cloudflared；缺这些文件/程序时先运行上面的准备脚本并确认 Node 可用。其中托盘实体点击与真实 Host 启动尚未验证。首次拉取新依赖（托盘 feature、`tauri-plugin-single-instance`）如遇网络问题，可设置代理后再重跑。
 
-安装器与免安装包都会带上 `packages/`、`docs/`（安装后落在安装根目录，与 exe 平级）。`bundle.resources` 直接引用仓库里的 `../packages`、`../docs`、`../launcher/known-good.json`，不需要预复制。cloudflared 体积大（约 55 MB），只有免安装 zip 会带，安装器按需另放。
+安装器与免安装包都会带上 `packages/`、`docs/`、`known-good.json`、`caddy/` 与 `cloudflared/`（落在应用根目录，与 exe 平级）。`bundle.resources` 直接引用仓库里的 `../packages`、`../docs`、`../launcher/assets/caddy`、`../launcher/assets/cloudflared`、`../launcher/known-good.json`，不需要预复制；但两个二进制不提交，构建前先运行准备脚本（CI 已包含这步）。`package-tauri.ps1` 也会在任一文件缺失时失败。
 
 一键出「安装器 + 免安装 zip + bare exe」：
 
@@ -89,10 +95,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ..\scripts\package-tauri.ps1
 
 | 产物 | 大小（0.1.0 早期实测，随依赖变化以实际构建为准） | 适用 |
 |---|---|---|
-| `aurafolio.exe` | 约 6.7 MB | 源码构建输出 / 调试 |
-| `AuraFolio Tauri_0.1.0_x64-setup.exe` | 约 3.6 MB | 普通用户，一键安装 + 卸载项（与 Electron 版并装互不覆盖） |
-| `AuraFolio-tauri-0.1.0-win-x64.zip` | 约 20 MB（含 cloudflared） | 免安装 |
+| `aurafolio.exe` | 约 7.4 MB | 源码构建输出 / 调试 |
+| `AuraFolio Tauri_0.1.0_x64-setup.exe` | 约 31 MB（含 Caddy 与 cloudflared） | 普通用户，一键安装 + 卸载项（与 Electron 版并装互不覆盖） |
+| `AuraFolio-tauri-0.1.0-win-x64.zip` | 约 40 MB（含 Caddy 与 cloudflared） | 免安装 |
 
 ## 与 Electron 版的边界
 
-Electron 版（`launcher/`）仍是**功能完整**的启动器：托盘完整菜单（手机远程、更新、开机自启）、单实例、崩溃重启、残留清理、手机远程代理、完整文件桥、更新器。Tauri 版已接入托盘 / 单实例 / 关窗到托盘 / 子进程清理、首启插件安装、外部 Host 检测、文件桥、窗口状态、崩溃恢复与文件日志；尚未移植更新器、手机通路、IPv6 防火墙、其余桥 op 与其余桌面细节。迁移顺序与剩余项见上表、`docs/AURAFOLIO-ARCH.md` 与仓库 README 的路线图。
+Electron 版（`launcher/`）仍是**功能完整**的启动器：托盘完整菜单（手机远程、更新、开机自启）、单实例、崩溃重启、残留清理、手机远程代理、完整文件桥、更新器。Tauri 版已接入托盘 / 单实例 / 关窗到托盘 / 子进程清理、首启插件安装、外部 Host 检测、文件桥、窗口状态、崩溃恢复与文件日志，以及手机远程的隧道/自动/局域网通路；尚未移植更新器、IPv6 直连/防火墙、cloudflared 运行期下载、其余桌面细节与 Electron userData 迁移。迁移顺序与剩余项见上表、`docs/AURAFOLIO-ARCH.md` 与仓库 README 的路线图。

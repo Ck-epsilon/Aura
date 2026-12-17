@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{UserAttentionType, WebviewWindow};
 
+use crate::remote::RemoteService;
 use crate::workspace;
 
 /// A single write is capped like the Electron bridge; the request cap leaves
@@ -91,7 +92,11 @@ fn random_token() -> std::io::Result<String> {
 impl Bridge {
     /// Bind the loopback control port before the window exists, so the drainer
     /// script can carry the real port. The window is attached right after build.
-    pub fn prepare(home: PathBuf, app_data: PathBuf) -> std::io::Result<Self> {
+    pub fn prepare(
+        home: PathBuf,
+        app_data: PathBuf,
+        remote: RemoteService,
+    ) -> std::io::Result<Self> {
         let listener = TcpListener::bind(("127.0.0.1", 0))?;
         let port = listener.local_addr()?.port();
         let token = random_token()?;
@@ -110,6 +115,7 @@ impl Bridge {
             app_data: bridge.app_data.clone(),
             window: bridge.window.clone(),
             host_origin,
+            remote,
         });
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
@@ -145,6 +151,7 @@ struct BridgeState {
     app_data: PathBuf,
     window: Arc<Mutex<Option<WebviewWindow>>>,
     host_origin: Arc<Mutex<Option<String>>>,
+    remote: RemoteService,
 }
 
 fn read_request(stream: &mut TcpStream) -> std::io::Result<(String, Vec<(String, String)>, Vec<u8>)> {
@@ -310,61 +317,12 @@ fn write_json(path: &Path, value: &serde_json::Value) -> std::io::Result<()> {
     std::fs::rename(tmp, path)
 }
 
-fn unread_path(state: &BridgeState) -> PathBuf {
-    state.app_data.join("unread.json")
-}
-
 fn unread_state(state: &BridgeState) -> serde_json::Value {
-    let mut unread: Vec<String> = read_json(&unread_path(state))
-        .and_then(|json| json.get("unread").and_then(|v| v.as_array()).cloned())
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|v| v.as_str())
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty() && s.len() <= 128)
-                .collect()
-        })
-        .unwrap_or_default();
-    unread.sort();
-    unread.dedup();
-    unread.truncate(500);
-    let updated = read_json(&unread_path(state))
-        .and_then(|json| json.get("updatedAt").and_then(|v| v.as_u64()))
-        .unwrap_or(0);
-    serde_json::json!({ "unread": unread, "updatedAt": updated })
+    crate::store::unread_snapshot(&state.app_data)
 }
 
 fn unread_apply(state: &BridgeState, op: &serde_json::Value) -> serde_json::Value {
-    let mut current = unread_state(state);
-    let mut set: Vec<String> = current
-        .get("unread")
-        .and_then(|v| v.as_array())
-        .map(|items| items.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
-        .unwrap_or_default();
-    let ids = |key: &str| -> Vec<String> {
-        op.get(key)
-            .and_then(|v| v.as_array())
-            .map(|items| items.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
-            .unwrap_or_default()
-    };
-    for id in ids("mark") {
-        let id = id.trim().to_string();
-        if !id.is_empty() && !set.contains(&id) {
-            set.push(id);
-        }
-    }
-    let ack = ids("ack");
-    set.retain(|id| !ack.contains(id));
-    set.truncate(500);
-    set.sort();
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0);
-    current = serde_json::json!({ "unread": set, "updatedAt": now });
-    let _ = write_json(&unread_path(state), &current);
-    current
+    crate::store::unread_apply(&state.app_data, op)
 }
 
 fn review_dir(state: &BridgeState) -> PathBuf {
@@ -405,11 +363,7 @@ fn review_set(state: &BridgeState, enabled: bool) -> serde_json::Value {
 }
 
 fn loop_read(state: &BridgeState) -> serde_json::Value {
-    let tasks = read_json(&review_dir(state).join("loop-tasks.json"))
-        .and_then(|v| v.as_array().cloned())
-        .map(|items| items.into_iter().take(200).collect::<Vec<_>>())
-        .unwrap_or_default();
-    serde_json::json!({ "tasks": tasks })
+    crate::store::loop_snapshot(&state.home)
 }
 
 /// Workspace roots for this operation. A missing or malformed registry means no
@@ -576,8 +530,23 @@ fn dispatch(state: &BridgeState, op: &serde_json::Value) -> (bool, serde_json::V
         "read" => file_read(op),
         "write" => file_write(state, op),
         "stat" => file_stat(op),
-        // Phone access and the IPv6 firewall test are not ported yet. The page
-        // must hear that plainly instead of waiting for a timeout.
+        "remote-status" => (true, state.remote.status()),
+        "remote-start" => {
+            let mode = op.get("mode").and_then(|v| v.as_str()).unwrap_or("tunnel");
+            (true, state.remote.start(mode))
+        }
+        "remote-stop" => (true, state.remote.stop("user")),
+        "remote-retry" => (true, state.remote.retry()),
+        "remote-ack" => (true, state.remote.ack()),
+        "remote-revoke" => (true, state.remote.revoke()),
+        // IPv6 direct connect is not part of the Tauri port yet. Answer with
+        // the same payload shapes the rail reads, so it shows a clear disabled
+        // state instead of waiting for a bridge timeout.
+        "ipv6-start" => (true, state.remote.ipv6_start()),
+        "ipv6-status" => (true, state.remote.ipv6_status()),
+        "ipv6-stop" => (true, state.remote.ipv6_stop()),
+        "ipv6-detect" => (true, state.remote.ipv6_detect()),
+        "ipv6-firewall-revoke" => (true, state.remote.ipv6_firewall_revoke()),
         other => (
             false,
             serde_json::json!(format!("{other} 尚未在 Tauri 版移植")),
@@ -590,6 +559,7 @@ mod tests {
     use super::{
         dispatch, origin_allowed, random_token, token_matches, BridgeState, MAX_WRITE_BYTES,
     };
+    use crate::remote::RemoteService;
     use std::fs;
     use std::io::{Read, Write};
     use std::net::TcpStream;
@@ -603,6 +573,11 @@ mod tests {
             app_data: home.join("appdata"),
             window: Arc::new(Mutex::new(None)),
             host_origin: Arc::new(Mutex::new(None)),
+            remote: RemoteService::new(
+                home.to_path_buf(),
+                home.join("appdata"),
+                home.to_path_buf(),
+            ),
         }
     }
 
@@ -768,8 +743,17 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let root = tempfile::tempdir().unwrap();
         write_registry(home.path(), root.path());
-        let bridge = super::Bridge::prepare(home.path().to_path_buf(), home.path().join("appdata"))
-            .expect("bridge starts");
+        let remote = RemoteService::new(
+            home.path().to_path_buf(),
+            home.path().join("appdata"),
+            home.path().to_path_buf(),
+        );
+        let bridge = super::Bridge::prepare(
+            home.path().to_path_buf(),
+            home.path().join("appdata"),
+            remote,
+        )
+        .expect("bridge starts");
         let origin = "http://127.0.0.1:4567";
         *bridge.origin_handle().lock().unwrap() = Some(origin.to_string());
 
@@ -823,6 +807,56 @@ mod tests {
             wrong_token.starts_with("HTTP/1.1 401 Unauthorized"),
             "{wrong_token}"
         );
+    }
+
+    #[test]
+    fn bridge_dispatches_remote_ops_and_ipv6_answers_as_not_ported() {
+        let home = tempfile::tempdir().unwrap();
+        let state = test_state(home.path());
+
+        let (ok, status) = dispatch(&state, &serde_json::json!({ "op": "remote-status" }));
+        assert!(ok);
+        assert_eq!(status["phase"], serde_json::json!("idle"));
+        assert_eq!(status["active"], serde_json::json!(false));
+
+        let (ok, started) = dispatch(
+            &state,
+            &serde_json::json!({ "op": "remote-start", "mode": "direct6" }),
+        );
+        assert!(ok);
+        assert_eq!(
+            started["error"],
+            serde_json::json!("Tauri 版尚未移植 IPv6 直连")
+        );
+
+        let (ok, ipv6) = dispatch(&state, &serde_json::json!({ "op": "ipv6-start" }));
+        assert!(ok);
+        assert_eq!(ipv6["ok"], serde_json::json!(false));
+        assert_eq!(ipv6["phase"], serde_json::json!("failed"));
+        assert_eq!(ipv6["failure"]["code"], serde_json::json!("not-ported"));
+        assert_eq!(
+            ipv6["failure"]["message"],
+            serde_json::json!("Tauri 版尚未移植 IPv6 直连")
+        );
+
+        let (ok, detect) = dispatch(&state, &serde_json::json!({ "op": "ipv6-detect" }));
+        assert!(ok);
+        assert_eq!(detect["ok"], serde_json::json!(false));
+        let (ok, firewall) = dispatch(
+            &state,
+            &serde_json::json!({ "op": "ipv6-firewall-revoke" }),
+        );
+        assert!(ok);
+        assert_eq!(firewall["ok"], serde_json::json!(false));
+
+        // These remain wired even when no Host session exists, so the rail gets
+        // a status response instead of waiting for the bridge timeout.
+        for op in ["remote-stop", "remote-retry", "remote-ack", "remote-revoke"] {
+            let (ok, _) = dispatch(&state, &serde_json::json!({ "op": op }));
+            assert!(ok, "{op} should be handled");
+        }
+        let (ok, _) = dispatch(&state, &serde_json::json!({ "op": "not-an-op" }));
+        assert!(!ok);
     }
 
     #[test]

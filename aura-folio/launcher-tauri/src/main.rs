@@ -17,6 +17,8 @@ mod bootstrap;
 mod bridge;
 mod host;
 mod logging;
+mod remote;
+mod store;
 mod window_state;
 mod workspace;
 
@@ -36,10 +38,13 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
+use remote::RemoteService;
+
 const MAIN_WINDOW: &str = "main";
 const TRAY_ID: &str = "aurafolio";
 const MENU_SHOW: &str = "show";
 const MENU_RESTART: &str = "restart";
+const MENU_REMOTE: &str = "remote";
 const MENU_CHECK_UPDATE: &str = "check-update";
 const MENU_QUIT: &str = "quit";
 
@@ -52,6 +57,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 static QUITTING: AtomicBool = AtomicBool::new(false);
 static RUNTIME: OnceLock<Mutex<RuntimeState>> = OnceLock::new();
+static REMOTE: OnceLock<RemoteService> = OnceLock::new();
 
 /// One running dsh child. It is only installed by the launch whose generation is
 /// current, so a superseded launch can never replace the newer host.
@@ -83,6 +89,7 @@ struct LaunchConfig {
     resource_dir: PathBuf,
     splash_url: Arc<Mutex<Option<Url>>>,
     bridge_origin: Arc<Mutex<Option<String>>>,
+    remote: RemoteService,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,6 +104,7 @@ fn menu_action(id: &str) -> Option<MenuAction> {
     match id {
         MENU_SHOW => Some(MenuAction::ShowWindow),
         MENU_RESTART => Some(MenuAction::RestartAgent),
+        MENU_REMOTE => Some(MenuAction::ShowWindow),
         MENU_CHECK_UPDATE => Some(MenuAction::CheckUpdate),
         MENU_QUIT => Some(MenuAction::Quit),
         _ => None,
@@ -258,6 +266,9 @@ fn show_splash(app: &AppHandle, config: &LaunchConfig) {
 fn setup_tray(app: &tauri::App, config: LaunchConfig) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, MENU_SHOW, "显示 AuraFolio", true, None::<&str>)?;
     let restart = MenuItem::with_id(app, MENU_RESTART, "重新检测并启动", true, None::<&str>)?;
+    // The remote panel lives in the rail inside the WebView. Like Electron's
+    // tray item, this entry only brings that window forward.
+    let remote = MenuItem::with_id(app, MENU_REMOTE, "手机远程…", true, None::<&str>)?;
     // T17 (tauri-plugin-updater + minisign) has not landed yet. Keep the entry
     // visible but disabled so the menu shape is already in place; the handler
     // below is where the updater check will be wired in.
@@ -270,7 +281,10 @@ fn setup_tray(app: &tauri::App, config: LaunchConfig) -> tauri::Result<()> {
     )?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, MENU_QUIT, "退出", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &restart, &check_update, &separator, &quit])?;
+    let menu = Menu::with_items(
+        app,
+        &[&show, &restart, &remote, &check_update, &separator, &quit],
+    )?;
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("AuraFolio")
@@ -352,6 +366,11 @@ fn stop_all_agents() {
         state.child.take().map(|agent| agent.child)
     };
     host::clear_state();
+    if let Some(remote) = REMOTE.get() {
+        // An app quit is not "turn phone access off": the preference survives,
+        // exactly like Electron's stopPhoneAccess('quit').
+        remote.on_host_stopped("quit");
+    }
     if let Some(child) = child {
         stop_tree(child);
     }
@@ -370,6 +389,26 @@ fn quit(app: &AppHandle) {
 fn backoff_delay(attempt: u32) -> u64 {
     let exponent = attempt.saturating_sub(1).min(5);
     (BACKOFF_BASE_MS * (1u64 << exponent)).min(BACKOFF_MAX_MS)
+}
+
+/// The phone helper must only ever proxy a Host on this machine. `dsh web`
+/// prints a loopback URL with its startup token; extract the port and decoded
+/// token without ever logging them.
+fn loopback_host_endpoint(url: &Url) -> Option<(u16, String)> {
+    let host = url.host_str()?;
+    if !matches!(host, "127.0.0.1" | "localhost" | "::1" | "[::1]") {
+        return None;
+    }
+    let port = url.port_or_known_default()?;
+    if port == 0 {
+        return None;
+    }
+    let token = url
+        .query_pairs()
+        .find(|(name, _)| name == "token")
+        .map(|(_, value)| value.into_owned())
+        .unwrap_or_default();
+    Some((port, token))
 }
 
 /// Run a launch generation. Any older generation's child and Host state are
@@ -393,6 +432,10 @@ fn launch_generation(handle: AppHandle, config: LaunchConfig, generation: u64) {
             *config.bridge_origin.lock().unwrap() = None;
             previous
         };
+        // If an older Host's phone session was still up, close it before this
+        // generation takes over. The generation fence in the service keeps a
+        // delayed older launch thread from closing a newer session.
+        config.remote.on_host_launch(generation);
         if let Some(child) = previous {
             log("stopped previous dsh host");
             stop_tree(child);
@@ -478,6 +521,9 @@ fn recover_host(handle: &AppHandle, config: &LaunchConfig, generation: u64, reas
         agent.child
     };
     log(&format!("dsh host stopped ({reason})"));
+    config
+        .remote
+        .on_host_stopped_for(generation, "host restart");
     stop_tree(child);
     schedule_restart(handle, config, generation, reason);
 }
@@ -683,6 +729,10 @@ fn run_launch(handle: AppHandle, config: LaunchConfig, generation: u64) {
         recover_host(&handle, &config, generation, "printed a URL without a usable origin");
         return;
     }
+    let endpoint = loopback_host_endpoint(&parsed);
+    if endpoint.is_none() {
+        log("dsh startup URL is not loopback; phone remote unavailable");
+    }
     let origin_slot = config.bridge_origin.clone();
     {
         let mut state = runtime().lock().unwrap();
@@ -691,6 +741,9 @@ fn run_launch(handle: AppHandle, config: LaunchConfig, generation: u64) {
         }
         state.attempts = 0;
         *origin_slot.lock().unwrap() = Some(origin.clone());
+        if let Some((port, token)) = endpoint {
+            config.remote.set_host(port, token, generation);
+        }
     }
     log("dsh ready; opening window");
 
@@ -708,6 +761,18 @@ fn run_launch(handle: AppHandle, config: LaunchConfig, generation: u64) {
                 log(&format!("navigate failed: {err}"));
             }
         }
+    });
+
+    // The page loads first so its status poll reports the resumed connection
+    // instead of an idle flash. The service re-checks the saved preference and
+    // the generation before starting anything.
+    let auto_remote = config.remote.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_millis(1_500));
+        if QUITTING.load(Ordering::SeqCst) || !generation_is_current(generation) {
+            return;
+        }
+        auto_remote.auto_resume();
     });
 }
 
@@ -740,7 +805,10 @@ fn main() {
             let home = bootstrap::resolve_home(&app_home);
             // host.json lives with the app's own data, not the shared DSH home.
             host::init(&app_data);
-            let bridge = bridge::Bridge::prepare(home.clone(), app_data)?;
+            let remote =
+                RemoteService::new(home.clone(), app_data.clone(), resource_dir.clone());
+            let _ = REMOTE.set(remote.clone());
+            let bridge = bridge::Bridge::prepare(home.clone(), app_data, remote.clone())?;
             let bridge_origin = bridge.origin_handle();
 
             // The first successful page load is the local splash; remember its URL
@@ -793,6 +861,7 @@ fn main() {
                 resource_dir,
                 splash_url,
                 bridge_origin,
+                remote,
             };
             if let Err(err) = setup_tray(app, config.clone()) {
                 // A tray failure must not prevent the window from opening; this
@@ -860,6 +929,7 @@ mod tests {
     fn tray_menu_ids_map_to_actions() {
         assert_eq!(menu_action("show"), Some(MenuAction::ShowWindow));
         assert_eq!(menu_action("restart"), Some(MenuAction::RestartAgent));
+        assert_eq!(menu_action("remote"), Some(MenuAction::ShowWindow));
         assert_eq!(menu_action("check-update"), Some(MenuAction::CheckUpdate));
         assert_eq!(menu_action("quit"), Some(MenuAction::Quit));
         assert_eq!(menu_action("not-a-menu-item"), None);
@@ -874,5 +944,22 @@ mod tests {
         assert_eq!(backoff_delay(5), 16_000);
         assert_eq!(backoff_delay(6), BACKOFF_MAX_MS);
         assert_eq!(backoff_delay(100), BACKOFF_MAX_MS);
+    }
+
+    #[test]
+    fn phone_helper_accepts_loopback_host_urls_only() {
+        let local = Url::parse("http://127.0.0.1:3080/?token=a%2Bb").unwrap();
+        assert_eq!(
+            loopback_host_endpoint(&local),
+            Some((3080, "a+b".to_string()))
+        );
+        let named = Url::parse("http://localhost:4010/").unwrap();
+        assert_eq!(loopback_host_endpoint(&named), Some((4010, String::new())));
+        let v6 = Url::parse("http://[::1]:4020/?token=t").unwrap();
+        assert_eq!(loopback_host_endpoint(&v6), Some((4020, "t".to_string())));
+        let remote = Url::parse("http://192.168.1.9:3080/?token=secret").unwrap();
+        assert_eq!(loopback_host_endpoint(&remote), None);
+        let lan_named = Url::parse("http://dsh.lan:3080/?token=secret").unwrap();
+        assert_eq!(loopback_host_endpoint(&lan_named), None);
     }
 }

@@ -591,6 +591,13 @@ jobs:
         with:
           node-version: '24'
 
+      - name: Prepare phone remote binaries
+        # The bundled Caddy helper proxy and cloudflared tunnel are required
+        # resources of the Tauri package; neither binary is committed.
+        run: |
+          node ../scripts/prepare-caddy.cjs win32-x64
+          node ../scripts/prepare-cloudflared.cjs win32-x64
+
       - name: Rust tests
         run: cargo test --locked
 

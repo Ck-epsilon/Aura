@@ -5,11 +5,13 @@
 .DESCRIPTION
   - installer : launcher-tauri/target/release/bundle/nsis/*-setup.exe   (NSIS, per-user, WebView2 bootstrapper embedded)
   - bare exe  : launcher-tauri/target/release/aurafolio.exe             (source build output)
-  - portable  : release/AuraFolio-tauri-<ver>-win-x64.zip               (exe + packages/ + docs/, no registry)
+  - portable  : release/AuraFolio-tauri-<ver>-win-x64.zip               (exe + packages/ + docs/ + caddy/ + cloudflared/ + known-good.json, no registry)
 
-  The NSIS installer already carries packages/ and docs/ at its install root
-  (bundle.resources). The portable zip mirrors that layout, so the same relative
-  paths resolve whether the app was installed or unzipped.
+  The NSIS installer already carries packages/, docs/, known-good.json and the
+  phone remote binaries at its install root (bundle.resources). The portable zip
+  mirrors that layout, so the same relative paths resolve whether the app was
+  installed or unzipped. The untracked Caddy/cloudflared assets must be prepared
+  before the build; this script fails when either binary is missing.
 
 .PARAMETER SkipBuild
   Reuse the existing target/release output instead of rebuilding.
@@ -59,7 +61,8 @@ if ($nsis) {
   Write-Warning "no NSIS installer found; check bundle.targets"
 }
 
-# Portable: the same layout the installer produces (exe + packages/ + docs/ at root).
+# Portable: the same layout the installer produces (exe + packages/ + docs/ +
+# the phone access binaries and known-good.json at root).
 $release = Join-Path $root 'release'
 $stage = Join-Path $release "AuraFolio-tauri-$ver-win-x64"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
@@ -67,12 +70,24 @@ New-Item -ItemType Directory -Force -Path $stage | Out-Null
 Copy-Item $exe $stage
 Copy-Item (Join-Path $root 'packages') (Join-Path $stage 'packages') -Recurse
 Copy-Item (Join-Path $root 'docs') (Join-Path $stage 'docs') -Recurse
-$cf = Join-Path $root 'launcher\assets\cloudflared\win32-x64\cloudflared.exe'
-if (Test-Path $cf) {
-  New-Item -ItemType Directory -Force -Path (Join-Path $stage 'cloudflared\win32-x64') | Out-Null
-  Copy-Item $cf (Join-Path $stage 'cloudflared\win32-x64\cloudflared.exe')
-} else {
-  Write-Warning "cloudflared not staged; run scripts\prepare-cloudflared.cjs win32-x64 first"
+Copy-Item (Join-Path $root 'launcher\known-good.json') (Join-Path $stage 'known-good.json')
+$assets = @(
+  @{ Kind = 'caddy'; File = 'caddy.exe'; Prepare = 'prepare-caddy.cjs' },
+  @{ Kind = 'cloudflared'; File = 'cloudflared.exe'; Prepare = 'prepare-cloudflared.cjs' }
+)
+foreach ($asset in $assets) {
+  $source = Join-Path $root ("launcher\assets\{0}\win32-x64\{1}" -f $asset.Kind, $asset.File)
+  if (-not (Test-Path $source)) {
+    throw ("missing {0}; run scripts\{1} win32-x64 first" -f $asset.Kind, $asset.Prepare)
+  }
+  $targetDir = Join-Path $stage ("{0}\win32-x64" -f $asset.Kind)
+  New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
+  Copy-Item $source (Join-Path $targetDir $asset.File)
+  # Mirror the installer's resource directory: Caddy ships LICENSE and README.md
+  # next to the executable, and they must travel with the portable zip too.
+  Get-ChildItem -LiteralPath (Split-Path $source -Parent) -File |
+    Where-Object { $_.Name -ne $asset.File } |
+    ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $targetDir }
 }
 $zip = Join-Path $release "AuraFolio-tauri-$ver-win-x64.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
