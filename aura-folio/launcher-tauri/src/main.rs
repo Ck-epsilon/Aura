@@ -10,6 +10,7 @@
 // Quit (or an application exit) kills the dsh process tree.
 mod bootstrap;
 mod bridge;
+mod host;
 
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
@@ -91,6 +92,64 @@ fn splash_hint(app: &AppHandle, text: &str) {
     let _ = window.eval(&format!(
         "document.getElementById('hint') && (document.getElementById('hint').textContent = {quoted})"
     ));
+}
+
+/// Replace the splash with the "another dsh is running" page. The URL is built
+/// against the captured app origin so it works with Tauri's platform-specific
+/// asset origin; ports travel as a query value the static page reads on load.
+fn show_busy(app: &AppHandle, config: &LaunchConfig, ports: &[u16], generation: u64) {
+    if !generation_is_current(generation) {
+        return;
+    }
+    let base = {
+        let mut found = None;
+        for _ in 0..20 {
+            if let Some(url) = config.splash_url.lock().unwrap().clone() {
+                found = Some(url);
+                break;
+            }
+            thread::sleep(std::time::Duration::from_millis(50));
+        }
+        found
+    };
+    let Some(base) = base else {
+        if !generation_is_current(generation) {
+            return;
+        }
+        log("splash URL was not captured; showing the busy notice in the splash hint");
+        splash_hint(
+            app,
+            &format!(
+                "已有 dsh 在运行（端口 {}），请先退出它，再在托盘菜单选择「重新检测并启动」",
+                ports_label(ports)
+            ),
+        );
+        return;
+    };
+    let Ok(mut target) = base.join("busy.html") else {
+        log("failed to build the busy page URL");
+        return;
+    };
+    target.set_query(Some(&format!("ports={}", ports_label(ports))));
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if !generation_is_current(generation) {
+            return;
+        }
+        if let Some(window) = handle.get_webview_window(MAIN_WINDOW) {
+            if let Err(err) = window.navigate(target) {
+                log(&format!("navigate to busy page failed: {err}"));
+            }
+        }
+    });
+}
+
+fn ports_label(ports: &[u16]) -> String {
+    ports
+        .iter()
+        .map(u16::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn generation_is_current(generation: u64) -> bool {
@@ -228,6 +287,7 @@ fn stop_all_agents() {
         state.generation = state.generation.wrapping_add(1);
         state.child.take().map(|agent| agent.child)
     };
+    host::clear_state();
     if let Some(child) = child {
         stop_tree(child);
     }
@@ -258,7 +318,13 @@ fn start_agent(handle: AppHandle, config: LaunchConfig) {
             if state.generation != generation {
                 return;
             }
-            state.child.take().map(|agent| agent.child)
+            let previous = state.child.take().map(|agent| agent.child);
+            if previous.is_some() {
+                // Clear before the tree is stopped: another launch may already be
+                // installing a new host and writing its own host.json.
+                host::clear_state();
+            }
+            previous
         };
         if let Some(child) = previous {
             log("stopped previous dsh host");
@@ -272,6 +338,24 @@ fn start_agent(handle: AppHandle, config: LaunchConfig) {
 }
 
 fn run_launch(handle: AppHandle, config: LaunchConfig, generation: u64) {
+    if let Some(pid) = host::cleanup_stale() {
+        log(&format!("reaped stale dsh pid {pid}"));
+    }
+    if !generation_is_current(generation) {
+        return;
+    }
+    let others = host::find_other_hosts();
+    if !generation_is_current(generation) {
+        return;
+    }
+    if !others.is_empty() {
+        let label = ports_label(&others);
+        log(&format!(
+            "another dsh host is running on port(s) {label}; not starting a second one"
+        ));
+        show_busy(&handle, &config, &others, generation);
+        return;
+    }
     let expected_version = bootstrap::resolve_known_good(&config.resource_dir);
     let Some(packages_dir) = bootstrap::resolve_packages_dir(&config.resource_dir) else {
         let message = "找不到插件目录（resources/packages），无法启动";
@@ -350,7 +434,9 @@ fn run_launch(handle: AppHandle, config: LaunchConfig, generation: u64) {
             stop_tree(child);
             return;
         }
+        let pid = child.id();
         state.child = Some(AgentProcess { child });
+        host::write_current(pid);
     }
 
     let mut reader = BufReader::new(stdout);
@@ -425,6 +511,8 @@ fn main() {
                 .app_data_dir()
                 .unwrap_or_else(|_| PathBuf::from("."));
             let home = bootstrap::resolve_home(&app_home);
+            // host.json lives with the app's own data, not the shared DSH home.
+            host::init(&app_data);
             let bridge = bridge::Bridge::prepare(home.clone(), app_data)?;
 
             // The first successful page load is the local splash; remember its URL

@@ -2,13 +2,12 @@
 
 AuraFolio 的 Tauri 2 外壳（Windows）。它负责：检查/准备 `dsh` profile 与插件、拉起 `dsh --profile aurafolio`、读它打印的 `dsh web: <url>`、在该 URL 上开 WebView 窗口；单实例、托盘、关窗收进托盘、退出时收回子进程树。
 
-> 状态：**可构建、可产出三种分发物，但仍是实验性外壳，尚不可替代 Electron 版日常使用**。T18 的托盘 / 单实例 / 关窗到托盘 / 子进程树生命周期已接入；T16 的首启 profile 创建、插件链接与 `@aurafolio/bundle` 选中校验已接入；T19 的文件桥只覆盖第一批 op，其余 op 会明确返回“尚未在 Tauri 版移植”。
->
-> 尚缺“已有 dsh Host”检测：如果机器上已有使用同一 `DSH_HOME` 的 Host（浏览器版、Electron 版 AuraFolio 等）在运行，Tauri 版仍会启动第二个 Host，存在存储/网关争用风险。试用请设置隔离的 `AURAFOLIO_HOME`，并先关闭其它 Host。
+> 状态：**可构建、可产出三种分发物，但仍是实验性外壳，尚不可替代 Electron 版日常使用**。T18 的托盘 / 单实例 / 关窗到托盘 / 子进程树生命周期 / 外部 Host 检测与 `host.json` 残留回收已接入；T16 的首启 profile 创建、插件链接与 `@aurafolio/bundle` 选中校验已接入；T19 的文件桥只覆盖第一批 op，其余 op 会明确返回“尚未在 Tauri 版移植”。
 
 ## 已实现
 
 - **首启/每次启动 bootstrap**：优先复用 `~/.dsh`（`AURAFOLIO_HOME` 可覆盖），没有该目录时用 APPDATA 下的 app-owned home；profile 缺失时用 `web` 模板创建。按 `link:`/`file:` 的真实路径把随包 `packages/` 链接进 profile，并在安装后确认 `dsh.profile.bundles` 包含 `@aurafolio/bundle`。`dsh --version` 与 `known-good.json` 不一致时只告警、不拦截。
+- **外部 Host 检测 / 残留回收**：启动自己的 dsh 前扫描所有 dsh Host 及其监听端口；已有 Host 时直接显示带端口号的 busy 页，不启动第二个 Host。托盘“重新检测并启动”走同一条路径。自己的 dsh 启动后写 `host.json`；下次启动只回收 PID 命令行仍匹配 `dsh` 与 `--profile aurafolio` 的残留树。
 - **窗口与 Host**：splash 页先显示，后台等 dsh 打印 `dsh web:` 后导航到该 URL；dsh 的 stderr 继承到控制台。
 - **托盘**（`tray-icon` feature）：显示 AuraFolio、重新检测并启动（重启 dsh）、退出。**检查更新…** 目前是禁用占位项，留给 T17 的更新器接线。左键单击托盘图标聚焦窗口，右键打开菜单。
 - **单实例**：`tauri-plugin-single-instance`；第二次启动会转交参数并退出，已有窗口会被显示、取消最小化并聚焦。
@@ -17,13 +16,11 @@ AuraFolio 的 Tauri 2 外壳（Windows）。它负责：检查/准备 `dsh` prof
 
 ## 尚未实现
 
-- **外部 Host 检测 / 共享 home 防护**：尚未移植 Electron 的 `findOtherHostPorts`（扫描 dsh 的 node 进程和监听端口）；托盘“重新检测并启动”目前只重启自己的 dsh。共享 `~/.dsh` 时可能和另一个 Host 争用同一个 home；完成前只应在隔离的 `AURAFOLIO_HOME` 下运行。
 - **T17 更新器**：`tauri-plugin-updater` + minisign、更新前停止 dsh、安装与回滚；托盘里的“检查更新…”目前禁用。
 - **T22 通路移植**：Caddy / cloudflared、反向代理 / WS / 隧道 / IPv6 防火墙 / LAN 选路，以及手机远程与“手机远程…”托盘入口。
 - **T19 其余文件桥 op**：打开 transcript 路径等需要工作区根校验的 op，以及其余 Electron 桥能力。
-- **残留清理与崩溃恢复**：记录并回收上次启动遗留的 dsh pid、`host.json` 状态文件、dsh 异常退出后的自动重启/退避与重连页。
-- **桌面细节**：开机自启、窗口位置/大小记忆、`aurafolio://` 深链、`extra-plugins.json` 额外插件、启动时清理 WebView 缓存。
-- **T20 / T21 / 移动端**：Tauri CI job、完整 GUI 冒烟、Android/iOS 目标。隔离 stub-dsh 冒烟已验证启动、托盘创建、单实例聚焦与关窗隐藏；托盘菜单的重启/退出点击、真实 dsh Host 与首启 bootstrap、NSIS 安装态尚未点验。
+- **崩溃恢复 / 桌面细节**：dsh 异常退出后的自动重启/退避与重连页；窗口位置/大小记忆、开机自启、`aurafolio://` 深链、`extra-plugins.json` 额外插件、启动时清理 WebView 缓存。
+- **T20 / T21 / 移动端**：Tauri CI job、完整 GUI 冒烟、Android/iOS 目标。已验证：隔离 stub-dsh 冒烟（启动、托盘创建、单实例聚焦、关窗隐藏）；真实 `:3080` Host 存在时的外部 Host 检测（busy 页带端口、未启动第二个 Host、未写 `host.json`）；受控进程验证残留 PID 回收；用 Tauri bootstrap 的等价 dsh 命令验证真实 dsh 0.3.0-rc.1 + pnpm 11.22.0 的隔离首启（profile 创建、10 个包链接、`@aurafolio/bundle` 选中）。尚未点验：托盘菜单的重启/退出点击、无其它 Host 时 Tauri 自己启动真实 dsh 并进入会话、NSIS 安装态。
 
 ## 前置
 
@@ -83,4 +80,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ..\scripts\package-tauri.ps1
 
 ## 与 Electron 版的边界
 
-Electron 版（`launcher/`）仍是**功能完整**的启动器：托盘完整菜单（手机远程、更新、开机自启）、单实例、崩溃重启、残留清理、手机远程代理、完整文件桥、更新器。Tauri 版已接入托盘 / 单实例 / 关窗到托盘 / 子进程清理与首启插件安装（隔离 stub-dsh 冒烟验证了窗口启动、托盘创建、单实例聚焦与关窗隐藏），尚未移植外部 Host 检测、更新器、手机通路与文件桥全量；迁移顺序与剩余项见上表、`docs/AURAFOLIO-ARCH.md` 与仓库 README 的路线图。
+Electron 版（`launcher/`）仍是**功能完整**的启动器：托盘完整菜单（手机远程、更新、开机自启）、单实例、崩溃重启、残留清理、手机远程代理、完整文件桥、更新器。Tauri 版已接入托盘 / 单实例 / 关窗到托盘 / 子进程清理、首启插件安装与外部 Host 检测；尚未移植更新器、手机通路与文件桥全量。迁移顺序与剩余项见上表、`docs/AURAFOLIO-ARCH.md` 与仓库 README 的路线图。
