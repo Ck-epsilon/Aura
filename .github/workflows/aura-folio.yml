@@ -16,6 +16,10 @@ name: aura-folio
 # Windows builds also emit AuraFolio-Setup-<version>.exe and latest.yml for the
 # in-app updater. Those go to the stable "aurafolio-feed" release only from a
 # folio-v<version> tag or a manual workflow_dispatch with publish_feed=true.
+#
+# The separate `tauri` job builds the experimental Tauri NSIS installer and
+# uploads it as a workflow artifact only. It is not published to a release and
+# is not part of the Electron update feed or the current signing scope.
 permissions:
   contents: write
 
@@ -566,3 +570,40 @@ jobs:
             (unzip -l "$zip" || 7z l "$zip") 2>&1 | head -200 || true
             echo "::endgroup::"
           done
+
+  tauri:
+    name: Tauri 2 (Windows, artifact only)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: aura-folio/launcher-tauri
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Rust tests
+        run: cargo test --locked
+
+      - name: Build NSIS installer
+        # The Tauri CLI also downloads NSIS and the WebView2 bootstrapper from
+        # upstream, so this job needs network access beyond the npm registry.
+        run: npx --yes @tauri-apps/cli@2 build
+
+      - name: Upload Tauri artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: aurafolio-tauri-win-x64
+          path: |
+            aura-folio/launcher-tauri/target/release/aurafolio.exe
+            aura-folio/launcher-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
