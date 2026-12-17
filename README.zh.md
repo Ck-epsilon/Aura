@@ -56,7 +56,7 @@ aura-folio/
 
 ## 状态
 
-- GitHub Actions 工作流 `aura-folio` 在改动时构建 Electron NSIS 安装器与便携 zip，并发布 `ci-win-*` 预发布。稳定更新 feed（`aurafolio-feed`）只在显式 `folio-v<version>` 标签或手动触发时发布；真实跨版本 NSIS 升级尚未演练。
+- GitHub Actions 工作流 `aura-folio` 在改动时构建 Electron NSIS 安装器与便携 zip，并发布 `ci-win-*` 预发布。稳定更新 feed（`aurafolio-feed`）只在显式 `folio-v<version>` 标签或手动触发时发布；0.1.3 已发布到 feed，2026-12-17 完成了真实 `0.1.2 → 0.1.3` NSIS 升级验证（见[更新证据](aura-folio/docs/evidence/2026-12-17-folio-updater-0.1.3.md)）。
 - Tauri 三件套（安装器、免安装 zip、bare exe）已构建，安装器做过静默安装验证：`packages/` 与 `docs/` 落在安装根目录、卸载可清干净。
 - 尚未验证：Tauri GUI 启动、首启装插件、Tauri 更新器、Tauri 托盘/文件桥/手机通路的等价性。
 

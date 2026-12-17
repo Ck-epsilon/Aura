@@ -1,6 +1,6 @@
 # Folio 原生更新：electron-updater + NSIS（2026-12-15）
 
-状态：✅ 代码、配置、本地打包与单元检查通过；**真实跨版本安装/升级与 GitHub Release 发布未执行**。
+状态：✅ 代码、配置、本地打包与单元检查通过；GitHub Release 发布与真实跨版本升级已在 2026-12-17 验证（见 [2026-12-17-folio-updater-0.1.3.md](2026-12-17-folio-updater-0.1.3.md)）。安装包仍未签名。
 
 ## 交付形态
 
@@ -63,11 +63,10 @@ node aura-folio/scripts/test-cloudflared-bundled.cjs
 - `dist/installers/win-unpacked/resources/app-update.yml` 指向 generic
   `aurafolio-feed` feed，且包含 `electron-updater` 与 `update.js`。
 
-## 尚未验证
+## 仍未覆盖
 
-- 没有执行 NSIS 安装或真实 `0.1.2 → 0.1.3` 覆盖升级；需要真实双版本发布与安装环境。
-- 没有发布 `aurafolio-feed` Release，也没有在 CI 上跑 tag/手动 feed 分支。
-- 安装包未签名（Authenticode `NotSigned`）；SmartScreen 会提示。当前更新完整性依赖
-  HTTPS + electron-updater 的 SHA-512 校验，不提供发布者身份证明。
-- 未来发布时的顺序：配置签名 → 推送 `folio-v<version>` 或手动 dispatch 发布首个 feed →
-  构建下一版本并实际跑一次跨版本 NSIS 升级 → 再更新 `docs/acceptance.md` 的缺口结论。
+- 安装包未签名（Authenticode `NotSigned`）；SmartScreen 流程未独立验证。当前更新完整性依赖
+  HTTPS + electron-updater 的 SHA-512 校验，不提供发布者身份证明。签名状态见
+  [CODE_SIGNING_POLICY.md](../CODE_SIGNING_POLICY.md)。
+- 便携 zip 不是自动更新目标，用户仍需手动安装一次 NSIS 版才能进入更新通道。
+- Tauri 版尚未移植更新器（见 `launcher-tauri/README.md`）。

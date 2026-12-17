@@ -56,7 +56,7 @@ aura-folio/
 
 ## Status
 
-- The GitHub Actions workflow `aura-folio` builds the Electron NSIS installer and portable zip from `aura-folio/` on changes, and publishes a `ci-win-*` pre-release. The stable update feed (`aurafolio-feed`) is published only from an explicit `folio-v<version>` tag or manual dispatch; a real cross-version NSIS update has not yet been exercised.
+- The GitHub Actions workflow `aura-folio` builds the Electron NSIS installer and portable zip from `aura-folio/` on changes, and publishes a `ci-win-*` pre-release. The stable update feed (`aurafolio-feed`) is published only from an explicit `folio-v<version>` tag or manual dispatch. Release 0.1.3 was published to the feed and a real `0.1.2 → 0.1.3` NSIS update was verified on 2026-12-17 (see the [update evidence](aura-folio/docs/evidence/2026-12-17-folio-updater-0.1.3.md)).
 - The Tauri trio (installer, portable zip, bare exe) was built and the installer verified by a silent install: `packages/` and `docs/` land at the install root, and the uninstaller removes the tree.
 - Not verified yet: Tauri GUI launch, first-run plugin installation, Tauri updater, and Tauri tray/file-bridge/phone-transport parity.
 
