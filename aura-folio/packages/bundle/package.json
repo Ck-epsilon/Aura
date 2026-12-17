@@ -1,6 +1,6 @@
 {
   "name": "@aurafolio/bundle",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "engines": {
     "dsh": ">=0.3.0-rc.1 <0.4.0"
   },
