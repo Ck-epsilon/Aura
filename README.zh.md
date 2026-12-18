@@ -22,10 +22,12 @@ AuraFolio 不重写聊天、工具、权限、会话存储：这些全部复用�
 
 ```powershell
 $r = '<本仓库>\aura-folio\packages'
-dsh plugin --profile aurafolio add "$r\core" "$r\rail" "$r\tools" "$r\theme" "$r\settings" "$r\cardea" "$r\loop" "$r\memory" "$r\review" "$r\bundle"
+dsh plugin --profile web add "$r\core" "$r\rail" "$r\tools" "$r\theme" "$r\settings" "$r\cardea" "$r\loop" "$r\memory" "$r\review" "$r\bundle"
 ```
 
 子包必须显式添加：bundle 的 `link:` 依赖不会落到 profile 根，且只有 bundle 声明 `dsh.bundle`。
+
+`web` 是浏览器版 `dsh web` 使用的 profile。AuraFolio 装进同一用户层，因此会话、凭据、pstack、模型与界面设置全部共享；旧 `aurafolio` profile 保留在磁盘上但不再使用，浏览器版的 Host 下次启动也会加载 AuraFolio。
 
 ### 代码签名策略（Code signing policy）
 

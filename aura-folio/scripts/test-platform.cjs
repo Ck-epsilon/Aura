@@ -31,7 +31,7 @@ const win32 = require(path.join(root, 'launcher', 'platform', 'win32.js'))
 
 check('darwin.parseDshPids keeps only dsh hosts', () => {
   const stdout = [
-    '  111 /usr/local/bin/node /usr/local/lib/node_modules/@deepseek-ai/dsh/lib/bin.js --profile aurafolio',
+    '  111 /usr/local/bin/node /usr/local/lib/node_modules/@deepseek-ai/dsh/lib/bin.js --profile web',
     '  222 /usr/bin/vim notes.md',
     '  333 node /opt/x/dsh/lib/bin.js --profile other',
     '  bad line',

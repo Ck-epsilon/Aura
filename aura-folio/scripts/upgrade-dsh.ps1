@@ -24,7 +24,7 @@ param(
   [string]$NodeStageRoot = '',
   [string]$StageRoot = '',
   [string]$DshHome = (Join-Path $env:USERPROFILE '.dsh'),
-  [string]$Profile = 'aurafolio',
+  [string]$Profile = 'web',
   [string]$Dist = '',
   [string]$AuraFolioCmd = '',
   [switch]$Force,

@@ -8,7 +8,8 @@
 //   1. choose a DSH home (the user's `~/.dsh` when present, so login and sessions
 //      survive the switch to the installed app; otherwise an app-owned home),
 //   2. version gate against known-good.json (a warning, never a block),
-//   3. create the profile from the shipped web template on first run,
+//   3. use the shared browser `web` profile (its user layer is initialized by
+//      `dsh plugin --profile web add` on first use, never by copying a template),
 //   4. link every payload package whose profile `link:` target is missing or stale.
 //
 // Nothing here deletes user data. A failed step returns a message that the splash
@@ -20,7 +21,11 @@ use std::process::{Command, Stdio};
 /// Known-good dsh version, embedded so the gate works even when the resource
 /// directory is missing (a source build without `bundle.resources`).
 const KNOWN_GOOD_JSON: &str = include_str!("../../launcher/known-good.json");
-const PROFILE: &str = "aurafolio";
+/// The browser's shipped `web` profile, shared with AuraFolio so sessions,
+/// credentials, pstack and model settings stay in one place. DSH rejects
+/// `--from-default-profile web` for a shipped target, so the user layer is
+/// initialized by `dsh plugin add` instead of being replaced.
+pub(crate) const PROFILE: &str = "web";
 const BUNDLE_NAME: &str = "@aurafolio/bundle";
 
 #[derive(Debug, Clone)]
@@ -422,21 +427,10 @@ pub fn bootstrap(
     }
 
     let profile_dir = home.join("profiles").join(PROFILE);
-    let mut created_profile = false;
-    if !profile_dir.join("package.json").is_file() {
-        run_dsh(
-            &[
-                "--profile",
-                PROFILE,
-                "--from-default-profile",
-                "web",
-                "--dump-config",
-            ],
-            home,
-        )
-        .map_err(|err| BootstrapError::new("profile", format!("创建 profile 失败：{err}")))?;
-        created_profile = true;
-    }
+    let profile_existed = profile_dir.join("package.json").is_file();
+    // Do not create the profile explicitly. `dsh plugin add` below initializes
+    // a missing user layer from the shipped `web` template, and leaves an
+    // existing layer (pstack, model settings, plugin selection) untouched.
 
     let mut packages = package_entries(packages_dir);
     if packages.is_empty() {
@@ -534,7 +528,7 @@ pub fn bootstrap(
         dsh_version,
         expected_version,
         linked,
-        created_profile,
+        created_profile: !profile_existed,
         extra_plugins,
     })
 }

@@ -18,7 +18,7 @@ AuraFolio 的唯一安装单元。装它等于装齐九个包（`cordis.patch.ym
 
 ```powershell
 $r = '<仓库>\packages'
-dsh plugin --profile aurafolio add "$r\core" "$r\cardea" "$r\rail" "$r\tools" "$r\theme" "$r\settings" "$r\loop" "$r\memory" "$r\review" "$r\bundle"
+dsh plugin --profile web add "$r\core" "$r\cardea" "$r\rail" "$r\tools" "$r\theme" "$r\settings" "$r\loop" "$r\memory" "$r\review" "$r\bundle"
 ```
 
 > 仓库里另有 `packages/context`，它是已下线的记忆工具包：**不在**本 patch 里、也不随
@@ -32,7 +32,7 @@ dsh plugin --profile aurafolio add "$r\core" "$r\cardea" "$r\rail" "$r\tools" "$
 ## 卸载（回滚）
 
 ```powershell
-dsh plugin --profile aurafolio remove '@aurafolio/bundle'
+dsh plugin --profile web remove '@aurafolio/bundle'
 ```
 
 行由本 bundle 的 `cordis.patch.yml` 汇总；卸载后 profile 恢复官方 UI。

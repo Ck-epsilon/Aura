@@ -1,6 +1,6 @@
 {
   "name": "aurafolio-launcher",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "description": "AuraFolio desktop launcher: owns the dsh process and the WebView window",
   "main": "main.js",

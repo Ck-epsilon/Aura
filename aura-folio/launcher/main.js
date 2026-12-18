@@ -12,7 +12,7 @@
 //   C5.4  restart with backoff; local reconnect page while dsh is away
 //   C5.5  tray, autostart toggle, window-state memory
 //   C5.6  version gate against launcher/known-good.json
-//   D1    first-run bootstrap: create the profile, install the bundle packages
+//   D1    bootstrap the shared web profile (plugin add initializes it) and install the bundle packages
 const { app, BrowserWindow, Menu, Tray, dialog, nativeImage, session, nativeTheme, shell } = require('electron')
 const platform = require('./platform')
 const { createRemote, shouldAutoResume } = require('./remote')
@@ -45,7 +45,15 @@ function loadScope() {
   return require(SCOPE_PATH)
 }
 
-const PROFILE = process.env.AURAFOLIO_PROFILE || 'aurafolio'
+// Default to the browser's shipped `web` profile, so the browser and desktop share
+// one set of sessions, credentials, pstack/model settings and plugin selections.
+// AURAFOLIO_PROFILE stays as an explicit override for development or a custom profile.
+const PROFILE = process.env.AURAFOLIO_PROFILE || 'web'
+// DSH reserves these shipped profile names: --from-default-profile refuses them as a
+// target. Keep this in sync with @deepseek-ai/dsh-official-bundles PROFILE_TEMPLATES.
+// Only the explicit custom-profile path below consults it; the default `web` path
+// lets `dsh plugin add` initialize the user layer from the shipped template.
+const SHIPPED_PROFILES = new Set(['acp', 'web', 'headless', 'sdk', 'sdk-preset', 'sdk-minimal'])
 // Share the user's existing DSH home when there is one: that is what makes the
 // launcher a replacement for the browser rather than a second, empty world
 // (same sessions, same credentials). A machine without dsh gets an app-owned one.
@@ -336,7 +344,7 @@ function clearHostState() {
  * Reap the dsh a previous launcher run left behind.
  *
  * Only the pid we recorded last time is considered. Matching every node process
- * by `--profile aurafolio` used to sweep a *running* AuraFolio's host — which is
+ * on its profile string used to sweep a *running* AuraFolio's host — which is
  * exactly what a second launch from another directory would do.
  */
 function cleanupStale() {
@@ -423,19 +431,25 @@ function packageLinkProblem(spec, targetDir, profileDir) {
   return same ? '' : 'stale'
 }
 
-/** First run: create the profile and install the bundle packages. */
+/** First run: ensure the profile exists and install/link the bundle packages. */
 async function bootstrap() {
   bootstrapFailure = ''
   fs.mkdirSync(HOME, { recursive: true })
   const profileDir = path.join(HOME, 'profiles', PROFILE)
-  if (!fs.existsSync(profileDir)) {
-    log('first run: creating profile ' + PROFILE)
+  const profileManifest = path.join(profileDir, 'package.json')
+  // `--from-default-profile` only replaces a *custom* profile. For a shipped profile
+  // such as web, DSH 0.3 rejects the command when the target name is also shipped.
+  // Let the plugin install below initialize the shipped/user layer from its own
+  // template; an existing layer (pstack, model settings, UI settings) is preserved.
+  // A custom AURAFOLIO_PROFILE keeps the explicit creation path.
+  if (!SHIPPED_PROFILES.has(PROFILE.toLowerCase()) && !fs.existsSync(profileManifest)) {
+    log('first run: creating custom profile ' + PROFILE + ' from the web template')
     const created = await runDsh(
       ['--profile', PROFILE, '--from-default-profile', 'web', '--dump-config'],
       { DSH_HOME: HOME },
     )
     if (created.code !== 0) {
-      log('profile bootstrap failed: ' + (created.err || created.out).slice(0, 400))
+      log('profile bootstrap failed: ' + (created.err || created.out || '').slice(0, 400))
       return false
     }
   }

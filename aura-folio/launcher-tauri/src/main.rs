@@ -1,7 +1,7 @@
 // AuraFolio launcher — Tauri 2 shell.
 //
 // Owns the dsh child process and the window: bootstrap the profile against the
-// payload shipped beside the exe, spawn `dsh --profile aurafolio --no-open
+// payload shipped beside the exe, spawn `dsh --profile web --no-open
 // --port 0`, read the printed `dsh web: <url>` line, then navigate the window to
 // it. The token stays in memory; nothing is logged.
 //
@@ -716,7 +716,7 @@ fn run_launch(handle: AppHandle, config: LaunchConfig, generation: u64) {
     }
     log(&format!("packages: {}", report.packages_dir.display()));
     if report.created_profile {
-        log("created profile on first run");
+        log("initialized profile on first run");
     }
     if !report.dsh_version.is_empty() && report.dsh_version != report.expected_version {
         log(&format!(
@@ -734,7 +734,7 @@ fn run_launch(handle: AppHandle, config: LaunchConfig, generation: u64) {
             "/C",
             "dsh",
             "--profile",
-            "aurafolio",
+            bootstrap::PROFILE,
             "--no-open",
             "--port",
             "0",

@@ -1,15 +1,15 @@
 # launcher-tauri
 
-AuraFolio 的 Tauri 2 外壳（Windows）。它负责：检查/准备 `dsh` profile 与插件、拉起 `dsh --profile aurafolio`、读它打印的 `dsh web: <url>`、在该 URL 上开 WebView 窗口；单实例、托盘、关窗收进托盘、退出时收回子进程树。
+AuraFolio 的 Tauri 2 外壳（Windows）。它负责：检查/准备 `dsh` profile 与插件、拉起 `dsh --profile web`、读它打印的 `dsh web: <url>`、在该 URL 上开 WebView 窗口；单实例、托盘、关窗收进托盘、退出时收回子进程树。
 
-> 状态：**可构建、可产出三种分发物，但仍是实验性外壳，尚不可替代 Electron 版日常使用**。T18 的托盘 / 单实例 / 关窗到托盘 / 子进程树生命周期 / 外部 Host 检测与 `host.json` 残留回收已接入；T16 的首启 profile 创建、插件链接与 `@aurafolio/bundle` 选中校验已接入；T19 的桥已覆盖 Electron 的文件桥全部文件 op（`open`/`read`/`write`/`stat` 已补齐）；T22 已接入手机远程的隧道 / 自动 / 局域网 / IPv6 直连模式、随包 Caddy 反代、官方 token/cookie 会话、helper、二维码、地址轮换、防火墙/UAC、重连与 `remote-*`/`ipv6-*` 桥 op，以及 cloudflared 运行期下载回退；T17 的 minisign 更新器已接入（仅安装版可在托盘手动检查、下载与安装；安装器启动失败时恢复 Host）；窗口状态记忆、Host 崩溃退避重启与重连页、GUI 发布构建和 `launcher.log` 也已接入。2026-12-18 后续又接入 Electron userData 一次性迁移、IPv6 DDNS hostname、开机自启、`aurafolio://` 深链、`extra-plugins.json` 和启动时 WebView2 缓存清理。Electron 的 `--set-autostart=on|off` 与 `--self-check` headless 模式未移植，运行期验证缺口见下。
+> 状态：**可构建、可产出三种分发物，但仍是实验性外壳，尚不可替代 Electron 版日常使用**。T18 的托盘 / 单实例 / 关窗到托盘 / 子进程树生命周期 / 外部 Host 检测与 `host.json` 残留回收已接入；T16 的首启 profile 初始化（默认复用浏览器版共用的 `web`）、插件链接与 `@aurafolio/bundle` 选中校验已接入；T19 的桥已覆盖 Electron 的文件桥全部文件 op（`open`/`read`/`write`/`stat` 已补齐）；T22 已接入手机远程的隧道 / 自动 / 局域网 / IPv6 直连模式、随包 Caddy 反代、官方 token/cookie 会话、helper、二维码、地址轮换、防火墙/UAC、重连与 `remote-*`/`ipv6-*` 桥 op，以及 cloudflared 运行期下载回退；T17 的 minisign 更新器已接入（仅安装版可在托盘手动检查、下载与安装；安装器启动失败时恢复 Host）；窗口状态记忆、Host 崩溃退避重启与重连页、GUI 发布构建和 `launcher.log` 也已接入。2026-12-18 后续又接入 Electron userData 一次性迁移、IPv6 DDNS hostname、开机自启、`aurafolio://` 深链、`extra-plugins.json` 和启动时 WebView2 缓存清理。Electron 的 `--set-autostart=on|off` 与 `--self-check` headless 模式未移植，运行期验证缺口见下。
 >
 > 在正式替代 Electron 之前，安装器的显示名/安装目录/快捷方式暂用 **AuraFolio Tauri**，以免和同机仍安装的 Electron 版 AuraFolio 共用快捷方式与 `Software\aurafolio\AuraFolio` 安装位置值。内部 identifier 仍是 `dev.aurafolio.desktop`。从 Electron userData 导入偏好的一次性迁移已经实现（见下），但安装身份、安装目录和产品名尚未替换。正式替换时再改回 `AuraFolio`。
 
 ## 已实现
 
-- **首启/每次启动 bootstrap**：home 解析顺序为非空的 `AURAFOLIO_HOME`（目录不存在也使用）→ 存在的 `~/.dsh` → 非空的 Tauri app-owned `dsh-home` → 存在的 Electron 旧 home `%APPDATA%\AuraFolio\dsh-home` → 新建 Tauri app-owned home；加入 Electron 旧 home 是为了不让从未用过 `~/.dsh` 的既有用户切换后得到一个空 profile。profile 缺失时用 `web` 模板创建。按 `link:`/`file:` 的真实路径把随包 `packages/` 链接进 profile，并在安装后确认 `dsh.profile.bundles` 包含 `@aurafolio/bundle`。`dsh --version` 与 `known-good.json` 不一致时只告警、不拦截。
-- **外部 Host 检测 / 残留回收**：启动自己的 dsh 前扫描所有 dsh Host 及其监听端口；已有 Host 时直接显示带端口号的 busy 页，不启动第二个 Host。托盘“重新检测并启动”走同一条路径。自己的 dsh 启动后写 `host.json`；下次启动只回收 PID 命令行仍匹配 `dsh` 与 `--profile aurafolio` 的残留树。
+- **首启/每次启动 bootstrap**：home 解析顺序为非空的 `AURAFOLIO_HOME`（目录不存在也使用）→ 存在的 `~/.dsh` → 非空的 Tauri app-owned `dsh-home` → 存在的 Electron 旧 home `%APPDATA%\AuraFolio\dsh-home` → 新建 Tauri app-owned home；加入 Electron 旧 home 是为了不让从未用过 `~/.dsh` 的既有用户切换后得到一个空 profile。默认复用浏览器版共用的 `web` profile；用户层缺失时由 `dsh plugin add` 从官方 `web` 模板初始化，已有的 pstack、模型与界面设置会保留。按 `link:`/`file:` 的真实路径把随包 `packages/` 链接进 profile，并在安装后确认 `dsh.profile.bundles` 包含 `@aurafolio/bundle`。`dsh --version` 与 `known-good.json` 不一致时只告警、不拦截。
+- **外部 Host 检测 / 残留回收**：启动自己的 dsh 前扫描所有 dsh Host 及其监听端口；已有 Host 时直接显示带端口号的 busy 页，不启动第二个 Host。托盘“重新检测并启动”走同一条路径。自己的 dsh 启动后写 `host.json`；下次启动只回收 PID 命令行仍匹配 `dsh` 与 `--profile web` 的残留树。
 - **窗口与 Host**：splash 页先显示，后台等 dsh 打印 `dsh web:` 后导航到该 URL；启动 URL 所在的 stdout 行不写日志，之后 stdout 持续排空；stderr 按行（每条最多 400 字符）写入 `launcher.log`。
 - **崩溃恢复**：Host 进程退出，或没有打印出可用的启动 URL 时，清空本次 Host 状态并显示 `ui/reconnect.html` 重连页（显示第几次自动重试与下一次等待时间）；自动重启按 1、2、4、8、16、30 秒退避，只有读到有效启动 URL 才清零。托盘“重新检测并启动”会取消待执行的重启、清零退避并立即重开一代 Host；过期的启动/恢复线程会被 generation 检查丢弃。
 - **托盘**（`tray-icon` feature）：右键打开原生菜单，包含显示 AuraFolio、重新检测并启动（重启 dsh）、手机远程…、检查更新…、开机自启（复选项）和退出。**手机远程…** 只把窗口带到前台，远程面板在 Web UI 的 rail 内（与 Electron 版相同）；**检查更新…** 由 T17 更新器接管，仅安装版启用，便携版显示“检查更新…（仅安装版）”并禁用；左键单击托盘图标聚焦窗口。
@@ -40,7 +40,9 @@ AuraFolio 的 Tauri 2 外壳（Windows）。它负责：检查/准备 `dsh` prof
 
 截至 2026-12-18，在隔离测试环境中（Host 使用受控 stub；真实 `:3080` Host 未被停止或占用）验证：
 
-- **首启与生命周期**：Tauri 进程驱动真实 dsh 0.3.0-rc.1 创建 profile 并链接 10 个插件包；隔离 Host 的启动、托盘重启、退出清理（Host 树结束、`host.json` 清除）通过。真实 dsh Host 的启动与恢复仍未验证。
+> 2026-12-19：默认 profile 从 `aurafolio` 改为浏览器版共用的 `web`；下方运行期证据中涉及 profile 的部分基于旧代码，变更后的验证范围见「首启与生命周期」。
+
+- **首启与生命周期**：2026-12-18 的验证由 Tauri 进程驱动真实 dsh 0.3.0-rc.1 在当时独立的 `aurafolio` profile 上创建 profile 并链接 10 个插件包；2026-12-19 改为共享 `web` profile 后，DSH 级隔离命令（复制现有 web profile 加装 10 包并保留 pstack，以及全新 home 首条命令初始化）与 Rust 测试（**123 passed**）通过，但尚未由真实 Tauri 进程重跑共享 profile 首启。隔离 Host 的启动、托盘重启、退出清理（Host 树结束、`host.json` 清除）通过。真实 dsh Host 的启动与恢复仍未验证。
 - **崩溃恢复**：结束 Host 后出现重连页（第 1 次/1000 ms、第 3 次/4000 ms），日志显示 1、2、4 秒退避；其余档位与上限由单元测试覆盖；模式恢复为可启动后自动重连成功。
 - **窗口**：150% DPI 下保存的 1000×650、位置 70,50 恢复为客户区 1500×975、外框位置 105,75；移动后立即关窗会立即写入新几何。保存 x=50000 与 x=-2000 的窗口启动后都出现在可见区域，随后文件中的坏坐标被实际几何覆盖。
 - **托盘与安装**：关窗隐藏、托盘左键显示、托盘命令重启与退出通过（Windows 通知区域的实体鼠标点击未验证）；最终 NSIS 安装器的静默安装/卸载、与 Electron 并装互不覆盖，以及安装态在真实 `:3080` Host 存在时显示 busy 页且不启动第二个 Host，均通过。

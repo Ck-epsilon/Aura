@@ -1,4 +1,4 @@
-﻿# Switch the machine back to the browser GUI, in one step.
+# Switch the machine back to the browser GUI, in one step.
 #
 # Mirror of switch-to-aurafolio.ps1: quit AuraFolio (its Host goes with it), start
 # `dsh web` on the usual port, and open the URL it prints (which carries the
@@ -22,8 +22,11 @@ param(
 $ErrorActionPreference = 'Stop'
 
 function Get-AuraFolioWindow {
-  Get-Process -Name electron -ErrorAction SilentlyContinue |
-    Where-Object { $_.MainWindowTitle -like 'AuraFolio*' } |
+  Get-Process -Name 'electron', 'AuraFolio' -ErrorAction SilentlyContinue |
+    Where-Object {
+      $_.MainWindowTitle -like 'AuraFolio*' -or
+      ($_.Path -and $_.Path -like '*AuraFolio*')
+    } |
     Select-Object -First 1
 }
 

@@ -17,8 +17,8 @@
 
 - **启动器**（Electron 主进程）：拉起并守护 `dsh`、抓取 Host URL、开 WebView 窗口、托盘与单实例、清理上次残留的 Host、版本门禁、手机远程（Caddy 反代、隧道/IPv6/局域网探测）、文件桥。
 - **Tauri 2 外壳（实验）**：用 Rust/Tauri 实现同一启动器职责；已接入托盘、单实例、手机远程与文件桥，0.1.1 起接入独立更新器；2026-12-18 后又接入 cloudflared 运行期下载回退、开机自启、`aurafolio://` 深链、Electron userData 一次性迁移、IPv6 DDNS hostname、`extra-plugins.json` 与 Windows 上启动时的 WebView2 缓存清理。尚未移植 Electron 的 headless 命令行模式，真实运行期验证仍有缺口；当前功能完整度仍以 Electron 版为准。
-- **客户端插件包**（`@aurafolio/*`）：装进名为 `aurafolio` 的 DSH profile，通过 DSH 的客户端插槽补充项目栈、卡片、主题等显示形态。
-- **安装单元**：profile 里以 `@aurafolio/bundle` 为入口；子包由启动器在首次启动时显式安装。
+- **客户端插件包**（`@aurafolio/*`）：装进浏览器版与桌面版共用的 DSH `web` profile，通过 DSH 的客户端插槽补充项目栈、卡片、主题等显示形态；不再单独创建 `aurafolio` profile。
+- **安装单元**：共用的 profile 里以 `@aurafolio/bundle` 为入口；子包由启动器在首次启动时显式安装，只增补 AuraFolio 依赖，保留已有的 pstack、模型与界面设置。
 - **兼容策略**：按 `docs/compat.md` 的插槽表面做兼容，dsh 升级时只需处理命中的包；启动器用 `known-good.json` 做版本门禁，版本不符会明确弹窗，而不是静默降级。
 
 ## 3 目录结构（安装包内）

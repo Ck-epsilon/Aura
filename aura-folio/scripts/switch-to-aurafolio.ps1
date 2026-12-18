@@ -1,4 +1,4 @@
-﻿# Switch the machine to AuraFolio in one step.
+# Switch the machine to AuraFolio in one step.
 #
 # Why a script: a dsh Host owns the machine exclusively (a second Host makes
 # /api/session/create answer 403), so moving from the browser GUI to AuraFolio is
@@ -9,6 +9,7 @@
 #   .\switch-to-aurafolio.ps1 -DryRun      # show what would happen
 #   .\switch-to-aurafolio.ps1              # stop other Hosts, start AuraFolio
 #   .\switch-to-aurafolio.ps1 -Restart     # restart a running AuraFolio
+#   .\switch-to-aurafolio.ps1 -Dist <dir>  # use a portable directory or installed app directory
 #
 # It stops only node processes running `@deepseek-ai/dsh/lib/bin.js` and their
 # children; with -Restart it also stops the AuraFolio window first.
@@ -18,10 +19,26 @@ param(
   [switch]$DryRun,
   [switch]$Restart,
   [int]$WaitSeconds = 60,
-  [string]$Dist = 'E:\workspaces\aura-folio\dist\AuraFolio'
+  [string]$Dist = ''
 )
 
 $ErrorActionPreference = 'Stop'
+
+if ([string]::IsNullOrWhiteSpace($Dist)) {
+  $installedDir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\aurafolio-launcher'
+  $installedExe = Join-Path $installedDir 'AuraFolio.exe'
+  if (-not (Test-Path -LiteralPath $installedExe)) {
+    throw "Installed AuraFolio not found at $installedExe. Run the AuraFolio installer, or pass -Dist <directory>."
+  }
+  $Dist = $installedDir
+}
+$launch = @(
+  (Join-Path $Dist 'AuraFolio.exe'),
+  (Join-Path $Dist 'AuraFolio.cmd')
+) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not $launch) {
+  throw "AuraFolio.exe or AuraFolio.cmd not found under $Dist."
+}
 
 function Get-DshHosts {
   Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
@@ -41,11 +58,10 @@ function Get-AuraFolioWindow {
   # Match the window title, and fall back to the executable path: a window that is
   # momentarily title-less (during page load) still counts as "the app is running",
   # otherwise the launcher's single-instance lock silently swallows the relaunch.
-  Get-Process -Name electron -ErrorAction SilentlyContinue |
+  Get-Process -Name 'electron', 'AuraFolio' -ErrorAction SilentlyContinue |
     Where-Object {
-      $_.MainWindowTitle -like 'AuraFolio*' -or
-      ($_.Path -and $_.Path -like '*AuraFolio*') -or
-      ($_.MainWindowTitle -and $_.MainWindowTitle -like '*AuraFolio*')
+      $_.MainWindowTitle -like '*AuraFolio*' -or
+      ($_.Path -and $_.Path -like '*AuraFolio*')
     } |
     Sort-Object { if ($_.MainWindowTitle) { 0 } else { 1 } } |
     Select-Object -First 1
@@ -94,7 +110,7 @@ if ($window -and -not $Restart) {
 if ($DryRun) {
   if ($window) { Write-Host ("would stop AuraFolio window {0}" -f $window.Id) }
   if ($hosts.Count -gt 0) { Write-Host 'would stop the Hosts listed above' }
-  Write-Host ("would start: {0}\AuraFolio.cmd" -f $Dist)
+  Write-Host ("would start: {0}" -f $launch)
   return
 }
 
@@ -108,11 +124,8 @@ if ($window) {
 $hosts = @(Get-DshHosts)
 if (-not (Stop-DshHosts -Entries $hosts)) { return }
 
-if (-not (Test-Path (Join-Path $Dist 'AuraFolio.cmd'))) {
-  throw "AuraFolio.cmd not found under $Dist"
-}
-Start-Process -FilePath (Join-Path $Dist 'AuraFolio.cmd') -WorkingDirectory $Dist
-Write-Host 'AuraFolio.cmd launched; waiting for its window...'
+Start-Process -FilePath $launch -WorkingDirectory $Dist
+Write-Host 'AuraFolio launched; waiting for its window...'
 
 $deadline = (Get-Date).AddSeconds($WaitSeconds)
 do {

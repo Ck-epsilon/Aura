@@ -17,7 +17,7 @@ AuraFolio 以 **NSIS 安装包** 与 **便携 zip** 分发，均没有 Authentic
   ```
 
   装错版本时启动器会弹「AuraFolio 版本不匹配」并给出确切的安装命令。**不要**用裸 npm 包升级到缺前端产物的 dsh 版本（装完是空白页，见仓库 `docs/DELIVERY.md` §4）。
-- **pnpm 可用（首次启动必需）**。启动器首次初始化会让 dsh 把随包插件链接进 `aurafolio` profile，这条命令（`dsh plugin add`）由 dsh 转发给 pnpm；只有 Node 与 dsh、没有 pnpm 的机器会停在「初始化失败」。先确认：
+- **pnpm 可用（首次启动必需）**。启动器首次初始化会让 dsh 把随包插件链接进浏览器版共用的 `web` profile，这条命令（`dsh plugin add`）由 dsh 转发给 pnpm；只有 Node 与 dsh、没有 pnpm 的机器会停在「初始化失败」。先确认：
 
   ```powershell
   npm install -g pnpm
@@ -70,10 +70,11 @@ zip 内没有顶层文件夹——`AuraFolio.exe` 和 `resources\` 就在压缩�
 `01 检查运行环境 → 02 检查 dsh 版本 → 03 准备插件与配置 → 04 启动 Host → 05 打开窗口`
 
 - **dsh home**：若 `%USERPROFILE%\.dsh` 已存在，直接复用它（会话历史、登录态都在里面）；否则用 `%APPDATA%\AuraFolio\dsh-home`。也可以用环境变量 `AURAFOLIO_HOME` 指定别的 home。
-- **首次初始化**：自动创建 `aurafolio` profile，并把随包的客户端插件装进该 profile；之后的启动会跳过重复安装。
+- **首次初始化**：沿用浏览器版共用的 `web` profile（不存在时由 `dsh plugin add` 按官方模板初始化），并把随包的客户端插件装进该 profile；不再创建独立的 `aurafolio` profile，已有 pstack、模型与界面设置会保留，之后的启动会跳过重复安装。
+- **与浏览器版共用**：装好后浏览器版 `dsh web` 的 Host 下次启动也会加载 AuraFolio；旧 `aurafolio` profile 留在磁盘上但不再使用。
 - **登录**：沿用 home 里已有的凭据；没有凭据时，在窗口内登录一次。
 - **Host 端口**：默认 `127.0.0.1:1830`。端口被占用时改用临时端口，日志会有 `port 1830 busy`；主题、卡片层数等浏览器本地偏好会因此重置（预期行为）。
-- **独占**：同一台机器同时只能跑一个 dsh Host。如果浏览器版 `dsh web` 正在运行，会显示「已有 dsh 在运行」页——先退出它，再在托盘菜单选「重新检测并启动」，不用重启整个应用。
+- **独占**：同一台机器同时只能跑一个 dsh Host。如果浏览器版 `dsh web` 正在运行，会显示「已有 dsh 在运行」页——先彻底退出那个 Host（只关浏览器窗口或标签页通常不够），再在托盘菜单选「重新检测并启动」，不用重启整个应用。
 
 关闭窗口 = 收进托盘（进程仍在运行）。要真正退出：右键托盘图标 → **退出**。
 

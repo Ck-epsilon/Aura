@@ -9,12 +9,13 @@
 //     reap only its own leftover tree on the next launch.
 //
 // Cleanup is deliberately narrow: a recorded pid is killed only when its current
-// command line still contains both dsh and `--profile aurafolio`. A reused pid
+// command line still contains both dsh and `--profile web`. A reused pid
 // must never let us kill an unrelated process.
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-const PROFILE: &str = "aurafolio";
+use crate::bootstrap::PROFILE;
+
 const STATE_FILE: &str = "host.json";
 
 #[cfg(windows)]
@@ -153,13 +154,20 @@ pub fn find_other_hosts() -> Vec<u16> {
 }
 
 #[cfg(windows)]
+fn kill_script(pid: u32) -> String {
+    format!(
+        r#"$p = Get-CimInstance Win32_Process -Filter "ProcessId={pid}" -ErrorAction SilentlyContinue; if ($p -and $p.CommandLine -like '*dsh*' -and $p.CommandLine -like '*--profile {profile}*') {{ taskkill /PID {pid} /T /F | Out-Null; exit 0 }}; exit 3"#,
+        pid = pid,
+        profile = PROFILE,
+    )
+}
+
+#[cfg(windows)]
 fn kill_stale_host(pid: u32) -> bool {
     // taskkill /T includes the dsh node child: killing only the cmd wrapper would
     // leave node listening on its port. The command-line guard runs in the same
     // PowerShell process so a reused pid cannot be misread between two probes.
-    let script = format!(
-        r#"$p = Get-CimInstance Win32_Process -Filter "ProcessId={pid}" -ErrorAction SilentlyContinue; if ($p -and $p.CommandLine -like '*dsh*' -and $p.CommandLine -like '*--profile aurafolio*') {{ taskkill /PID {pid} /T /F | Out-Null; exit 0 }}; exit 3"#
-    );
+    let script = kill_script(pid);
     matches!(powershell(&script), Ok(output) if output.status.success())
 }
 
@@ -183,9 +191,18 @@ mod tests {
     }
 
     #[test]
-    fn host_state_is_profile_scoped() {
-        assert_eq!(PROFILE, "aurafolio");
+    fn host_state_is_scoped_to_the_shared_web_profile() {
+        assert_eq!(PROFILE, "web");
         assert_eq!(STATE_FILE, "host.json");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn kill_guard_matches_the_shared_web_profile() {
+        let script = kill_script(4242);
+        assert!(script.contains("ProcessId=4242"));
+        assert!(script.contains("--profile web"));
+        assert!(!script.contains("--profile aurafolio"));
     }
 
     #[test]

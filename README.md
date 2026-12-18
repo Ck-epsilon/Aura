@@ -22,10 +22,12 @@ AuraFolio does not reimplement chat, tools, permissions, or session storage. Tho
 
 ```powershell
 $r = '<this repo>\aura-folio\packages'
-dsh plugin --profile aurafolio add "$r\core" "$r\rail" "$r\tools" "$r\theme" "$r\settings" "$r\cardea" "$r\loop" "$r\memory" "$r\review" "$r\bundle"
+dsh plugin --profile web add "$r\core" "$r\rail" "$r\tools" "$r\theme" "$r\settings" "$r\cardea" "$r\loop" "$r\memory" "$r\review" "$r\bundle"
 ```
 
 Sub-packages must be added explicitly: the bundle's `link:` dependencies do not land in the profile root, and only the bundle declares `dsh.bundle`.
+
+`web` is the profile the browser UI (`dsh web`) uses. AuraFolio installs into that same user layer, so sessions, credentials, pstack and model/UI settings stay shared. An older `aurafolio` profile is left on disk but is no longer used; after the browser's Host restarts, it loads AuraFolio too.
 
 ### Code signing policy
 

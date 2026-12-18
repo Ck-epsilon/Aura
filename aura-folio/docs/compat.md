@@ -56,7 +56,7 @@
   package '@aurafolio/theme'`。
 - 因此 `@aurafolio/bundle` 的子包声明必须放在 `peerDependencies`（+ 本地 `devDependencies`
   用 `link:`），让行从 profile 解析。正确配方（一条命令）：
-  `dsh plugin --profile aurafolio add <core> <rail> <tools> <theme> <settings> <cardea> <loop> <memory> <review> <bundle>`
+  `dsh plugin --profile web add <core> <rail> <tools> <theme> <settings> <cardea> <loop> <memory> <review> <bundle>`
 - bundle 的 `link:` 依赖**不会**被自动装进 profile 根 → 必须显式 add 每个子包；
   子包不声明 `dsh.bundle` 时 CLI 会提示按普通依赖安装，不会被当作 profile 层。
 

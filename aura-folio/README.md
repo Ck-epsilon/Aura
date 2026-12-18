@@ -44,10 +44,12 @@ scripts/        打包与开发脚本
 
 ```powershell
 $r = '<this repo>\packages'
-dsh plugin --profile aurafolio add "$r\core" "$r\rail" "$r\tools" "$r\theme" "$r\settings" "$r\cardea" "$r\loop" "$r\memory" "$r\review" "$r\bundle"
+dsh plugin --profile web add "$r\core" "$r\rail" "$r\tools" "$r\theme" "$r\settings" "$r\cardea" "$r\loop" "$r\memory" "$r\review" "$r\bundle"
 ```
 
 子包必须显式添加（bundle 的 `link:` 依赖不会自动落到 profile 根）；子包不声明 `dsh.bundle`，因此只作为普通依赖安装，只有 bundle 成为 profile 层。
+
+`web` 是浏览器版 `dsh web` 使用的 profile。AuraFolio 默认不再新建独立的 `aurafolio` profile，而是与浏览器共用同一用户层，保留已有的 pstack、模型与界面设置；装完后浏览器版 Host 重启也会加载 AuraFolio。旧 `aurafolio` profile 留在磁盘上但不再使用。
 
 ## 运行
 
