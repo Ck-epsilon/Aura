@@ -16,7 +16,7 @@
 **AuraFolio 不是另一个 harness。** 它不实现模型调用、工具、权限、会话存储；这些全部由 DSH Host 提供，AuraFolio 只替换"怎么启动、怎么显示"。
 
 - **启动器**（Electron 主进程）：拉起并守护 `dsh`、抓取 Host URL、开 WebView 窗口、托盘与单实例、清理上次残留的 Host、版本门禁、手机远程（Caddy 反代、隧道/IPv6/局域网探测）、文件桥。
-- **Tauri 2 外壳（实验）**：用 Rust/Tauri 实现同一启动器职责；已接入托盘、单实例、手机远程与文件桥，0.1.1 起接入独立更新器；2026-12-18 后又接入 cloudflared 运行期下载回退、开机自启、`aurafolio://` 深链、Electron userData 一次性迁移、IPv6 DDNS hostname、`extra-plugins.json` 与启动时 WebView2 缓存清理。尚未移植 Electron 的 headless 命令行模式，真实运行期验证仍有缺口；当前功能完整度仍以 Electron 版为准。
+- **Tauri 2 外壳（实验）**：用 Rust/Tauri 实现同一启动器职责；已接入托盘、单实例、手机远程与文件桥，0.1.1 起接入独立更新器；2026-12-18 后又接入 cloudflared 运行期下载回退、开机自启、`aurafolio://` 深链、Electron userData 一次性迁移、IPv6 DDNS hostname、`extra-plugins.json` 与 Windows 上启动时的 WebView2 缓存清理。尚未移植 Electron 的 headless 命令行模式，真实运行期验证仍有缺口；当前功能完整度仍以 Electron 版为准。
 - **客户端插件包**（`@aurafolio/*`）：装进名为 `aurafolio` 的 DSH profile，通过 DSH 的客户端插槽补充项目栈、卡片、主题等显示形态。
 - **安装单元**：profile 里以 `@aurafolio/bundle` 为入口；子包由启动器在首次启动时显式安装。
 - **兼容策略**：按 `docs/compat.md` 的插槽表面做兼容，dsh 升级时只需处理命中的包；启动器用 `known-good.json` 做版本门禁，版本不符会明确弹窗，而不是静默降级。
@@ -80,7 +80,7 @@ Tauri 实验版（`AuraFolio-Tauri-Setup-<ver>.exe`，当前仅 Windows x64）�
 
 日志可能含本机路径、会话标题、端口等，外发前请自行检查。DSH 自身可能在 home 里维护匿名标识（例如 `.anonymous-user-id`），那属于 DSH 的官方行为；AuraFolio 插件不额外收集或上报。
 
-**Tauri 数据目录与迁移**：实验性 Tauri 外壳使用 `%APPDATA%\dev.aurafolio.desktop` 保存窗口状态、设置、远程状态、未读标记、日志和可选下载的 cloudflared。首次启动会从 Electron 的 `%APPDATA%\aurafolio-launcher` 一次性导入启动器偏好、未读标记和 `extra-plugins.json`；Tauri 已有文件优先，之后两边不再同步，Electron 的登录项不导入。`host.json`、日志、WebView 缓存和 cloudflared 缓存不迁移。Tauri 启动时清除一组 WebView2 缓存（磁盘缓存、Cache Storage、IndexedDB、Service Workers），保留 Cookie、localStorage 等其它数据。托盘开机自启写入当前用户 Run 项，`aurafolio://` 在 HKCU 注册；Tauri NSIS 卸载器会删除自己的 Run 值，并只在深链仍指向本安装时移除注册，用户数据默认保留；便携包没有卸载器，需手动清理。
+**Tauri 数据目录与迁移**：实验性 Tauri 外壳使用 `%APPDATA%\dev.aurafolio.desktop` 保存窗口状态、设置、远程状态、未读标记、日志和可选下载的 cloudflared。首次启动会从 Electron 的 `%APPDATA%\aurafolio-launcher` 一次性导入启动器偏好、未读标记和 `extra-plugins.json`；Tauri 已有文件优先，之后两边不再同步，Electron 的登录项不导入。`host.json`、日志、WebView 缓存和 cloudflared 缓存不迁移。Tauri 在 Windows 上启动时清除一组 WebView2 缓存（磁盘缓存、Cache Storage、IndexedDB、Service Workers），保留 Cookie、localStorage 等其它数据。托盘开机自启写入当前用户 Run 项，`aurafolio://` 在 HKCU 注册；Tauri NSIS 卸载器会删除自己的 Run 值，并只在深链仍指向本安装时移除注册，用户数据默认保留；便携包没有卸载器，需手动清理。
 
 **更新由你发起**：启动器不做后台静默更新，也不会在启动时检查更新。Windows 的 Electron 安装版可在托盘选择「检查更新…」，确认后才下载并运行 NSIS 安装器；安装前会先退出 dsh 与手机远程。实验性 Tauri 安装版也从托盘手动检查独立 feed，确认后才下载；它只停止本启动器启动的 Host 与手机远程，若安装器无法启动则恢复 Host 并保留当前版本。便携 zip 不会自动更新，仍按安装说明手动覆盖。两者都未获得 Authenticode 签名，首次安装或更新时可能触发 SmartScreen；Tauri 的 minisign 签名只用于应用内更新校验，不是 Authenticode。
 

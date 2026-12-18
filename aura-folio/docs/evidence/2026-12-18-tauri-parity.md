@@ -41,7 +41,7 @@ node ..\scripts\test-tauri-updater-manifest.cjs
 
 - `cargo test --locked`：**122 passed，0 failed**；`cargo fmt --check`、`cargo check --locked --tests` 和 Node 清单测试均通过。本轮本机需将 `TMP`/`TEMP` 指向工作区内可写目录；这不是代码行为，CI 使用正常临时目录。
 - 新增测试覆盖：迁移 11 项；开机自启 4 项；设置 2 项；WebView2 缓存 4 项；IPv6 17 项，其中 remote 中直连/DDNS 集成 13 项；cloudflared 下载与 URL 9 项；更新器临时目录清理 2 项。另补充了 home 解析与额外插件读取测试。Windows 自启模式测试只比较 `AutoLaunch` 构造参数，不写注册表。
-- cloudflared 测试覆盖 bundled/cache 选择、Windows/macOS URL 映射、缺失平台、创建缓存、替换过小缓存、重定向、HTTP 404、不完整文件、下载前取消和临时文件清理。取消检查在下载前、每次 64 KiB 读取前和下载完成后；没有测试下载开始后或读取阻塞时的取消，阻塞的 connect/read 不会立即中断，最长受 20 秒连接和 30 秒读写超时约束。测试使用本地 mock，不覆盖真实 TLS、GitHub Release 可用性或代理环境。
+- cloudflared 测试覆盖 bundled/cache 选择、Windows/macOS URL 映射、缺失平台、创建缓存、替换过小缓存、重定向、HTTP 404、不完整文件、下载前取消和临时文件清理。取消检查在下载前、每次 64 KiB 读取前和下载完成后；没有测试下载开始后或读取阻塞时的取消，阻塞的 connect/read 不会立即中断，每次 connect/read 受 20 秒连接和 30 秒读写超时约束。测试使用本地 mock，不覆盖真实 TLS、GitHub Release 可用性或代理环境。
 - 测试仍包含既有 T22 远程集成项：真实随包 Caddy、loopback helper、Node 假 cloudflared、证书/会话模拟与桥调用；本轮没有用真实手机、真实公网 quick tunnel 或真实 Host 复验。
 
 本次没有新增或删除测试框架，也没有把 cloudflared 版本固定到某次 Release；CI 仍按工作流下载当时的 `latest` 资源。
@@ -71,6 +71,15 @@ npx --yes @tauri-apps/cli@2.13.1 build -- --locked
 - 常规卸载不删除 `%APPDATA%\dev.aurafolio.desktop`；脚本只有收到 `/DELETEAPPDATA` 参数时才清理 app data。本轮没有运行卸载器验证这些分支。
 
 因此文档中的清理边界以生成脚本为准：NSIS 会清理自己的 Run 值与仍归自己的深链注册；用户数据默认保留，`StartupApproved` 可能残留，便携包没有卸载器，仍需手动清理。手动删除 `aurafolio://` 会暂时影响共用该 scheme 的 Electron，Electron 下次启动会重新注册。
+
+## CI
+
+提交 `a5707e2` 触发的 [aura-folio run 50317362414](https://github.com/Ck-epsilon/Aura/actions/runs/50317362414) 整体 success：
+
+- Windows Tauri job [`155210847868`](https://github.com/Ck-epsilon/Aura/actions/runs/50317362414/job/155210847868)：9分42秒。`cargo test --locked` 的 CI 日志为 **122 passed, 0 failed**（测试执行 2.40s），NSIS 构建成功；普通 main 推送下，签名更新产物的暂存、上传与发布步骤按预期跳过。
+- 上传 workflow artifact [`aurafolio-tauri-win-x64`](https://github.com/Ck-epsilon/Aura/actions/runs/50317362414/artifacts/17235508578)：36,450,462 字节，含裸 exe 与 NSIS Setup EXE。未发布 `aurafolio-tauri-feed`。
+- Electron package job [`155210848308`](https://github.com/Ck-epsilon/Aura/actions/runs/50317362414/job/155210848308)：2分50秒，成功；Electron 打包与 zip 内文档校验通过。
+- CI 下载的 cloudflared 为 2026.12.2，本机最终产物使用 2026.11.2；cloudflared 版本仍未固定。
 
 ## 未验证
 

@@ -11,7 +11,7 @@ AuraFolio 的发行 zip 除 Electron 运行时外，还携带两个第三方可�
 | 包内位置 | Windows：`resources/cloudflared/win32-x64/cloudflared.exe`；macOS：`AuraFolio.app/Contents/Resources/cloudflared/darwin-arm64/cloudflared` 或 `.../darwin-x64/cloudflared` |
 | 版本 | 打包时取 GitHub Releases 的 `latest`。本仓库 2026-11-29 的打包产物为 **2026.11.2**（2026-11-23T03:41 UTC 构建）；精确版本以构建日志里的 `cloudflared --version` 为准 |
 | 版本与校验值的获取方式 | 打包前运行 `node scripts/prepare-cloudflared.cjs <platform>-<arch>`：从 `https://github.com/cloudflare/cloudflared/releases/latest/download/` 下载，打印 `version`、`bytes`、`sha256`；CI 在打包前执行同一脚本，下载失败或文件小于 20 MB 即 job 失败。macOS 副本随后会做 ad-hoc 重签名，签名后的字节数与哈希会与下载时打印的略有差异；Windows 副本原样分发 |
-| 运行时选择 | 两版都优先使用包内副本（启动器日志：`remote: using bundled cloudflared (path)`），再尝试用户数据目录下的 `tools/cloudflared.exe` 缓存；只有两者都不可用（缺失、大小不足或非 Windows 不可执行）时才回退到从同一个 GitHub Release URL 下载到该缓存（日志：`remote: downloading cloudflared`）。Tauri 的下载由 `ureq` 执行，要求 HTTP 200、至少 20 MiB，先写同目录临时文件并在成功后替换；失败或取消会清理临时文件。真实运行期下载尚未在真实启动器中运行验证 |
+| 运行时选择 | 两版都优先使用包内副本（启动器日志：`remote: using bundled cloudflared (path)`），再尝试用户数据目录下的 `tools/cloudflared.exe` 缓存；只有两者都不可用（缺失、大小不足或非 Windows 不可执行）时才回退到从同一个 GitHub Release URL 下载到该缓存（日志前缀：`remote: downloading cloudflared`）。Tauri 的下载由 `ureq` 执行，要求 HTTP 200、至少 20 MiB，先写同目录临时文件并在成功后替换；失败或取消会清理临时文件。真实运行期下载尚未在真实启动器中运行验证 |
 | 许可证 | **Apache License 2.0** |
 | 上游源码 | <https://github.com/cloudflare/cloudflared> |
 | 上游发布页 | <https://github.com/cloudflare/cloudflared/releases> |
