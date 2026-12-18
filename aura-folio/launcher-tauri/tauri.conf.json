@@ -13,6 +13,11 @@
     }
   },
   "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["aurafolio"]
+      }
+    },
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDYwREM2ODk2QUY0NkIyOUQKUldTZHNrYXZsbWpjWUh3c3k0eUd1ejJSWmFOdlNsRkFpa2JiR1RMbUU5cjJTMzZFcG56eE9FdnQK",
       "endpoints": [

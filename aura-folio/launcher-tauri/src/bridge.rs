@@ -154,7 +154,9 @@ struct BridgeState {
     remote: RemoteService,
 }
 
-fn read_request(stream: &mut TcpStream) -> std::io::Result<(String, Vec<(String, String)>, Vec<u8>)> {
+fn read_request(
+    stream: &mut TcpStream,
+) -> std::io::Result<(String, Vec<(String, String)>, Vec<u8>)> {
     stream.set_read_timeout(Some(std::time::Duration::from_secs(10)))?;
     let mut raw = Vec::new();
     let mut buf = [0u8; 4096];
@@ -197,7 +199,10 @@ fn read_request(stream: &mut TcpStream) -> std::io::Result<(String, Vec<(String,
             return Ok((request_line, headers, body));
         }
     }
-    Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "incomplete request"))
+    Err(std::io::Error::new(
+        std::io::ErrorKind::InvalidData,
+        "incomplete request",
+    ))
 }
 
 fn find_header_end(raw: &[u8]) -> Option<usize> {
@@ -268,7 +273,12 @@ fn serve(state: Arc<BridgeState>, mut stream: TcpStream) -> std::io::Result<()> 
         return Ok(());
     }
     if method != "POST" || path != "/op" {
-        respond(&mut stream, "404 Not Found", r#"{"results":[]}"#, cors_origin);
+        respond(
+            &mut stream,
+            "404 Not Found",
+            r#"{"results":[]}"#,
+            cors_origin,
+        );
         return Ok(());
     }
     let authorized = headers
@@ -286,7 +296,11 @@ fn serve(state: Arc<BridgeState>, mut stream: TcpStream) -> std::io::Result<()> 
         return Ok(());
     }
     let payload: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
-    let ops = payload.get("ops").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let ops = payload
+        .get("ops")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
     let mut results = Vec::with_capacity(ops.len());
     for op in ops {
         let id = op.get("id").cloned().unwrap_or_default();
@@ -524,7 +538,10 @@ fn dispatch(state: &BridgeState, op: &serde_json::Value) -> (bool, serde_json::V
         "review-read" => (true, review_read(state)),
         "review-set" => (
             true,
-            review_set(state, op.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true)),
+            review_set(
+                state,
+                op.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true),
+            ),
         ),
         "open" => open_op(state, op),
         "read" => file_read(op),
@@ -842,14 +859,17 @@ mod tests {
         assert!(ok);
         assert_eq!(detect["ok"], serde_json::json!(true));
         assert_eq!(detect["detection"]["supported"], serde_json::json!(false));
-        assert_eq!(detect["failure"]["code"], serde_json::json!("no-default-route"));
-        assert_eq!(detect["firewall"]["mode"], serde_json::json!("auto"));
-        assert_eq!(detect["firewall"]["rule"], serde_json::json!("AuraFolio IPv6"));
-        assert_eq!(detect["test"]["phase"], serde_json::json!("idle"));
-        let (ok, firewall) = dispatch(
-            &state,
-            &serde_json::json!({ "op": "ipv6-firewall-revoke" }),
+        assert_eq!(
+            detect["failure"]["code"],
+            serde_json::json!("no-default-route")
         );
+        assert_eq!(detect["firewall"]["mode"], serde_json::json!("auto"));
+        assert_eq!(
+            detect["firewall"]["rule"],
+            serde_json::json!("AuraFolio IPv6")
+        );
+        assert_eq!(detect["test"]["phase"], serde_json::json!("idle"));
+        let (ok, firewall) = dispatch(&state, &serde_json::json!({ "op": "ipv6-firewall-revoke" }));
         assert!(ok);
         assert_eq!(firewall["ok"], serde_json::json!(false));
         assert_eq!(firewall["code"], serde_json::json!("uac-cancelled"));

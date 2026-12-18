@@ -207,12 +207,7 @@ fn is_zero(value: &u32) -> bool {
 }
 
 fn clean_address(value: &str) -> String {
-    value
-        .split('%')
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_string()
+    value.split('%').next().unwrap_or("").trim().to_string()
 }
 
 pub(crate) fn normalize_address(value: &str) -> String {
@@ -327,8 +322,8 @@ fn score_address(entry: &AddressInfo, index: usize) -> Scored {
         score -= 10;
         reasons.push("虚拟/隧道接口".to_string());
     }
-    let stable =
-        !metadata_missing && (!has_meta || (suffix_known && !temporary && state != "deprecated" && !skipped));
+    let stable = !metadata_missing
+        && (!has_meta || (suffix_known && !temporary && state != "deprecated" && !skipped));
     Scored {
         info: AddressInfo {
             address: entry.address.clone(),
@@ -394,7 +389,8 @@ fn choose_address(addresses: &[AddressInfo]) -> Selection {
         available: chosen.is_some(),
         temporary: chosen.map(|item| item.temporary).unwrap_or(false),
         stable_count: stable.len(),
-        metadata_missing: !ranked.is_empty() && ranked.iter().all(|item| item.info.metadata_missing),
+        metadata_missing: !ranked.is_empty()
+            && ranked.iter().all(|item| item.info.metadata_missing),
         reason: if let Some(item) = chosen {
             item.reason.clone()
         } else if ranked.is_empty() {
@@ -424,9 +420,7 @@ pub(crate) fn rotation_decision(current: &str, addresses: &[AddressInfo]) -> Rot
                 previous: current.to_string(),
             };
         }
-        let all_missing = ranked
-            .iter()
-            .all(|item| item.info.metadata_missing);
+        let all_missing = ranked.iter().all(|item| item.info.metadata_missing);
         if all_missing && (current_entry.is_some() || !key.is_empty()) {
             return RotationDecision {
                 action: "keep".to_string(),
@@ -500,13 +494,37 @@ pub(crate) fn rotation_decision(current: &str, addresses: &[AddressInfo]) -> Rot
 }
 
 pub(crate) fn ipv6_origin(address: &str, port: u16) -> String {
-    let clean = clean_address(
-        address
-            .trim()
-            .trim_start_matches('[')
-            .trim_end_matches(']'),
-    );
+    let clean = clean_address(address.trim().trim_start_matches('[').trim_end_matches(']'));
     format!("http://[{clean}]:{port}")
+}
+
+/// The origin used for an IPv6 direct connection. A configured DDNS hostname
+/// replaces the literal IPv6 address; otherwise the literal is used. This
+/// mirrors Electron's normalization exactly: trim, strip one leading
+/// `http://`/`https://` (case-insensitive), strip trailing slashes, then always
+/// emit an `http://` origin. The hostname is not otherwise validated, matching
+/// Electron (a malformed value produces a malformed URL rather than silently
+/// falling back).
+pub(crate) fn direct_origin(hostname: &str, address: &str, port: u16) -> String {
+    let trimmed = hostname.trim();
+    let without_scheme = strip_http_scheme(trimmed).trim_end_matches('/');
+    if without_scheme.is_empty() {
+        ipv6_origin(address, port)
+    } else {
+        format!("http://{without_scheme}:{port}")
+    }
+}
+
+fn strip_http_scheme(value: &str) -> &str {
+    for scheme in ["https://", "http://"] {
+        if value
+            .get(..scheme.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(scheme))
+        {
+            return &value[scheme.len()..];
+        }
+    }
+    value
 }
 
 fn windows_powershell(script: &str) -> CommandSpec {
@@ -1034,10 +1052,7 @@ fn elevation_command(calls: &[Vec<String>]) -> CommandSpec {
     let mut lines = vec!["$ErrorActionPreference = 'SilentlyContinue'".to_string()];
     for args in calls {
         let literals: Vec<String> = args.iter().map(|arg| ps_literal(arg)).collect();
-        lines.push(format!(
-            "& netsh.exe @({}) | Out-Null",
-            literals.join(",")
-        ));
+        lines.push(format!("& netsh.exe @({}) | Out-Null", literals.join(",")));
     }
     lines.push("exit $LASTEXITCODE".to_string());
     let script = lines.join("\r\n");
@@ -1428,10 +1443,46 @@ mod tests {
         assert!(!is_global_ipv6("fec0::1"));
         assert!(!is_global_ipv6("127.0.0.1"));
         assert!(!is_global_ipv6("not-an-address"));
-        assert_eq!(ipv6_origin("2001:db8::1", 8123), "http://[2001:db8::1]:8123");
         assert_eq!(
-            ipv6_origin("[2001:db8::1%12]", 9),
-            "http://[2001:db8::1]:9"
+            ipv6_origin("2001:db8::1", 8123),
+            "http://[2001:db8::1]:8123"
+        );
+        assert_eq!(ipv6_origin("[2001:db8::1%12]", 9), "http://[2001:db8::1]:9");
+    }
+
+    #[test]
+    fn direct_origin_matches_electron_hostname_normalization() {
+        let address = "2001:db8::1";
+        let port = 8123;
+        let literal = "http://[2001:db8::1]:8123";
+        for empty in ["", "   ", "/", "https://", "HTTP:///"] {
+            assert_eq!(direct_origin(empty, address, port), literal, "{empty:?}");
+        }
+        assert_eq!(
+            direct_origin(" phone.example.test ", address, port),
+            "http://phone.example.test:8123"
+        );
+        assert_eq!(
+            direct_origin("https://phone.example.test///", address, port),
+            "http://phone.example.test:8123"
+        );
+        assert_eq!(
+            direct_origin("HTTP://Phone.Example.Test", address, port),
+            "http://Phone.Example.Test:8123"
+        );
+        // Electron strips only one scheme and otherwise passes the hostname
+        // through, even when the result is not a valid hostname.
+        assert_eq!(
+            direct_origin("http://https://phone.example.test/", address, port),
+            "http://https://phone.example.test:8123"
+        );
+        assert_eq!(
+            direct_origin("phone.example.test/path?q=1", address, port),
+            "http://phone.example.test/path?q=1:8123"
+        );
+        assert_eq!(
+            direct_origin("[2001:db8::2]", address, port),
+            "http://[2001:db8::2]:8123"
         );
     }
 
@@ -1474,7 +1525,10 @@ mod tests {
         let selection = choose_address(&[info("2001:db8::5", "random", "preferred")]);
         assert!(selection.chosen.is_none());
         assert_eq!(selection.stable_count, 0);
-        assert_eq!(selection.reason, "没有稳定的 IPv6 地址（no-stable-address）");
+        assert_eq!(
+            selection.reason,
+            "没有稳定的 IPv6 地址（no-stable-address）"
+        );
     }
 
     #[test]
@@ -1559,7 +1613,10 @@ mod tests {
         assert!(!detection.supported);
         assert!(detection.metadata_missing);
         assert_eq!(detection.reason, "no-stable-address");
-        assert_eq!(detection_failure(&detection)["message"], "无法读取 IPv6 地址元数据");
+        assert_eq!(
+            detection_failure(&detection)["message"],
+            "无法读取 IPv6 地址元数据"
+        );
     }
 
     #[test]
@@ -1590,7 +1647,10 @@ mod tests {
             },
         );
         assert_eq!(route_missing.reason, "no-default-route");
-        assert_eq!(detection_failure(&route_missing)["message"], "无 IPv6 默认路由");
+        assert_eq!(
+            detection_failure(&route_missing)["message"],
+            "无 IPv6 默认路由"
+        );
     }
 
     #[test]
@@ -1619,10 +1679,7 @@ mod tests {
     #[test]
     fn rotation_keeps_a_stable_address_and_rebinds_a_temporary_one() {
         let current = "2001:db8::4";
-        let stable = rotation_decision(
-            current,
-            &[info("2001:db8::4", "dhcp", "preferred")],
-        );
+        let stable = rotation_decision(current, &[info("2001:db8::4", "dhcp", "preferred")]);
         assert_eq!(stable.action, "keep");
         assert_eq!(stable.address, current);
 
@@ -1638,10 +1695,8 @@ mod tests {
 
         let vanished = rotation_decision("2001:db8::4", &[]);
         assert_eq!(vanished.action, "vanished");
-        let unavailable = rotation_decision(
-            "2001:db8::5",
-            &[info("2001:db8::5", "random", "preferred")],
-        );
+        let unavailable =
+            rotation_decision("2001:db8::5", &[info("2001:db8::5", "random", "preferred")]);
         assert_eq!(unavailable.action, "unavailable");
         let mut missing = info("2001:db8::4", "dhcp", "preferred");
         missing.metadata_missing = true;

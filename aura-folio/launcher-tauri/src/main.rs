@@ -13,14 +13,18 @@
     windows_subsystem = "windows"
 )]
 
+mod autostart;
 mod bootstrap;
 mod bridge;
 mod host;
 mod ipv6;
 mod logging;
+mod migration;
 mod remote;
+mod settings;
 mod store;
 mod updater;
+mod webview_cache;
 mod window_state;
 mod workspace;
 
@@ -35,10 +39,11 @@ use std::time::Duration;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_deep_link::DeepLinkExt;
 
 use remote::RemoteService;
 
@@ -48,6 +53,7 @@ const MENU_SHOW: &str = "show";
 const MENU_RESTART: &str = "restart";
 const MENU_REMOTE: &str = "remote";
 const MENU_CHECK_UPDATE: &str = "check-update";
+const MENU_AUTO_START: &str = "auto-start";
 const MENU_QUIT: &str = "quit";
 
 const HEALTH_POLL_MS: u64 = 500;
@@ -89,9 +95,11 @@ fn runtime() -> &'static Mutex<RuntimeState> {
 struct LaunchConfig {
     home: PathBuf,
     resource_dir: PathBuf,
+    app_data: PathBuf,
     splash_url: Arc<Mutex<Option<Url>>>,
     bridge_origin: Arc<Mutex<Option<String>>>,
     remote: RemoteService,
+    cache_cleanup: Arc<webview_cache::CacheCleanup>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,6 +107,7 @@ enum MenuAction {
     ShowWindow,
     RestartAgent,
     CheckUpdate,
+    ToggleAutoStart,
     Quit,
 }
 
@@ -108,6 +117,7 @@ fn menu_action(id: &str) -> Option<MenuAction> {
         MENU_RESTART => Some(MenuAction::RestartAgent),
         MENU_REMOTE => Some(MenuAction::ShowWindow),
         MENU_CHECK_UPDATE => Some(MenuAction::CheckUpdate),
+        MENU_AUTO_START => Some(MenuAction::ToggleAutoStart),
         MENU_QUIT => Some(MenuAction::Quit),
         _ => None,
     }
@@ -120,7 +130,9 @@ pub(crate) fn log(message: &str) {
 /// Show a line in the splash window. The splash is the only surface before dsh
 /// serves a page, so a bootstrap failure has to be legible here.
 fn splash_hint(app: &AppHandle, text: &str) {
-    let Some(window) = app.get_webview_window(MAIN_WINDOW) else { return };
+    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
+        return;
+    };
     let quoted = serde_json::to_string(text).unwrap_or_else(|_| "\"\"".into());
     let _ = window.eval(&format!(
         "document.getElementById('hint') && (document.getElementById('hint').textContent = {quoted})"
@@ -265,7 +277,39 @@ fn show_splash(app: &AppHandle, config: &LaunchConfig) {
     });
 }
 
+/// Register `aurafolio://` and record the URLs the app was started with. URL
+/// semantics are not implemented yet: like Electron, a link only brings the
+/// window forward and leaves a log line.
+fn init_deep_links(app: &AppHandle) {
+    let deep_link = app.deep_link();
+    let focus_app = app.clone();
+    let _ = deep_link.on_open_url(move |event| {
+        let urls = event.urls();
+        if urls.is_empty() {
+            return;
+        }
+        for url in urls {
+            log(&format!("deep link ignored (not implemented): {url}"));
+        }
+        show_main_window(&focus_app);
+    });
+    match deep_link.register_all() {
+        Ok(()) => log("protocol aurafolio registered"),
+        Err(err) => log(&format!("protocol aurafolio registration failed: {err}")),
+    }
+    match deep_link.get_current() {
+        Ok(Some(urls)) => {
+            for url in urls {
+                log(&format!("deep link ignored (not implemented): {url}"));
+            }
+        }
+        Ok(None) => {}
+        Err(err) => log(&format!("startup deep link unavailable: {err}")),
+    }
+}
+
 fn setup_tray(app: &tauri::App, config: LaunchConfig) -> tauri::Result<()> {
+    let app_data = config.app_data.clone();
     let show = MenuItem::with_id(app, MENU_SHOW, "显示 AuraFolio", true, None::<&str>)?;
     let restart = MenuItem::with_id(app, MENU_RESTART, "重新检测并启动", true, None::<&str>)?;
     // The remote panel lives in the rail inside the WebView. Like Electron's
@@ -281,11 +325,30 @@ fn setup_tray(app: &tauri::App, config: LaunchConfig) -> tauri::Result<()> {
         update_enabled,
         None::<&str>,
     )?;
+    let auto_start_settings = settings::Settings::load(&app_data);
+    let auto_start = CheckMenuItem::with_id(
+        app,
+        MENU_AUTO_START,
+        "开机自启",
+        true,
+        auto_start_settings.auto_start,
+        None::<&str>,
+    )?;
     let separator = PredefinedMenuItem::separator(app)?;
+    let quit_separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, MENU_QUIT, "退出", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
-        &[&show, &restart, &remote, &check_update, &separator, &quit],
+        &[
+            &show,
+            &restart,
+            &remote,
+            &check_update,
+            &separator,
+            &auto_start,
+            &quit_separator,
+            &quit,
+        ],
     )?;
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
@@ -310,6 +373,11 @@ fn setup_tray(app: &tauri::App, config: LaunchConfig) -> tauri::Result<()> {
         None => log("tray: default window icon missing; building without an icon"),
     }
     builder.build(app)?;
+    app.manage(autostart::AutoStartState::new(
+        auto_start,
+        auto_start_settings,
+        app_data,
+    ));
     log("tray ready");
     Ok(())
 }
@@ -317,6 +385,11 @@ fn setup_tray(app: &tauri::App, config: LaunchConfig) -> tauri::Result<()> {
 fn handle_menu(app: &AppHandle, id: &str, config: &LaunchConfig) {
     if updater::is_installing() {
         log("tray: menu action ignored while an update installation is pending");
+        // The native check item may already have toggled before this event.
+        // Keep it aligned with the saved value while the action is ignored.
+        if let Some(state) = app.try_state::<autostart::AutoStartState>() {
+            state.sync_checked();
+        }
         return;
     }
     match menu_action(id) {
@@ -328,6 +401,13 @@ fn handle_menu(app: &AppHandle, id: &str, config: &LaunchConfig) {
             start_agent(app.clone(), config.clone());
         }
         Some(MenuAction::CheckUpdate) => updater::check_for_updates(app.clone(), config.clone()),
+        Some(MenuAction::ToggleAutoStart) => {
+            if let Some(state) = app.try_state::<autostart::AutoStartState>() {
+                state.toggle(app);
+            } else {
+                log("autostart state unavailable");
+            }
+        }
         Some(MenuAction::Quit) => quit(app),
         None => log(&format!("unknown tray menu id: {id}")),
     }
@@ -480,7 +560,10 @@ fn monitor_host(handle: AppHandle, config: LaunchConfig, generation: u64) {
                 return;
             }
             match state.child.as_mut() {
-                Some(agent) => agent.child.try_wait().map(|status| status.map(|s| s.code())),
+                Some(agent) => agent
+                    .child
+                    .try_wait()
+                    .map(|status| status.map(|s| s.code())),
                 None => return,
             }
         };
@@ -559,10 +642,7 @@ fn schedule_restart(handle: &AppHandle, config: &LaunchConfig, generation: u64, 
         }
         let next_generation = {
             let mut state = runtime().lock().unwrap();
-            if state.generation != generation
-                || !state.restart_pending
-                || state.child.is_some()
-            {
+            if state.generation != generation || !state.restart_pending || state.child.is_some() {
                 return;
             }
             state.restart_pending = false;
@@ -607,21 +687,32 @@ fn run_launch(handle: AppHandle, config: LaunchConfig, generation: u64) {
         return;
     }
 
-    let report = match bootstrap::bootstrap(&config.home, &packages_dir, &expected_version) {
-        Ok(report) => report,
-        Err(err) => {
-            if generation_is_current(generation) {
-                log(&format!("bootstrap failed: {err}"));
-                splash_hint(&handle, &format!("启动失败 — {err}"));
+    let extra_files = [
+        config.resource_dir.join("extra-plugins.json"),
+        config.app_data.join("extra-plugins.json"),
+    ];
+    let report =
+        match bootstrap::bootstrap(&config.home, &packages_dir, &expected_version, &extra_files) {
+            Ok(report) => report,
+            Err(err) => {
+                if generation_is_current(generation) {
+                    log(&format!("bootstrap failed: {err}"));
+                    splash_hint(&handle, &format!("启动失败 — {err}"));
+                }
+                return;
             }
-            return;
-        }
-    };
+        };
     if !generation_is_current(generation) {
         return;
     }
     if !report.linked.is_empty() {
         log(&format!("linked packages: {}", report.linked.join(", ")));
+    }
+    if !report.extra_plugins.is_empty() {
+        log(&format!(
+            "extra plugins: {}",
+            report.extra_plugins.join(", ")
+        ));
     }
     log(&format!("packages: {}", report.packages_dir.display()));
     if report.created_profile {
@@ -639,7 +730,15 @@ fn run_launch(handle: AppHandle, config: LaunchConfig, generation: u64) {
     }
 
     let mut child = match Command::new("cmd")
-        .args(["/C", "dsh", "--profile", "aurafolio", "--no-open", "--port", "0"])
+        .args([
+            "/C",
+            "dsh",
+            "--profile",
+            "aurafolio",
+            "--no-open",
+            "--port",
+            "0",
+        ])
         .env("DSH_HOME", &report.home)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -723,13 +822,23 @@ fn run_launch(handle: AppHandle, config: LaunchConfig, generation: u64) {
     thread::spawn(move || for _ in reader.lines().map_while(Result::ok) {});
     let Ok(parsed) = url.parse::<Url>() else {
         log("dsh printed a URL that does not parse");
-        recover_host(&handle, &config, generation, "printed an unparseable startup URL");
+        recover_host(
+            &handle,
+            &config,
+            generation,
+            "printed an unparseable startup URL",
+        );
         return;
     };
     let origin = parsed.origin().ascii_serialization();
     if origin == "null" {
         log("dsh printed a URL without a usable origin");
-        recover_host(&handle, &config, generation, "printed a URL without a usable origin");
+        recover_host(
+            &handle,
+            &config,
+            generation,
+            "printed a URL without a usable origin",
+        );
         return;
     }
     let endpoint = loopback_host_endpoint(&parsed);
@@ -750,20 +859,27 @@ fn run_launch(handle: AppHandle, config: LaunchConfig, generation: u64) {
     }
     log("dsh ready; opening window");
 
-    let nav_handle = handle.clone();
+    let navigation_handle = handle.clone();
     let expected_origin = origin;
-    let _ = handle.run_on_main_thread(move || {
-        if !generation_is_current(generation) {
-            return;
+    let cache_cleanup = config.cache_cleanup.clone();
+    thread::spawn(move || {
+        if !cache_cleanup.wait(webview_cache::CACHE_NAVIGATION_WAIT) {
+            log("webview cache cleanup did not finish; opening the host anyway");
         }
-        if origin_slot.lock().unwrap().as_deref() != Some(expected_origin.as_str()) {
-            return;
-        }
-        if let Some(window) = nav_handle.get_webview_window(MAIN_WINDOW) {
-            if let Err(err) = window.navigate(parsed) {
-                log(&format!("navigate failed: {err}"));
+        let nav_handle = navigation_handle.clone();
+        let _ = navigation_handle.run_on_main_thread(move || {
+            if !generation_is_current(generation) {
+                return;
             }
-        }
+            if origin_slot.lock().unwrap().as_deref() != Some(expected_origin.as_str()) {
+                return;
+            }
+            if let Some(window) = nav_handle.get_webview_window(MAIN_WINDOW) {
+                if let Err(err) = window.navigate(parsed) {
+                    log(&format!("navigate failed: {err}"));
+                }
+            }
+        });
     });
 
     // The page loads first so its status poll reports the resumed connection
@@ -787,6 +903,13 @@ fn main() {
             log("second instance launched; focusing the existing window");
             show_main_window(app);
         }))
+        .plugin(tauri_plugin_deep_link::init())
+        // Non-Windows uses this plugin's manager. Windows calls auto-launch
+        // directly with CurrentUser mode; see autostart.rs.
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
@@ -801,51 +924,55 @@ fn main() {
                 .unwrap_or_else(|_| PathBuf::from("."));
             let app_home = app_data.join("dsh-home");
             logging::init(&app_data);
+            // Import the Electron profile before anything reads window state,
+            // settings, remote state, unread markers or extra plugins.
+            migration::migrate(&app_data);
+            updater::cleanup_update_dirs(&handle, "startup");
+            init_deep_links(&handle);
             window_state::init(app_data.clone());
             let saved_window = window_state::load(&app_data);
             log(&format!(
                 "starting AuraFolio Tauri v{}",
                 env!("CARGO_PKG_VERSION")
             ));
-            let home = bootstrap::resolve_home(&app_home);
+            let legacy_home = app_data
+                .parent()
+                .map(|parent| parent.join("AuraFolio").join("dsh-home"));
+            let home = bootstrap::resolve_home(&app_home, legacy_home.as_deref());
             // host.json lives with the app's own data, not the shared DSH home.
             host::init(&app_data);
-            let remote =
-                RemoteService::new(home.clone(), app_data.clone(), resource_dir.clone());
+            let remote = RemoteService::new(home.clone(), app_data.clone(), resource_dir.clone());
             let _ = REMOTE.set(remote.clone());
-            let bridge = bridge::Bridge::prepare(home.clone(), app_data, remote.clone())?;
+            let bridge = bridge::Bridge::prepare(home.clone(), app_data.clone(), remote.clone())?;
             let bridge_origin = bridge.origin_handle();
 
             // The first successful page load is the local splash; remember its URL
             // so the tray's restart can navigate back to it.
             let splash_url = Arc::new(Mutex::new(None));
             let splash_capture = splash_url.clone();
-            let mut builder = WebviewWindowBuilder::new(
-                app,
-                MAIN_WINDOW,
-                WebviewUrl::App("index.html".into()),
-            )
-                .title("AuraFolio")
-                .inner_size(saved_window.width, saved_window.height)
-                .min_inner_size(960.0, 640.0)
-                // Marks the page as the desktop surface before its own scripts run:
-                // the rail installs `window.__aurafBridge` only there, and the phone
-                // page must keep falling back to the proxy routes. The drainer lets
-                // the shell answer that queue over a token-guarded loopback port.
-                .initialization_script(bridge.initialization_script())
-                .on_page_load(move |_window, payload| {
-                    if payload.event() != PageLoadEvent::Started {
-                        return;
-                    }
-                    let url = payload.url();
-                    if !(url.path().ends_with("index.html") || url.path() == "/") {
-                        return;
-                    }
-                    let mut slot = splash_capture.lock().unwrap();
-                    if slot.is_none() {
-                        *slot = Some(url.clone());
-                    }
-                });
+            let mut builder =
+                WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()))
+                    .title("AuraFolio")
+                    .inner_size(saved_window.width, saved_window.height)
+                    .min_inner_size(960.0, 640.0)
+                    // Marks the page as the desktop surface before its own scripts run:
+                    // the rail installs `window.__aurafBridge` only there, and the phone
+                    // page must keep falling back to the proxy routes. The drainer lets
+                    // the shell answer that queue over a token-guarded loopback port.
+                    .initialization_script(bridge.initialization_script())
+                    .on_page_load(move |_window, payload| {
+                        if payload.event() != PageLoadEvent::Started {
+                            return;
+                        }
+                        let url = payload.url();
+                        if !(url.path().ends_with("index.html") || url.path() == "/") {
+                            return;
+                        }
+                        let mut slot = splash_capture.lock().unwrap();
+                        if slot.is_none() {
+                            *slot = Some(url.clone());
+                        }
+                    });
             if let (Some(x), Some(y)) = (saved_window.x, saved_window.y) {
                 builder = builder.position(x, y);
             }
@@ -859,14 +986,18 @@ fn main() {
             if let Some(state) = window_state::capture(&window) {
                 window_state::record(state);
             }
+            let cache_cleanup = Arc::new(webview_cache::CacheCleanup::new());
+            webview_cache::schedule(&window, cache_cleanup.clone());
             bridge.attach(window);
 
             let config = LaunchConfig {
                 home,
                 resource_dir,
+                app_data,
                 splash_url,
                 bridge_origin,
                 remote,
+                cache_cleanup,
             };
             if let Err(err) = setup_tray(app, config.clone()) {
                 // A tray failure must not prevent the window from opening; this
@@ -943,6 +1074,7 @@ mod tests {
         assert_eq!(menu_action("restart"), Some(MenuAction::RestartAgent));
         assert_eq!(menu_action("remote"), Some(MenuAction::ShowWindow));
         assert_eq!(menu_action("check-update"), Some(MenuAction::CheckUpdate));
+        assert_eq!(menu_action("auto-start"), Some(MenuAction::ToggleAutoStart));
         assert_eq!(menu_action("quit"), Some(MenuAction::Quit));
         assert_eq!(menu_action("not-a-menu-item"), None);
     }

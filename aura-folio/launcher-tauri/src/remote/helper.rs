@@ -17,8 +17,8 @@ use serde_json::{json, Value};
 use tiny_http::{Header, Request, Response};
 
 use super::{
-    lock_or_recover, now_ms, percent_decode, percent_encode_component, smart_candidates, HelperInfo,
-    LanCandidate, SmartCandidate,
+    lock_or_recover, now_ms, percent_decode, percent_encode_component, smart_candidates,
+    HelperInfo, LanCandidate, SmartCandidate,
 };
 use crate::store;
 
@@ -73,10 +73,11 @@ impl HttpReply {
     }
 
     fn json(status: u16, value: &Value) -> Self {
-        let body = serde_json::to_vec(value).unwrap_or_else(|_| {
-            b"{\"error\":\"serialization failed\"}".to_vec()
-        });
-        Self::new(status).header("content-type", JSON_TYPE).body(body)
+        let body = serde_json::to_vec(value)
+            .unwrap_or_else(|_| b"{\"error\":\"serialization failed\"}".to_vec());
+        Self::new(status)
+            .header("content-type", JSON_TYPE)
+            .body(body)
     }
 
     fn text(status: u16, value: &str) -> Self {
@@ -178,7 +179,10 @@ fn build_reply(request: &mut Request, info: &Arc<Mutex<HelperInfo>>) -> Result<H
         return Ok(HttpReply::new(302)
             .header(
                 "location",
-                format!("/__aura/claim?p={}", percent_encode_component(&state.pairing)),
+                format!(
+                    "/__aura/claim?p={}",
+                    percent_encode_component(&state.pairing)
+                ),
             )
             .header("cache-control", "no-store")
             .header("referrer-policy", "no-referrer"));
@@ -221,11 +225,7 @@ fn build_reply(request: &mut Request, info: &Arc<Mutex<HelperInfo>>) -> Result<H
             return Ok(HttpReply::text(503, "dsh token 不可用"));
         }
         let device_headers = collect_device_headers(request);
-        return match token_login(
-            state.upstream_port,
-            &state.upstream_token,
-            &device_headers,
-        ) {
+        return match token_login(state.upstream_port, &state.upstream_token, &device_headers) {
             Ok(cookies) => {
                 state.last_request_at.store(now_ms(), Ordering::SeqCst);
                 let mut reply = HttpReply::new(303)
@@ -322,13 +322,7 @@ fn request_header_values<'a>(request: &'a Request, name: &str) -> Vec<&'a str> {
     request
         .headers()
         .iter()
-        .filter(|header| {
-            header
-                .field
-                .as_str()
-                .as_str()
-                .eq_ignore_ascii_case(name)
-        })
+        .filter(|header| header.field.as_str().as_str().eq_ignore_ascii_case(name))
         .map(|header| header.value.as_str())
         .collect()
 }
@@ -484,7 +478,10 @@ fn transport_timed_out(error: &ureq::Transport) -> bool {
     let mut source: Option<&(dyn StdError + 'static)> = StdError::source(error);
     while let Some(current) = source {
         if let Some(io) = current.downcast_ref::<std::io::Error>() {
-            if matches!(io.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) {
+            if matches!(
+                io.kind(),
+                std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+            ) {
                 return true;
             }
         }
@@ -520,10 +517,7 @@ pub(super) fn token_login(
     source_headers: &[(String, String)],
 ) -> Result<Vec<String>, String> {
     let host = upstream_host(port);
-    let url = format!(
-        "http://{host}/?token={}",
-        percent_encode_component(token)
-    );
+    let url = format!("http://{host}/?token={}", percent_encode_component(token));
     let agent = upstream_agent();
     let mut request = agent
         .get(&url)
@@ -646,12 +640,7 @@ pub(super) fn browser_cookie_headers<T: AsRef<str>>(
 /// POST an official client-request RPC through the agent's loopback API. The
 /// response body is parsed even for non-2xx responses, like the Electron
 /// helper, because the official endpoint reports failures in JSON.
-fn api_call(
-    port: u16,
-    cookie: &str,
-    method: &str,
-    args: &Value,
-) -> Result<Value, String> {
+fn api_call(port: u16, cookie: &str, method: &str, args: &Value) -> Result<Value, String> {
     let host = upstream_host(port);
     let rpc_id = random_uuid_v4()?;
     let payload = json!({
@@ -825,7 +814,8 @@ struct SmartPageData<'a> {
 pub(super) fn smart_page(candidates: &[SmartCandidate], pair: &str) -> String {
     let data = SmartPageData { pair, candidates };
     let data = escape_json_for_html(
-        &serde_json::to_string(&data).unwrap_or_else(|_| "{\"pair\":\"\",\"candidates\":[]}".to_string()),
+        &serde_json::to_string(&data)
+            .unwrap_or_else(|_| "{\"pair\":\"\",\"candidates\":[]}".to_string()),
     );
     let items = candidates
         .iter()
@@ -950,10 +940,7 @@ mod tests {
             clean_cookie_header("a=1; domain=example.com; samesite=strict"),
             "a=1; SameSite=Lax"
         );
-        assert_eq!(
-            clean_cookie_header("a=1;Domain=x;Path=/"),
-            "a=1;Path=/"
-        );
+        assert_eq!(clean_cookie_header("a=1;Domain=x;Path=/"), "a=1;Path=/");
     }
 
     #[test]

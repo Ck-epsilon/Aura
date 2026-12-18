@@ -2,6 +2,8 @@
 
 范围：Tauri 0.1.1 的安装版更新器（`tauri-plugin-updater` + minisign）。它只从托盘的手动「检查更新…」触发，下载和安装都要再次确认。
 
+> **时点说明**：本文记录 T17 的 0.1.1 验证，当时构建不会清理更新器临时目录。后续工作树已经加入启动时及安装器启动失败后的 best-effort 清理（当前 `cargo test --locked` 为 122 passed）；真实成功升级后的下一启动清理尚未端到端验证。变更细节见 [Tauri 桌面细节验证](2026-12-18-tauri-parity.md)。
+
 ## 构建产物
 
 实验环境用 Tauri CLI **2.13.1** 和一把**临时** minisign 密钥（不是生产密钥，未入库）构建 `AuraFolio Tauri_0.1.1_x64-setup.exe`。Tauri 2.13.1 的 NSIS 更新签名直接签原始 Setup EXE，并在旁边生成 `.exe.sig`；没有 `.nsis.zip` 或单独的 updater 目录。
@@ -26,7 +28,7 @@
 2. 安装前日志出现 `updater: stopping launcher-owned dsh and phone remote before install`。
 3. 旧 0.1.0 进程退出；Tauri 安装器完成安装；新的已安装 `aurafolio.exe` 为 0.1.1 并正常启动，生成 `tray ready`、`dsh ready; opening window`。
 4. 同时运行的独立真实 DSH Host（`127.0.0.1:3080`）和 Electron 主进程均未中断；安装目录中用于测试的假 `powershell.exe` 也仍在，说明更新器没有按映像名误杀无关进程。
-5. 更新器在临时目录留下 `AuraFolio Tauri-0.1.1-updater-*` 解压目录；当前版本不自动清理。
+5. 当次 0.1.1 构建在临时目录留下 `AuraFolio Tauri-0.1.1-updater-*` 解压目录；当时构建不自动清理，后续已加入清理（见顶部时点说明）。
 
 ### 拒绝场景
 
@@ -65,13 +67,13 @@
 4. 安装后的 `aurafolio.exe` 版本为 0.1.1；二进制含生产 feed 端点与生产公钥，不含实验用的本地端点。`host.json` 指向更新后的启动器所属 Host，隔离 home 的标记文件哈希未变，`profiles/` 仍在。
 5. 真实 `:3080` Host 与 Electron 主进程在更新前后保持同一 PID，4 个 Electron 进程都没有重启；假 `powershell.exe` 也仍在，说明更新器没有按映像名误杀无关进程或安装目录里的其它文件。
 6. 更新后再次触发检查，对话框显示「当前已是最新版本（v0.1.1）」，日志出现 `updater: already up to date`。
-7. 更新器在临时目录留下 `AuraFolio Tauri-0.1.1-updater-*`，其中仍有安装器；当前版本不自动清理。
+7. 当次 0.1.1 构建在临时目录留下 `AuraFolio Tauri-0.1.1-updater-*`，其中仍有安装器；当时构建不自动清理，后续已加入清理（见顶部时点说明）。
 
 ## 边界与后续
 
 - minisign 只用于应用内更新校验，不是 Windows Authenticode；安装器和安装后的 exe 都没有 Authenticode 签名，SmartScreen 可能提示。SignPath 仍未接入。签名范围见 [CODE_SIGNING_POLICY.md](../CODE_SIGNING_POLICY.md)。
 - 安装器一旦开始执行，后续失败由 NSIS 自身处理，不在 Tauri 的自动回滚范围内；已验证的回滚点是安装器无法启动。
-- 更新器会在临时目录留下 `AuraFolio Tauri-<ver>-updater-*`（本次包含安装器），当前版本不自动清理。
+- 当次 0.1.1 构建会在临时目录留下 `AuraFolio Tauri-<ver>-updater-*`（本次包含安装器），当时不自动清理；后续工作树在启动时以及安装器启动失败后清理匹配的过期目录，仍被占用时留待下次启动重试，成功升级后的下一启动清理尚未端到端验证。
 - 便携版没有应用内更新入口；更新方式仍是手动替换 zip。
 - 生产 feed 是固定预发布，且公开 feed 的第一个 Tauri 资产就是 0.1.1。0.1.0 → 0.1.1 的验证使用了本地生产配置构建的 0.1.0 基线，不能据此声称公开渠道存在过 0.1.0 资产。
 - 本次实测不覆盖实体托盘鼠标点击、真实 dsh Host（由受控替身驱动）、真实 UAC/SmartScreen，以及无其它 Host 时由 Tauri 启动真实 Host；这些仍属其它验证缺口。

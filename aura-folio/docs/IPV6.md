@@ -22,13 +22,13 @@ IPv6 直连不经过任何账号或隧道：Caddy 在所选端口上监听全部
 Electron 与 Tauri 两个启动器都已支持 IPv6 直连。Tauri 用 Rust 重写了地址检测、稳定地址选择、路由解析、防火墙计划和 60 秒首扫判定，并把 `direct6` 接入远程会话生命周期：
 
 - 桥操作：`ipv6-detect`、`ipv6-start`、`ipv6-status`、`ipv6-stop`、`ipv6-firewall-revoke`；`remote-start` 也可直接指定 `mode: 'direct6'`。
-- 自动化：Tauri 有 16 项 IPv6 单元测试与 10 项 remote 集成测试，覆盖检测/选路、路由解析、防火墙计划与 UAC 取消/失败、60 秒判定、地址轮换、重连后守护继续、启动超时、自动恢复，以及 Host 停止不被探测/UAC 阻塞。测试注入探测与防火墙 runner，不执行真实提权。
+- 自动化：Tauri 有 17 项 IPv6 单元测试与 13 项 remote 集成测试，覆盖检测/选路、路由解析、防火墙计划与 UAC 取消/失败、60 秒判定、地址轮换、重连后守护继续、启动超时、自动恢复、DDNS hostname 加载与初始/轮换保持，以及 Host 停止不被探测/UAC 阻塞。测试注入探测与防火墙 runner，不执行真实提权。
 - 与 Electron 的刻意差异：
   - Tauri 的 `ipv6-start` 在探测与 UAC 前先要求 Host 就绪，UAC 后再检查一次；等待 UAC 时不持有远程操作锁，所以 Host 停止/重启可以立即完成，待 UAC 返回后该次启动会取消。
   - Tauri 的 `remote-start` 在 `mode: 'direct6'` 时只接受显式且合法的全局 IPv6 地址；未提供地址时先检测，空字符串与非全局地址直接拒绝。这样不会把空地址或通配地址写进二维码。
   - Windows 的数值型 `SuffixOrigin`/`AddressState` 在 Tauri 中会先归一化为字符串再参与选择（Electron 的评分逻辑只认字符串）。Tauri 的输出因此使用归一化后的状态/来源。
   - Tauri 的 `ipv6-start` 每次都会重建已连接的直连会话；面板在已连接时不会重复发起，但直接调用桥会重启一次并换二维码。
-- 尚未移植：IPv6 DDNS hostname、Electron 旧版 userData 偏好迁移，以及运行期 cloudflared 下载（后者不影响 IPv6 直连）。真实 UAC/防火墙弹窗与真实手机路径仍未验证，见文末。
+- Tauri 也已接入 IPv6 DDNS hostname、Electron 旧版 userData 偏好一次性迁移和运行期 cloudflared 下载回退（真实下载与迁移尚未以真实启动器运行验证）。真实 UAC/防火墙弹窗与真实手机路径仍未验证，见文末。
 - Tauri 目前只发布 Windows；macOS 的检测与防火墙说明只有 Rust 单元测试，没有 macOS 分发。
 
 ## 要求
@@ -66,8 +66,9 @@ Electron 与 Tauri 两个启动器都已支持 IPv6 直连。Tauri 用 Rust 重�
    里操作。若防火墙已开启，请允许 AuraFolio 接受传入连接。
 3. **起反代**：Electron 的 `remote.start({ port, token, mode: 'direct6', address })`
    或 Tauri 的 `ipv6-start`/`remote-start` 跳过 cloudflared，Caddy 在该端口上监听
-   全部地址（含 IPv6），二维码生成 `http://[<地址>]:<端口>/__aura/smart?p=<配对码>`
-   并指向选定的稳定 IPv6 地址。扫码入口、官方 token 会话、反代和停止清理都与隧道模式共用同一份代码。
+   全部地址（含 IPv6），二维码默认生成 `http://[<地址>]:<端口>/__aura/smart?p=<配对码>`
+   并指向选定的稳定 IPv6 地址；配置了 DDNS hostname 时改用 `http://<hostname>:<端口>`。
+   扫码入口、官方 token 会话、反代和停止清理都与隧道模式共用同一份代码。
 4. **自测**：helper 收到**首个带正确配对码的 claim 请求**即成功（`pairedAt` /
    `lastRequestAt`），面板转「已验证」并保存 `direct6` 偏好。代理起来时即保存
    `remotePref` 与 `remoteMode: 'direct6'`，60 秒没有请求则失败、停止反代并清除
@@ -84,7 +85,9 @@ Electron 与 Tauri 两个启动器都已支持 IPv6 直连。Tauri 用 Rust 重�
 3. 60 秒内手机请求到达即「已验证」；超时则停止代理并给出一行原因。
 4. 启用成功即保存 `remotePref: true` 与 `remoteMode: 'direct6'`，手机首次配对成功后保存 `direct6: true`；宿主重启后自动恢复。
 5. 守护每 10 秒检查选中的稳定地址：地址消失或换成另一个稳定地址时重新绑定、
-   重新生成二维码，并提示「IPv6 地址已变化，请重新扫码」；不假装旧链接仍可用。
+   重新生成二维码，并提示「IPv6 地址已变化，请重新扫码」。未配置 DDNS hostname 时旧链接
+   确实失效；配置后二维码 URL 不变，提示仍会出现（与 Electron 行为一致），旧链接是否可用
+   取决于 DDNS 记录是否已指向新地址。
 6. 「撤销防火墙放行」用同一名称删除规则（再次 UAC）：
 
    ```
@@ -100,40 +103,49 @@ Electron 与 Tauri 两个启动器都已支持 IPv6 直连。Tauri 用 Rust 重�
 | 点启用后没有 UAC 弹窗 | 检查是否被组策略禁止提权，或提权窗口被安全软件拦截；Host 自动恢复按设计不会弹 UAC |
 | 二维码扫得开但超时 | 手机是否关 Wi-Fi；APN 是否 IPv6；路由器是否禁入站；本机防火墙规则是否存在 |
 | 手机能连、页面打不开/功能缺失 | 先确认地址未变化（面板会提示重新扫码）；仍不行改用隧道模式 |
-| 地址第二天变了 | 守护每 10 秒检测稳定地址并自动重新绑定；按面板提示重新扫码。临时地址不会被选为直连地址 |
+| 地址第二天变了 | 守护每 10 秒检测稳定地址并自动重新绑定；未配置 DDNS hostname 时按面板提示重新扫码，配置后需自行更新 DDNS 记录（二维码 URL 不变）。临时地址不会被选为直连地址 |
 
 ## 与隧道模式的取舍
 
 - **IPv6 直连**：零外部依赖、零账号、延迟最低；代价是必须有稳定的公网 IPv6 与
   入站放行。适合自己控制的固定网络和“先确认能不能直连”的场景。
 - **隧道模式**：能穿透 NAT、手机端最省心；代价是依赖 cloudflared 与 Cloudflare，
-  链路更长；cloudflared 已随包提供，Electron 缺失时会回退下载，Tauri 目前只使用随包或缓存副本、缺失时报错。
+  链路更长；cloudflared 已随包提供，Electron 与 Tauri 在副本缺失、过小或（非 Windows）不可执行时
+  都会回退到从 GitHub 下载。
 
 两者共用 Caddy 反代的安全边界：二维码里是 AuraFolio 配对码，不是 dsh 启动 token；
 手机用官方 token provider 换取 DSH 的 `HttpOnly` 会话 cookie。Caddy 按模式监听
 （隧道仅 loopback，直连/LAN/自动监听当前端口）并把 Host/Origin 改写到 loopback；设备管理使用 DSH 官方设备目录。
 
-## DDNS（可选，仅 Electron）
+## DDNS（可选，两版均支持）
 
-在启动器状态文件 `window-state.json` 里加：
+在启动器状态文件里加 `remote6.hostname`：
+
+- Electron：`%APPDATA%\aurafolio-launcher\window-state.json`；
+- Tauri：`%APPDATA%\dev.aurafolio.desktop\settings.json`。
 
 ```json
 { "remote6": { "hostname": "phone.example.com" } }
 ```
 
-IPv6 直连的二维码与 `state().url` 会改用 `http://<hostname>:<port>/__aura/smart?p=…`，
-不再内嵌 IPv6 字面量。AuraFolio **不内置、也不调用任何 DDNS 提供方**；hostname
-需要用户自己维护。
-该字段在启动器启动时读取，改完需重启启动器。
-Tauri 版尚未移植这个字段，二维码始终内嵌所选 IPv6 字面量。
+非空 hostname 会让 IPv6 直连的二维码与 `state().url` 改用
+`http://<hostname>:<port>/__aura/smart?p=…`，不再内嵌 IPv6 字面量；规范化与
+Electron 相同（去首尾空白、忽略大小写去掉一个 `http://`/`https://` 前缀、去掉尾部
+`/`），不校验它是合法主机名。AuraFolio **不内置、也不调用任何 DDNS 提供方**；
+hostname 需要用户自己维护，地址变化后要在 DDNS 服务侧更新记录。字段在启动器启动时读取，
+改完需重启启动器；Tauri 目前没有设置界面，需要在应用关闭时编辑文件。
+
+Tauri 首次启动时会把 Electron `window-state.json` 里的 `remote6.hostname` 复制到
+自己的 `settings.json`（只复制一次，之后两边不再同步）。Tauri 的 10 秒地址守护在地址
+变化后仍会重新绑定并提示地址已变化，但二维码中的 hostname 保持不变。
 
 ## 必须在用户机器上实测的部分
 
 自动化测试不会真的执行 netsh，也不会证明下面这些事情：
 
 - Electron：`scripts/test-ipv6.cjs` 断言检测解析、URL 格式、放行命令与失败原因。
-- Tauri：2026-12-18 在 `launcher-tauri` 连续两次运行 `cargo test --locked` 均为
-  75 passed（含 16 项 IPv6 单元测试与 10 项 remote 集成测试）。测试同样注入探测与
+- Tauri：2026-12-18 在 `launcher-tauri` 运行 `cargo test --locked` 为
+  122 passed（含 17 项 IPv6 单元测试与 13 项 remote 集成测试）。测试同样注入探测与
   防火墙 runner，不执行真实提权、netsh 或修改本机防火墙。
 
 下面这些必须在用户机器上实测：

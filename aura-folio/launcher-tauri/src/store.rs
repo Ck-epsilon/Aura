@@ -47,11 +47,8 @@ pub(crate) fn write_json_atomic(path: &Path, value: &Value) -> io::Result<()> {
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_nanos())
         .unwrap_or(0);
-    let temp: PathBuf = path.with_file_name(format!(
-        ".{file_name}.{}.{}.tmp",
-        std::process::id(),
-        nanos
-    ));
+    let temp: PathBuf =
+        path.with_file_name(format!(".{file_name}.{}.{}.tmp", std::process::id(), nanos));
     let bytes = serde_json::to_vec(value).map_err(|err| io::Error::other(err.to_string()))?;
     fs::write(&temp, bytes)?;
     match fs::rename(&temp, path) {
@@ -251,10 +248,7 @@ mod tests {
         assert_eq!(value["unread"], json!(["b", "a", "x"]));
         assert_eq!(value["updatedAt"], 42);
 
-        let next = unread_apply(
-            &dir,
-            &json!({"mark":["c"," a "], "ack":["b"]}),
-        );
+        let next = unread_apply(&dir, &json!({"mark":["c"," a "], "ack":["b"]}));
         assert_eq!(next["unread"], json!(["a", "x", "c"]));
         assert!(next["updatedAt"].as_u64().unwrap() > 42);
         let _ = fs::remove_dir_all(dir);

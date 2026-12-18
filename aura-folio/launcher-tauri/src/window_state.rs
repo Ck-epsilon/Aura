@@ -294,10 +294,7 @@ fn position_on_screen(x: i32, y: i32, monitors: &[(i32, i32, u32, u32)]) -> bool
         let y = i64::from(y);
         let left = i64::from(*mx);
         let top = i64::from(*my);
-        x >= left
-            && x < left + i64::from(*width)
-            && y >= top
-            && y < top + i64::from(*height)
+        x >= left && x < left + i64::from(*width) && y >= top && y < top + i64::from(*height)
     })
 }
 

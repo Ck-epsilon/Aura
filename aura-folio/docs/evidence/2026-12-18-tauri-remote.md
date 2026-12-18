@@ -2,6 +2,8 @@
 
 状态：🟡 隧道、自动、局域网与 IPv6 直连核心通路已实现并通过自动化验证，也进入了 NSIS 与免安装包；真实手机扫码、真实公网 quick tunnel、真实 UAC/防火墙弹窗与真实 dsh Host 下的手机访问尚未验证。安装包仍未签名，签名状态见 [CODE_SIGNING_POLICY.md](../CODE_SIGNING_POLICY.md)。
 
+> 后续（2026-12-18 同日）：IPv6 DDNS hostname、Electron userData 一次性迁移与 cloudflared 运行期下载回退已在桌面细节轮次移植，本文“未覆盖 / 仍缺”中的对应条目保留为当次状态；见 [Tauri 桌面细节验证](2026-12-18-tauri-parity.md)。
+
 ## 本次接入
 
 - 桥操作：`remote-status`、`remote-start`、`remote-stop`、`remote-retry`、`remote-ack`、`remote-revoke`、`ipv6-detect`、`ipv6-start`、`ipv6-status`、`ipv6-stop`、`ipv6-firewall-revoke`。`remote-start` 的 `mode: 'direct6'` 与独立的 `ipv6-start` 都可用。

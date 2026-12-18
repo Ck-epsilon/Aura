@@ -6,6 +6,7 @@
 //! owned by this launcher are stopped; another Host on the machine is left
 //! untouched.
 
+use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -19,6 +20,8 @@ use crate::{show_splash, start_agent, stop_all_agents, window_state, LaunchConfi
 const UPDATE_TITLE: &str = "AuraFolio Tauri 更新";
 const NOTES_LIMIT: usize = 600;
 const ERROR_LIMIT: usize = 800;
+#[cfg(windows)]
+const WINDOWS_REPARSE_POINT: u32 = 0x400;
 
 static CHECK_ACTIVE: AtomicBool = AtomicBool::new(false);
 static INSTALLING: AtomicBool = AtomicBool::new(false);
@@ -61,6 +64,106 @@ pub(crate) fn is_installing() -> bool {
     INSTALLING.load(Ordering::SeqCst)
 }
 
+/// Remove temporary directories left by earlier update installs.
+///
+/// The updater plugin extracts the installer under the system temp directory
+/// and hands it to Windows with `ShellExecuteW`, then exits without removing
+/// the directory. Scan only names created by this app (`<name>-<version>-
+/// updater-*`), never unrelated temp data, and never follow links or Windows
+/// reparse points.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CleanupReport {
+    pub removed: usize,
+    pub failed: usize,
+}
+
+pub(crate) fn cleanup_stale_update_dirs(temp_root: &Path, app_name: &str) -> CleanupReport {
+    let mut report = CleanupReport::default();
+    if app_name.trim().is_empty() {
+        return report;
+    }
+    let prefix = format!("{app_name}-");
+    let entries = match fs::read_dir(temp_root) {
+        Ok(entries) => entries,
+        Err(_) => {
+            // A missing temp directory is normal; an unreadable one must not
+            // prevent the launcher from starting.
+            return report;
+        }
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with(&prefix) || !name.contains("-updater-") {
+            continue;
+        }
+        let path = entry.path();
+        let metadata = match fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(err) => {
+                crate::log(&format!(
+                    "updater: could not inspect stale update entry {name}: {err}"
+                ));
+                report.failed += 1;
+                continue;
+            }
+        };
+        if metadata.file_type().is_symlink() || is_reparse_point(&metadata) {
+            crate::log(&format!(
+                "updater: leaving link or reparse point named {name} in the temp directory"
+            ));
+            continue;
+        }
+        let result = if metadata.is_dir() {
+            fs::remove_dir_all(&path)
+        } else if metadata.is_file() {
+            fs::remove_file(&path)
+        } else {
+            // Sockets, devices and other special entries are not updater
+            // output and are left alone.
+            continue;
+        };
+        match result {
+            Ok(()) => report.removed += 1,
+            Err(err) => {
+                crate::log(&format!(
+                    "updater: could not remove stale update entry {name}: {err}"
+                ));
+                report.failed += 1;
+            }
+        }
+    }
+    report
+}
+
+#[cfg(windows)]
+fn is_reparse_point(metadata: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    metadata.file_attributes() & WINDOWS_REPARSE_POINT != 0
+}
+
+#[cfg(not(windows))]
+fn is_reparse_point(_metadata: &fs::Metadata) -> bool {
+    false
+}
+
+pub(crate) fn cleanup_update_dirs(app: &AppHandle, reason: &str) {
+    let report = cleanup_stale_update_dirs(&std::env::temp_dir(), &app.package_info().name);
+    if report.removed > 0 {
+        crate::log(&format!(
+            "updater: removed {} stale temporary update director{} ({reason})",
+            report.removed,
+            if report.removed == 1 { "y" } else { "ies" }
+        ));
+    }
+    if report.failed > 0 {
+        crate::log(&format!(
+            "updater: {} stale temporary update entr{} could not be removed ({reason})",
+            report.failed,
+            if report.failed == 1 { "y" } else { "ies" }
+        ));
+    }
+}
+
 pub(crate) fn check_for_updates(app: AppHandle, config: LaunchConfig) {
     if !is_installed() {
         show_error(
@@ -96,7 +199,11 @@ fn run_update_flow(app: &AppHandle, config: &LaunchConfig) {
     // hook stops only the processes owned by this launcher and leaves the UI
     // intact until the installer has actually been launched. A successful
     // launch exits the process immediately afterwards.
-    let updater = match app.updater_builder().on_before_exit(before_install_exit).build() {
+    let updater = match app
+        .updater_builder()
+        .on_before_exit(before_install_exit)
+        .build()
+    {
         Ok(updater) => updater,
         Err(err) => {
             crate::log(&format!("updater: plugin unavailable: {err}"));
@@ -148,7 +255,8 @@ fn run_update_flow(app: &AppHandle, config: &LaunchConfig) {
         message.push_str(&notes);
         message.push('\n');
     }
-    message.push_str("\n下载与安装只会在你确认后进行。安装前会退出 AuraFolio 启动的 dsh 与手机远程。");
+    message
+        .push_str("\n下载与安装只会在你确认后进行。安装前会退出 AuraFolio 启动的 dsh 与手机远程。");
 
     if !confirm(app, &message, "下载更新", "稍后") {
         crate::log("updater: download declined");
@@ -210,15 +318,16 @@ fn install_update(
         Ok(()) => crate::log("updater: installer launched; waiting for application exit"),
         Err(err) => {
             crate::log(&format!("updater: install failed: {err}"));
+            // The installer was not launched, so any extracted package this
+            // attempt left behind is safe to remove now. Startup cleanup also
+            // covers a successful install, where the plugin exits the process.
+            cleanup_update_dirs(app, "install failed");
             let restored = HANDOFF_STARTED.swap(false, Ordering::SeqCst);
             if restored {
                 rollback_host(app, config);
             }
             INSTALLING.store(false, Ordering::SeqCst);
-            show_error(
-                app,
-                &install_failure_message(restored, &err.to_string()),
-            );
+            show_error(app, &install_failure_message(restored, &err.to_string()));
         }
     }
 }
@@ -254,10 +363,7 @@ fn install_failure_message(restored: bool, error: &str) -> String {
     } else {
         "当前版本会继续运行。AuraFolio 启动的 dsh 没有被停止，可稍后从托盘重试。"
     };
-    format!(
-        "更新安装失败。\n\n{}\n\n{outcome}",
-        error_preview(error)
-    )
+    format!("更新安装失败。\n\n{}\n\n{outcome}", error_preview(error))
 }
 
 fn confirm(app: &AppHandle, message: &str, accept: &str, decline: &str) -> bool {
@@ -296,10 +402,7 @@ fn notes_preview(notes: &str) -> String {
         }
     }
     let visible = visible.replace('\r', "");
-    let collapsed = visible
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let collapsed = visible.split_whitespace().collect::<Vec<_>>().join(" ");
     collapsed.chars().take(NOTES_LIMIT).collect()
 }
 
@@ -388,6 +491,56 @@ mod tests {
         );
         assert_eq!(updater["requireSignedVersion"], true);
         assert_eq!(updater["windows"]["installMode"], "passive");
-        assert!(updater["pubkey"].as_str().is_some_and(|key| !key.is_empty()));
+        assert!(updater["pubkey"]
+            .as_str()
+            .is_some_and(|key| !key.is_empty()));
+    }
+
+    #[test]
+    fn stale_update_cleanup_removes_only_this_apps_installer_directories() {
+        let dir = tempfile::tempdir().unwrap();
+        let own = dir.path().join("AuraFolio Tauri-0.1.1-updater-abc123");
+        fs::create_dir_all(own.join("nested")).unwrap();
+        fs::write(own.join("AuraFolio Tauri_0.1.1_x64-setup.exe"), b"payload").unwrap();
+
+        let unrelated = dir.path().join("Clash Verge-2.6.0-updater-other");
+        fs::create_dir(&unrelated).unwrap();
+        let not_updater = dir.path().join("AuraFolio Tauri-0.1.1-something");
+        fs::create_dir(&not_updater).unwrap();
+        let other_prefix = dir.path().join("AuraFolio-0.1.1-updater-other");
+        fs::create_dir(&other_prefix).unwrap();
+
+        let report = cleanup_stale_update_dirs(dir.path(), "AuraFolio Tauri");
+        assert_eq!(
+            report,
+            CleanupReport {
+                removed: 1,
+                failed: 0
+            }
+        );
+        assert!(!own.exists());
+        assert!(unrelated.is_dir());
+        assert!(not_updater.is_dir());
+        assert!(other_prefix.is_dir());
+    }
+
+    #[test]
+    fn stale_update_cleanup_removes_matching_files_and_tolerates_missing_roots() {
+        let dir = tempfile::tempdir().unwrap();
+        let own_file = dir
+            .path()
+            .join("AuraFolio Tauri-0.1.2-updater-standalone.tmp");
+        fs::write(&own_file, b"stale").unwrap();
+        let report = cleanup_stale_update_dirs(dir.path(), "AuraFolio Tauri");
+        assert_eq!(report.removed, 1);
+        assert!(!own_file.exists());
+        assert_eq!(
+            cleanup_stale_update_dirs(&dir.path().join("missing"), "AuraFolio Tauri"),
+            CleanupReport::default()
+        );
+        assert_eq!(
+            cleanup_stale_update_dirs(dir.path(), "  "),
+            CleanupReport::default()
+        );
     }
 }

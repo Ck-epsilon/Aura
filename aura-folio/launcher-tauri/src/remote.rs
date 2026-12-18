@@ -27,9 +27,9 @@ use tiny_http::Server;
 
 use crate::ipv6;
 
+use crate::store;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
-use crate::store;
 
 const CANCELLED: &str = "start cancelled";
 const DIRECT6_TEST_POLL_MS: u64 = 1_000;
@@ -41,6 +41,8 @@ const QR_BACKGROUND: &str = "#ffffff";
 
 const MIN_CADDY_BYTES: u64 = 10 * 1024 * 1024;
 const MIN_CLOUDFLARED_BYTES: u64 = 20 * 1024 * 1024;
+const CLOUDFLARED_DOWNLOAD_BASE: &str =
+    "https://github.com/cloudflare/cloudflared/releases/latest/download/";
 const CADDY_WAIT_MS: u64 = 6000;
 const DEFAULT_TUNNEL_TIMEOUT_MS: u64 = 45_000;
 const DEFAULT_RETRY_DELAYS_MS: [u64; 3] = [5_000, 15_000, 45_000];
@@ -54,8 +56,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 type LanProvider = Arc<dyn Fn(u16) -> Vec<LanCandidate> + Send + Sync>;
 type Ipv6Detector = Arc<dyn Fn() -> ipv6::Detection + Send + Sync>;
 type Ipv6Prober = Arc<dyn Fn() -> ipv6::Probe + Send + Sync>;
-type Ipv6FirewallRunner =
-    Arc<dyn Fn(&ipv6::CommandSpec, u64) -> ipv6::CommandOutput + Send + Sync>;
+type Ipv6FirewallRunner = Arc<dyn Fn(&ipv6::CommandSpec, u64) -> ipv6::CommandOutput + Send + Sync>;
 
 #[derive(Clone)]
 pub(crate) struct RemoteOptions {
@@ -80,6 +81,7 @@ pub(crate) struct RemoteOptions {
     ipv6_test_poll_ms: u64,
     address_watch_ms: u64,
     app_path: Option<PathBuf>,
+    direct6_hostname: String,
 }
 
 impl RemoteOptions {
@@ -133,6 +135,7 @@ impl RemoteOptions {
             ipv6_test_poll_ms: DIRECT6_TEST_POLL_MS,
             address_watch_ms: DEFAULT_ADDRESS_WATCH_MS,
             app_path: None,
+            direct6_hostname: String::new(),
         }
     }
 
@@ -483,7 +486,9 @@ fn default_tunnel_args(port: u16) -> Vec<String> {
 
 impl RemoteService {
     pub fn new(home: PathBuf, app_data: PathBuf, resource_dir: PathBuf) -> Self {
-        Self::with_options(home, app_data, resource_dir, RemoteOptions::from_env())
+        let mut options = RemoteOptions::from_env();
+        options.direct6_hostname = crate::settings::Settings::load(&app_data).remote6.hostname;
+        Self::with_options(home, app_data, resource_dir, options)
     }
 
     pub(crate) fn with_options(
@@ -554,10 +559,11 @@ impl RemoteService {
             .clone()
             .or_else(|| std::env::current_exe().ok())
             .unwrap_or_default();
-        ipv6::firewall_plan(
-            &self.core.options.platform,
-            &app_path.to_string_lossy(),
-        )
+        ipv6::firewall_plan(&self.core.options.platform, &app_path.to_string_lossy())
+    }
+
+    fn direct6_origin(&self, address: &str, port: u16) -> String {
+        ipv6::direct_origin(&self.core.options.direct6_hostname, address, port)
     }
 
     fn run_ipv6_firewall(
@@ -626,7 +632,7 @@ impl RemoteService {
             "addressTemporary": state.address_temporary,
             "addressReason": state.address_reason,
             "addressWarning": state.address_warning,
-            "hostname": "",
+            "hostname": &self.core.options.direct6_hostname,
             "urlChanged": state.url_changed,
             "localPort": state.listener_port,
         })
@@ -702,10 +708,7 @@ impl RemoteService {
             .and_then(Value::as_str)
             .unwrap_or("");
         let mode = snapshot.get("mode").and_then(Value::as_str).unwrap_or("");
-        let phase = snapshot
-            .get("phase")
-            .and_then(Value::as_str)
-            .unwrap_or("");
+        let phase = snapshot.get("phase").and_then(Value::as_str).unwrap_or("");
         let port = snapshot
             .get("localPort")
             .and_then(Value::as_u64)
@@ -1547,7 +1550,8 @@ impl RemoteService {
         let result = ipv6::revoke_firewall(&plan, &|spec, timeout| {
             self.run_ipv6_firewall(spec, timeout)
         });
-        serde_json::to_value(result).unwrap_or_else(|_| json!({ "ok": false, "error": "撤销结果序列化失败" }))
+        serde_json::to_value(result)
+            .unwrap_or_else(|_| json!({ "ok": false, "error": "撤销结果序列化失败" }))
     }
 
     fn check_cancelled(&self, entry_epoch: u64) -> Result<(), String> {
@@ -1694,12 +1698,8 @@ impl RemoteService {
             return Err(format!("无法写入远程配置：{error}"));
         }
 
-        let caddy = match self.launch_caddy(
-            &caddy_binary,
-            &config_path,
-            listener_port,
-            entry_epoch,
-        ) {
+        let caddy = match self.launch_caddy(&caddy_binary, &config_path, listener_port, entry_epoch)
+        {
             Ok(child) => child,
             Err(error) => {
                 self.stop_locked("start failed", false);
@@ -1730,7 +1730,7 @@ impl RemoteService {
         let public_url = if wanted == "lan" {
             lan.first().map(|item| item.url.clone()).unwrap_or_default()
         } else if wanted == "direct6" {
-            ipv6::ipv6_origin(&spec.address, listener_port)
+            self.direct6_origin(&spec.address, listener_port)
         } else {
             String::new()
         };
@@ -2039,9 +2039,7 @@ impl RemoteService {
                     state.retry_at = 0;
                     state.last_error.clone()
                 };
-                crate::log(&format!(
-                    "remote: {last_error}; retry budget exhausted"
-                ));
+                crate::log(&format!("remote: {last_error}; retry budget exhausted"));
                 self.close_proxy_locked();
             }
         }
@@ -2108,7 +2106,7 @@ impl RemoteService {
                 old
             };
             if old != choice.address {
-                let new_origin = ipv6::ipv6_origin(&choice.address, listener_port);
+                let new_origin = self.direct6_origin(&choice.address, listener_port);
                 let helper_info = {
                     let mut state = lock_or_recover(&self.core.state);
                     state.address = choice.address.clone();
@@ -2357,7 +2355,7 @@ impl RemoteService {
                     service.schedule_reconnect_locked("没有稳定的 IPv6 地址（no-stable-address）");
                 }
                 "rebind" => {
-                    let origin = ipv6::ipv6_origin(&decision.address, {
+                    let origin = service.direct6_origin(&decision.address, {
                         let state = lock_or_recover(&service.core.state);
                         state.listener_port
                     });
@@ -2424,13 +2422,7 @@ impl RemoteService {
             let paired_at = service.core.paired_at.load(Ordering::SeqCst);
             let last_request_at = service.core.last_request_at.load(Ordering::SeqCst);
             let now = now_ms();
-            match ipv6::evaluate_test(
-                started_at,
-                paired_at,
-                last_request_at,
-                now,
-                timeout_ms,
-            ) {
+            match ipv6::evaluate_test(started_at, paired_at, last_request_at, now, timeout_ms) {
                 ipv6::TestVerdict::Idle => return,
                 ipv6::TestVerdict::Waiting => {}
                 ipv6::TestVerdict::Verified => {
@@ -2632,7 +2624,7 @@ impl RemoteService {
         ))
     }
 
-    fn resolve_cloudflared(&self) -> Result<PathBuf, String> {
+    fn resolve_cloudflared(&self, entry_epoch: u64) -> Result<PathBuf, String> {
         if let Some(path) = &self.core.options.tunnel_binary {
             if usable_file(path, 1) {
                 return Ok(path.clone());
@@ -2642,27 +2634,23 @@ impl RemoteService {
                 self.core.options.bundle_key()
             ));
         }
-        for candidate in self.bundled_candidates("cloudflared", "cloudflared") {
-            if usable_file(&candidate, MIN_CLOUDFLARED_BYTES) {
-                crate::log(&format!(
-                    "remote: using bundled cloudflared ({})",
-                    candidate.display()
-                ));
-                return Ok(candidate);
-            }
-        }
-        let cached = self.core.app_data.join("tools").join(binary_name("cloudflared"));
-        if usable_file(&cached, MIN_CLOUDFLARED_BYTES) {
-            crate::log(&format!(
-                "remote: using cached cloudflared ({})",
-                cached.display()
-            ));
-            return Ok(cached);
-        }
-        Err(format!(
-            "未找到 cloudflared（resources/cloudflared/{}）；先运行 node scripts/prepare-cloudflared.cjs",
-            self.core.options.bundle_key()
-        ))
+        let bundled = self.bundled_candidates("cloudflared", "cloudflared");
+        let cached = self
+            .core
+            .app_data
+            .join("tools")
+            .join(binary_name("cloudflared"));
+        let key = self.core.options.bundle_key();
+        let url = cloudflared_download_url(&self.core.options.platform, &self.core.options.arch);
+        let cancelled = || self.stop_epoch() != entry_epoch;
+        ensure_cloudflared_available(
+            &bundled,
+            &cached,
+            url.as_deref(),
+            MIN_CLOUDFLARED_BYTES,
+            &key,
+            &cancelled,
+        )
     }
 
     fn bundled_candidates(&self, kind: &str, base: &str) -> Vec<PathBuf> {
@@ -2695,13 +2683,7 @@ impl RemoteService {
                         .join(&key)
                         .join(&name),
                 );
-                candidates.push(
-                    ancestor
-                        .join("assets")
-                        .join(kind)
-                        .join(&key)
-                        .join(&name),
-                );
+                candidates.push(ancestor.join("assets").join(kind).join(&key).join(&name));
                 candidates.push(
                     ancestor
                         .join("aura-folio")
@@ -2738,7 +2720,11 @@ impl RemoteService {
         list
     }
 
-    fn tunnel_command(&self, port: u16) -> Result<(PathBuf, Vec<String>), String> {
+    fn tunnel_command(
+        &self,
+        port: u16,
+        entry_epoch: u64,
+    ) -> Result<(PathBuf, Vec<String>), String> {
         if let Some(binary) = &self.core.options.tunnel_override {
             return Ok((
                 binary.clone(),
@@ -2759,13 +2745,13 @@ impl RemoteService {
                     .unwrap_or_else(|| default_tunnel_args(port)),
             ));
         }
-        let binary = self.resolve_cloudflared()?;
+        let binary = self.resolve_cloudflared(entry_epoch)?;
         Ok((binary, default_tunnel_args(port)))
     }
 
     fn launch_tunnel(&self, port: u16, entry_epoch: u64) -> Result<(Child, String), String> {
         self.check_cancelled(entry_epoch)?;
-        let (binary, args) = self.tunnel_command(port)?;
+        let (binary, args) = self.tunnel_command(port, entry_epoch)?;
         self.check_cancelled(entry_epoch)?;
         let mut child = self.spawn_tunnel(&binary, &args, entry_epoch)?;
         let stdout = child.stdout.take();
@@ -2916,11 +2902,7 @@ impl RemoteService {
                 thread::spawn(move || helper::handle_request(request, request_info));
             }
         });
-        Ok(HelperHandle {
-            port,
-            server,
-            info,
-        })
+        Ok(HelperHandle { port, server, info })
     }
 }
 
@@ -3196,9 +3178,7 @@ fn free_port(ipv6: bool, preferred: u16) -> Result<u16, String> {
     };
     match listen(preferred) {
         Ok(port) => Ok(port),
-        Err(error)
-            if preferred > 0 && error.kind() == std::io::ErrorKind::AddrInUse =>
-        {
+        Err(error) if preferred > 0 && error.kind() == std::io::ErrorKind::AddrInUse => {
             listen(0).map_err(|error| format!("无法选择监听端口：{error}"))
         }
         Err(error) => Err(format!("无法选择监听端口：{error}")),
@@ -3231,6 +3211,189 @@ fn usable_file(path: &Path, min_bytes: u64) -> bool {
         }
     }
     true
+}
+
+fn cloudflared_download_url(platform: &str, arch: &str) -> Option<String> {
+    let name = match (platform, arch) {
+        ("win32", "x64") => "cloudflared-windows-amd64.exe",
+        ("win32", "arm64") => "cloudflared-windows-arm64.exe",
+        ("darwin", "arm64") => "cloudflared-darwin-arm64.tgz",
+        ("darwin", "x64") => "cloudflared-darwin-amd64.tgz",
+        _ => return None,
+    };
+    Some(format!("{CLOUDFLARED_DOWNLOAD_BASE}{name}"))
+}
+
+fn ureq_error_label(error: &ureq::Error) -> String {
+    match error {
+        ureq::Error::Status(code, _) => format!("HTTP {code}"),
+        ureq::Error::Transport(transport) => transport.to_string(),
+    }
+}
+
+fn extract_cloudflared_archive(archive: &Path, directory: &Path) -> Result<(), String> {
+    let mut command = Command::new("tar");
+    command.arg("-xzf").arg(archive).arg("-C").arg(directory);
+    command.stdin(Stdio::null());
+    command.stdout(Stdio::null());
+    command.stderr(Stdio::piped());
+    hide_command(&mut command);
+    let output = command
+        .output()
+        .map_err(|error| format!("无法解压 cloudflared：{error}"))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let detail: String = stderr.trim().chars().take(400).collect();
+    let message = if detail.is_empty() {
+        exit_code_label(&output.status)
+    } else {
+        detail
+    };
+    Err(format!("解压 cloudflared 失败（{message}）"))
+}
+
+fn download_cloudflared(
+    url: &str,
+    destination: &Path,
+    min_bytes: u64,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(), String> {
+    use std::io::Write as _;
+
+    let parent = destination
+        .parent()
+        .ok_or_else(|| format!("cloudflared 缓存路径无效：{}", destination.display()))?;
+    std::fs::create_dir_all(parent)
+        .map_err(|error| format!("无法创建 cloudflared 缓存目录：{error}"))?;
+    let mut temp_name = destination.as_os_str().to_os_string();
+    temp_name.push(format!(".{}.{}.download", std::process::id(), now_ms()));
+    let temp = PathBuf::from(temp_name);
+    if temp.exists() {
+        let _ = std::fs::remove_file(&temp);
+    }
+
+    let result = (|| -> Result<(), String> {
+        if cancelled() {
+            return Err(CANCELLED.to_string());
+        }
+        crate::log(&format!("remote: downloading cloudflared from {url}"));
+        let agent = ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(20))
+            .timeout_read(Duration::from_secs(30))
+            .timeout_write(Duration::from_secs(30))
+            .redirects(10)
+            .build();
+        let response = agent
+            .get(url)
+            .set(
+                "User-Agent",
+                concat!("AuraFolio-Tauri/", env!("CARGO_PKG_VERSION")),
+            )
+            .call()
+            .map_err(|error| format!("下载 cloudflared 失败：{}", ureq_error_label(&error)))?;
+        if response.status() != 200 {
+            return Err(format!("下载 cloudflared 失败：HTTP {}", response.status()));
+        }
+        {
+            let mut reader = response.into_reader();
+            let mut file = std::fs::File::create(&temp)
+                .map_err(|error| format!("无法写入 cloudflared 临时文件：{error}"))?;
+            let mut buffer = [0u8; 64 * 1024];
+            loop {
+                if cancelled() {
+                    return Err(CANCELLED.to_string());
+                }
+                let read = reader
+                    .read(&mut buffer)
+                    .map_err(|error| format!("下载 cloudflared 失败：{error}"))?;
+                if read == 0 {
+                    break;
+                }
+                file.write_all(&buffer[..read])
+                    .map_err(|error| format!("写入 cloudflared 失败：{error}"))?;
+            }
+            file.flush()
+                .map_err(|error| format!("写入 cloudflared 失败：{error}"))?;
+        }
+        if cancelled() {
+            return Err(CANCELLED.to_string());
+        }
+        if url.ends_with(".tgz") {
+            if let Err(error) = extract_cloudflared_archive(&temp, parent) {
+                let _ = std::fs::remove_file(destination);
+                return Err(error);
+            }
+            if !usable_file(destination, min_bytes) {
+                let size = std::fs::metadata(destination)
+                    .map(|metadata| metadata.len())
+                    .unwrap_or(0);
+                let _ = std::fs::remove_file(destination);
+                return Err(format!("下载的 cloudflared 不完整（{size} bytes）"));
+            }
+        } else {
+            let size = std::fs::metadata(&temp)
+                .map(|metadata| metadata.len())
+                .unwrap_or(0);
+            if size < min_bytes {
+                return Err(format!(
+                    "下载的 cloudflared 不完整（{size} bytes < {min_bytes}）"
+                ));
+            }
+            std::fs::rename(&temp, destination)
+                .map_err(|error| format!("无法替换 cloudflared 缓存：{error}"))?;
+        }
+        #[cfg(unix)]
+        {
+            std::fs::set_permissions(destination, std::fs::Permissions::from_mode(0o755))
+                .map_err(|error| format!("无法设置 cloudflared 可执行权限：{error}"))?;
+        }
+        if !usable_file(destination, min_bytes) {
+            return Err("下载的 cloudflared 不可用".to_string());
+        }
+        Ok(())
+    })();
+
+    if temp.exists() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result?;
+    crate::log("remote: cloudflared ready");
+    Ok(())
+}
+
+fn ensure_cloudflared_available(
+    bundled: &[PathBuf],
+    cached: &Path,
+    download_url: Option<&str>,
+    min_bytes: u64,
+    platform_key: &str,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<PathBuf, String> {
+    for candidate in bundled {
+        if usable_file(candidate, min_bytes) {
+            crate::log(&format!(
+                "remote: using bundled cloudflared ({})",
+                candidate.display()
+            ));
+            return Ok(candidate.clone());
+        }
+    }
+    if usable_file(cached, min_bytes) {
+        crate::log(&format!(
+            "remote: using cached cloudflared ({})",
+            cached.display()
+        ));
+        return Ok(cached.to_path_buf());
+    }
+    let Some(url) = download_url else {
+        return Err(format!(
+            "未找到 cloudflared，且没有适用于 {platform_key} 的下载地址；先运行 node scripts/prepare-cloudflared.cjs"
+        ));
+    };
+    download_cloudflared(url, cached, min_bytes, cancelled)?;
+    Ok(cached.to_path_buf())
 }
 
 fn hide_command(command: &mut Command) {
@@ -3362,12 +3525,8 @@ mod tests {
         fn new(name: &str, options: RemoteOptions) -> Self {
             let home = temp_dir(name);
             let app_data = home.join("appdata");
-            let service = RemoteService::with_options(
-                home.clone(),
-                app_data.clone(),
-                home.clone(),
-                options,
-            );
+            let service =
+                RemoteService::with_options(home.clone(), app_data.clone(), home.clone(), options);
             Self {
                 service,
                 home,
@@ -3449,12 +3608,10 @@ mod tests {
         headers: Vec<(String, String)>,
         body: String,
     ) {
-        let mut response = tiny_http::Response::from_data(body.into_bytes())
-            .with_status_code(status);
+        let mut response =
+            tiny_http::Response::from_data(body.into_bytes()).with_status_code(status);
         for (name, value) in headers {
-            if let Ok(header) =
-                tiny_http::Header::from_bytes(name.as_bytes(), value.as_bytes())
-            {
+            if let Ok(header) = tiny_http::Header::from_bytes(name.as_bytes(), value.as_bytes()) {
                 response.add_header(header);
             }
         }
@@ -3463,9 +3620,7 @@ mod tests {
 
     fn serve_mock(mut request: tiny_http::Request, port: u16, log: Arc<Mutex<MockLog>>) {
         let original = request.url().to_string();
-        let (path, query) = original
-            .split_once('?')
-            .unwrap_or((original.as_str(), ""));
+        let (path, query) = original.split_once('?').unwrap_or((original.as_str(), ""));
         let expected_host = format!("127.0.0.1:{port}");
         let expected_origin = format!("http://{expected_host}");
         let host = mock_header(&request, "host");
@@ -3485,10 +3640,7 @@ mod tests {
         }
         let cookie = mock_header(&request, "cookie").unwrap_or_default();
         let authenticated = cookie.split(';').any(|part| part.trim() == "sess=1");
-        if path == "/"
-            && query.split('&').any(|part| part == "token=T")
-            && !authenticated
-        {
+        if path == "/" && query.split('&').any(|part| part == "token=T") && !authenticated {
             lock_or_recover(&log).logins += 1;
             mock_respond(
                 request,
@@ -3497,8 +3649,7 @@ mod tests {
                     ("location".into(), "./".into()),
                     (
                         "set-cookie".into(),
-                        "sess=1; Domain=127.0.0.1; Path=/; HttpOnly; SameSite=Strict"
-                            .into(),
+                        "sess=1; Domain=127.0.0.1; Path=/; HttpOnly; SameSite=Strict".into(),
                     ),
                 ],
                 String::new(),
@@ -3856,6 +4007,7 @@ mod tests {
             ipv6_test_poll_ms: 1_000,
             address_watch_ms: 0,
             app_path: None,
+            direct6_hostname: String::new(),
         }
     }
 
@@ -3893,9 +4045,7 @@ mod tests {
         candidates
             .into_iter()
             .find(|candidate| candidate.exists())
-            .unwrap_or_else(|| {
-                PathBuf::from(format!("missing-asset-{kind}-{key}-{name}"))
-            })
+            .unwrap_or_else(|| PathBuf::from(format!("missing-asset-{kind}-{key}-{name}")))
     }
 
     fn dev_caddy_path() -> PathBuf {
@@ -3939,9 +4089,7 @@ mod tests {
         let port = snapshot["localPort"].as_u64().unwrap() as u16;
         let pairing = snapshot["pairing"].as_str().unwrap().to_string();
         assert_eq!(pairing.len(), 36);
-        let expected_entry = format!(
-            "http://192.168.1.9:{port}/__aura/claim?p={pairing}"
-        );
+        let expected_entry = format!("http://192.168.1.9:{port}/__aura/claim?p={pairing}");
         assert_eq!(snapshot["url"], expected_entry, "{snapshot}");
         assert!(snapshot["qr"]
             .as_str()
@@ -3962,8 +4110,7 @@ mod tests {
         assert!(smart.body.contains("/__aura/claim?p="));
         assert!(smart.body.contains("/__aura/ping"));
         assert!(smart.body.contains("AuraFolio 连接"));
-        let wrong_smart =
-            phone_call(&agent, port, "GET", "/__aura/smart?p=wrong", &[], None);
+        let wrong_smart = phone_call(&agent, port, "GET", "/__aura/smart?p=wrong", &[], None);
         assert_eq!(wrong_smart.status, 403);
         assert_eq!(wrong_smart.body, "需要 AuraFolio 生成的二维码。");
 
@@ -3996,8 +4143,14 @@ mod tests {
         let cookie = cookie_header.split(';').next().unwrap().to_string();
         assert_eq!(mock.logins(), 1);
 
-        let claim_again =
-            phone_call(&agent, port, "GET", &claim_path, &[("cookie", &cookie)], None);
+        let claim_again = phone_call(
+            &agent,
+            port,
+            "GET",
+            &claim_path,
+            &[("cookie", &cookie)],
+            None,
+        );
         assert_eq!(claim_again.status, 303);
         assert_eq!(claim_again.header("location"), Some("/"));
         assert!(claim_again.cookies().is_empty());
@@ -4016,13 +4169,11 @@ mod tests {
         assert!(probe.contains("SameSite=Lax"), "{probe}");
         assert!(!probe.contains("SameSite=Strict"), "{probe}");
 
-        let redirected =
-            phone_call(&agent, port, "GET", "/redir", &[("cookie", &cookie)], None);
+        let redirected = phone_call(&agent, port, "GET", "/redir", &[("cookie", &cookie)], None);
         assert_eq!(redirected.status, 302);
         assert_eq!(redirected.header("location"), Some("/foo"));
 
-        let candidates_denied =
-            phone_call(&agent, port, "GET", "/__aura/candidates", &[], None);
+        let candidates_denied = phone_call(&agent, port, "GET", "/__aura/candidates", &[], None);
         assert_eq!(candidates_denied.status, 401);
         assert_eq!(
             candidates_denied.header("content-type"),
@@ -4073,10 +4224,7 @@ mod tests {
             port,
             "POST",
             "/__aura/unread",
-            &[
-                ("cookie", &cookie),
-                ("content-type", "application/json"),
-            ],
+            &[("cookie", &cookie), ("content-type", "application/json")],
             Some(r#"{"mark":["phone-a"],"ack":["seed-1"]}"#),
         );
         assert_eq!(marked.status, 200, "{}", marked.body);
@@ -4116,10 +4264,7 @@ mod tests {
         assert_eq!(revoked["phase"], "idle");
         assert_eq!(revoked["active"], false);
         assert_eq!(revoked["pairing"], "");
-        assert_eq!(
-            revoked["resumeError"],
-            "配对已吊销，下次启动会生成新二维码"
-        );
+        assert_eq!(revoked["resumeError"], "配对已吊销，下次启动会生成新二维码");
         assert!(Prefs::load(&harness.app_data).remote_pairing.is_empty());
         assert!(!harness.app_data.join("remote-caddy.json").exists());
         let calls = mock.api_calls();
@@ -4130,10 +4275,7 @@ mod tests {
         assert_eq!(rpc_id.len(), 36);
         assert_eq!(calls[0].1["payload"]["args"], json!({}));
         assert_eq!(calls[1].0, "deviceHub/requestLogout");
-        assert_eq!(
-            calls[1].1["payload"]["args"]["deviceId"],
-            "phone-old"
-        );
+        assert_eq!(calls[1].1["payload"]["args"]["deviceId"], "phone-old");
         assert_eq!(mock.logins(), 2);
 
         drop(agent);
@@ -4174,8 +4316,7 @@ mod tests {
         let cookie = claim.cookies()[0].split(';').next().unwrap().to_string();
         assert_eq!(cookie, "sess=1");
 
-        let mut stream =
-            TcpStream::connect(SocketAddr::from(([127, 0, 0, 1], port))).unwrap();
+        let mut stream = TcpStream::connect(SocketAddr::from(([127, 0, 0, 1], port))).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
@@ -4264,14 +4405,19 @@ mod tests {
         // An empty configured list falls back to the Electron defaults.
         assert!(matches!(
             reconnect_plan(1, &[]),
-            ReconnectPlan::Retry { delay_ms: 5_000, .. }
+            ReconnectPlan::Retry {
+                delay_ms: 5_000,
+                ..
+            }
         ));
     }
 
     #[test]
     fn cookie_rewrites_match_electron_patterns() {
         assert_eq!(
-            helper::clean_cookie_header("sid=abc; Path=/; Domain=.example.com; HttpOnly; SameSite=Strict"),
+            helper::clean_cookie_header(
+                "sid=abc; Path=/; Domain=.example.com; HttpOnly; SameSite=Strict"
+            ),
             "sid=abc; Path=/; HttpOnly; SameSite=Lax"
         );
         assert_eq!(
@@ -4321,8 +4467,14 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("3080"));
-        assert_eq!(routes[2]["handle"][1]["headers"]["request"]["set"]["Host"], json!(["127.0.0.1:3080"]));
-        assert_eq!(routes[2]["handle"][1]["headers"]["request"]["set"]["Origin"], json!(["http://127.0.0.1:3080"]));
+        assert_eq!(
+            routes[2]["handle"][1]["headers"]["request"]["set"]["Host"],
+            json!(["127.0.0.1:3080"])
+        );
+        assert_eq!(
+            routes[2]["handle"][1]["headers"]["request"]["set"]["Origin"],
+            json!(["http://127.0.0.1:3080"])
+        );
     }
 
     #[test]
@@ -4430,10 +4582,8 @@ mod tests {
             format!("https://fake-tunnel.trycloudflare.com/__aura/smart?p={pairing}")
         );
         let candidates = snapshot["candidates"].as_array().unwrap();
-        assert!(candidates
-            .iter()
-            .any(|item| item["kind"] == "tunnel"
-                && item["url"] == "https://fake-tunnel.trycloudflare.com"));
+        assert!(candidates.iter().any(|item| item["kind"] == "tunnel"
+            && item["url"] == "https://fake-tunnel.trycloudflare.com"));
         assert!(candidates.iter().any(|item| item["kind"] == "lan"));
         assert_eq!(snapshot["lastError"], "");
 
@@ -4450,7 +4600,11 @@ mod tests {
             tunnel_pid(service).is_some_and(|pid| pid != first_tunnel)
                 && service.status()["phase"] == "connected"
         });
-        assert!(reconnected, "tunnel did not reconnect: {}", service.status());
+        assert!(
+            reconnected,
+            "tunnel did not reconnect: {}",
+            service.status()
+        );
         assert_eq!(caddy_pid(service), Some(first_caddy));
         assert_eq!(service.status()["pairing"], pairing);
         assert_eq!(
@@ -4476,14 +4630,7 @@ mod tests {
         let new_port = status["localPort"].as_u64().unwrap() as u16;
         let ping = phone_call(&agent, new_port, "GET", "/__aura/ping", &[], None);
         assert_eq!(ping.status, 204);
-        let smart = phone_call(
-            &agent,
-            new_port,
-            "GET",
-            &smart_path,
-            &[],
-            None,
-        );
+        let smart = phone_call(&agent, new_port, "GET", &smart_path, &[], None);
         assert_eq!(smart.status, 200);
         assert!(smart.body.contains("https://fake-tunnel.trycloudflare.com"));
     }
@@ -4494,10 +4641,7 @@ mod tests {
         let options = RemoteOptions {
             lan_provider: Some(test_lan_provider()),
             tunnel_override: Some(PathBuf::from("node")),
-            tunnel_override_args: Some(vec![
-                "-e".to_string(),
-                "process.exit(1)".to_string(),
-            ]),
+            tunnel_override_args: Some(vec!["-e".to_string(), "process.exit(1)".to_string()]),
             tunnel_timeout_ms: 2_000,
             retry_delays_ms: vec![180, 300],
             stable_reset_ms: 5_000,
@@ -4580,10 +4724,7 @@ mod tests {
 
     #[test]
     fn missing_caddy_reports_an_error_without_a_session() {
-        let missing = std::env::temp_dir().join(format!(
-            "auraf-absent-caddy-{}.exe",
-            now_ms()
-        ));
+        let missing = std::env::temp_dir().join(format!("auraf-absent-caddy-{}.exe", now_ms()));
         assert!(!missing.exists());
         let options = RemoteOptions {
             caddy_binary: Some(missing),
@@ -4621,14 +4762,7 @@ mod tests {
             let port = snapshot["localPort"].as_u64().unwrap() as u16;
             let pairing = snapshot["pairing"].as_str().unwrap();
             let agent = phone_agent();
-            let denied = phone_call(
-                &agent,
-                port,
-                "GET",
-                "/__aura/claim?p=wrong",
-                &[],
-                None,
-            );
+            let denied = phone_call(&agent, port, "GET", "/__aura/claim?p=wrong", &[], None);
             assert_eq!(denied.status, 403);
             let claim = phone_call(
                 &agent,
@@ -4682,9 +4816,7 @@ mod tests {
         assert_eq!(host.token, "first");
         assert_eq!(host.generation, 5);
 
-        assert!(service
-            .on_host_stopped_for(4, "host restart")
-            .is_none());
+        assert!(service.on_host_stopped_for(4, "host restart").is_none());
         assert!(lock_or_recover(&service.core.state).host.is_some());
         assert!(service.on_host_launch(5).is_none());
         assert!(lock_or_recover(&service.core.state).host.is_some());
@@ -4692,9 +4824,7 @@ mod tests {
         let stopped = service.on_host_stopped_for(5, "host restart").unwrap();
         assert_eq!(stopped["phase"], "idle");
         assert!(lock_or_recover(&service.core.state).host.is_none());
-        assert!(service
-            .on_host_stopped_for(5, "host restart")
-            .is_none());
+        assert!(service.on_host_stopped_for(5, "host restart").is_none());
 
         service.set_host(3080, "new".to_string(), 6);
         let restarted = service.on_host_launch(7).unwrap();
@@ -4734,7 +4864,10 @@ mod tests {
         assert_eq!(started["firewall"]["rule"], ipv6::FIREWALL_RULE);
         assert_eq!(firewall_calls.load(Ordering::SeqCst), 1);
         assert_eq!(started["detection"]["supported"], true);
-        assert!(caddy_pid(service).is_none(), "UAC cancel must not start the proxy");
+        assert!(
+            caddy_pid(service).is_none(),
+            "UAC cancel must not start the proxy"
+        );
         let status = service.ipv6_status();
         assert_eq!(status["phase"], "failed");
         assert_eq!(status["failure"]["code"], "uac-cancelled");
@@ -4849,7 +4982,8 @@ mod tests {
                 metadata_missing: false,
             }],
             chosen: None,
-            address_reason: "只有临时/随机 IPv6 地址；需要稳定地址（no-stable-address）".to_string(),
+            address_reason: "只有临时/随机 IPv6 地址；需要稳定地址（no-stable-address）"
+                .to_string(),
             reason: "no-stable-address".to_string(),
             platform: "win32".to_string(),
             ..ipv6::Detection::default()
@@ -4917,15 +5051,7 @@ mod tests {
 
         let agent = phone_agent();
         let claim_path = format!("/__aura/claim?p={pairing}");
-        let claim = phone_call_at(
-            &agent,
-            "[::1]",
-            port,
-            "GET",
-            &claim_path,
-            &[],
-            None,
-        );
+        let claim = phone_call_at(&agent, "[::1]", port, "GET", &claim_path, &[], None);
         assert_eq!(claim.status, 303, "{}", claim.body);
         assert_eq!(claim.header("location"), Some("/"));
         assert_eq!(claim.cookies().len(), 1);
@@ -4952,6 +5078,60 @@ mod tests {
         assert_eq!(stopped["remoteStatus"]["active"], false);
         assert_eq!(stopped["remoteStatus"]["pref"], false);
         assert_eq!(service.ipv6_status()["phase"], "idle");
+    }
+
+    #[test]
+    fn direct6_start_prefers_the_configured_ddns_hostname() {
+        let Direct6Fixture { mut options, .. } = direct6_fixture("2001:db8::1");
+        options.direct6_hostname = "https://phone.example.test/".to_string();
+        let harness = RemoteHarness::new("ipv6-hostname", options);
+        let service = &harness.service;
+        let mock = MockDsh::start();
+        service.set_host(mock.port, "T".to_string(), 1);
+
+        let started = service.ipv6_start();
+        assert_eq!(started["ok"], true, "{started}");
+        assert_eq!(started["phase"], "connected");
+        let port = started["remote"]["localPort"].as_u64().unwrap();
+        let prefix = format!("http://phone.example.test:{port}");
+        let url = started["remote"]["url"].as_str().unwrap_or_default();
+        assert!(
+            url.starts_with(&format!("{prefix}/__aura/smart?p=")),
+            "{url}"
+        );
+        // The snapshot exposes the raw setting (Electron does not normalize
+        // this field); URLs use the normalized origin.
+        assert_eq!(started["remote"]["hostname"], "https://phone.example.test/");
+        let candidates = started["remote"]["candidates"].as_array().unwrap();
+        let ipv6 = candidates
+            .iter()
+            .find(|item| item["kind"] == "ipv6")
+            .expect("ipv6 candidate");
+        assert_eq!(ipv6["url"], url.split("/__aura/").next().unwrap());
+        assert!(ipv6["url"].as_str().unwrap().starts_with(&prefix));
+        assert!(!service.status()["url"]
+            .as_str()
+            .unwrap()
+            .contains("[2001:db8::1]"));
+    }
+
+    #[test]
+    fn new_loads_the_ddns_hostname_from_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = crate::settings::Settings {
+            auto_start: false,
+            remote6: crate::settings::Remote6Settings {
+                hostname: "phone.example.test".to_string(),
+            },
+        };
+        settings.save(dir.path()).unwrap();
+        let service = RemoteService::new(
+            dir.path().to_path_buf(),
+            dir.path().to_path_buf(),
+            dir.path().to_path_buf(),
+        );
+        assert_eq!(service.core.options.direct6_hostname, "phone.example.test");
+        assert_eq!(service.snapshot_now()["hostname"], "phone.example.test");
     }
 
     #[test]
@@ -5070,15 +5250,55 @@ mod tests {
         assert_eq!(after["addressChangedFrom"], "2001:db8::1");
         assert_eq!(after["addressChangedTo"], "2001:db8::2");
         let new_url = after["url"].as_str().unwrap();
-        assert!(
-            new_url.starts_with("http://[2001:db8::2]:"),
-            "{new_url}"
-        );
+        assert!(new_url.starts_with("http://[2001:db8::2]:"), "{new_url}");
         assert_ne!(new_url, first_url);
         assert_ne!(after["qr"].as_str().unwrap(), first_qr);
         assert_eq!(after["active"], true);
         assert_eq!(after["localPort"], port);
         assert!(caddy_pid(service).is_some());
+    }
+
+    #[test]
+    fn direct6_address_watcher_keeps_the_configured_ddns_hostname() {
+        let Direct6Fixture {
+            mut options,
+            address,
+            ..
+        } = direct6_fixture("2001:db8::1");
+        options.address_watch_ms = 25;
+        options.ipv6_test_timeout_ms = 10_000;
+        options.direct6_hostname = "https://phone.example.test/".to_string();
+        let harness = RemoteHarness::new("ipv6-watch-hostname", options);
+        let service = &harness.service;
+        let mock = MockDsh::start();
+        service.set_host(mock.port, "T".to_string(), 1);
+        let started = service.ipv6_start();
+        assert_eq!(started["ok"], true, "{started}");
+
+        let before = service.status();
+        assert_eq!(before["address"], "2001:db8::1");
+        let port = before["localPort"].as_u64().unwrap();
+        let origin = format!("http://phone.example.test:{port}");
+        let first_url = before["url"].as_str().unwrap().to_string();
+        assert!(
+            first_url.starts_with(&format!("{origin}/__aura/smart?p=")),
+            "{first_url}"
+        );
+        assert!(!first_url.contains("[2001:db8::1]"), "{first_url}");
+
+        *lock_or_recover(&address) = "2001:db8::2".to_string();
+        let rebound = wait_until(Duration::from_secs(3), || {
+            service.status()["address"] == "2001:db8::2"
+        });
+        assert!(rebound, "{}", service.status());
+        let after = service.status();
+        assert_eq!(after["addressChanged"], true);
+        assert_eq!(after["addressChangedTo"], "2001:db8::2");
+        assert_eq!(after["active"], true);
+        // The selected IPv6 address changed, but the published URL still uses
+        // the DDNS hostname.
+        assert_eq!(after["url"], first_url);
+        assert!(!after["url"].as_str().unwrap().contains("[2001:db8::2]"));
     }
 
     #[test]
@@ -5127,5 +5347,235 @@ mod tests {
         assert_eq!(after["addressChangedFrom"], "2001:db8::2");
         assert_eq!(after["addressChangedTo"], "2001:db8::3");
         assert_eq!(after["phase"], "connected");
+    }
+
+    fn mark_cloudflared_executable(path: &Path) {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut permissions = fs::metadata(path).unwrap().permissions();
+            permissions.set_mode(0o755);
+            fs::set_permissions(path, permissions).unwrap();
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = path;
+        }
+    }
+
+    fn cloudflared_fixture(path: &Path, size: usize, fill: u8) {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        fs::write(path, vec![fill; size]).unwrap();
+        mark_cloudflared_executable(path);
+    }
+
+    fn serve_cloudflared_once(
+        status: u16,
+        headers: Vec<(String, String)>,
+        body: Vec<u8>,
+    ) -> (String, thread::JoinHandle<()>) {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = Server::from_listener(listener, None).unwrap();
+        let handle = thread::spawn(move || {
+            if let Ok(Some(request)) = server.recv_timeout(Duration::from_secs(10)) {
+                let mut response = tiny_http::Response::from_data(body).with_status_code(status);
+                for (name, value) in headers {
+                    if let Ok(header) =
+                        tiny_http::Header::from_bytes(name.as_bytes(), value.as_bytes())
+                    {
+                        response.add_header(header);
+                    }
+                }
+                let _ = request.respond(response);
+            }
+        });
+        (format!("http://127.0.0.1:{port}/cloudflared.exe"), handle)
+    }
+
+    fn leftover_cloudflared_downloads(directory: &Path) -> Vec<String> {
+        fs::read_dir(directory)
+            .map(|entries| {
+                entries
+                    .filter_map(|entry| {
+                        let entry = entry.ok()?;
+                        let name = entry.file_name().to_string_lossy().into_owned();
+                        name.ends_with(".download").then_some(name)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn cloudflared_download_urls_match_electrons_assets() {
+        assert_eq!(
+            cloudflared_download_url("win32", "x64").as_deref(),
+            Some("https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe")
+        );
+        assert_eq!(
+            cloudflared_download_url("win32", "arm64").as_deref(),
+            Some("https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-arm64.exe")
+        );
+        assert_eq!(
+            cloudflared_download_url("darwin", "arm64").as_deref(),
+            Some("https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-arm64.tgz")
+        );
+        assert_eq!(
+            cloudflared_download_url("darwin", "x64").as_deref(),
+            Some("https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-amd64.tgz")
+        );
+        assert_eq!(cloudflared_download_url("linux", "x64"), None);
+    }
+
+    #[test]
+    fn cloudflared_prefers_bundled_then_cached_without_a_download() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("tools").join(binary_name("cloudflared"));
+        cloudflared_fixture(&cache, 64, 1);
+        let bundled = dir.path().join("bundled").join(binary_name("cloudflared"));
+        cloudflared_fixture(&bundled, 64, 2);
+        let unreachable = "http://127.0.0.1:1/cloudflared.exe";
+
+        let picked = ensure_cloudflared_available(
+            &[bundled.clone()],
+            &cache,
+            Some(unreachable),
+            64,
+            "win32-x64",
+            &|| false,
+        )
+        .unwrap();
+        assert_eq!(picked, bundled);
+        assert_eq!(fs::read(&picked).unwrap(), vec![2; 64]);
+
+        let picked = ensure_cloudflared_available(
+            &[dir.path().join("missing")],
+            &cache,
+            Some(unreachable),
+            64,
+            "win32-x64",
+            &|| false,
+        )
+        .unwrap();
+        assert_eq!(picked, cache);
+        assert_eq!(fs::read(&picked).unwrap(), vec![1; 64]);
+    }
+
+    #[test]
+    fn cloudflared_runtime_download_creates_the_cache_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("tools").join(binary_name("cloudflared"));
+        let body = vec![0x5a; 80];
+        let (url, server) = serve_cloudflared_once(200, Vec::new(), body.clone());
+
+        let picked =
+            ensure_cloudflared_available(&[], &cache, Some(&url), 64, "win32-x64", &|| false)
+                .unwrap();
+        assert_eq!(picked, cache);
+        assert_eq!(fs::read(&picked).unwrap(), body);
+        assert!(leftover_cloudflared_downloads(cache.parent().unwrap()).is_empty());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn cloudflared_runtime_download_replaces_an_invalid_cache_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("tools").join(binary_name("cloudflared"));
+        cloudflared_fixture(&cache, 4, 9);
+        let body = vec![7; 96];
+        let (url, server) = serve_cloudflared_once(200, Vec::new(), body.clone());
+
+        let picked =
+            ensure_cloudflared_available(&[], &cache, Some(&url), 64, "win32-x64", &|| false)
+                .unwrap();
+        assert_eq!(picked, cache);
+        assert_eq!(fs::read(&picked).unwrap(), body);
+        assert!(leftover_cloudflared_downloads(cache.parent().unwrap()).is_empty());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn cloudflared_runtime_download_follows_redirects() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("tools").join(binary_name("cloudflared"));
+        let body = vec![3; 80];
+        let (target_url, target_server) = serve_cloudflared_once(200, Vec::new(), body.clone());
+        let (redirect_url, redirect_server) =
+            serve_cloudflared_once(302, vec![("Location".to_string(), target_url)], Vec::new());
+
+        let picked = ensure_cloudflared_available(
+            &[],
+            &cache,
+            Some(&redirect_url),
+            64,
+            "win32-x64",
+            &|| false,
+        )
+        .unwrap();
+        assert_eq!(picked, cache);
+        assert_eq!(fs::read(&picked).unwrap(), body);
+        redirect_server.join().unwrap();
+        target_server.join().unwrap();
+    }
+
+    #[test]
+    fn cloudflared_runtime_download_failure_cleans_up_the_temp_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("tools").join(binary_name("cloudflared"));
+        let (url, server) = serve_cloudflared_once(404, Vec::new(), Vec::new());
+
+        let error =
+            ensure_cloudflared_available(&[], &cache, Some(&url), 64, "win32-x64", &|| false)
+                .unwrap_err();
+        assert!(error.contains("下载 cloudflared 失败"), "{error}");
+        assert!(error.contains("404"), "{error}");
+        assert!(!cache.exists());
+        assert!(leftover_cloudflared_downloads(cache.parent().unwrap()).is_empty());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn cloudflared_runtime_download_rejects_an_incomplete_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("tools").join(binary_name("cloudflared"));
+        let (url, server) = serve_cloudflared_once(200, Vec::new(), vec![4; 16]);
+
+        let error =
+            ensure_cloudflared_available(&[], &cache, Some(&url), 64, "win32-x64", &|| false)
+                .unwrap_err();
+        assert!(error.contains("不完整"), "{error}");
+        assert!(!cache.exists());
+        assert!(leftover_cloudflared_downloads(cache.parent().unwrap()).is_empty());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn cloudflared_reports_a_missing_platform_download() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("tools").join(binary_name("cloudflared"));
+        let error = ensure_cloudflared_available(&[], &cache, None, 64, "linux-x64", &|| false)
+            .unwrap_err();
+        assert!(error.contains("linux-x64"), "{error}");
+        assert!(!cache.exists());
+    }
+
+    #[test]
+    fn cloudflared_runtime_download_can_be_cancelled() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("tools").join(binary_name("cloudflared"));
+        let error = ensure_cloudflared_available(
+            &[],
+            &cache,
+            Some("http://127.0.0.1:1/cloudflared.exe"),
+            64,
+            "win32-x64",
+            &|| true,
+        )
+        .unwrap_err();
+        assert_eq!(error, CANCELLED);
+        assert!(!cache.exists());
     }
 }

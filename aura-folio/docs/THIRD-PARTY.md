@@ -11,7 +11,7 @@ AuraFolio 的发行 zip 除 Electron 运行时外，还携带两个第三方可�
 | 包内位置 | Windows：`resources/cloudflared/win32-x64/cloudflared.exe`；macOS：`AuraFolio.app/Contents/Resources/cloudflared/darwin-arm64/cloudflared` 或 `.../darwin-x64/cloudflared` |
 | 版本 | 打包时取 GitHub Releases 的 `latest`。本仓库 2026-11-29 的打包产物为 **2026.11.2**（2026-11-23T03:41 UTC 构建）；精确版本以构建日志里的 `cloudflared --version` 为准 |
 | 版本与校验值的获取方式 | 打包前运行 `node scripts/prepare-cloudflared.cjs <platform>-<arch>`：从 `https://github.com/cloudflare/cloudflared/releases/latest/download/` 下载，打印 `version`、`bytes`、`sha256`；CI 在打包前执行同一脚本，下载失败或文件小于 20 MB 即 job 失败。macOS 副本随后会做 ad-hoc 重签名，签名后的字节数与哈希会与下载时打印的略有差异；Windows 副本原样分发 |
-| 运行时选择 | Electron 版优先使用包内副本（启动器日志：`remote: using bundled cloudflared (path)`）；只有包内文件缺失、大小不足或不可执行时，才回退到原有行为：从同一个 GitHub Release URL 下载到用户数据目录（日志：`remote: downloading cloudflared`）。Tauri 版只使用随包副本或应用数据目录下的 `tools/cloudflared.exe` 缓存，**没有运行时下载回退** |
+| 运行时选择 | 两版都优先使用包内副本（启动器日志：`remote: using bundled cloudflared (path)`），再尝试用户数据目录下的 `tools/cloudflared.exe` 缓存；只有两者都不可用（缺失、大小不足或非 Windows 不可执行）时才回退到从同一个 GitHub Release URL 下载到该缓存（日志：`remote: downloading cloudflared`）。Tauri 的下载由 `ureq` 执行，要求 HTTP 200、至少 20 MiB，先写同目录临时文件并在成功后替换；失败或取消会清理临时文件。真实运行期下载尚未在真实启动器中运行验证 |
 | 许可证 | **Apache License 2.0** |
 | 上游源码 | <https://github.com/cloudflare/cloudflared> |
 | 上游发布页 | <https://github.com/cloudflare/cloudflared/releases> |
@@ -38,7 +38,7 @@ Apache-2.0 要求分发时保留版权与许可证声明；本文件随发行包
 
 ## 为什么要随包携带
 
-首次开启手机远程时再下载会让「能不能用」依赖 GitHub 的可达性。随包携带后，打开开关即可建立本地反代和隧道；Electron 版的 cloudflared 缺失时仍保留下载兜底，Tauri 版没有运行时下载，两版的 Caddy 也都没有下载兜底，缺失则直接报错并阻止打包。代价是安装体积增加：cloudflared 约 39.6–55.5 MB，Caddy v2.11.9 Windows x64 约 52 MB。详见 [PRODUCT.md](PRODUCT.md)。
+首次开启手机远程时再下载会让「能不能用」依赖 GitHub 的可达性。随包携带后，打开开关即可建立本地反代和隧道；两版的 cloudflared 缺失时都仍保留下载兜底，两版的 Caddy 都没有下载兜底，缺失则直接报错并阻止打包。代价是安装体积增加：cloudflared 约 39.6–55.5 MB，Caddy v2.11.9 Windows x64 约 52 MB。详见 [PRODUCT.md](PRODUCT.md)。
 
 ## Tauri 运行时与更新插件
 
@@ -46,11 +46,13 @@ Apache-2.0 要求分发时保留版权与许可证声明；本文件随发行包
 
 | 项 | 值 |
 |---|---|
-| 名称 | Tauri 2 及其官方插件（包括 `tauri-plugin-updater`、`tauri-plugin-dialog`、`tauri-plugin-single-instance` 与托盘插件） |
-| 用途 | Tauri 窗口/托盘/单实例，以及安装版的更新检查、下载、对话框与 minisign 签名校验 |
+| 名称 | Tauri 2 及其官方插件（包括 `tauri-plugin-updater`、`tauri-plugin-dialog`、`tauri-plugin-single-instance`、`tauri-plugin-deep-link`、`tauri-plugin-autostart` 与托盘插件） |
+| 用途 | Tauri 窗口/托盘/单实例/深链注册/开机自启，以及安装版的更新检查、下载、对话框与 minisign 签名校验 |
 | 版本 | 由 `launcher-tauri/Cargo.lock` 固定；直接依赖见 `launcher-tauri/Cargo.toml` |
 | 许可证 | MIT 或 Apache License 2.0（以各 crate 的 `license` 元数据和随附许可证为准） |
 | 上游源码 | <https://github.com/tauri-apps/tauri>、<https://github.com/tauri-apps/plugins-workspace> |
 | 修改 | 未修改上游源代码；Tauri 的 `createUpdaterArtifacts` 在发布构建中为 Setup EXE 生成 minisign 签名 |
+
+Windows 开机自启直接使用 `auto-launch` 0.6 的 `CurrentUser` 模式（MIT，<https://github.com/zzzgydi/auto-launch>）；`tauri-plugin-autostart` 只用于其它平台。
 
 更新签名只用于 AuraFolio 应用内更新校验，**不是** Windows Authenticode 签名；SignPath 签名范围见 [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)。

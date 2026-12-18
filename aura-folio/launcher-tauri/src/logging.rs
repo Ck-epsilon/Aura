@@ -26,7 +26,12 @@ pub fn init(app_data: &Path) {
 
 fn utc_hms_from_secs(secs: u64) -> String {
     let day = secs % 86_400;
-    format!("{:02}:{:02}:{:02}", day / 3_600, (day % 3_600) / 60, day % 60)
+    format!(
+        "{:02}:{:02}:{:02}",
+        day / 3_600,
+        (day % 3_600) / 60,
+        day % 60
+    )
 }
 
 fn timestamp() -> String {
@@ -77,8 +82,12 @@ pub fn write(message: &str) {
         return;
     };
     let line = format!("[{}] {}\n", timestamp(), message);
-    let _guard = LOG_WRITE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let mut bytes = LOG_BYTES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = LOG_WRITE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut bytes = LOG_BYTES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let _ = append_line(path, &line, &mut bytes, MAX_BYTES);
 }
 
@@ -103,10 +112,7 @@ mod tests {
 
         append_line(&path, "new\n", &mut bytes, 4).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "new\n");
-        assert_eq!(
-            fs::read_to_string(rotated_path(&path)).unwrap(),
-            "old log"
-        );
+        assert_eq!(fs::read_to_string(rotated_path(&path)).unwrap(), "old log");
 
         // The cached size is already at the limit, not over it: one more line
         // appends without another rotation.
