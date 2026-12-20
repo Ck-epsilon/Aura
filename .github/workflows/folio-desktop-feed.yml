@@ -1,0 +1,82 @@
+name: Folio Desktop signed release
+
+# Independent of the legacy launcher workflows. This builds and publishes only
+# the Folio Desktop application, its updater signature and the matching manifest.
+# The private minisign key is an Actions secret and never enters the repository.
+on:
+  push:
+    tags:
+      - 'folio-desktop-v*'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish the signed build to the folio-desktop-feed release'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  desktop:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: aura-folio/folio-desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '11.22.0'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: aura-folio/folio-desktop/src-tauri -> target
+      - name: Install locked JavaScript dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Native ledger and updater state tests
+        working-directory: aura-folio/folio-desktop/src-tauri
+        run: cargo test --lib --locked
+      - name: Build NSIS installer and signed updater artifact
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.FOLIO_TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.FOLIO_TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: pnpm desktop:build
+      - name: Assemble release assets and manifest
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $release = Join-Path $env:RUNNER_TEMP "folio-desktop-$version"
+          New-Item -ItemType Directory -Force $release | Out-Null
+          node scripts/prepare-release.mjs --version $version --notes-file "RELEASE-$version.md" --out $release
+          Get-ChildItem $release | Select-Object Name,Length
+      - name: Keep signed build for inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: folio-desktop-${{ github.run_id }}
+          path: ${{ runner.temp }}/folio-desktop-*
+      - name: Publish the new tag to the stable update channel
+        if: ${{ github.ref_type == 'tag' || inputs.publish == true }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $release = Join-Path $env:RUNNER_TEMP "folio-desktop-$version"
+          $tag = "folio-desktop-feed"
+          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "Folio Desktop · 更新通道" --notes "Folio Desktop 的独立签名更新通道。latest.json 与本页资产均为正式更新内容；不包含旧 AuraFolio 启动器。" --prerelease
+            if ($LASTEXITCODE -ne 0) { throw "Could not create the update release" }
+          }
+          # Publish binary and signature first. The manifest is the switch that
+          # exposes them to installed clients, so upload it only after they exist.
+          $assets = @(Get-ChildItem $release -File | Where-Object Name -ne 'latest.json' | ForEach-Object { $_.FullName })
+          gh release upload $tag @assets --repo $env:GITHUB_REPOSITORY --clobber
+          if ($LASTEXITCODE -ne 0) { throw "Could not upload the signed release assets" }
+          gh release upload $tag (Join-Path $release 'latest.json') --repo $env:GITHUB_REPOSITORY --clobber
+          if ($LASTEXITCODE -ne 0) { throw "Could not publish the update manifest" }
+          gh release edit $tag --repo $env:GITHUB_REPOSITORY --notes-file "RELEASE-$version.md"
+          if ($LASTEXITCODE -ne 0) { throw "Could not update the release notes" }

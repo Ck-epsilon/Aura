@@ -3,6 +3,8 @@
 > DSH（DeepSeek Harness）的桌面使用方式：官方 Web UI + 一组客户端插件 + 自带启动器。
 > A Windows desktop shell and UI layer for [DeepSeek Harness](https://github.com/deepseek-ai).
 
+> **新的 Folio 方向（2026-12-19）：** AuraFolio 的存量外壳与插件保持原有职责。Folio 新工作转向 DSH **之外**的总体层：长期总体目标、独立执行与核验安排、证据和未知的显式管理；执行、工具、权限、设置和远程仍复用 DSH 官方实现。见[总体设计](docs/FOLIO-OUTER-SYSTEM.md)。旧 `packages/folio` 纯 mock 已降为试验原型，不是该层运行时。
+
 - **不重写**聊天、工具、权限、会话存储：全部复用官方实现，只替换显示形态与启动方式。
 - **一个安装单元**：`@aurafolio/bundle`，profile 只选它，插件行由它汇总。
 - **可跟随**：DSH 升级时只改命中槽位所属的包，映射表见 [`docs/compat.md`](docs/compat.md)。
@@ -38,7 +40,7 @@ scripts/        打包与开发脚本
 
 - Windows 10/11（当前版本仅支持 Windows）。
 - 运行源码：Node ≥ 24.22.3（或 26.13.1+）。
-- 官方 DSH：`engines.dsh = ">=0.3.0-rc.1 <0.4.0"`；基线为 0.3.0-rc.1，放行整个 0.3 线（含 0.3.0 正式版）。
+- 官方 DSH：`engines.dsh = ">=0.3.0-rc.1 <0.4.0"`；推荐基线为 0.3.0-rc.4，放行整个 0.3 线（含 0.3.0 正式版）。区间内的旧版（如 rc.1）仍直接沿用，不强制升级。
 
 ## 安装（源码）
 
@@ -51,10 +53,12 @@ dsh plugin --profile web add "$r\core" "$r\rail" "$r\tools" "$r\theme" "$r\setti
 
 `web` 是浏览器版 `dsh web` 使用的 profile。AuraFolio 默认不再新建独立的 `aurafolio` profile，而是与浏览器共用同一用户层，保留已有的 pstack、模型与界面设置；装完后浏览器版 Host 重启也会加载 AuraFolio。旧 `aurafolio` profile 留在磁盘上但不再使用。
 
+DSH home 也共用：Electron 与 Tauri 启动器优先使用 `~/.dsh`（或显式 `DSH_HOME`）；只有 `~/.dsh` 不存在、旧 Folo home 非空且确认没有其他 DSH Host 时，才会把旧 home 直接 rename 采用为 `~/.dsh`，迁移失败则保留旧 home。不会复制或留下两份可写的会话状态。
+
 ## 运行
 
 ```powershell
-$env:AURAFOLIO_HOME = '<home>'      # 可选；省略时用 launcher 的默认目录
+$env:AURAFOLIO_HOME = '<home>'      # 可选；省略时共用 ~/.dsh（也识别 DSH_HOME）
 node scripts\prepare-cloudflared.cjs win32-x64   # 在仓库根目录运行；二进制不随源码提交
 node scripts\prepare-caddy.cjs win32-x64         # 同上；缺失时手机远程无法启动
 cd launcher
@@ -71,7 +75,7 @@ node_modules\electron\dist\electron.exe .
 2. 读目标版本的 `docs/upgrade-guide/v<当前版本>/`，按 [`docs/compat.md`](docs/compat.md) 的插槽表筛条目；
 3. 只改命中包；
 4. 跑 [`docs/acceptance.md`](docs/acceptance.md) 全表；
-5. 更新 `launcher/known-good.json` 与 `docs/compat.md` 基线。
+5. 更新 `launcher/known-good.json`（推荐基线、Node、pnpm）与 `docs/compat.md`；若新版本超出 `engines.dsh`，同时更新相关包的 `engines.dsh`（启动器的支持区间取 bundle 的值）并复测。
 
 ## 已知限制
 

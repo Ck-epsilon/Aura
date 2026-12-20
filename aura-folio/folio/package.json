@@ -1,0 +1,25 @@
+{
+  "name": "@aurafolio/outer-folio",
+  "version": "0.3.0-alpha.3",
+  "private": true,
+  "type": "module",
+  "description": "Folio outer layer: official DSH sessions organized into a metasynthetic inquiry, with attributed reports, tool-use observations and a human direction decision.",
+  "engines": {
+    "node": ">=24.22.3"
+  },
+  "bin": {
+    "folio": "bin/folio.mjs"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./sdk": "./src/sdk-client.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

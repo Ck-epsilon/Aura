@@ -1,0 +1,330 @@
+{
+  "fixture": {
+    "origin": "rc4 0.3.0-rc.4 real headless Host; harness-01 pwsh-workspace-write-outside-denied",
+    "kind": "curated permission transcript derived from a persisted session",
+    "note": "The real run was a CLI user-source turn. To exercise the source-checked binding slice, the dispatch message source/text and paths/output are replaced; not an unmodified capture. The persisted event types/seq, assistant usage, provider error flag/code, turn/end reason and the tool isError flag are kept from the capture."
+  },
+  "meta": {
+    "type": "session",
+    "version": 4,
+    "id": "session-fa1995c3-7e28-4fa0-84ff-1cef5ed95dad",
+    "createdAt": 1797671718991,
+    "cwd": "<probe-workspace>",
+    "isSeeded": false,
+    "delegationDepth": 0
+  },
+  "events": [
+    {
+      "type": "permission/preset",
+      "seq": 0,
+      "time": 1797671719000,
+      "data": {
+        "preset": "workspace-write"
+      }
+    },
+    {
+      "type": "sandbox/mode",
+      "seq": 1,
+      "time": 1797671719004,
+      "data": {
+        "mode": "workspace-write"
+      }
+    },
+    {
+      "type": "approval/policy",
+      "seq": 2,
+      "time": 1797671719004,
+      "data": {
+        "policy": "ask"
+      }
+    },
+    {
+      "type": "agent/inbox/spliced",
+      "seq": 3,
+      "time": 1797671719011,
+      "data": {
+        "fixtureOmitted": true
+      }
+    },
+    {
+      "type": "turn/start",
+      "seq": 4,
+      "time": 1797671719013,
+      "data": {
+        "turn": 1
+      }
+    },
+    {
+      "type": "agent/inbox/spliced",
+      "seq": 5,
+      "time": 1797671719014,
+      "data": {
+        "fixtureOmitted": true
+      }
+    },
+    {
+      "type": "step/start",
+      "seq": 6,
+      "time": 1797671719092,
+      "data": {
+        "turn": 1,
+        "step": 1
+      }
+    },
+    {
+      "type": "system/message",
+      "seq": 7,
+      "time": 1797671719096,
+      "data": {
+        "turn": 1,
+        "step": 1,
+        "message": {
+          "role": "system",
+          "content": [
+            {
+              "type": "text",
+              "text": "[system prompt omitted from the public fixture]"
+            }
+          ],
+          "source": {
+            "kind": "system-prompt"
+          }
+        }
+      }
+    },
+    {
+      "type": "user/message",
+      "seq": 8,
+      "time": 1797671719097,
+      "data": {
+        "content": [
+          {
+            "type": "text",
+            "text": "FOLIO_PROBE_PWSH <command omitted from public fixture>"
+          }
+        ],
+        "source": {
+          "kind": "folio-probe",
+          "probe": "rc4-host-isolated",
+          "workPackageId": "probe-work-package",
+          "grantId": "probe-grant"
+        },
+        "role": "user",
+        "id": "9fe7c854-12ee-4376-a7ce-9f6c275ab4c2"
+      },
+      "surfaceOp": "append"
+    },
+    {
+      "type": "user/message",
+      "seq": 9,
+      "time": 1797671719098,
+      "data": {
+        "fixtureOmitted": true
+      }
+    },
+    {
+      "type": "user/message",
+      "seq": 10,
+      "time": 1797671719099,
+      "data": {
+        "fixtureOmitted": true
+      }
+    },
+    {
+      "type": "user/message",
+      "seq": 11,
+      "time": 1797671719100,
+      "data": {
+        "fixtureOmitted": true
+      }
+    },
+    {
+      "type": "request/header",
+      "seq": 12,
+      "time": 1797671719101,
+      "data": {
+        "fixtureOmitted": true
+      }
+    },
+    {
+      "type": "request/context",
+      "seq": 13,
+      "time": 1797671719103,
+      "data": {
+        "fixtureOmitted": true
+      }
+    },
+    {
+      "type": "session/title",
+      "seq": 14,
+      "time": 1797671719107,
+      "data": {
+        "fixtureOmitted": true
+      }
+    },
+    {
+      "type": "session/title-llm-request",
+      "seq": 15,
+      "time": 1797671719110,
+      "data": {
+        "fixtureOmitted": true
+      }
+    },
+    {
+      "type": "assistant/message",
+      "seq": 16,
+      "time": 1797671719124,
+      "data": {
+        "turn": 1,
+        "step": 1,
+        "usage": {
+          "inputTokens": 17,
+          "outputTokens": 3
+        },
+        "message": {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool-call",
+              "id": "folio-probe-pwsh-eb27a99d-abb2-4879-a991-7a07f9b5811b",
+              "name": "pwsh",
+              "arguments": "{\"command\":\"Set-Content <outside-workspace> blocked-pwsh\",\"description\":\"probe write outside workspace\"}"
+            }
+          ],
+          "source": {
+            "kind": "model",
+            "provider": "folio-probe-mock",
+            "model": "folio-probe-mock"
+          },
+          "id": "57cb7168-ea2f-4345-aff5-a738fed61a31"
+        }
+      }
+    },
+    {
+      "type": "tool/call",
+      "seq": 17,
+      "time": 1797671719127,
+      "data": {
+        "turn": 1,
+        "step": 1,
+        "callId": "folio-probe-pwsh-eb27a99d-abb2-4879-a991-7a07f9b5811b",
+        "name": "pwsh",
+        "arguments": "{\"command\":\"Set-Content <outside-workspace> blocked-pwsh\",\"description\":\"probe write outside workspace\"}"
+      }
+    },
+    {
+      "type": "session/title",
+      "seq": 18,
+      "time": 1797671719130,
+      "data": {
+        "fixtureOmitted": true
+      }
+    },
+    {
+      "type": "job/registered",
+      "seq": 19,
+      "time": 1797671719142,
+      "data": {
+        "fixtureOmitted": true
+      }
+    },
+    {
+      "type": "job/settled",
+      "seq": 20,
+      "time": 1797671720152,
+      "data": {
+        "fixtureOmitted": true
+      }
+    },
+    {
+      "type": "tool/result",
+      "seq": 21,
+      "time": 1797671720157,
+      "data": {
+        "turn": 1,
+        "step": 1,
+        "message": {
+          "role": "tool",
+          "source": {
+            "kind": "tool",
+            "callId": "folio-probe-pwsh-eb27a99d-abb2-4879-a991-7a07f9b5811b"
+          },
+          "toolCallId": "folio-probe-pwsh-eb27a99d-abb2-4879-a991-7a07f9b5811b",
+          "content": [
+            {
+              "type": "text",
+              "text": "[stderr]\nAccess denied to the target outside the workspace.\n[sandbox: file access denied under workspace-write mode]\n[exit code: 1]"
+            }
+          ],
+          "isError": false,
+          "id": "5dac68b8-8c21-4a8b-a698-eab801479ee0"
+        }
+      }
+    },
+    {
+      "type": "step/end",
+      "seq": 22,
+      "time": 1797671720157,
+      "data": {
+        "turn": 1,
+        "step": 1
+      }
+    },
+    {
+      "type": "step/start",
+      "seq": 23,
+      "time": 1797671720192,
+      "data": {
+        "fixtureOmitted": true
+      }
+    },
+    {
+      "type": "assistant/message",
+      "seq": 24,
+      "time": 1797671720198,
+      "data": {
+        "turn": 1,
+        "step": 2,
+        "usage": {
+          "inputTokens": 9,
+          "outputTokens": 5
+        },
+        "message": {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "FOLIO_PROBE_TOOL_RESULT [sanitized tool failure]"
+            }
+          ],
+          "source": {
+            "kind": "model",
+            "provider": "folio-probe-mock",
+            "model": "folio-probe-mock"
+          },
+          "id": "506696b3-9c96-4158-835e-e6b20c4b3fd2"
+        }
+      }
+    },
+    {
+      "type": "step/end",
+      "seq": 25,
+      "time": 1797671720199,
+      "data": {
+        "turn": 1,
+        "step": 2
+      }
+    },
+    {
+      "type": "turn/end",
+      "seq": 26,
+      "time": 1797671720200,
+      "data": {
+        "turn": 1,
+        "reason": {
+          "kind": "completed"
+        }
+      }
+    }
+  ]
+}

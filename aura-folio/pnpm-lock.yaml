@@ -1,0 +1,57 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  packages/bundle:
+    devDependencies:
+      '@aurafolio/cardea':
+        specifier: link:../cardea
+        version: link:../cardea
+      '@aurafolio/core':
+        specifier: link:../core
+        version: link:../core
+      '@aurafolio/loop':
+        specifier: link:../loop
+        version: link:../loop
+      '@aurafolio/memory':
+        specifier: link:../memory
+        version: link:../memory
+      '@aurafolio/rail':
+        specifier: link:../rail
+        version: link:../rail
+      '@aurafolio/review':
+        specifier: link:../review
+        version: link:../review
+      '@aurafolio/settings':
+        specifier: link:../settings
+        version: link:../settings
+      '@aurafolio/theme':
+        specifier: link:../theme
+        version: link:../theme
+      '@aurafolio/tools':
+        specifier: link:../tools
+        version: link:../tools
+
+  packages/cardea: {}
+
+  packages/core: {}
+
+  packages/folio: {}
+
+  packages/loop: {}
+
+  packages/memory: {}
+
+  packages/rail: {}
+
+  packages/review: {}
+
+  packages/settings: {}
+
+  packages/theme: {}
+
+  packages/tools: {}

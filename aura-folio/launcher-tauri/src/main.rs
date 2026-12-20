@@ -16,6 +16,7 @@
 mod autostart;
 mod bootstrap;
 mod bridge;
+mod dsh_setup;
 mod host;
 mod ipv6;
 mod logging;
@@ -29,7 +30,7 @@ mod window_state;
 mod workspace;
 
 use std::io::{BufRead, BufReader};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -44,7 +45,11 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_deep_link::DeepLinkExt;
+use tauri_plugin_dialog::{
+    DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult,
+};
 
+use dsh_setup::{Compatibility, KnownGood, Probe};
 use remote::RemoteService;
 
 const MAIN_WINDOW: &str = "main";
@@ -383,8 +388,8 @@ fn setup_tray(app: &tauri::App, config: LaunchConfig) -> tauri::Result<()> {
 }
 
 fn handle_menu(app: &AppHandle, id: &str, config: &LaunchConfig) {
-    if updater::is_installing() {
-        log("tray: menu action ignored while an update installation is pending");
+    if updater::is_installing() || dsh_setup::is_busy() {
+        log("tray: menu action ignored while an update or DSH setup is pending");
         // The native check item may already have toggled before this event.
         // Keep it aligned with the saved value while the action is ignored.
         if let Some(state) = app.try_state::<autostart::AutoStartState>() {
@@ -413,7 +418,7 @@ fn handle_menu(app: &AppHandle, id: &str, config: &LaunchConfig) {
     }
 }
 
-fn kill_process_tree(pid: u32) {
+pub(crate) fn kill_process_tree(pid: u32) {
     let pid = pid.to_string();
     let mut command = Command::new("taskkill");
     command
@@ -653,6 +658,499 @@ fn schedule_restart(handle: &AppHandle, config: &LaunchConfig, generation: u64, 
     });
 }
 
+fn truncate_text(text: &str, max: usize) -> String {
+    let mut chars = text.chars();
+    let taken: String = chars.by_ref().take(max).collect();
+    if chars.next().is_some() {
+        format!("{taken}…")
+    } else {
+        taken
+    }
+}
+
+fn dialog_result(
+    handle: &AppHandle,
+    title: &str,
+    message: &str,
+    kind: MessageDialogKind,
+    buttons: MessageDialogButtons,
+) -> MessageDialogResult {
+    let mut builder = handle
+        .dialog()
+        .message(message)
+        .title(title)
+        .kind(kind)
+        .buttons(buttons);
+    if let Some(window) = handle.get_webview_window(MAIN_WINDOW) {
+        builder = builder.parent(&window);
+    }
+    builder.blocking_show_with_result()
+}
+
+fn show_info(handle: &AppHandle, title: &str, message: &str, kind: MessageDialogKind) {
+    let _ = dialog_result(handle, title, message, kind, MessageDialogButtons::Ok);
+}
+
+fn node_summary(probe: &Probe, known_good: &KnownGood) -> String {
+    let current = probe
+        .node_version
+        .as_ref()
+        .map(ToString::to_string)
+        .unwrap_or_else(|| "未检测到".to_string());
+    match known_good.node.as_deref() {
+        Some(requirement) => format!("当前 Node {current}；DSH 要求 {requirement}"),
+        None => format!("当前 Node {current}；随包元数据未声明 Node 要求"),
+    }
+}
+
+fn setup_status_summary(compatibility: &Compatibility) -> String {
+    match compatibility {
+        Compatibility::Supported(version) => format!("当前 DSH {version} 已通过检查"),
+        Compatibility::Unsupported(version) => format!("当前 DSH {version} 不在支持范围内"),
+        Compatibility::Broken(reason) => {
+            format!(
+                "已找到 dsh 命令，但无法读取版本：{}",
+                truncate_text(reason, 400)
+            )
+        }
+        Compatibility::Missing => "未检测到 dsh 命令".to_string(),
+    }
+}
+
+fn blocked_hint(compatibility: &Compatibility, support_range: &str) -> String {
+    match compatibility {
+        Compatibility::Supported(_) => String::new(),
+        Compatibility::Unsupported(version) => format!(
+            "DSH {version} 不在支持范围 {support_range} 内。请在托盘菜单选择「重新检测并启动」。"
+        ),
+        Compatibility::Broken(reason) => {
+            format!("无法读取 DSH 版本：{}", truncate_text(reason, 180))
+        }
+        Compatibility::Missing => {
+            "未检测到 DSH。请先安装 Node 与 DSH，再从托盘菜单选择「重新检测并启动」。".to_string()
+        }
+    }
+}
+
+fn manual_install_note(
+    probe: &Probe,
+    known_good: &KnownGood,
+    support_range: &str,
+) -> Option<String> {
+    let target = dsh_setup::recommended_target(known_good, support_range).ok()?;
+    let prefix = probe.prefix.as_ref()?;
+    Some(format!(
+        "修正后可在终端运行：\n  npm install -g --prefix \"{}\" @deepseek-ai/dsh@{target}",
+        prefix.display()
+    ))
+}
+
+fn blocked_by_running_host(handle: &AppHandle, action: &str) -> bool {
+    let others = host::find_other_hosts();
+    if others.is_empty() {
+        return false;
+    }
+    let label = ports_label(&others);
+    log(&format!(
+        "another dsh host appeared on port(s) {label}; cancelling {action}"
+    ));
+    let message = format!(
+        "检测到另一个 dsh Host 正在运行（端口 {label}）。为避免影响它和共享的 DSH home，已取消{action}。\n\n请先关闭该 Host，再从托盘菜单选择「重新检测并启动」。"
+    );
+    show_info(
+        handle,
+        "DSH 设置已取消",
+        &message,
+        MessageDialogKind::Warning,
+    );
+    splash_hint(
+        handle,
+        &format!("检测到另一个 dsh 正在运行，已取消{action}"),
+    );
+    true
+}
+
+/// Check the installed DSH against the shipped range. A compatible version is
+/// accepted as-is: only an out-of-range, missing, or broken toolchain gets a
+/// dialog. A one-click install rewrites only the npm package and its `dsh`
+/// launcher shims; the DSH home and the user's web profile are never touched.
+fn ensure_supported_dsh(
+    handle: &AppHandle,
+    home: &Path,
+    known_good: &KnownGood,
+    support_range: &str,
+    log_dir: &Path,
+    generation: u64,
+) -> Option<Probe> {
+    let mut probe = dsh_setup::probe(home);
+    if !generation_is_current(generation) {
+        return None;
+    }
+    let compatibility = match dsh_setup::classify(&probe, support_range) {
+        Ok(compatibility) => compatibility,
+        Err(err) => {
+            let message = format!("无法读取 DSH 兼容信息：{err}");
+            log(&message);
+            splash_hint(handle, "DSH 兼容信息无效");
+            show_info(
+                handle,
+                "DSH 兼容检查失败",
+                &message,
+                MessageDialogKind::Error,
+            );
+            return None;
+        }
+    };
+    if let Compatibility::Supported(version) = &compatibility {
+        log(&format!(
+            "dsh {version} detected; supported range {support_range} (recommended {})",
+            known_good.dsh
+        ));
+        if version.to_string() != known_good.dsh {
+            log(&format!(
+                "dsh {version} is supported by {support_range}; keeping it (recommended baseline {})",
+                known_good.dsh
+            ));
+        }
+        return Some(probe);
+    }
+
+    let Some(_setup) = dsh_setup::begin_setup() else {
+        log("dsh setup already active; aborting this launch");
+        if generation_is_current(generation) {
+            splash_hint(handle, "另一个 DSH 设置操作正在进行，请稍候");
+        }
+        return None;
+    };
+    if !generation_is_current(generation) {
+        return None;
+    }
+    show_main_window(handle);
+
+    let plan_result = match &compatibility {
+        Compatibility::Unsupported(_) | Compatibility::Broken(_) => {
+            Some(dsh_setup::plan_install(&probe, known_good, support_range))
+        }
+        _ => None,
+    };
+    let lowering = match (&compatibility, &plan_result) {
+        (Compatibility::Unsupported(current), Some(Ok(plan))) => current > &plan.target,
+        _ => false,
+    };
+    let install_label = match &plan_result {
+        Some(Ok(plan)) => {
+            if matches!(&compatibility, Compatibility::Broken(_)) {
+                Some(format!("重新安装 DSH {}", plan.target))
+            } else if lowering {
+                Some(format!("降级到 DSH {}", plan.target))
+            } else {
+                Some(format!("安装 DSH {}", plan.target))
+            }
+        }
+        _ => None,
+    };
+    let recommended = dsh_setup::recommended_target(known_good, support_range)
+        .map(|version| version.to_string())
+        .unwrap_or_else(|_| known_good.dsh.clone());
+    let node_line = node_summary(&probe, known_good);
+    let plan_error = match &plan_result {
+        Some(Err(reason)) => Some(reason.as_str()),
+        _ => None,
+    };
+
+    let (title, kind, message) = match &compatibility {
+        Compatibility::Unsupported(version) => {
+            let mut text = format!(
+                "当前 DSH {version} 不在 AuraFolio 支持范围 {support_range} 内。\n\n推荐基线：{recommended}\n{node_line}"
+            );
+            if lowering {
+                text.push_str("\n\n注意：推荐基线低于当前版本，下面的安装会降级 DSH。");
+            }
+            if let Some(plan) = plan_result.as_ref().and_then(|result| result.as_ref().ok()) {
+                text.push_str(&format!(
+                    "\n\n一键安装会借助现有 Node，把 DSH 写入现有 npm 前缀 {}，并重建 dsh 启动脚本。\n它不会下载 Node，也不会改动你的 DSH home、web profile、会话、凭据、pstack 或模型设置；安装前会备份，失败时回滚。需要联网。",
+                    plan.context.toolchain.prefix.display()
+                ));
+            } else if let Some(reason) = plan_error {
+                text.push_str(&format!("\n\n无法一键安装：{reason}"));
+                if let Some(note) = manual_install_note(&probe, known_good, support_range) {
+                    text.push_str(&format!(
+                        "\n\n{note}\n完成后从托盘菜单选择「重新检测并启动」。"
+                    ));
+                } else {
+                    text.push_str("\n\n请修正后从托盘菜单选择「重新检测并启动」。");
+                }
+            }
+            ("DSH 版本不受支持", MessageDialogKind::Warning, text)
+        }
+        Compatibility::Broken(reason) => {
+            let mut text = format!(
+                "已找到 dsh 命令，但无法读取版本：{}\n\n支持范围：{support_range}\n推荐基线：{recommended}\n{node_line}",
+                truncate_text(reason, 700)
+            );
+            if let Some(plan) = plan_result.as_ref().and_then(|result| result.as_ref().ok()) {
+                text.push_str(&format!(
+                    "\n\n点击下方按钮会借助现有 Node，重新安装 DSH {} 到现有 npm 前缀 {}，并重建 dsh 启动脚本。\n它不会下载 Node，也不会改动你的 DSH home、web profile、会话、凭据、pstack 或模型设置；安装前会备份，失败时回滚。需要联网。",
+                    plan.target,
+                    plan.context.toolchain.prefix.display()
+                ));
+            } else if let Some(reason) = plan_error {
+                text.push_str(&format!("\n\n无法一键安装：{reason}"));
+                if let Some(note) = manual_install_note(&probe, known_good, support_range) {
+                    text.push_str(&format!(
+                        "\n\n{note}\n完成后从托盘菜单选择「重新检测并启动」。"
+                    ));
+                } else {
+                    text.push_str("\n\n请修正后从托盘菜单选择「重新检测并启动」。");
+                }
+            }
+            ("DSH 版本检查失败", MessageDialogKind::Warning, text)
+        }
+        Compatibility::Missing => {
+            let mut text = format!(
+                "AuraFolio 不随包提供 Node 或 DSH，因此当前无法启动。\n\n支持范围：{support_range}\n推荐基线：{recommended}\n{node_line}"
+            );
+            if let Ok(target) = dsh_setup::recommended_target(known_good, support_range) {
+                text.push_str(&format!(
+                    "\n\n安装满足要求的 Node 后，可在终端运行：\n  npm install -g @deepseek-ai/dsh@{target}"
+                ));
+            }
+            text.push_str(
+                "\n\n安装后从托盘菜单选择「重新检测并启动」。AuraFolio 会沿用你的 DSH home（默认 ~/.dsh）与现有 web profile，继续共用会话、凭据与模型设置，不会建立独立 profile。",
+            );
+            ("需要先安装 DSH", MessageDialogKind::Info, text)
+        }
+        Compatibility::Supported(_) => unreachable!("supported DSH returns above"),
+    };
+
+    let buttons = match &install_label {
+        Some(label) => MessageDialogButtons::OkCancelCustom(label.clone(), "稍后".to_string()),
+        None => MessageDialogButtons::Ok,
+    };
+    let result = dialog_result(handle, title, &message, kind, buttons);
+    let install_requested = matches!(
+        (&result, &install_label),
+        (MessageDialogResult::Custom(label), Some(expected)) if label == expected
+    );
+    if !install_requested {
+        let hint = blocked_hint(&compatibility, support_range);
+        log(&format!("dsh setup not started: {hint}"));
+        splash_hint(handle, &hint);
+        return None;
+    }
+    let Some(Ok(plan)) = plan_result else {
+        return None;
+    };
+    if !generation_is_current(generation) {
+        return None;
+    }
+    if blocked_by_running_host(handle, "安装 DSH") {
+        return None;
+    }
+    if !generation_is_current(generation) {
+        return None;
+    }
+
+    log(&format!(
+        "dsh install requested: {} -> {} in {}",
+        plan.context.current_package_version,
+        plan.target,
+        plan.context.toolchain.prefix.display()
+    ));
+    splash_hint(handle, &format!("正在安装 DSH {}…", plan.target));
+    match dsh_setup::install_dsh(&plan.context, known_good, support_range, log_dir) {
+        Ok(outcome) => {
+            log(&format!("dsh install completed: {}", outcome.version));
+            splash_hint(handle, "正在重新检查 DSH…");
+            probe = dsh_setup::probe(home);
+            if !generation_is_current(generation) {
+                return None;
+            }
+            let compatibility = match dsh_setup::classify(&probe, support_range) {
+                Ok(compatibility) => compatibility,
+                Err(err) => {
+                    let message = format!("无法读取安装后的 DSH 兼容信息：{err}");
+                    log(&message);
+                    show_info(
+                        handle,
+                        "安装后检查未通过",
+                        &message,
+                        MessageDialogKind::Error,
+                    );
+                    splash_hint(handle, "安装后无法检查 DSH 版本");
+                    return None;
+                }
+            };
+            if let Compatibility::Supported(version) = &compatibility {
+                log(&format!("dsh install verified: {version}"));
+                return Some(probe);
+            }
+            let message = format!(
+                "DSH {} 已安装，但重新检查仍未通过。\n\n{}\n\n支持范围：{support_range}\n\n请查看启动器日志；修正后可从托盘菜单选择「重新检测并启动」。",
+                outcome.version,
+                setup_status_summary(&compatibility)
+            );
+            log(&format!(
+                "dsh install verification failed after install: {}",
+                setup_status_summary(&compatibility)
+            ));
+            show_info(
+                handle,
+                "安装后检查未通过",
+                &message,
+                MessageDialogKind::Error,
+            );
+            splash_hint(handle, &blocked_hint(&compatibility, support_range));
+            None
+        }
+        Err(err) => {
+            log(&format!("dsh install failed: {err}"));
+            let message = format!(
+                "安装 DSH {} 失败。\n\n{}\n\n启动器日志与安装日志已保留。",
+                plan.target,
+                truncate_text(&err.to_string(), 1600)
+            );
+            show_info(handle, "DSH 安装失败", &message, MessageDialogKind::Error);
+            splash_hint(
+                handle,
+                &format!("DSH 安装失败 — {}", truncate_text(&err.message, 180)),
+            );
+            None
+        }
+    }
+}
+
+/// Called while the caller holds a `SetupGuard`. It explains the bootstrap
+/// failure, offers pnpm only when the command is genuinely absent, and verifies
+/// that pnpm becomes runnable before returning true.
+fn handle_pnpm_install(
+    handle: &AppHandle,
+    probe: &Probe,
+    known_good: &KnownGood,
+    pnpm: &dsh_setup::PnpmProbe,
+    bootstrap_detail: &str,
+    log_dir: &Path,
+    generation: u64,
+) -> bool {
+    show_main_window(handle);
+    let detail = truncate_text(bootstrap_detail, 700);
+    if !pnpm.missing() {
+        let error = pnpm
+            .error
+            .clone()
+            .unwrap_or_else(|| "pnpm --version 没有返回版本".to_string());
+        let message = format!(
+            "DSH 插件安装失败：{detail}\n\n同时检测到 pnpm 命令，但它无法正常运行：{}\n\n无法用一键安装修复 PATH 上更早的 pnpm。请手动修复或重新安装 pnpm，然后从托盘菜单选择「重新检测并启动」。",
+            truncate_text(&error, 700)
+        );
+        show_info(handle, "pnpm 无法运行", &message, MessageDialogKind::Error);
+        splash_hint(handle, "pnpm 无法运行，请修复后重新检测并启动");
+        return false;
+    }
+
+    let (toolchain, target) = match dsh_setup::plan_pnpm(probe, known_good) {
+        Ok(value) => value,
+        Err(reason) => {
+            let message = format!(
+                "DSH 插件安装失败：{detail}\n\nDSH 的插件管理需要 pnpm，但 PATH 上没有找到 pnpm，而且当前无法自动安装：{reason}\n\n请安装 pnpm 后，从托盘菜单选择「重新检测并启动」。"
+            );
+            show_info(
+                handle,
+                "需要安装 pnpm",
+                &message,
+                MessageDialogKind::Warning,
+            );
+            splash_hint(
+                handle,
+                "启动需要 pnpm，安装后从托盘菜单选择「重新检测并启动」",
+            );
+            return false;
+        }
+    };
+    let install_label = format!("安装 pnpm {target}");
+    let message = format!(
+        "DSH 插件安装失败：{detail}\n\nDSH 的插件管理需要 pnpm，但 PATH 上没有找到 pnpm。\n\n推荐版本：{target}\n安装位置：现有 DSH npm 前缀 {}\n{}\n\n一键安装只新增 pnpm 包与 pnpm 启动脚本，不会下载 Node，也不会改动 DSH home、web profile、会话或设置；需要联网。",
+        toolchain.prefix.display(),
+        node_summary(probe, known_good)
+    );
+    let result = dialog_result(
+        handle,
+        "需要安装 pnpm",
+        &message,
+        MessageDialogKind::Warning,
+        MessageDialogButtons::OkCancelCustom(install_label.clone(), "稍后".to_string()),
+    );
+    let accepted = matches!(result, MessageDialogResult::Custom(label) if label == install_label);
+    if !accepted {
+        log("pnpm setup declined");
+        splash_hint(
+            handle,
+            "启动需要 pnpm。安装后从托盘菜单选择「重新检测并启动」",
+        );
+        return false;
+    }
+    if !generation_is_current(generation) {
+        return false;
+    }
+    if blocked_by_running_host(handle, "安装 pnpm") {
+        return false;
+    }
+    if !generation_is_current(generation) {
+        return false;
+    }
+
+    log(&format!("pnpm install requested: {target}"));
+    splash_hint(handle, &format!("正在安装 pnpm {target}…"));
+    match dsh_setup::install_pnpm(&toolchain, &target, known_good.node.as_deref(), log_dir) {
+        Ok(outcome) => {
+            log(&format!("pnpm install completed: {}", outcome.version));
+            splash_hint(handle, "正在检查 pnpm…");
+            let after = dsh_setup::probe_pnpm();
+            if after.available() {
+                crate::log(&format!(
+                    "pnpm {} is available after install",
+                    after
+                        .version
+                        .as_ref()
+                        .map(ToString::to_string)
+                        .unwrap_or_default()
+                ));
+                true
+            } else {
+                let reason = after
+                    .error
+                    .unwrap_or_else(|| "pnpm --version 没有返回版本".to_string());
+                let message = format!(
+                    "pnpm {} 已安装，但重新检测仍无法运行：{}\n\n请检查 PATH 与启动器日志，然后从托盘菜单选择「重新检测并启动」。",
+                    outcome.version,
+                    truncate_text(&reason, 800)
+                );
+                show_info(
+                    handle,
+                    "pnpm 安装后检查未通过",
+                    &message,
+                    MessageDialogKind::Error,
+                );
+                splash_hint(handle, "pnpm 已安装但无法运行，请检查后重新检测并启动");
+                false
+            }
+        }
+        Err(err) => {
+            log(&format!("pnpm install failed: {err}"));
+            let message = format!(
+                "安装 pnpm {target} 失败。\n\n{}\n\n启动器日志与安装日志已保留。",
+                truncate_text(&err.to_string(), 1600)
+            );
+            show_info(handle, "pnpm 安装失败", &message, MessageDialogKind::Error);
+            splash_hint(
+                handle,
+                &format!("pnpm 安装失败 — {}", truncate_text(&err.message, 180)),
+            );
+            false
+        }
+    }
+}
+
 fn run_launch(handle: AppHandle, config: LaunchConfig, generation: u64) {
     if let Some(pid) = host::cleanup_stale() {
         log(&format!("reaped stale dsh pid {pid}"));
@@ -672,16 +1170,74 @@ fn run_launch(handle: AppHandle, config: LaunchConfig, generation: u64) {
         show_busy(&handle, &config, &others, generation);
         return;
     }
-    let expected_version = bootstrap::resolve_known_good(&config.resource_dir);
     let Some(packages_dir) = bootstrap::resolve_packages_dir(&config.resource_dir) else {
         let message = "找不到插件目录（resources/packages），无法启动";
         if generation_is_current(generation) {
             log(message);
             splash_hint(&handle, message);
+            show_info(
+                &handle,
+                "AuraFolio 配置错误",
+                message,
+                MessageDialogKind::Error,
+            );
         }
         return;
     };
+    let known_good = match dsh_setup::load_known_good(&config.resource_dir) {
+        Ok(known_good) => known_good,
+        Err(err) => {
+            if generation_is_current(generation) {
+                let message = format!("无法读取随包 known-good.json：{err}");
+                log(&message);
+                splash_hint(&handle, &message);
+                show_info(
+                    &handle,
+                    "AuraFolio 配置错误",
+                    &message,
+                    MessageDialogKind::Error,
+                );
+            }
+            return;
+        }
+    };
+    let support_range = match dsh_setup::support_range(&packages_dir) {
+        Ok(support_range) => support_range,
+        Err(err) => {
+            if generation_is_current(generation) {
+                let message = format!("无法读取随包支持的 DSH 区间：{err}");
+                log(&message);
+                splash_hint(&handle, &message);
+                show_info(
+                    &handle,
+                    "AuraFolio 配置错误",
+                    &message,
+                    MessageDialogKind::Error,
+                );
+            }
+            return;
+        }
+    };
     log(&format!("dsh home: {}", config.home.display()));
+    splash_hint(&handle, "正在检查 DSH…");
+    if !generation_is_current(generation) {
+        return;
+    }
+    let setup_log_dir = config.app_data.join("setup-logs");
+    let Some(probe) = ensure_supported_dsh(
+        &handle,
+        &config.home,
+        &known_good,
+        &support_range,
+        &setup_log_dir,
+        generation,
+    ) else {
+        return;
+    };
+    let expected_version = known_good.dsh.clone();
+    if !generation_is_current(generation) {
+        return;
+    }
     splash_hint(&handle, "正在检查插件…");
     if !generation_is_current(generation) {
         return;
@@ -691,17 +1247,58 @@ fn run_launch(handle: AppHandle, config: LaunchConfig, generation: u64) {
         config.resource_dir.join("extra-plugins.json"),
         config.app_data.join("extra-plugins.json"),
     ];
-    let report =
-        match bootstrap::bootstrap(&config.home, &packages_dir, &expected_version, &extra_files) {
-            Ok(report) => report,
-            Err(err) => {
-                if generation_is_current(generation) {
-                    log(&format!("bootstrap failed: {err}"));
-                    splash_hint(&handle, &format!("启动失败 — {err}"));
+    let mut bootstrap_result =
+        bootstrap::bootstrap(&config.home, &packages_dir, &expected_version, &extra_files);
+    let mut setup_guard: Option<dsh_setup::SetupGuard> = None;
+    let bootstrap_step = bootstrap_result.as_ref().err().map(|err| err.step);
+    let bootstrap_detail = bootstrap_result
+        .as_ref()
+        .err()
+        .map(|err| err.detail.clone())
+        .unwrap_or_default();
+    if bootstrap_step == Some("install") {
+        let pnpm = dsh_setup::probe_pnpm();
+        if !pnpm.available() {
+            if let Some(guard) = dsh_setup::begin_setup() {
+                setup_guard = Some(guard);
+                if !generation_is_current(generation) {
+                    return;
                 }
-                return;
+                if !handle_pnpm_install(
+                    &handle,
+                    &probe,
+                    &known_good,
+                    &pnpm,
+                    &bootstrap_detail,
+                    &setup_log_dir,
+                    generation,
+                ) {
+                    return;
+                }
+                bootstrap_result = bootstrap::bootstrap(
+                    &config.home,
+                    &packages_dir,
+                    &expected_version,
+                    &extra_files,
+                );
+            } else {
+                log("pnpm setup not started: another DSH setup is active");
             }
-        };
+        }
+    }
+    drop(setup_guard);
+    let report = match bootstrap_result {
+        Ok(report) => report,
+        Err(err) => {
+            if generation_is_current(generation) {
+                log(&format!("bootstrap failed: {err}"));
+                let message = format!("启动失败 — {}", truncate_text(&err.to_string(), 1200));
+                splash_hint(&handle, &message);
+                show_info(&handle, "DSH 启动失败", &message, MessageDialogKind::Error);
+            }
+            return;
+        }
+    };
     if !generation_is_current(generation) {
         return;
     }
@@ -938,7 +1535,11 @@ fn main() {
             let legacy_home = app_data
                 .parent()
                 .map(|parent| parent.join("AuraFolio").join("dsh-home"));
-            let home = bootstrap::resolve_home(&app_home, legacy_home.as_deref());
+            let home = bootstrap::resolve_home(
+                &app_home,
+                legacy_home.as_deref(),
+                host::find_other_hosts().is_empty(),
+            );
             // host.json lives with the app's own data, not the shared DSH home.
             host::init(&app_data);
             let remote = RemoteService::new(home.clone(), app_data.clone(), resource_dir.clone());

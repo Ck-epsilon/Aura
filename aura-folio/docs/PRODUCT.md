@@ -2,6 +2,8 @@
 
 > 一句话：AuraFolio 是 DeepSeek Harness（DSH）的**桌面使用方式**——一个自带启动器的窗口，加上一组把项目、手机访问和主题做顺手的客户端插件。
 
+> **方向修订（2026-12-19）：** 本页描述的是已发行 AuraFolio 外壳与插件。新的 Folio 是 DSH **之外**的总体任务/证据/核验层，复用 DSH 官方运行时、设置与远程实现，不另造 harness。新工作的职责、权威边界和首切片验收以[《Folio 总体设计：DSH 之外的总体层》](FOLIO-OUTER-SYSTEM.md)为准；不能用本页的桌面功能清单代替 Folio 的交付验收。
+
 ## 1 核心能力
 
 | 能力 | 你得到什么 |
@@ -19,7 +21,7 @@
 - **Tauri 2 外壳（实验）**：用 Rust/Tauri 实现同一启动器职责；已接入托盘、单实例、手机远程与文件桥，0.1.1 起接入独立更新器；2026-12-18 后又接入 cloudflared 运行期下载回退、开机自启、`aurafolio://` 深链、Electron userData 一次性迁移、IPv6 DDNS hostname、`extra-plugins.json` 与 Windows 上启动时的 WebView2 缓存清理。尚未移植 Electron 的 headless 命令行模式，真实运行期验证仍有缺口；当前功能完整度仍以 Electron 版为准。
 - **客户端插件包**（`@aurafolio/*`）：装进浏览器版与桌面版共用的 DSH `web` profile，通过 DSH 的客户端插槽补充项目栈、卡片、主题等显示形态；不再单独创建 `aurafolio` profile。
 - **安装单元**：共用的 profile 里以 `@aurafolio/bundle` 为入口；子包由启动器在首次启动时显式安装，只增补 AuraFolio 依赖，保留已有的 pstack、模型与界面设置。
-- **兼容策略**：按 `docs/compat.md` 的插槽表面做兼容，dsh 升级时只需处理命中的包；启动器用 `known-good.json` 做版本门禁，版本不符会明确弹窗，而不是静默降级。
+- **兼容策略**：按 `docs/compat.md` 的插槽表面做兼容，dsh 升级时只需处理命中的包；兼容区间取随包 bundle 的 `engines.dsh`，`known-good.json` 是推荐基线。区间内（含兼容预发布）只记日志、不弹窗也不强制升级；区间外或读不出版本才阻断，Tauri 可一键重装推荐基线并回滚，Electron 给出手动命令。
 
 ## 3 目录结构（安装包内）
 
@@ -87,7 +89,7 @@ Tauri 实验版（`AuraFolio-Tauri-Setup-<ver>.exe`，当前仅 Windows x64）�
 ## 5 版本与支持范围
 
 - Electron 产品版本唯一来源：`launcher/package.json` 的 `version`；zip 名、NSIS 安装包名、更新 feed 的 `latest.yml` 与 `build-info.json` 都取这个值。Tauri 实验版的版本来源是 `launcher-tauri/tauri.conf.json`，必须与 `launcher-tauri/Cargo.toml` 一致；`aurafolio-tauri-feed` 的 `latest.json` 与安装器文件名取该版本。
-- dsh 基线：`launcher/known-good.json`；启动器在启动时比对 `dsh --version`。
+- dsh 兼容范围：随包 `packages/bundle/package.json` 的 `engines.dsh`；推荐基线为 `launcher/known-good.json`（不等于精确锁）。启动器在启动时读取 `dsh --version`：区间内的其他版本直接沿用并记日志，区间外或读不出版本时才明确提示。
 - 支持：Electron 版为 Windows x64、macOS arm64 / x64；Tauri 实验版当前只构建和发布 Windows x64。产物未获 Authenticode 签名，按平台安装说明绕过 Gatekeeper / SmartScreen。
 
 ## 6 文档

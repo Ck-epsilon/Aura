@@ -9,7 +9,7 @@
 | D2 | 双击 → 窗口 → 可直接对话；无浏览器、无 URL、无端口选择 | 🟡 | `evidence/M5.md`、`evidence/M6-D8.md`（出窗、登录态、设置页）；`evidence/M6-D2-probe.md`（本地 stub 模型路由已被 Host 接受，但隔离 home 的 `session/create` 返回 403 → 无法在无凭据 home 内测对话） | 用真实 home（默认已共享 `%USERPROFILE%\.dsh`）双击 `AuraFolio.cmd`，登录后发一句话即完成本项 |
 | D3 | 工具卡自绘；左栏为 AuraFolio 项目栈形态，子入口零丢失 | 🟡 | `evidence/M2.md`（工具卡四态）、`evidence/M3.md`（面板 + 侧栏入口，**不做整列替换**） | 打开「项目栈」面板与一次会话查看卡片 |
 | D4 | 关窗后无孤儿；kill dsh 后自动恢复且会话不丢 | ✅ | `evidence/M5.md` C5.2 / C5.4（t+1s 归零；1s 退避重启 + 重连页） | 关窗后查进程；kill dsh 看自动重连 |
-| D5 | dsh 升级演练：命中条目有结论，改动文件数有记录 | ✅ | `docs/evidence/2026-12-14-dsh-0.3.0-rc.1.md`：rc.5 → 0.3.0-rc.1 真实演练，6 段约 90 条指南命中 4 条、代码改动 1 个文件（bundle 子包改 peerDeps），隔离 home 起服务 + 浏览器冒烟（侧栏/面板/设置/主题/会话/工具行/审批/控制台 0 错误）；T7 `usePresentation` 后续接入见 `docs/evidence/2026-12-15-cardea-v2.md` | 按 `docs/compat.md` 的升级清单执行 |
+| D5 | dsh 升级演练：命中条目有结论，改动文件数有记录 | ✅ | `docs/evidence/2026-12-14-dsh-0.3.0-rc.1.md`：rc.5 → 0.3.0-rc.1 真实演练，6 段约 90 条指南命中 4 条、代码改动 1 个文件（bundle 子包改 peerDeps），隔离 home 起服务 + 浏览器冒烟（侧栏/面板/设置/主题/会话/工具行/审批/控制台 0 错误）；T7 `usePresentation` 后续接入见 `docs/evidence/2026-12-15-cardea-v2.md`；`docs/evidence/2026-12-19-dsh-0.3.0-rc.4.md`：rc.1 → rc.4 的 5 条指南命中 0 条，隔离前缀 + 全新/复制 web profile 加载与 fresh Host HTTP 200 通过；同日晚完成**实机** rc.1 → rc.4（首次因旧手工 shim `EEXIST` 自动回滚，修正后第二次成功） | 按 `docs/compat.md` 的升级清单执行 |
 | D6 | 文档：安装 / 升级 / 回滚 / 已知限制 | ✅ | `README.md` + `docs/compat.md` + `docs/dev-loop.md` + 本表 | 直接阅读 |
 | D7 | 证据包：每里程碑截图 / inspect / 命令回执 | ✅ | `evidence/S0.md`、`M0`–`M6`、`M3-contract.md`、`M5-tauri-attempt.md` | 目录浏览 |
 | D8 | 全量验收清单一次跑通（含负向与边界） | ✅ | `evidence/M6-D8.md`：打包产物 build 10 在全新 home 完成自举→出窗→关窗归零，并确认 build 标记、项目栈入口、主题持久化 | 按本表逐行执行 |
@@ -34,8 +34,9 @@
 9. **DSH 0.3 兼容收尾（2026-12-15）**：已修 `review_status`、工作区重命名、运行中归档确认、手机/LAN 假审查开关、工具卡 `useDisclosure`、新会话访问门、`/loop` 空 prompt 与 home 回退、子智能体运行指示、主题/轮询性能、启动器 `@aurafolio/bundle` 选择校验。`scripts/test-*.cjs` 共 20 个，18 个通过（明细与缺口见 `docs/evidence/2026-12-15-folio-0.3-compat.md`）；`test-lan-mode`/`test-pairing` 仍是硬编码旧 checkout 与 :1830 活 DSH 的旧 remote 集成测试。工作区改名、运行中归档确认、新会话访问门、tool 卡片展开重置等 UI 行为目前只有接线级/单测覆盖，需在桌面打包件里点验。
 10. **Tauri 更新器（T17，2026-12-18）**：安装版只提供托盘手动入口；隔离验证覆盖 0.1.0 → 0.1.1、版本错配/篡改拒绝和安装器启动失败恢复 Host（`docs/evidence/2026-12-18-tauri-updater.md`）。生产 `aurafolio-tauri-feed` 已首次发布 0.1.1，并实测 0.1.0 → 0.1.1 通过；minisign 只用于应用内校验，安装器仍无 Authenticode；安装器一旦开始执行，其失败不在 Tauri 自动回滚范围内。T17 验证时更新器会在 `%TEMP%` 留下 `AuraFolio Tauri-<ver>-updater-*` 解压目录；当前代码已加入启动时和安装器启动失败后的清理（跳过链接/重解析点、只匹配本应用前缀），真实成功升级后的下一启动清理尚未端到端验证。
 11. **Tauri 桌面细节与迁移（2026-12-18）**：已实现 cloudflared 运行期下载回退、更新器临时目录清理、IPv6 DDNS hostname、Electron userData 一次性迁移、开机自启、`aurafolio://` 深链、`extra-plugins.json` 和启动时 WebView2 缓存清理；`cargo test --locked` 全量 **122 passed**，详见 [Tauri 桌面细节验证](evidence/2026-12-18-tauri-parity.md)。未做真实启动器验证：迁移在真实启动时的结果、深链点击/冷启动、登录项随 Windows 启动、WebView2 缓存实际清除效果、真实 GitHub 下载和真实成功升级后的临时目录清理；测试注入临时目录、mock HTTP 与纯函数，不启动 Tauri、Host、安装器或 Electron。这些功能的运行时缺口不改变其它桌面验收项的状态。
+12. **DSH rc.4 推荐基线已在实机生效（2026-12-19）**：隔离前缀、全新 home、复制的现有 web profile 与 fresh Host HTTP 200 验证见证据。rc.4 的 5 条升级指南属于 CUA 或内置 chat，AuraFolio 无兼容性代码改动；`known-good.json` 推荐基线为 rc.4，区间仍从 rc.1 起，旧版不强制升级。**实机已切到 rc.4**：用户授权后，晚 15:25 全局 DSH 与 live `127.0.0.1:3080` Host 均为 `0.3.0-rc.4`，Node 24.22.3-pinned shim 已恢复并核对哈希；真实 web profile 按官方迁移去掉 `dsh-cua-bundle`、保留 `dsh-pstack` 并添加 `ui-cua` 配置（dump exit 0、pstack 17 条、失败标记 0）。第一轮因旧手工 shim 导致 npm `EEXIST` 已自动恢复 rc.1；修正后第二轮成功。切换时停过旧 Host，旧页显示重连/服务版本变化需刷新加载 rc.4 前端。未在 rc.4 下重跑完整浏览器点击或 Tauri 对话框。详见 [rc.4 验证证据](evidence/2026-12-19-dsh-0.3.0-rc.4.md)。
 
 ## 环境
 
-- Windows 11 · dsh `0.3.0-rc.1`（2026-12-14 起基线，运行中的应用已切换）· Electron 33 · node 24.22.3
+- Windows 11 · 2026-12-14 实机切到 dsh `0.3.0-rc.1`；2026-12-19 实机切到 `0.3.0-rc.4`（推荐基线与 live 一致）· Electron 33 · node 24.22.3
 - 验证一律在隔离 home 进行；用户日常 GUI（:1830）全程未受影响

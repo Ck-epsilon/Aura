@@ -5,9 +5,10 @@
 // the window opens on a profile with no AuraFolio packages (or with links into an
 // older checkout). This mirrors the Electron launcher's bootstrap step, in Rust:
 //
-//   1. choose a DSH home (the user's `~/.dsh` when present, so login and sessions
-//      survive the switch to the installed app; otherwise an app-owned home),
-//   2. version gate against known-good.json (a warning, never a block),
+//   1. choose the DSH home the user already uses (`AURAFOLIO_HOME`, `DSH_HOME`,
+//      then `~/.dsh`), only adopting an old Folo-owned home when it is safe,
+//   2. leave the version gate to dsh_setup (one supported range, not an exact
+//      known-good string),
 //   3. use the shared browser `web` profile (its user layer is initialized by
 //      `dsh plugin --profile web add` on first use, never by copying a template),
 //   4. link every payload package whose profile `link:` target is missing or stale.
@@ -18,9 +19,9 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-/// Known-good dsh version, embedded so the gate works even when the resource
-/// directory is missing (a source build without `bundle.resources`).
-const KNOWN_GOOD_JSON: &str = include_str!("../../launcher/known-good.json");
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
 /// The browser's shipped `web` profile, shared with AuraFolio so sessions,
 /// credentials, pstack and model settings stay in one place. DSH rejects
 /// `--from-default-profile web` for a shipped target, so the user layer is
@@ -60,33 +61,6 @@ impl BootstrapError {
     }
 }
 
-/// Pick the DSH home without copying or merging data. Precedence matches the
-/// Electron launcher, with one extra step for an existing Tauri home:
-///   `AURAFOLIO_HOME` -> `~/.dsh` -> non-empty Tauri `dsh-home`
-///   -> Electron's `%APPDATA%/AuraFolio/dsh-home` -> Tauri `dsh-home`.
-/// The legacy Electron home is picked when it exists so a user who never had
-/// `~/.dsh` does not start with a separate profile after switching launchers.
-fn pick_home(
-    env_override: Option<PathBuf>,
-    shared_home: Option<&Path>,
-    app_home: &Path,
-    legacy_home: Option<&Path>,
-) -> PathBuf {
-    if let Some(value) = env_override.filter(|value| !value.as_os_str().is_empty()) {
-        return value;
-    }
-    if let Some(shared) = shared_home.filter(|path| path.is_dir()) {
-        return shared.to_path_buf();
-    }
-    if app_home.is_dir() && directory_has_entries(app_home) {
-        return app_home.to_path_buf();
-    }
-    if let Some(legacy) = legacy_home.filter(|path| path.is_dir()) {
-        return legacy.to_path_buf();
-    }
-    app_home.to_path_buf()
-}
-
 fn directory_has_entries(path: &Path) -> bool {
     std::fs::read_dir(path)
         .ok()
@@ -94,14 +68,110 @@ fn directory_has_entries(path: &Path) -> bool {
         .is_some()
 }
 
+fn adopt_home(source: &Path, shared: &Path) -> Result<(), String> {
+    if let Some(parent) = shared.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|err| format!("无法创建 {}：{err}", parent.display()))?;
+    }
+    std::fs::rename(source, shared).map_err(|err| {
+        format!(
+            "无法把旧 Folo home {} 迁移到共享 home {}：{err}",
+            source.display(),
+            shared.display()
+        )
+    })?;
+    crate::log(&format!(
+        "dsh home: adopted {} into {} (shared with the browser web profile)",
+        source.display(),
+        shared.display()
+    ));
+    Ok(())
+}
+
+/// Pick the DSH home without copying or merging data.
+///
+/// Precedence:
+///   `AURAFOLIO_HOME` -> `DSH_HOME` -> existing `~/.dsh` -> an existing
+///   Folo-owned home -> a new `~/.dsh`.
+///
+/// A Folo-owned home (Tauri's app-owned directory, then Electron's legacy one)
+/// is *adopted* into `~/.dsh` when the shared path is absent and no DSH Host is
+/// running. That keeps a user's sessions when they switch from Folo to browser
+/// `dsh web`; moving the directory is preferable to copying, which would fork
+/// mutable state. If the move fails, the old home stays in use and is logged.
+fn pick_home(
+    env_override: Option<PathBuf>,
+    dsh_override: Option<PathBuf>,
+    shared_home: Option<&Path>,
+    app_home: &Path,
+    legacy_home: Option<&Path>,
+    allow_adopt: bool,
+) -> PathBuf {
+    if let Some(value) = env_override.filter(|value| !value.as_os_str().is_empty()) {
+        return value;
+    }
+    if let Some(value) = dsh_override.filter(|value| !value.as_os_str().is_empty()) {
+        return value;
+    }
+
+    let Some(shared) = shared_home else {
+        return app_home.to_path_buf();
+    };
+    if shared.is_dir() {
+        return shared.to_path_buf();
+    }
+    if std::fs::symlink_metadata(shared).is_ok() {
+        crate::log(&format!(
+            "dsh home: {} exists but is not a directory; keeping the launcher-owned home",
+            shared.display()
+        ));
+        return app_home.to_path_buf();
+    }
+
+    let existing_folo_home = if app_home.is_dir() && directory_has_entries(app_home) {
+        Some(app_home.to_path_buf())
+    } else if let Some(legacy) =
+        legacy_home.filter(|path| path.is_dir() && directory_has_entries(path))
+    {
+        Some(legacy.to_path_buf())
+    } else {
+        None
+    };
+
+    if let Some(existing) = existing_folo_home {
+        if allow_adopt {
+            match adopt_home(&existing, shared) {
+                Ok(()) => return shared.to_path_buf(),
+                Err(err) => crate::log(&format!(
+                    "dsh home: keeping {} because adoption failed: {err}",
+                    existing.display()
+                )),
+            }
+        }
+        return existing;
+    }
+
+    shared.to_path_buf()
+}
+
 /// Resolve the DSH home for this machine. `legacy_home` is Electron's
-/// `<APPDATA>/AuraFolio/dsh-home`, which only participates when it exists.
-pub fn resolve_home(app_home: &Path, legacy_home: Option<&Path>) -> PathBuf {
+/// `<APPDATA>/AuraFolio/dsh-home`, which participates only when it exists.
+/// `allow_adopt` must be false while another DSH Host is running so no live
+/// process loses its home underneath it.
+pub fn resolve_home(app_home: &Path, legacy_home: Option<&Path>, allow_adopt: bool) -> PathBuf {
     let env_override = std::env::var_os("AURAFOLIO_HOME").map(PathBuf::from);
+    let dsh_override = std::env::var_os("DSH_HOME").map(PathBuf::from);
     let shared_home = std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
         .map(|profile| PathBuf::from(profile).join(".dsh"));
-    pick_home(env_override, shared_home.as_deref(), app_home, legacy_home)
+    pick_home(
+        env_override,
+        dsh_override,
+        shared_home.as_deref(),
+        app_home,
+        legacy_home,
+        allow_adopt,
+    )
 }
 
 /// Plugin payload: `resources/packages` next to the installed exe, or the repo
@@ -119,30 +189,19 @@ pub fn resolve_packages_dir(resource_dir: &Path) -> Option<PathBuf> {
     None
 }
 
-pub fn resolve_known_good(resource_dir: &Path) -> String {
-    let shipped = resource_dir.join("known-good.json");
-    if let Ok(text) = std::fs::read_to_string(&shipped) {
-        if let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) {
-            if let Some(version) = json.get("dsh").and_then(|v| v.as_str()) {
-                return version.to_string();
-            }
-        }
-    }
-    serde_json::from_str::<serde_json::Value>(KNOWN_GOOD_JSON)
-        .ok()
-        .and_then(|json| json.get("dsh").and_then(|v| v.as_str()).map(str::to_string))
-        .unwrap_or_else(|| "unknown".into())
-}
-
 /// Run `dsh` through cmd: the npm shim is a `.cmd`, which `Command::new("dsh")`
 /// cannot execute directly on Windows.
 pub fn run_dsh(args: &[&str], home: &Path) -> Result<String, BootstrapError> {
-    let output = Command::new("cmd")
+    let mut command = Command::new("cmd");
+    command
         .arg("/C")
         .arg("dsh")
         .args(args)
         .env("DSH_HOME", home)
-        .stdin(Stdio::null())
+        .stdin(Stdio::null());
+    #[cfg(windows)]
+    command.creation_flags(crate::CREATE_NO_WINDOW);
+    let output = command
         .output()
         .map_err(|err| BootstrapError::new("dsh", format!("无法启动 dsh：{err}")))?;
     let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
@@ -414,17 +473,6 @@ pub fn bootstrap(
 
     let expected_version = expected_version.to_string();
     let dsh_version = run_dsh(&["--version"], home).unwrap_or_default();
-    if !dsh_version.is_empty()
-        && !expected_version.is_empty()
-        && expected_version != "unknown"
-        && !dsh_version.starts_with(&expected_version)
-    {
-        // A warning, not a block: the launcher must still open on a slightly newer
-        // dsh (the npm `latest` can move), and the splash reports the mismatch.
-        crate::log(&format!(
-            "dsh {dsh_version} differs from known-good {expected_version}"
-        ));
-    }
 
     let profile_dir = home.join("profiles").join(PROFILE);
     let profile_existed = profile_dir.join("package.json").is_file();
@@ -549,67 +597,119 @@ mod tests {
         dir
     }
 
+    fn make_home(path: &Path, entry: &str) {
+        std::fs::create_dir_all(path).unwrap();
+        std::fs::write(path.join(entry), b"x").unwrap();
+    }
+
     #[test]
-    fn home_resolution_matches_the_electron_precedence() {
+    fn home_resolution_inherits_and_adopts_safely() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
         let env_home = root.join("env-home");
-        let shared = root.join("shared/.dsh");
+        let dsh_home = root.join("dsh-home");
+        let shared = root.join("profile/.dsh");
         let app_home = root.join("app/dsh-home");
         let legacy = root.join("legacy/dsh-home");
-        std::fs::create_dir_all(&shared).unwrap();
-        std::fs::create_dir_all(&app_home).unwrap();
-        std::fs::write(app_home.join("entry"), b"x").unwrap();
-        std::fs::create_dir_all(&legacy).unwrap();
-        std::fs::write(legacy.join("entry"), b"x").unwrap();
-        let env_override = Some(env_home.clone());
-        assert_eq!(
-            pick_home(env_override, Some(&shared), &app_home, Some(&legacy),),
-            env_home
-        );
-        // An empty environment value is falsy in Electron and must not become
-        // the current directory.
+        make_home(&shared, "shared-entry");
+        make_home(&app_home, "app-entry");
+        make_home(&legacy, "legacy-entry");
+        let empty = Some(PathBuf::new());
+
+        // Explicit homes win, even when they do not exist yet: that is what a
+        // user who sets DSH_HOME expects, and it mirrors DSH itself.
         assert_eq!(
             pick_home(
-                Some(PathBuf::new()),
+                Some(env_home.clone()),
+                Some(dsh_home.clone()),
                 Some(&shared),
                 &app_home,
                 Some(&legacy),
+                true,
+            ),
+            env_home
+        );
+        assert_eq!(
+            pick_home(
+                empty.clone(),
+                Some(dsh_home.clone()),
+                Some(&shared),
+                &app_home,
+                Some(&legacy),
+                true,
+            ),
+            dsh_home
+        );
+        // Empty variables are not paths and must fall through to the shared home.
+        assert_eq!(
+            pick_home(
+                empty.clone(),
+                empty.clone(),
+                Some(&shared),
+                &app_home,
+                Some(&legacy),
+                true,
             ),
             shared
         );
-        assert_eq!(
-            pick_home(None, Some(&shared), &app_home, Some(&legacy)),
-            shared
-        );
+
         std::fs::remove_dir_all(&shared).unwrap();
         assert_eq!(
-            pick_home(None, Some(&shared), &app_home, Some(&legacy)),
+            pick_home(None, None, Some(&shared), &app_home, Some(&legacy), false,),
             app_home
         );
-        let entries: Vec<_> = std::fs::read_dir(&app_home)
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .collect();
-        for entry in entries {
-            std::fs::remove_file(entry).unwrap();
-        }
+        // With no Host running, an old Folo home is adopted into ~/.dsh rather
+        // than forked by copying.
         assert_eq!(
-            pick_home(None, Some(&shared), &app_home, Some(&legacy)),
-            legacy
+            pick_home(None, None, Some(&shared), &app_home, Some(&legacy), true,),
+            shared
         );
-        std::fs::remove_dir_all(&legacy).unwrap();
+        assert!(!app_home.exists());
+        assert!(shared.join("app-entry").is_file());
+
+        // Remove the adopted shared home and empty the app home; the legacy
+        // Electron home then becomes the source for adoption.
+        std::fs::remove_dir_all(&shared).unwrap();
+        let app_is_empty = std::fs::create_dir_all(&app_home).is_ok()
+            && std::fs::read_dir(&app_home).unwrap().next().is_none();
+        assert!(app_is_empty, "app home fixture should be empty here");
         assert_eq!(
-            pick_home(None, Some(&shared), &app_home, Some(&legacy)),
+            pick_home(None, None, Some(&shared), &app_home, Some(&legacy), true,),
+            shared
+        );
+        assert!(!legacy.exists());
+        assert!(shared.join("legacy-entry").is_file());
+
+        // New installations use ~/.dsh, not an app-owned home, so browser dsh
+        // and AuraFolio do not diverge from day one.
+        std::fs::remove_dir_all(&shared).unwrap();
+        assert_eq!(
+            pick_home(None, None, Some(&shared), &app_home, None, true),
+            shared
+        );
+        assert!(!shared.exists());
+
+        // A shared path that is a file is not usable; do not overwrite it and
+        // keep the old launcher-owned home.
+        std::fs::write(&shared, b"x").unwrap();
+        assert_eq!(
+            pick_home(None, None, Some(&shared), &app_home, None, true),
             app_home
         );
-        // A shared path that is a file is not a usable home.
-        let shared_file = root.join("shared-file");
-        std::fs::write(&shared_file, b"x").unwrap();
+        assert_eq!(std::fs::read(&shared).unwrap(), b"x");
+        std::fs::remove_file(&shared).unwrap();
+
+        // If adoption itself cannot run, keep the existing home and its data.
+        let blocked_parent = root.join("blocked");
+        std::fs::write(&blocked_parent, b"x").unwrap();
+        let blocked_shared = blocked_parent.join(".dsh");
+        make_home(&app_home, "still-here");
         assert_eq!(
-            pick_home(None, Some(&shared_file), &app_home, None),
+            pick_home(None, None, Some(&blocked_shared), &app_home, None, true,),
             app_home
         );
+        assert!(app_home.join("still-here").is_file());
+        assert!(pick_home(None, None, None, &app_home, None, true) == app_home);
     }
 
     #[test]

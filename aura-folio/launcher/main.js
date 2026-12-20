@@ -11,7 +11,7 @@
 //   C5.3  single instance
 //   C5.4  restart with backoff; local reconnect page while dsh is away
 //   C5.5  tray, autostart toggle, window-state memory
-//   C5.6  version gate against launcher/known-good.json
+//   C5.6  version gate against the shipped engines.dsh range (known-good is advice)
 //   D1    bootstrap the shared web profile (plugin add initializes it) and install the bundle packages
 const { app, BrowserWindow, Menu, Tray, dialog, nativeImage, session, nativeTheme, shell } = require('electron')
 const platform = require('./platform')
@@ -19,6 +19,8 @@ const { createRemote, shouldAutoResume } = require('./remote')
 const { createUnreadStore } = require('./unread-store')
 const ipv6 = require('./ipv6')
 const { createUpdater, isNsisInstall } = require('./update')
+const { parseVersion, satisfiesDsh, readSupportRange } = require('./dsh-compat')
+const { resolveHome } = require('./dsh-home')
 const fs = require('node:fs')
 const net = require('node:net')
 const path = require('node:path')
@@ -54,20 +56,20 @@ const PROFILE = process.env.AURAFOLIO_PROFILE || 'web'
 // Only the explicit custom-profile path below consults it; the default `web` path
 // lets `dsh plugin add` initialize the user layer from the shipped template.
 const SHIPPED_PROFILES = new Set(['acp', 'web', 'headless', 'sdk', 'sdk-preset', 'sdk-minimal'])
-// Share the user's existing DSH home when there is one: that is what makes the
-// launcher a replacement for the browser rather than a second, empty world
-// (same sessions, same credentials). A machine without dsh gets an app-owned one.
-const HOME =
+// Share the browser's ~/.dsh. An older launcher-owned home is adopted into it
+// after the exclusive-Host check in tryStart, when no live Host owns that home.
+const SHARED_DSH_HOME = path.join(platform.homeDir(), '.dsh')
+const FOLO_DSH_HOME = path.join(platform.appDataDir(), 'AuraFolio', 'dsh-home')
+let HOME =
   process.env.AURAFOLIO_HOME ||
-  (fs.existsSync(path.join(platform.homeDir(), '.dsh'))
-    ? path.join(platform.homeDir(), '.dsh')
-    : path.join(platform.appDataDir(), 'AuraFolio', 'dsh-home'))
+  process.env.DSH_HOME ||
+  (fs.existsSync(SHARED_DSH_HOME) ? SHARED_DSH_HOME : FOLO_DSH_HOME)
 // AuraFolio's own state (review switch, loop tasks) must live under the SAME home
 // the Host reads: the review plugin reads <DSH_HOME>/aurafolio/review.json. The old
 // constant was built from ~/.dsh regardless of HOME, so the switch was written where
 // nothing reads it — and its mkdir created ~/.dsh, silently changing the home a
 // later launch would pick.
-const AURAFOLIO_HOME = path.join(HOME, 'aurafolio')
+let AURAFOLIO_HOME = path.join(HOME, 'aurafolio')
 
 // 独立审查的读写面（与宿主插件同一份文件）：徽标只读结论，设置页只写开关。
 function reviewRead() {
@@ -106,7 +108,14 @@ function reviewSet(enabled) {
 // start while another dsh is running.
 // dsh persists its workspace registry as the `workspace` storage-json unit under
 // this home. It is the file bridge's only trusted source of writable roots.
-const WORKSPACE_STORE = path.join(HOME, 'storages', 'workspace.json')
+let WORKSPACE_STORE = path.join(HOME, 'storages', 'workspace.json')
+
+function applyHome(next) {
+  if (next === HOME) return
+  HOME = next
+  AURAFOLIO_HOME = path.join(HOME, 'aurafolio')
+  WORKSPACE_STORE = path.join(HOME, 'storages', 'workspace.json')
+}
 
 // Packaged builds carry the packages as resources; the portable dist keeps them
 // beside app/; the env var wins for a hand-wired install.
@@ -357,35 +366,84 @@ function cleanupStale() {
 }
 
 async function checkVersion() {
-  const result = await runDsh(['--version'])
-  const actual = (result.out || '').trim().split(/\r?\n/).pop() || ''
+  let range
+  try {
+    range = readSupportRange(PACKAGES)
+  } catch (error) {
+    log('version check: cannot read the supported range: ' + error.message)
+    dialog.showErrorBox(
+      'AuraFolio：无法检查 DSH 兼容性',
+      '读取随包的兼容区间失败：' +
+        error.message +
+        '\n\n请重新安装 AuraFolio 后再试。',
+    )
+    return false
+  }
   let known = null
   try {
     known = JSON.parse(fs.readFileSync(path.join(__dirname, 'known-good.json'), 'utf8'))
-  } catch (_missing) {
-    /* no gate file: skip */
+  } catch (error) {
+    log('version check: cannot read known-good.json: ' + error.message)
   }
-  if (!actual) {
-    log('version check: dsh --version produced nothing')
-    return
-  }
-  if (known && known.dsh && actual !== known.dsh) {
-    log('version mismatch: running ' + actual + ', known good ' + known.dsh)
-    // A log line was invisible in a packaged app: the user saw a Host that came up
-    // and had every plugin disabled, with nothing to act on.
+  const recommendedText =
+    known && typeof known.dsh === 'string' ? known.dsh.trim() : ''
+  const result = await runDsh(['--version'], { DSH_HOME: HOME })
+  const version = parseVersion(result.out || '')
+  if (!version) {
+    const detail = String(result.err || result.out || '').trim().slice(-800)
+    log('version check: no parsable dsh version (code ' + result.code + '): ' + detail)
     dialog.showErrorBox(
-      'AuraFolio 版本不匹配',
-      '当前 dsh 版本：' + actual + '\n期望版本：' + known.dsh + '\n\n' +
-        'AuraFolio 的插件是按期望版本构建的。版本不符时插件会被禁用（功能缺失、' +
-        '设置页空白），或 Host 直接启动失败，启动器停在重连页。\n\n' +
-        '这是一条提示，不是拦截：本次仍会继续启动。\n\n' +
-        '怎么改回：\n' +
-        '  npm install -g @deepseek-ai/dsh@' + known.dsh + '\n' +
-        '确实要用当前版本，就更新 launcher/known-good.json（以及 docs/compat.md 的基线）后重启 AuraFolio。',
+      'AuraFolio：无法读取 DSH 版本',
+      'dsh --version 没有返回可识别的版本号，AuraFolio 已停止启动。\n\n' +
+        'AuraFolio 不随包 Node 或 DSH，需要你先安装 Node 和官方 DSH，并且可以联网。' +
+        '请确认终端里 dsh --version 可用。\n\n' +
+        '安装 Node 后，先运行 npm prefix -g 查看 npm 全局前缀，再在终端安装官方 DSH：\n' +
+        '  npm install -g --prefix "<npm 全局前缀>" @deepseek-ai/dsh@' +
+        (recommendedText || '<版本>') +
+        '\n如果 npm 警告依赖安装脚本被跳过（npm 11.19+），按提示加上 --allow-scripts=... 重试。\n\n' +
+        (detail ? '输出：\n' + detail + '\n\n' : '') +
+        '修复后从托盘菜单选择「重新检测并启动」。',
     )
-  } else {
-    log('version ok: ' + actual)
+    return false
   }
+  if (satisfiesDsh(version, range)) {
+    if (recommendedText && version.version !== recommendedText) {
+      log(
+        'dsh ' + version.version + ' is supported by ' + range +
+          '; keeping it (recommended baseline ' + recommendedText + ')',
+      )
+    } else {
+      log('version ok: ' + version.version + ' (' + range + ')')
+    }
+    return true
+  }
+  const baseline = recommendedText ? parseVersion(recommendedText) : null
+  const canRecommend =
+    baseline && baseline.version !== version.version && satisfiesDsh(baseline, range)
+  const message = [
+    '当前 dsh 版本：' + version.version,
+    '支持范围：' + range + '（来自随包的 engines.dsh）',
+    ...(canRecommend ? ['推荐基线：' + baseline.version] : []),
+    '',
+    '这个版本不在支持范围内，AuraFolio 已停止启动。继续启动可能导致插件被禁用，或 Host 启动失败。',
+    '支持区间内的其他版本会照常启动，不会再弹出版本提示。',
+    '',
+    ...(canRecommend
+      ? [
+          '修复方式（npm prefix -g 可查看 npm 全局前缀；在终端里用安装 dsh 时的同一个前缀重装）：',
+          '  npm install -g --prefix "<npm 全局前缀>" @deepseek-ai/dsh@' + baseline.version,
+          '如果 npm 警告有依赖安装脚本被跳过（npm 11.19+），再执行它给出的 --allow-scripts=... 命令，' +
+            '并同样加上 --prefix "<npm 全局前缀>"（或用于 npm rebuild --global --prefix "<npm 全局前缀>" --allow-scripts=<列表>）。',
+          'Windows 上 dsh.cmd 所在目录就是该前缀。安装后从托盘菜单选择「重新检测并启动」。',
+        ]
+      : ['随包的推荐基线不可用或不在支持范围内，请重新安装 AuraFolio 或修正随包元数据。']),
+  ].join('\n')
+  log(
+    'version unsupported: running ' + version.version + ', supported ' + range +
+      ', recommended ' + (canRecommend ? baseline.version : 'unknown'),
+  )
+  dialog.showErrorBox('AuraFolio：DSH 版本不兼容', message)
+  return false
 }
 
 /**
@@ -2093,7 +2151,6 @@ if (process.argv.includes('--self-check')) {
     // Which seam this build resolved: the one line that makes a mis-packaged
     // platform module visible in the log instead of inferred from behaviour.
     log('platform: ' + platform.name + ' · electron ' + process.versions.electron)
-    log('dsh home: ' + HOME)
     // The client bundle URLs stay the same between builds, so Chromium's HTTP
     // cache happily serves yesterday's plugin code after a restart — the window
     // looks unchanged even though the Host serves new files. Clearing it on every
@@ -2168,9 +2225,22 @@ if (process.argv.includes('--self-check')) {
       }
       return false
     }
+    applyHome(
+      resolveHome({
+        env: process.env,
+        sharedHome: SHARED_DSH_HOME,
+        appHome: FOLO_DSH_HOME,
+        allowAdopt: true,
+        log,
+      }),
+    )
+    log('dsh home: ' + HOME)
     splashStep('env', 'done')
     splashStep('version', 'active')
-    await checkVersion()
+    if (!(await checkVersion())) {
+      splashStep('version', 'error', 'DSH 版本不受支持')
+      return false
+    }
     splashStep('version', 'done')
     splashStep('packages', 'active')
     const ok = await bootstrap()

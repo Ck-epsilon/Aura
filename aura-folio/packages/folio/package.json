@@ -1,0 +1,27 @@
+{
+  "name": "@aurafolio/folio",
+  "version": "0.2.0-alpha.0",
+  "private": true,
+  "type": "module",
+  "description": "AuraFolio v2 V0 testbed: a durable, mock-driven work ledger and its read model.",
+  "engines": {
+    "node": ">=24.22.3"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./mock": "./src/mock-dsh-provider.js",
+    "./rc4-replay": "./src/rc4-replay-adapter.js"
+  },
+  "files": [
+    "src",
+    "bin",
+    "ui",
+    "probe",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "bench": "node bin/v0-bench.mjs",
+    "probe:rc4": "node probe/rc4/run-rc4-probes.mjs"
+  }
+}

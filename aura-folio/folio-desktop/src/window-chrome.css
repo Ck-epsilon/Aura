@@ -1,0 +1,64 @@
+/* Frameless Folio chrome. There is no painted bar or outline: the app itself
+   reaches every edge, and only the hoverable window controls sit on top. */
+:root {
+  --window-chrome-ink: #735b54;
+  --window-chrome-hover: rgba(91, 42, 36, .085);
+  --window-chrome-pressed: rgba(91, 42, 36, .15);
+  --window-chrome-close-hover: #ad2b25;
+  --window-chrome-close-pressed: #92211c;
+  --window-chrome-close-ink: #fff8f0;
+}
+
+:root[data-theme="dark"] {
+  --window-chrome-ink: #d4beb0;
+  --window-chrome-hover: rgba(255, 232, 211, .105);
+  --window-chrome-pressed: rgba(255, 232, 211, .18);
+  --window-chrome-close-hover: #c8463b;
+  --window-chrome-close-pressed: #a73730;
+  --window-chrome-close-ink: #fff8f0;
+}
+
+.window-chrome {
+  position: fixed;
+  z-index: 1100;
+  inset: 0 0 auto 0;
+  height: 38px;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  padding: 4px 8px 0 0;
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.window-controls { display: flex; gap: 2px; }
+
+.window-control {
+  width: 40px;
+  height: 30px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  color: var(--window-chrome-ink);
+  background: transparent;
+  transition: background .12s ease, color .12s ease;
+}
+
+.window-control svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.window-control:hover { color: var(--ink); background: var(--window-chrome-hover); }
+.window-control:active { background: var(--window-chrome-pressed); }
+.window-control:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.window-control-close:hover { color: var(--window-chrome-close-ink); background: var(--window-chrome-close-hover); }
+.window-control-close:active { color: var(--window-chrome-close-ink); background: var(--window-chrome-close-pressed); }

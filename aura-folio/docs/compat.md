@@ -10,7 +10,7 @@
 > `openSession` 来自 `ctx.uiWorkspace.openSession`、`formatRelative` 来自
 > `ctx.aurafolio.formatRelative`，都是 rail 自己组装的 props，不是槽位契约。
 
-| 表面 | 用到的槽位/服务 | 所属包 | 风险 | 状态（0.3.0-rc.1） |
+| 表面 | 用到的槽位/服务 | 所属包 | 风险 | 状态（未另注时为 rc.1 证据；rc.4 隔离复核见下） |
 |---|---|---|---|---|
 | 主题令牌 + 字体 | `theme.overrideTokens`、`theme.setFontFamily`、`theme.setTheme`（服务，不是槽位） | `@aurafolio/theme` | 低（命名/语义变化只降级外观） | ✅ 冒烟：设置页「实际生效」显示 Sarasa Gothic SC |
 | 帧级浮层 | `shell.overlay`（list，replaceRisk:none） | `@aurafolio/rail` | 低 | ✅ 随面板加载 |
@@ -24,7 +24,7 @@
 
 ## 标准 prop 依赖（不是槽位，但同样会变）
 
-0.3.0-rc.1 的框架级标准 props 比 0.2.2 多：`useTheme`（0.2.3-alpha.2 起）、
+0.3.0-rc.1 起可用的框架级标准 props 比 0.2.2 多：`useTheme`（0.2.3-alpha.2 起）、
 `useMediaQuery` / `useMobile`（0.2.3-alpha.2 起，需 `uiResponsive` 服务）、
 `useDocumentPortal` / `useDocumentViewport`。**AuraFolio 不手工构造槽位 props**
 （没有 TypeScript 侧、也没有测试桩），所以这些新增不会造成编译或运行破坏；
@@ -60,11 +60,12 @@
 - bundle 的 `link:` 依赖**不会**被自动装进 profile 根 → 必须显式 add 每个子包；
   子包不声明 `dsh.bundle` 时 CLI 会提示按普通依赖安装，不会被当作 profile 层。
 
-## dsh 基线
+## dsh 基线与支持区间
 
-- 锁定 `dsh 0.3.0-rc.1`（2026-12-14 升级）；Node 要求 `^24.22.3 || >=26.13.1`。
+- **限制**来自随包 `packages/bundle/package.json` 的 `engines.dsh`：当前 `>=0.3.0-rc.1 <0.4.0`，按 npm `includePrerelease` 规则解释（`0.4.0-rc.*` 按 semver 仍小于 `0.4.0`，会放行）。`engines.dsh` 是判断兼容与否的唯一来源。
+- **推荐**来自 `launcher/known-good.json`：`dsh 0.3.0-rc.4`、Node `^24.22.3 || >=26.13.1`、pnpm `11.22.0`。rc.4 已在隔离的全新 home、复制的现有 web profile 与 fresh Host 上复核，并已于 2026-12-19 在本机 live `:3080` 实机生效（见 [`evidence/2026-12-19-dsh-0.3.0-rc.4.md`](evidence/2026-12-19-dsh-0.3.0-rc.4.md)）。推荐基线不是精确锁：启动器探测当前 `dsh --version`，支持区间内的其他版本（包括 rc.1）直接沿用并只写日志，**不弹窗、不强制升级**；Node 引擎要求用于一键安装可行性判断（npm 默认排除预发布）。
+- 区间外或无法读取版本时才阻断。Tauri 可在现有 Node + npm 前缀可执行时一键安装/降级到推荐基线（显式 `--prefix`、备份 shim、验证后失败回滚），并可按需补齐 pnpm；npm 11.19+ 会跳过未批准的依赖安装脚本，启动器会解析 npm 的警告列表并对其批准执行一次 `npm rebuild`，不改用户全局 npm 配置。它不随包 Node 或 DSH，也不改动 DSH home、profile、会话、凭据、pstack 或模型设置。Electron 当前只做同一支持区间的阻断与手动修复提示，尚未移植一键安装。
 - 会话落盘格式未变（`session.v4.jsonl.zstd`）。
-- 启动器版本门禁：`launcher/known-good.json` 记录基线；不匹配只告警，不阻断。
 
 ## 升级流程（每次升级照做）
 
@@ -74,7 +75,7 @@
 3. 只改命中包；每个命中 = 预期 1 个包内文件 + 本表 1 行更新。
 4. 跑 `docs/acceptance.md` 全表（至少 D1/D3/D4）。
 5. 记录：命中条目数、改动文件数、是否出现「改到 ≥3 个包」的情况（出现即包边界有问题）。
-6. 更新 `known-good.json` 与本文档的基线行。
+6. 更新 `known-good.json`（推荐基线、Node、pnpm）与本文档的基线行；若新版本超出 `engines.dsh`，同时更新相关包的 `engines.dsh`（启动器的支持区间取 bundle 的值）并复测。
 
 ## 升级时必查的 profile 配置（0.3.0 起，漏了会开不出窗口）
 
@@ -94,6 +95,16 @@
 
 ## 变更半径基准（历史实测）
 
+- 2026-12-19 rc.1 → 0.3.0-rc.4：目标 tarball 内命中路径为 rc.1 段 1 条（旧 CUA bundle 退役）
+  与 rc.2 段 4 条（chat 预设工具、CUA skill 默认值/默认开启、源码构建清理），没有 rc.3 段；
+  全部属于 CUA 或内置 chat 预设，AuraFolio 命中 **0** 条、兼容性代码改动 **0** 个文件。
+  推荐基线更新为 rc.4，`engines.dsh` 保持 `>=0.3.0-rc.1 <0.4.0`。隔离安装 rc.4 后在全新
+  home 与复制的现有 web profile 上都完成 `plugin add` + dump，fresh Host 的 Web UI 返回
+  HTTP 200；副本中观察到 DSH 自动移除 `@deepseek-ai/dsh-cua-bundle` 并向 patch 写入
+  `ui-cua.enabled: true`。同日晚实机切换成功：全局包与 live Host 均为 rc.4，真实 profile
+  执行了同一条迁移，`dsh-pstack` 保留（dump 17 条、无失败标记）。实机首次 npm `EEXIST`
+  旧手工 shim 后自动回滚 rc.1，修正 shim 处理并重试成功；证据见
+  [`evidence/2026-12-19-dsh-0.3.0-rc.4.md`](evidence/2026-12-19-dsh-0.3.0-rc.4.md)。
 - 2026-12-14 rc.5 → 0.3.0-rc.1：6 个 guide 段、约 90 条，命中 4 条
   （bundle 行选包、chat node `usePresentation`、agent-loop `config.agents`、
   llm-deepseek `imageMaxBytes`）；代码改动 **1 个文件**（`packages/bundle/package.json`，

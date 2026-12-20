@@ -20,7 +20,7 @@
 # name the target) and reinstalled on failure.
 param(
   [string]$NodeVersion = '24.22.3',
-  [string]$DshVersion = '0.3.0-rc.1',
+  [string]$DshVersion = '0.3.0-rc.4',
   [string]$NodeStageRoot = '',
   [string]$StageRoot = '',
   [string]$DshHome = (Join-Path $env:USERPROFILE '.dsh'),

@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0a1221" />
+    <title>Folio · V0 试验台</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <div class="scene" aria-hidden="true">
+      <div class="aurora aurora-one"></div>
+      <div class="aurora aurora-two"></div>
+      <div class="horizon"></div>
+      <div class="scene-word">FOLIO</div>
+    </div>
+
+    <header class="bench-panel" id="benchPanel">
+      <div class="bench-brand">
+        <span class="bench-dot" aria-hidden="true"></span>
+        <span>V0 试验台</span>
+        <span class="bench-badge">仅 mock</span>
+      </div>
+      <p class="bench-lede">这里只有一个模拟工作区。选一个会话状态，看 Folio 怎样从同一份账本给出进展。</p>
+      <div class="scenario-list" id="scenarioList" role="group" aria-label="选择模拟会话状态"></div>
+      <p class="bench-active" id="benchActive"></p>
+      <p class="bench-error" id="benchError" role="alert" hidden></p>
+      <p class="bench-foot">内存 SQLite · 每次切换重置 · 不调用真实模型或 DSH</p>
+    </header>
+
+    <main class="stage">
+      <p class="stage-kicker" aria-hidden="true">桌面之上，只留一点蓝。</p>
+    </main>
+
+    <div class="tail-dock" id="tailDock">
+      <button
+        class="folio-tail"
+        id="folioTail"
+        type="button"
+        aria-label="打开 Folio 便笺"
+        aria-expanded="false"
+        aria-controls="folioNote"
+      >
+        <span class="tail-aura" aria-hidden="true"></span>
+        <svg class="tail-svg" viewBox="0 0 104 96" role="img" aria-label="一点 DeepSeek 蓝鲸尾">
+          <defs>
+            <linearGradient id="tailBlue" x1="18%" y1="8%" x2="80%" y2="96%">
+              <stop offset="0%" stop-color="#b3d0ff" />
+              <stop offset="32%" stop-color="#6f96ff" />
+              <stop offset="68%" stop-color="#4d6bfe" />
+              <stop offset="100%" stop-color="#2944d6" />
+            </linearGradient>
+            <linearGradient id="tailLight" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#e4efff" stop-opacity="0.78" />
+              <stop offset="100%" stop-color="#8eb2ff" stop-opacity="0" />
+            </linearGradient>
+            <linearGradient id="tailDeep" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#3857e8" stop-opacity="0" />
+              <stop offset="100%" stop-color="#1a2da8" stop-opacity="0.62" />
+            </linearGradient>
+          </defs>
+          <ellipse cx="52" cy="89" rx="35" ry="5" fill="#4d6bfe" opacity="0.18" />
+          <path
+            d="M47 94 C44 78 44 66 47 55 C49 48 54 48 57 55 C59 67 58 81 56 94 Z"
+            fill="url(#tailBlue)"
+          />
+          <path
+            d="M49 62 C43 48 29 27 7 9 C12 35 22 52 47 67 Z"
+            fill="url(#tailBlue)"
+          />
+          <path
+            d="M50 62 C57 46 73 25 97 8 C92 36 79 54 53 68 Z"
+            fill="url(#tailBlue)"
+          />
+          <path
+            d="M47 61 C40 46 27 28 12 15 C20 30 31 47 47 63 Z"
+            fill="url(#tailLight)"
+          />
+          <path
+            d="M52 62 C61 44 77 25 91 14 C81 31 67 49 53 64 Z"
+            fill="url(#tailLight)"
+          />
+          <path
+            d="M48 66 C45 76 44 84 45 92 L49 92 C49 82 49 74 50 68 Z"
+            fill="url(#tailDeep)"
+          />
+        </svg>
+      </button>
+
+      <div class="tail-hint" id="tailHint" role="status" hidden></div>
+
+      <section
+        class="folio-note"
+        id="folioNote"
+        role="dialog"
+        aria-labelledby="noteSentence"
+        tabindex="-1"
+        hidden
+      >
+        <div class="note-head">
+          <div class="note-label">Mock DSH · 当前会话</div>
+          <button class="icon-button" id="noteClose" type="button" aria-label="收起当前会话便笺">×</button>
+        </div>
+        <p class="note-watermark">V0 试验台 · 仅 mock，不读取真实工作区</p>
+        <h2 class="note-sentence" id="noteSentence"></h2>
+        <p class="note-context" id="noteContext"></p>
+        <dl class="note-facts">
+          <div>
+            <dt>工作区</dt>
+            <dd id="noteWorkspace"></dd>
+          </div>
+          <div>
+            <dt>权限</dt>
+            <dd id="noteAccess"></dd>
+          </div>
+          <div>
+            <dt>状态</dt>
+            <dd id="noteResult"></dd>
+          </div>
+        </dl>
+        <button class="open-sheet" id="openSheet" type="button">
+          <span>打开这个会话</span>
+          <span class="arrow" aria-hidden="true">→</span>
+        </button>
+      </section>
+    </div>
+
+    <div class="sheet-layer" id="sheetLayer" hidden>
+      <div class="sheet-backdrop" id="sheetBackdrop"></div>
+      <section
+        class="folio-sheet"
+        id="folioSheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="sheetProjectTitle"
+        tabindex="-1"
+      >
+        <aside class="session-rail" aria-label="模拟的 DSH 工作区与会话">
+          <div class="rail-brand">
+            <span class="folio-seal" aria-hidden="true">F</span>
+            <div>
+              <strong>Folio</strong>
+              <small>会话旁的工作台</small>
+            </div>
+          </div>
+          <p class="rail-watermark">V0 · 仅 mock · 无真实接线</p>
+
+          <p class="rail-label">工作区</p>
+          <div class="rail-workspace" id="railWorkspace"></div>
+
+          <div class="rail-sessions-head">
+            <span>会话</span>
+            <span id="railCount"></span>
+          </div>
+          <nav class="session-list" id="sessionList" aria-label="模拟 DSH 会话列表"></nav>
+
+          <div class="rail-inherit">
+            <p class="rail-label">从 DSH 继承 <span>模拟快照</span></p>
+            <dl id="railInherited"></dl>
+          </div>
+          <p class="rail-foot">会话与权限来自 mock，不读取、不改动真实 DSH。</p>
+        </aside>
+
+        <div class="sheet-main">
+          <div class="sheet-topline">
+            <span class="topline-context">会话概览</span>
+            <div class="sheet-watermark">V0 试验台 · 仅 mock 数据</div>
+            <button class="sheet-close" id="sheetClose" type="button" aria-label="收起会话工作台">×</button>
+          </div>
+
+          <div class="sheet-scroll" id="sheetScroll">
+            <header class="session-head">
+              <div class="session-head-top">
+                <p class="sheet-eyebrow"><span>会话</span><span class="dot">·</span><span>来自模拟工作区</span></p>
+                <span class="status-badge" id="sheetStatusBadge"></span>
+              </div>
+              <h1 id="sheetProjectTitle"></h1>
+              <p class="sheet-sentence" id="sheetSentence"></p>
+              <dl class="inherited-row" id="sheetInherited"></dl>
+            </header>
+
+            <div class="session-primary">
+              <section class="reading-section">
+                <p class="reading-label">你交给它的工作</p>
+                <p class="reading-request" id="sessionRequest"></p>
+              </section>
+              <div class="reading-pair">
+                <section class="reading-section">
+                  <p class="reading-label">现在到哪了</p>
+                  <p class="reading-copy" id="sessionProgress"></p>
+                </section>
+                <section class="reading-section">
+                  <p class="reading-label">接下来</p>
+                  <p class="reading-copy" id="sessionNext"></p>
+                </section>
+              </div>
+              <button
+                class="details-toggle"
+                id="detailsToggle"
+                type="button"
+                aria-expanded="false"
+                aria-controls="detailsDrawer"
+              >
+                <span>
+                  <strong>查看记录与依据</strong>
+                  <small>需要核对时，再展开依据、检查结果和费用</small>
+                </span>
+                <span class="details-chevron" aria-hidden="true">⌄</span>
+              </button>
+            </div>
+
+            <section class="details-drawer" id="detailsDrawer" aria-label="核对记录" hidden>
+              <div class="details-top">
+                <div class="details-heading">
+                  <p class="reading-label">核对层</p>
+                  <strong>给想追根究底的人</strong>
+                  <p>这里的每句话都从本次 mock 账本重算。平时不需要打开。</p>
+                </div>
+                <div class="sheet-budget" aria-label="费用情况">
+                  <div class="budget-top">
+                    <span class="budget-label">费用上限</span>
+                    <strong id="sheetCeiling"></strong>
+                  </div>
+                  <div class="budget-track" aria-hidden="true">
+                    <span class="budget-segment spent" id="budgetSpent"></span>
+                    <span class="budget-segment reserved" id="budgetReserved"></span>
+                    <span class="budget-segment free" id="budgetFree"></span>
+                  </div>
+                  <p class="budget-legend" id="sheetBudgetLegend"></p>
+                </div>
+              </div>
+
+              <div class="sheet-tabs" id="sheetTabs" role="tablist" aria-label="核对视图">
+                <button class="sheet-tab" id="tab-overview" type="button" role="tab" aria-selected="true" aria-controls="panel-overview" data-tab="overview">任务与费用</button>
+                <button class="sheet-tab" id="tab-map" type="button" role="tab" aria-selected="false" aria-controls="panel-map" data-tab="map" tabindex="-1">关系图</button>
+                <button class="sheet-tab" id="tab-history" type="button" role="tab" aria-selected="false" aria-controls="panel-history" data-tab="history" tabindex="-1">运行经过</button>
+                <button class="sheet-tab" id="tab-evidence" type="button" role="tab" aria-selected="false" aria-controls="panel-evidence" data-tab="evidence" tabindex="-1">核验结果</button>
+                <button class="sheet-tab" id="tab-trust" type="button" role="tab" aria-selected="false" aria-controls="panel-trust" data-tab="trust" tabindex="-1">继承与依据</button>
+              </div>
+
+              <div class="sheet-body" id="sheetBody">
+                <section class="sheet-panel" id="panel-overview" role="tabpanel" aria-labelledby="tab-overview" tabindex="0"></section>
+                <section class="sheet-panel" id="panel-map" role="tabpanel" aria-labelledby="tab-map" tabindex="0" hidden></section>
+                <section class="sheet-panel" id="panel-history" role="tabpanel" aria-labelledby="tab-history" tabindex="0" hidden></section>
+                <section class="sheet-panel" id="panel-evidence" role="tabpanel" aria-labelledby="tab-evidence" tabindex="0" hidden></section>
+                <section class="sheet-panel" id="panel-trust" role="tabpanel" aria-labelledby="tab-trust" tabindex="0" hidden></section>
+              </div>
+            </section>
+          </div>
+
+          <footer class="sheet-footer">
+            <span id="ledgerStatus"></span>
+            <span class="footer-note">模拟快照 · 不连接真实 DSH</span>
+          </footer>
+        </div>
+      </section>
+    </div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
