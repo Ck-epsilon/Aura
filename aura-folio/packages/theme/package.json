@@ -6,7 +6,7 @@
   },
   "private": true,
   "type": "module",
-  "description": "AuraFolio paper palette for the DSH Web UI, plus a composer badge proving the client half loaded.",
+  "description": "AuraFolio form studies for DSH Web: VERMILION DRIVE (default) and STONE ORDER. Colour fields, typography, symmetry and rhythm, not emblems.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
