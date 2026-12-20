@@ -21,9 +21,10 @@ import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
 const { MemoryEngine } = require('./engine.cjs')
+import { createMemoryHandler } from './api.js'
 
 export const name = 'aurafolio-memory'
-export const inject = ['tools']
+export const inject = ['tools', 'webServer', 'workspaceRegistry']
 
 const engines = new Map()
 // Per-session glue for the context steward: whether the session has been compacted and
@@ -182,22 +183,59 @@ function textOfContent(content) {
   return cleanText(parts.join('\n'))
 }
 
+/**
+ * Reader annotations are deliberately a sidecar, never an edit of the journal.
+ * A forgotten id is suppressed by every read path (search, fetch, recall, UI);
+ * the append-only source bytes remain on disk and the interface says so.
+ */
+function annotationFile(engine) { return path.join(engine.dir, 'annotations.json') }
+function annotations(engine) {
+  const blank = { version: 1, updatedAt: 0, pins: {}, notes: {}, forgotten: {} }
+  const file = annotationFile(engine)
+  let parsed
+  try { parsed = JSON.parse(fs.readFileSync(file, 'utf8')) } catch (error) {
+    if (error && error.code === 'ENOENT') return blank
+    throw new Error('memory annotations are unreadable: ' + ((error && error.message) || 'invalid file'))
+  }
+  if (!parsed || parsed.version !== 1 || !parsed.pins || !parsed.notes || !parsed.forgotten || typeof parsed.pins !== 'object' || typeof parsed.notes !== 'object' || typeof parsed.forgotten !== 'object') {
+    throw new Error('memory annotations have an unsupported shape')
+  }
+  return parsed
+}
+function writeAnnotations(engine, next) {
+  next.version = 1
+  next.updatedAt = Date.now()
+  const file = annotationFile(engine)
+  const tmp = file + '.' + process.pid + '.' + crypto.randomBytes(4).toString('hex') + '.tmp'
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(next, null, 2))
+    fs.renameSync(tmp, file)
+  } catch (error) {
+    try { fs.unlinkSync(tmp) } catch (_noTemp) {}
+    throw error
+  }
+}
+function isForgotten(engine, id) { return Object.prototype.hasOwnProperty.call(annotations(engine).forgotten, String(id)) }
+function annotate(record, ann) {
+  const note = ann.notes[record.id]
+  return { ...record, annotations: { pinned: Boolean(ann.pins[record.id]), note: note && typeof note.text === 'string' ? note.text : '', noteAt: note ? note.updatedAt || 0 : 0 } }
+}
 /** One recall per triggering user message, scoped to the recent shards. */
 function recallFor(engine, text) {
   try {
-    const hits = engine.syncSearch(text.slice(0, 400), { scope: 'recent', limit: 3 })
-    if (hits.length === 0) return { text: '', at: Date.now() }
-    const lines = []
-    hits.forEach((hit) => {
+    const hits = engine.syncSearch(text.slice(0, 400), { scope: 'recent', limit: 8 })
+    const ann = annotations(engine)
+    const recalled = []
+    for (const hit of hits) {
+      if (ann.forgotten[hit.id]) continue
       const record = engine.fetch(hit.id)
       const raw = record && record.text ? record.text.replace(/\s+/g, ' ').trim() : ''
-      if (raw === '' || raw.startsWith('<system-reminder')) return
-      lines.push('  ' + (lines.length + 1) + ') ' + raw.slice(0, 220))
-    })
-    return { text: lines.join('\n'), at: Date.now() }
-  } catch (_recallFailed) {
-    return { text: '', at: Date.now() }
-  }
+      if (raw === '' || raw.startsWith('<system-reminder')) continue
+      recalled.push({ id: hit.id, text: raw.slice(0, 220) })
+      if (recalled.length >= 3) break
+    }
+    return { hits: recalled, at: Date.now() }
+  } catch (_recallFailed) { return { hits: [], at: Date.now() } }
 }
 
 function cwdOfArgs(args) {
@@ -219,6 +257,14 @@ function buildHint(agent) {
   if (cwd === '') return ''
   const engine = engineFor(cwd)
   const state = sessionState.get(sessionIdOf(agent)) || {}
+  let ann
+  try { ann = annotations(engine) } catch (_brokenAnnotations) {
+    // Never fall back to a blank suppression map here: a corrupt sidecar must
+    // not turn a previously forgotten cached passage back into model context.
+    return state.compacted || state.recall
+      ? '工作区记忆的旁注暂时不可读。在恢复旁注文件之前，不会显示或自动召回历史原文。'
+      : ''
+  }
   let count = 0
   const cached = countCache.get(cwd)
   if (cached && Date.now() - cached.at < 30000) count = cached.records
@@ -228,23 +274,45 @@ function buildHint(agent) {
       countCache.set(cwd, { records: count, at: Date.now() })
     } catch (_statsFailed) {}
   }
-  if (count === 0 && !state.compacted && !state.recall) return ''
+  const hidden = Object.keys(ann.forgotten).length
+  const visible = Math.max(0, count - hidden)
+  if (visible === 0 && !state.compacted && !state.recall) return ''
   const lines = []
-  lines.push('工作区记忆：' + count + ' 条原文已落盘（0 丢失，分片索引可重建）。')
+  lines.push('工作区记忆：' + visible + ' 条可检索原文已落盘（原始账本只追加；忘掉的条目不在这里出现）。')
   lines.push('需要早前细节时用 memory_search(query, scope:"all")，以原文为准，不要凭摘要或印象推断。')
   if (state.compacted) {
     lines.push('本会话发生过上下文压缩：更早的消息已不在窗口里，但它们仍在记忆库里。')
   }
   const recall = state.recall
-  if (recall && recall.text !== '' && Date.now() - recall.at < HINT_TTL_MS) {
-    lines.push('与当前问题可能相关的历史原文（检索命中，非摘要）：')
-    lines.push(recall.text)
+  if (recall && Array.isArray(recall.hits) && recall.hits.length > 0 && Date.now() - recall.at < HINT_TTL_MS) {
+    // Filter at projection time too: a cached recall must not resurrect an id
+    // forgotten after the search that produced it.
+    const shown = recall.hits.filter((hit) => !ann.forgotten[hit.id])
+    if (shown.length > 0) {
+      lines.push('与当前问题可能相关的历史原文（检索命中，非摘要）：')
+      shown.forEach((hit, index) => lines.push('  ' + (index + 1) + ') ' + hit.text))
+    }
   }
   return lines.join('\n')
 }
 
+// Exported for the standalone persistence/tool integration checks. These are
+// implementation seams, not a second public API surface for plugins.
+export const __memoryInternals = { annotationFile, annotations, writeAnnotations, annotate, recallFor, buildHint, engineFor, sessionState }
+
 export function apply(ctx) {
   // Incremental capture: only the current event is examined, never the session log.
+  // The reader's ledger shares the exact same sidecar and suppression rules as
+  // the model tools. No route accepts a caller-supplied directory.
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'prefix',
+    path: '/auraf-memory',
+    handler: createMemoryHandler({
+      workspaceRegistry: ctx.workspaceRegistry,
+      engineFor, annotations, writeAnnotations, annotate, log,
+    }),
+  }), 'aurafolio-memory: reader ledger API')
+
   ctx.on('session/event', (...args) => {
     try {
       const event = args.find((value) => value && typeof value.type === 'string' && typeof value.seq === 'number')
@@ -333,13 +401,16 @@ export function apply(ctx) {
       const cwd = workspaceOf(exec && exec.agent)
       if (cwd === '') return { hits: [] }
       const engine = engineFor(cwd)
-      const hits = await engine.search(String((args && args.query) || ''), {
-        limit: Math.min(50, Math.max(1, Number(args && args.limit) || 5)),
+      const ann = annotations(engine)
+      // Over-fetch so suppressed ids do not consume the caller's result budget.
+      const asked = Math.min(50, Math.max(1, Number(args && args.limit) || 5))
+      const found = await engine.search(String((args && args.query) || ''), {
+        limit: asked + Object.keys(ann.forgotten).length,
         scope: args && args.scope === 'all' ? 'all' : 'recent',
         from: Number((args && args.from) || 0),
         to: Number((args && args.to) || 0),
       })
-      return { hits }
+      return { hits: found.filter((hit) => !ann.forgotten[hit.id]).slice(0, asked) }
     },
   })
 
@@ -359,10 +430,11 @@ export function apply(ctx) {
     execute(args, exec) {
       const cwd = workspaceOf(exec && exec.agent)
       if (cwd === '') return { id: '', text: '' }
-      const record = engineFor(cwd).fetch(String((args && args.id) || ''))
-      return record
-        ? { id: record.id, role: record.role, ts: record.ts, text: record.text }
-        : { id: String((args && args.id) || ''), text: '' }
+      const engine = engineFor(cwd)
+      const id = String((args && args.id) || '')
+      const record = engine.fetch(id)
+      if (!record || isForgotten(engine, id)) return { id, text: '', forgotten: Boolean(record) }
+      return { id: record.id, role: record.role, ts: record.ts, text: record.text, annotations: annotate(record, annotations(engine)).annotations }
     },
   })
 
@@ -392,12 +464,17 @@ export function apply(ctx) {
         }
         walk(stats.dir)
       } catch (_unreadable) {}
+      const ann = annotations(engine)
       return {
         root: config.root !== '' ? config.root : '(workspace default)',
         dir: stats.dir,
         source: config.source,
         shards: stats.shards,
         records: stats.records,
+        visible: Math.max(0, stats.records - Object.keys(ann.forgotten).length),
+        pinned: Object.keys(ann.pins).length,
+        notes: Object.keys(ann.notes).length,
+        forgotten: Object.keys(ann.forgotten).length,
         buffered: stats.buffered,
         bytes,
         hint: buildHint(exec && exec.agent),

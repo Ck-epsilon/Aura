@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Folio 主窗口仅允许本地对话框与受限后端命令",
+  "description": "Folio 本地壳仅获窗口拖动与窗口按钮权限；官方 Host 的权限另见 official-window-controls",
   "windows": ["main"],
   "permissions": [
     "core:default",
@@ -9,6 +9,6 @@
     "core:window:allow-toggle-maximize",
     "core:window:allow-close",
     "core:window:allow-start-dragging",
-    "dialog:allow-open"
+    "core:window:allow-internal-toggle-maximize"
   ]
 }

@@ -4,66 +4,41 @@
 
 [中文](README.zh.md)
 
-Aura is the home of **AuraFolio** — a Windows desktop shell for DeepSeek Harness (DSH): a launcher that owns the `dsh` process and the window, plus client plugins that turn projects, turns, tool calls, and theme into one product.
+**Folio Desktop 0.3.1** is the current Windows app in this repository: a **Tauri 2 + React + Rust** launcher for the official DeepSeek Harness (DSH) Web Host. It owns the window and the Host process it starts, then opens the real official UI in that same window. Folio enhancements remain ordinary `@aurafolio/*` DSH packages loaded by the official Host.
 
-AuraFolio does not reimplement chat, tools, permissions, or session storage. Those stay the official DSH implementation; AuraFolio replaces how the app is started and how it is displayed.
+Folio does **not** implement chat, tools, permissions, sessions, models, or credentials. It is not an official DeepSeek product. DSH is installed separately and is not bundled.
 
----
+![Folio 0.3.0 frameless desktop shell, historical screenshot](aura-folio/docs/evidence/assets/folio-0.3.0-frameless-official.webp)
 
-## AuraFolio
+## What Folio 0.3.1 keeps
 
-- **Shell.** Electron today, Tauri 2 in migration. Windows only.
-- **Plugins.** Project stack (`rail`), process ledger with per-category aggregation and DSH work-details modes (`cardea`), tool cards (`tools`), paper theme (`theme`), settings section (`settings`), composer behaviour (`core`).
-- **Host services.** Workspace memory (append-only records, rebuildable index), in-session loop, independent review (`/review` + `review_verdict`).
-- **Prerequisite.** Official DSH and its own dependencies; AuraFolio never bundles DSH.
-- **Compatibility.** `engines.dsh = ">=0.3.0-rc.1 <0.4.0"` — allows the whole 0.3 line, including 0.3.0 final; the recommended baseline verified on 0.3.0-rc.4, and older in-range versions such as 0.3.0-rc.1 remain accepted without forced upgrades.
+- **Official Host, not another assistant.** Folio checks for an existing official Host before touching anything. If one is already running, it only reports that Host's loopback port and does not stop, restart, modify, or inject it. Otherwise it uses the official DSH CLI to prepare the shared `web` profile, starts one Host it owns, and stops only that process tree when appropriate.
+- **Nine shipped packages.** The bundle plus eight declared enhancements: `rail`, `cardea`, `tools`, `theme`, `settings`, `core`, `loop`, and `memory`. The retired AuraFolio review plugin is not shipped or declared. The experimental `@aurafolio/folio` directory is not shipped by the app. The bundle's `engines.dsh` range is `>=0.3.0-rc.1 <0.4.0`; the verified baseline is `0.3.0-rc.4`.
+- **A real frameless desktop window.** Custom minimize, maximize/restore, and close buttons work on both the local React startup/recovery page and the remote official UI. The official header stays draggable in its blank areas, double-click maximizes, native edge resizing remains available, and official right-side actions are given room instead of being covered. The official loopback page receives only six window actions through a dedicated capability.
+- **Native tray.** Show Folio, return to the phone-remote entry in Folio's rail, check for updates (installed NSIS builds only), or quit. A second launch focuses the existing instance. Normal exit cleans up only the Host and remote processes owned by this launcher.
+- **Phone remote.** The existing official token/device-session flow, Caddy reverse proxy, Cloudflare tunnel, LAN selection, `auto`, and IPv6 `direct6` modes are available from the Folio rail. Login and device revocation stay with official DSH. Real-phone, public-tunnel, router, and UAC/firewall acceptance remains an explicit unverified boundary.
+- **Signed desktop updater.** Updates are manual from the installed tray menu. Tauri's updater verifies the installer's version-bound minisign signature against the embedded public key, with separate download and install confirmations. The update handoff stops only launcher-owned processes and restores an owned Host if the installer cannot start. The minisign signature is not Windows Authenticode signing.
 
-### Install from a clone
+The earlier repository-only 0.2.0 "quiet journey" and SQLite ledger are historical, not a feature of 0.3.x. Folio does not read, migrate, or delete those records. The Electron and experimental `launcher-tauri` trees and their old feeds/docs remain in the repository for history; they are not the current desktop app or update channel.
 
-```powershell
-$r = '<this repo>\aura-folio\packages'
-dsh plugin --profile web add "$r\core" "$r\rail" "$r\tools" "$r\theme" "$r\settings" "$r\cardea" "$r\loop" "$r\memory" "$r\review" "$r\bundle"
-```
+## Start here
 
-Sub-packages must be added explicitly: the bundle's `link:` dependencies do not land in the profile root, and only the bundle declares `dsh.bundle`.
+- [Folio Desktop README](aura-folio/folio-desktop/README.md) — use, data locations, build and verification commands.
+- [Folio Desktop design](aura-folio/folio-desktop/DESIGN.md) — process/trust boundaries, framing, loopback bridge, remote recovery, update handoff.
+- [Folio 0.3.1 release notes](aura-folio/folio-desktop/RELEASE-0.3.1.md) — reader studies, project index, memory controls and retirement of the old review plugin.
+- [0.3.0 historical acceptance record](aura-folio/docs/evidence/2026-12-20-folio-desktop-0.3.0.md) — the earlier release's artifacts, isolated checks and acceptance gaps.
+- [Privacy policy](aura-folio/docs/PRIVACY.md) · [Download guide](aura-folio/docs/DOWNLOAD.md) · [Code signing policy](aura-folio/docs/CODE_SIGNING_POLICY.md).
 
-`web` is the profile the browser UI (`dsh web`) uses. AuraFolio installs into that same user layer, so sessions, credentials, pstack and model/UI settings stay shared. An older `aurafolio` profile is left on disk but is no longer used; after the browser's Host restarts, it loads AuraFolio too.
+## Data and security in one screen
 
-### Code signing policy
+Folio defaults to the official `~/.dsh` (or explicit `DSH_HOME`) and the official `web` profile. It creates no separate task database. Its `%APPDATA%\dev.aurafolio.folio` area holds small launcher preferences/logs and phone-remote preferences (enabled/mode/port only); the reusable pairing value is memory-only and never saved there, and logs avoid startup tokens and pairing material. Remote-mode logs may include the chosen base URL. The local plugin bridge is loopback-only with a per-launch random token and requires a present, exact official-Host Origin; missing Origin is denied. File access is limited to Host-registered workspace roots, with sidecar-only writes, an explicit native display-type allowlist for `open`, and link-alias rejection on write/open. No telemetry, bundled model credentials, or implicit Host upgrade runs at startup.
 
-AuraFolio has applied to the SignPath Foundation for free open-source Windows code signing; the application was submitted on 2026-12-17 and is pending review, and current builds are not Authenticode-signed. The experimental Tauri update feed carries a separate minisign signature for in-app update verification; that is not an Authenticode signature. The [Code signing policy](aura-folio/docs/CODE_SIGNING_POLICY.md) records the project, roles, planned signing scope, and release process. The [privacy policy](aura-folio/docs/PRIVACY.md) describes local data and network behavior, and the [download guide](aura-folio/docs/DOWNLOAD.md) lists the Electron and experimental Tauri artifacts and describes what AuraFolio does.
+## Source and release engineering
 
-### Artifacts
+The maintained desktop project is [`aura-folio/folio-desktop`](aura-folio/folio-desktop). Its locked JavaScript dependencies build the React assets; `cargo test --lib` exercises the Rust launcher. The signed release workflow is `.github/workflows/folio-desktop-feed.yml`: it expects the repository Actions secrets for the minisign private key, produces the NSIS installer plus `.sig`, then assembles `latest.json` and checksums for the separate `folio-desktop-feed` release. Publishing is a separate workflow action. The 0.3.1 installer was built, signed with the production minisign key and verified locally; it was not uploaded or published to the feed.
 
-| Artifact | How | Output |
-|---|---|---|
-| Tauri NSIS installer (experimental) | prepare Caddy/cloudflared as described in `launcher-tauri/README.md`, then `npx @tauri-apps/cli@2 build -- --locked` in `aura-folio/launcher-tauri` | `target/release/bundle/nsis/*-setup.exe` |
-| Tauri signed update feed (experimental) | workflow tag `folio-tauri-v<version>` or dispatch with `publish_tauri_feed=true`; build uses `tauri.release.conf.json` and repository signing secrets | pre-release `aurafolio-tauri-feed`: `AuraFolio-Tauri-Setup-<version>.exe`, `.exe.sig`, `latest.json` |
-| Tauri portable zip | `aura-folio/scripts/package-tauri.ps1` | `aura-folio/release/*-win-x64.zip` |
-| Electron NSIS installer (updatable) | `electron-builder --win --publish never` in `aura-folio/launcher`; CI publishes the stable feed only from `folio-v<version>` | `aura-folio/dist/installers/AuraFolio-Setup-<version>.exe` |
-| Electron portable dist/zip | local `package.ps1` or CI build on every change under `aura-folio/` | `aura-folio/dist/AuraFolio` / GitHub pre-release `ci-win-*` |
-
-The Tauri installer carries `packages/`, `docs/`, `known-good.json`, `caddy/` and `cloudflared/` at its install root and embeds the WebView2 bootstrapper. The Tauri shell remains experimental: isolated Host tests cover startup, tray show/hide/restart/quit actions, single-instance focus, close-to-tray, crash backoff with a reconnect page, and window-state save/restore. Its phone access supports the cloudflared tunnel, tunnel-plus-LAN auto mode, LAN mode and IPv6 direct mode, with the official token/cookie session flow, Caddy helper, QR pairing, address rotation, Windows firewall/UAC planning, revocation and reconnect logic covered by Rust integration tests; real UAC/firewall prompts and a real phone are still unverified. The NSIS installer was installed and uninstalled side-by-side with Electron, and the installed binary showed the busy page without starting a second dsh Host while another Host held the port. Starting its own real dsh Host when no other Host is running is still pending. The Electron launcher is the feature-complete one. Electron's NSIS install shows **检查更新…** in its tray, and the Tauri shell has the separate manual tray updater described below; the portable zip stays manual-update only. A later desktop-parity pass added cloudflared runtime download fallback, IPv6 DDNS hostname settings, one-time Electron userData migration, tray autostart, `aurafolio://` deep-link registration, `extra-plugins.json`, and selective WebView2 cache cleanup; see the [Tauri parity evidence](aura-folio/docs/evidence/2026-12-18-tauri-parity.md).
-
-### Source layout
-
-```
-aura-folio/
-  packages/        client plugins + host plugins (bundle aggregates them)
-  launcher/        Electron launcher: spawn dsh, window, tray, phone proxy, file bridge
-  launcher-tauri/  Tauri 2 shell: NSIS installer, portable zip, source build
-  preview/         tool card and project stack preview harness
-  docs/            product, architecture, compatibility, acceptance
-  scripts/         packaging and development scripts
-```
-
-## Status
-
-- The GitHub Actions workflow `aura-folio` builds the Electron NSIS installer and portable zip from `aura-folio/` on changes, and publishes a `ci-win-*` pre-release. The stable update feed (`aurafolio-feed`) is published only from an explicit `folio-v<version>` tag or manual dispatch. Release 0.1.3 was published to the feed and a real `0.1.2 → 0.1.3` NSIS update was verified on 2026-12-17 (see the [update evidence](aura-folio/docs/evidence/2026-12-17-folio-updater-0.1.3.md)).
-- The experimental Tauri feed (`aurafolio-tauri-feed`) is a separate pre-release. The workflow publishes `AuraFolio-Tauri-Setup-<version>.exe`, its `.exe.sig`, and `latest.json` only from an explicit `folio-tauri-v<version>` tag or a manual dispatch with `publish_tauri_feed=true`; the minisign signature is for in-app update verification and is not Authenticode. The first release of this feed is 0.1.1 (source tag `folio-tauri-v0.1.1`); a production-feed 0.1.0 → 0.1.1 update was verified on 2026-12-18 (see the [Tauri update evidence](aura-folio/docs/evidence/2026-12-18-tauri-updater.md)). Installed Tauri builds check this feed only when you choose **检查更新…** from the tray.
-- The Tauri trio (installer, portable zip, bare exe) was built, and the installer was verified by silent install/uninstall alongside Electron: `packages/` and `docs/` land at the install root, the Tauri install identity and shortcuts are separate from Electron's, and the uninstaller removes the installed tree. The current installer and portable zip also carry `caddy/`, `cloudflared/` and `known-good.json`; their resource layout was checked, but a fresh install/uninstall with these assets has not been repeated.
-- Tauri status: first-run profile/package bootstrap, tray, single-instance, close-to-tray, the external-Host guard with `host.json` residue reclamation, window-state memory, crash recovery with a reconnect page, GUI-subsystem release logging, the manual updater, and the Electron file-bridge operations (workspace-scoped `open`/`write`, plus `read`/`stat` which are unscoped as in Electron) are in the tree. The updater stops only the launcher-owned Host and phone remote before installing, restores the Host if the installer cannot be started, verifies minisign signatures bound to the manifest version, and best-effort cleans matching stale update temp folders at startup and after a failed installer launch. Phone access now covers the cloudflared tunnel, tunnel-plus-LAN auto mode, LAN mode and IPv6 direct mode, with a bundled Caddy helper proxy, the official DSH token/cookie session flow, QR pairing, Device Hub revocation, reconnect, host-lifecycle hooks, stable-address detection, an address-rotation watcher, a program-scoped Windows firewall rule/UAC flow and first-scan verification; the `ipv6-*` bridge operations are wired, and the Caddy/helper/tunnel/IPv6 integration tests pass. The parity pass added cloudflared runtime download fallback, IPv6 DDNS hostname, one-time Electron userData migration, tray autostart, `aurafolio://` registration (received links are only logged and focus the window), `extra-plugins.json`, and selective WebView2 cache cleanup. The NSIS and portable layouts carry the remote binaries, and the Windows Tauri CI job prepares those untracked binaries before testing and building the installer; it uploads the installer, and publishes the signed updater feed only on an explicit tag or dispatch. Isolated Host tests, the crash-restart/reconnect path, window-state save/restore, the real-host busy path, and NSIS install/uninstall checks passed. Still pending: a real dsh Host started by Tauri itself when no other Host runs, physically clicking the notification-area tray icon, a real UAC/firewall prompt and a real phone check, and runtime verification of the new migration, autostart, deep-link handling, DDNS, extra-plugin loading, WebView2 cache cleanup, real cloudflared downloading, and post-update temp cleanup. Electron's `--set-autostart=on|off` and `--self-check` headless modes remain unported. See [launcher-tauri/README.md](aura-folio/launcher-tauri/README.md) for the current split.
+The packages under [`aura-folio/packages`](aura-folio/packages) are maintained against official DSH compatibility in [`docs/compat.md`](aura-folio/docs/compat.md). Older launcher documentation is preserved but does not override the current Folio docs above.
 
 ## License
 
-[MIT](LICENSE). AuraFolio is not an official DeepSeek project; DSH itself is distributed under its own terms and is not included here.
+[MIT](LICENSE). AuraFolio is not an official DeepSeek project; DSH and its plugins retain their own terms.

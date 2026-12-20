@@ -35,7 +35,7 @@ window.__ModuleLoader__.load({
       const tail = parts.map((part) => String(part || '').replace(/^[\\/]+/, '')).join('/')
       return root + '/' + tail
     }
-    const MAX_LAYERS = 6
+    const MAX_LAYERS = 8
     const FLIP_THROTTLE_MS = 140
     const TITLE_BLINK_MS = 900
     const BRIDGE_TIMEOUT_MS = 4000
@@ -130,112 +130,6 @@ const titleStyle = {
         return undefined
       }
     }
-
-    // The feature registry the settings page renders. The rail owns the list
-    // because it is the package that behaves differently per switch; labels and
-    // hints are plain Chinese strings in the settings page's voice.
-    // 自动审查的静默徽标：读启动器的 review-read（同一份 reviews.jsonl），
-    // 20 秒轮询一次；徽标只是显示，审查本身由宿主插件在回合结束时跑。
-    const REVIEW_STORE = (() => {
-      const state = { enabled: true, reviews: [], updatedAt: 0 }
-      const listeners = new Set()
-      let inFlight = false
-      let started = false
-      const emit = () => {
-        for (const listener of listeners) {
-          try { listener({ ...state }) } catch (_listenerFailed) {}
-        }
-      }
-      const refresh = () => {
-        const bridge = desktopBridge()
-        if (!bridge || typeof bridge.enqueue !== 'function' || inFlight) return
-        inFlight = true
-        bridge
-          .enqueue({ op: 'review-read' }, 4000)
-          .then((payload) => {
-            if (payload && Array.isArray(payload.reviews)) {
-              state.enabled = payload.enabled !== false
-              state.reviews = payload.reviews
-              state.updatedAt = Date.now()
-              emit()
-            }
-          })
-          .catch(() => {})
-          .finally(() => { inFlight = false })
-      }
-      return {
-        state,
-        refresh,
-        subscribe(listener) {
-          listeners.add(listener)
-          if (!started) {
-            started = true
-            refresh()
-          }
-          return () => listeners.delete(listener)
-        },
-        hasListeners() {
-          return listeners.size > 0
-        },
-        setEnabled(enabled) {
-          const bridge = desktopBridge()
-          if (!bridge || typeof bridge.enqueue !== 'function') return
-          bridge
-            .enqueue({ op: 'review-set', enabled: Boolean(enabled) }, 4000)
-            .then((payload) => {
-              if (payload) {
-                state.enabled = payload.enabled !== false
-                emit()
-              }
-            })
-            .catch(() => {})
-        },
-      }
-    })()
-
-    function ReviewBadge(props) {
-      const [state, setState] = React.useState(REVIEW_STORE.state)
-      React.useEffect(() => REVIEW_STORE.subscribe(setState), [])
-      const sessionIds = (props && props.workspace && props.workspace.sessionIds) || []
-      // The verdict belongs to the project that owns the reviewed session. A global
-      // "last review" painted on every card was the first version's mistake.
-      const mine = (state.reviews || []).filter((review) => {
-        const id = String(review && review.sessionId ? review.sessionId : '')
-        if (id === '') return false
-        return sessionIds.some((candidate) => String(candidate) === id || String(candidate).endsWith(id) || id.endsWith(String(candidate)))
-      })
-      const last = mine.length > 0 ? mine[mine.length - 1] : null
-      if (!last) return null
-      const gaps = Array.isArray(last.gaps) ? last.gaps.length : 0
-      const failed = last.verdict === 'fail' || last.verdict === 'blocked'
-      const text = last.verdict === 'pass' ? '审查 ✓' : last.verdict === 'error' ? '审查 ⚠' : '审查 ✗' + (gaps > 0 ? gaps : '')
-      return h(
-        'span',
-        {
-          title:
-            '最近一次自动审查：' + String(last.verdict || '') +
-            (gaps > 0 ? '，' + gaps + ' 个缺口' : '') +
-            (last.summary ? '\n' + String(last.summary) : ''),
-          style: {
-            flex: '0 0 auto',
-            marginLeft: '2px',
-            fontSize: '10px',
-            lineHeight: 1,
-            color: failed ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
-            opacity: failed ? 0.95 : 0.7,
-            letterSpacing: '0.02em',
-          },
-        },
-        text,
-      )
-    }
-
-    const FEATURE_DEFS = [
-      { id: 'remotePanel', label: '手机远程', hint: '显示手机访问入口（Cloudflare 隧道 / IPv6 直连）；关闭后不展示该面板', default: true },
-      { id: 'reviewBadge', label: '审查徽标', hint: '项目栈上静默显示最近一次自动审查的结论（✓ 或 ✗ 缺口数）；只隐藏徽标，审查本身用 /review on|off 开关', default: true },
-      // 循环没有开关（用户 2026-12-05 定）：用就 `/loop`，不用就没有任务，空转什么也不做。
-      // 所以这里没有 loop 的功能行，设置页也不应该出现一个它。
-    ]
 
     // Slot-provided callbacks can silently go missing (the panel still renders, the
     // menu item does nothing). Keep the live ones here as the fallback.
@@ -1539,7 +1433,7 @@ const titleStyle = {
       // Not a folder: a slab. The pile behind it is drawn as offset plates — the
       // same silhouette as the app mark — so "more sessions" reads as "deeper pile"
       // without paper edges, tabs or stamps.
-      const plates = Math.max(0, Math.min(5, stackCount || 0))
+      const plates = Math.max(0, Math.min(MAX_LAYERS - 1, stackCount || 0))
       if (variant === 'film') {
         // Film-strip variant (preview only, `?style=film`): a negative strip with
         // sprocket holes top and bottom, the session living in the frame.
@@ -2124,8 +2018,8 @@ const titleStyle = {
       // The deck's physical thickness in pixels. Square-root scaling: 2 files ≈
       // 15px of paper edge, 41 files ≈ 44px — a difference you can see without
       // measuring. The 层数上限 preference scales the whole range.
-      const capScale = { 2: 0.36, 3: 0.54, 4: 0.72, 6: 1 }[maxLayers] || 1
-      const stackCount = total <= 1 ? 0 : Math.min(6, Math.max(1, Math.round(capScale * Math.ceil(Math.sqrt(total)))))
+      const capScale = { 3: 0.54, 4: 0.72, 5: 0.84, 6: 1, 7: 1.12, 8: 1.24 }[maxLayers] || 1
+      const stackCount = total <= 1 ? 0 : Math.min(maxLayers, Math.max(1, Math.round(capScale * Math.ceil(Math.sqrt(total)))))
 
       // One click on the row toggles the project open/closed. It used to need a
       // double-click on the row or a click on the tiny chevron, which read as
@@ -2188,7 +2082,6 @@ const titleStyle = {
                 'aria-hidden': 'true',
               })
             : null,
-          h(ReviewBadge, { key: 'review-badge', workspace }),
 
         ),
         h(
@@ -4561,19 +4454,6 @@ const titleStyle = {
       // list the service is simply absent from `ctx` and the click did nothing.
       inject: ['aurafolio', 'slots', 'uiWorkspace', 'workspaces', 'layout', 'remote'],
       apply(ctx) {
-        // Declare the display features the settings page offers. The registry keeps
-        // one entry per id, so an HMR re-run refreshes a definition instead of
-        // stacking a second row; a missing registry (older core) is not fatal.
-        const featureRegistry = ctx.aurafolio && ctx.aurafolio.features
-        if (featureRegistry && typeof featureRegistry.register === 'function') {
-          for (const def of FEATURE_DEFS) {
-            try {
-              featureRegistry.register(def)
-            } catch (err) {
-              console.error('[aurafolio] feature registration failed: ' + def.id, err)
-            }
-          }
-        }
         // Optional: the right sidebar is how a subagent is read without leaving the
         // desk. Older compositions do not mount it; the caller falls back to a page.
         try {
@@ -4645,16 +4525,6 @@ const titleStyle = {
             /* older settings: no official remote namespace, no failover */
           }
         }
-
-        // The review badge polls the launcher's review store while at least one badge
-        // is mounted. The interval belongs to this plugin scope, so an HMR re-apply
-        // clears the old timer instead of stacking another one every rebuild.
-        ctx.effect(() => {
-          const timer = setInterval(() => {
-            if (!pageHidden() && REVIEW_STORE.hasListeners()) REVIEW_STORE.refresh()
-          }, 20000)
-          return () => clearInterval(timer)
-        }, 'aurafolio: 审查徽标轮询')
 
         /**
          * Double-click a local path in the transcript to open it with the OS default
@@ -6294,72 +6164,17 @@ menu.addEventListener('mouseenter', () => {
         // 侧栏项目色点已下线（用户：太丑）。侧栏回到官方布局：标题直接占满行，
         // “这条属于哪个项目”改由项目栈面板表达，不再用人盯一排小圆点。
 
-        // Phone access lives where features are looked for: the left rail, right
-        // under 项目栈 — not in a tray menu. It is one entry: both connection
-        // modes are a choice inside the panel. The `remotePanel` gate disposes and
-        // reinjects the row at most once, so a prefs echo cannot duplicate it.
-        let phoneEntriesDispose = null
-        let phoneEntriesMounted = false
-        const phoneEntries = [{ id: REMOTE_PANEL_ID, order: 31, label: '手机远程', icon: PhoneIcon }]
-        const mountPhoneEntries = () => {
-          if (phoneEntriesMounted) return
-          phoneEntriesMounted = true
-          try {
-            phoneEntriesDispose = ctx.slots.inject('sidebar.panellist', () => {
-              const registered = []
-              for (const entry of phoneEntries) {
-                try {
-                  registered.push(
-                    ctx.slots.register(
-                      { name: 'sidebar.panellist', id: entry.id, order: entry.order, label: () => entry.label },
-                      entry.icon,
-                    ),
-                  )
-                } catch (err) {
-                  console.error('[aurafolio] ' + entry.label + ' sidebar entry failed', err)
-                }
-              }
-              return () => {
-                for (const dispose of registered) {
-                  try {
-                    dispose()
-                  } catch (_disposed) {}
-                }
-              }
-            })
-          } catch (err) {
-            phoneEntriesDispose = null
-            phoneEntriesMounted = false
-            console.error('[aurafolio] phone sidebar entries inject failed', err)
-          }
-        }
-        const unmountPhoneEntries = () => {
-          if (!phoneEntriesMounted) return
-          phoneEntriesMounted = false
-          const dispose = phoneEntriesDispose
-          phoneEntriesDispose = null
-          if (typeof dispose !== 'function') return
-          try {
-            dispose()
-          } catch (err) {
-            console.error('[aurafolio] phone sidebar entries dispose failed', err)
-          }
-        }
-        // Without a preference store there is no gate: keep the entries as they were.
-        const featurePrefs = ctx.aurafolio && ctx.aurafolio.prefs
-        const remotePanelOn = (snapshot) => !snapshot || snapshot.remotePanel !== false
-        if (!featurePrefs || typeof featurePrefs.get !== 'function' || remotePanelOn(featurePrefs.get())) {
-          mountPhoneEntries()
-        }
-        if (featurePrefs && typeof featurePrefs.subscribe === 'function') {
-          ctx.effect(
-            () =>
-              featurePrefs.subscribe((snapshot) => {
-                if (remotePanelOn(snapshot)) mountPhoneEntries()
-                else unmountPhoneEntries()
-              }),
-            'aurafolio: 手机远程 sidebar gate',
+        // Phone access is a real entry, not a cosmetic visibility preference.
+        // Its former display switch was removed with the generic feature registry.
+        try {
+          ctx.slots.inject('sidebar.panellist', () =>
+            ctx.slots.register(
+              { name: 'sidebar.panellist', id: REMOTE_PANEL_ID, order: 31, label: () => '手机远程' },
+              PhoneIcon,
+            ),
           )
+        } catch (err) {
+          console.error('[aurafolio] phone sidebar entry failed', err)
         }
       },
     }

@@ -23,9 +23,6 @@ importers:
       '@aurafolio/rail':
         specifier: link:../rail
         version: link:../rail
-      '@aurafolio/review':
-        specifier: link:../review
-        version: link:../review
       '@aurafolio/settings':
         specifier: link:../settings
         version: link:../settings
@@ -48,7 +45,6 @@ importers:
 
   packages/rail: {}
 
-  packages/review: {}
 
   packages/settings: {}
 

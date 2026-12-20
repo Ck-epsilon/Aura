@@ -38,7 +38,9 @@ jobs:
           workspaces: aura-folio/folio-desktop/src-tauri -> target
       - name: Install locked JavaScript dependencies
         run: pnpm install --frozen-lockfile
-      - name: Native ledger and updater state tests
+      - name: Launcher and window-control JavaScript tests
+        run: pnpm test
+      - name: Launcher, bridge, remote, and updater state tests
         working-directory: aura-folio/folio-desktop/src-tauri
         run: cargo test --lib --locked
       - name: Build NSIS installer and signed updater artifact

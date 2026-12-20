@@ -339,43 +339,6 @@ fn unread_apply(state: &BridgeState, op: &serde_json::Value) -> serde_json::Valu
     crate::store::unread_apply(&state.app_data, op)
 }
 
-fn review_dir(state: &BridgeState) -> PathBuf {
-    state.home.join("aurafolio")
-}
-
-fn review_read(state: &BridgeState) -> serde_json::Value {
-    let dir = review_dir(state);
-    let cfg = read_json(&dir.join("review.json")).unwrap_or_default();
-    let mut reviews = Vec::new();
-    if let Ok(text) = std::fs::read_to_string(dir.join("reviews.jsonl")) {
-        let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
-        for line in lines.iter().rev().take(20).rev() {
-            if let Ok(value) = serde_json::from_str::<serde_json::Value>(line) {
-                reviews.push(value);
-            }
-        }
-    }
-    serde_json::json!({
-        "enabled": cfg.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true),
-        "auto": cfg.get("auto").and_then(|v| v.as_bool()).unwrap_or(true),
-        "minIntervalMs": cfg.get("minIntervalMs").and_then(|v| v.as_u64()).filter(|v| *v > 0).unwrap_or(60000),
-        "reviews": reviews,
-    })
-}
-
-fn review_set(state: &BridgeState, enabled: bool) -> serde_json::Value {
-    let current = review_read(state);
-    let next = serde_json::json!({
-        "enabled": enabled,
-        "auto": current.get("auto").and_then(|v| v.as_bool()).unwrap_or(true),
-        "minIntervalMs": current.get("minIntervalMs").and_then(|v| v.as_u64()).unwrap_or(60000),
-    });
-    if write_json(&review_dir(state).join("review.json"), &next).is_err() {
-        return review_read(state);
-    }
-    review_read(state)
-}
-
 fn loop_read(state: &BridgeState) -> serde_json::Value {
     crate::store::loop_snapshot(&state.home)
 }
@@ -535,14 +498,6 @@ fn dispatch(state: &BridgeState, op: &serde_json::Value) -> (bool, serde_json::V
         "unread-read" => (true, unread_state(state)),
         "unread-apply" => (true, unread_apply(state, op)),
         "loop-read" => (true, loop_read(state)),
-        "review-read" => (true, review_read(state)),
-        "review-set" => (
-            true,
-            review_set(
-                state,
-                op.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true),
-            ),
-        ),
         "open" => open_op(state, op),
         "read" => file_read(op),
         "write" => file_write(state, op),

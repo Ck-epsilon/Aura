@@ -64,44 +64,6 @@ let HOME =
   process.env.AURAFOLIO_HOME ||
   process.env.DSH_HOME ||
   (fs.existsSync(SHARED_DSH_HOME) ? SHARED_DSH_HOME : FOLO_DSH_HOME)
-// AuraFolio's own state (review switch, loop tasks) must live under the SAME home
-// the Host reads: the review plugin reads <DSH_HOME>/aurafolio/review.json. The old
-// constant was built from ~/.dsh regardless of HOME, so the switch was written where
-// nothing reads it — and its mkdir created ~/.dsh, silently changing the home a
-// later launch would pick.
-let AURAFOLIO_HOME = path.join(HOME, 'aurafolio')
-
-// 独立审查的读写面（与宿主插件同一份文件）：徽标只读结论，设置页只写开关。
-function reviewRead() {
-  const out = { enabled: true, auto: true, minIntervalMs: 60000, reviews: [] }
-  try {
-    const cfg = JSON.parse(fs.readFileSync(path.join(AURAFOLIO_HOME, 'review.json'), 'utf8'))
-    out.enabled = cfg.enabled !== false
-    out.auto = cfg.auto !== false
-    out.minIntervalMs = Number(cfg.minIntervalMs) > 0 ? Number(cfg.minIntervalMs) : 60000
-  } catch (_noSwitch) {}
-  try {
-    const lines = fs.readFileSync(path.join(AURAFOLIO_HOME, 'reviews.jsonl'), 'utf8').trim().split('\n').filter(Boolean).slice(-20)
-    for (const line of lines) {
-      try { out.reviews.push(JSON.parse(line)) } catch (_badLine) {}
-    }
-  } catch (_noReviews) {}
-  return out
-}
-function reviewSet(enabled) {
-  const current = reviewRead()
-  try {
-    fs.mkdirSync(AURAFOLIO_HOME, { recursive: true })
-    fs.writeFileSync(
-      path.join(AURAFOLIO_HOME, 'review.json'),
-      JSON.stringify({ enabled: Boolean(enabled), auto: current.auto, minIntervalMs: current.minIntervalMs }, null, 2),
-    )
-  } catch (error) {
-    return { ...reviewRead(), error: String((error && error.message) || error) }
-  }
-  return reviewRead()
-}
-
 // Sharing HOME carries the session history over, which is the whole point of
 // replacing the browser. Two Hosts on one machine still collide
 // (session/create answers 403), so the exclusive-host guard below refuses to
@@ -113,7 +75,6 @@ let WORKSPACE_STORE = path.join(HOME, 'storages', 'workspace.json')
 function applyHome(next) {
   if (next === HOME) return
   HOME = next
-  AURAFOLIO_HOME = path.join(HOME, 'aurafolio')
   WORKSPACE_STORE = path.join(HOME, 'storages', 'workspace.json')
 }
 
@@ -136,7 +97,7 @@ const PACKAGE_NAMES = (() => {
       .map((entry) => entry.name)
       .sort()
   } catch (_unreadablePackages) {
-    return ['bundle', 'cardea', 'core', 'loop', 'memory', 'rail', 'review', 'settings', 'theme', 'tools']
+    return ['bundle', 'cardea', 'core', 'loop', 'memory', 'rail', 'settings', 'theme', 'tools']
   }
 })()
 
@@ -1403,15 +1364,6 @@ async function drainBridgeQueue() {
             } catch (loopError) {
               log('loop read failed: ' + loopError.message)
               payload = { tasks: [], error: loopError.message }
-            }
-            await settleBridge(item.id, payload)
-          } else if (op === 'review-read' || op === 'review-set') {
-            let payload = null
-            try {
-              payload = op === 'review-set' ? reviewSet(item && item.enabled !== false) : reviewRead()
-            } catch (reviewError) {
-              log('review ' + op + ' failed: ' + reviewError.message)
-              payload = { enabled: true, reviews: [], error: reviewError.message }
             }
             await settleBridge(item.id, payload)
           } else if (op === 'ipv6-detect') {

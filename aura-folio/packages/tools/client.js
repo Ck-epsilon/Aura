@@ -118,7 +118,7 @@ window.__ModuleLoader__.load({
         if (this.state.failed) {
           return h(
             'div',
-            { style: { ...SURFACE, borderColor: 'var(--dsw-alias-state-error-primary)' } },
+            { className: 'auraf-toolcard', style: { ...SURFACE, borderColor: 'var(--dsw-alias-state-error-primary)' } },
             'AuraFolio 卡片渲染失败（已隔离）',
           )
         }
@@ -132,7 +132,7 @@ window.__ModuleLoader__.load({
       const canToggle = typeof onToggle === 'function'
       return h(
         'div',
-        { style: { ...SURFACE, borderColor: tone === 'error' ? 'var(--dsw-alias-state-error-primary)' : undefined } },
+        { className: 'auraf-toolcard', style: { ...SURFACE, borderColor: tone === 'error' ? 'var(--dsw-alias-state-error-primary)' : undefined } },
         h(
           'div',
           { style: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 } },

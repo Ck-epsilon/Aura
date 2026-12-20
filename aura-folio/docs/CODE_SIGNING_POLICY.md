@@ -1,68 +1,40 @@
-# Code signing policy
+# Code signing and release authenticity
 
-AuraFolio has applied to the **SignPath Foundation** program for free code signing of its open-source Windows releases. The application was submitted on 2026-12-17 and is pending review; once the subscription and signing policy are active, release artifacts will be signed by **SignPath.io** with a certificate issued to **SignPath Foundation**.
+This page describes **Folio Desktop 0.3.1**, the current Tauri 2 Windows app in [aura-folio/folio-desktop](../folio-desktop/README.md).
 
-> Free code signing provided by SignPath.io, certificate by SignPath Foundation.
+## Two different signatures
 
-Current status: **application submitted on 2026-12-17 and pending review — published AuraFolio builds are not yet Authenticode-signed.** The experimental Tauri update feed carries a separate minisign signature for in-app update verification; that signature is not issued by SignPath and is not Authenticode. This page will be updated when SignPath signing is enabled.
+| Mechanism | What it proves | Current status for Folio 0.3.1 |
+|---|---|---|
+| Tauri updater **minisign** signature over the NSIS installer | The payload matches the private key corresponding to the public key embedded in the app, and the updater's signed-version check ties it to the offered version | The final frozen 0.3.1 installer has a local production-key signature verified against the production public key with an independent verifier; the original payload was accepted and a one-byte tampered copy was rejected. Assets are staged locally, not uploaded to the public feed; do not infer publication from this source statement. |
+| Windows **Authenticode** publisher signature | Windows can identify the signing certificate/publisher for the PE installer | No active signing service is claimed for 0.3.1. Unless a future artifact is independently verified as Authenticode-signed, expect an unknown publisher and possible SmartScreen warning. |
 
-## Project
+Minisign protects in-app update delivery and integrity; it is **not** Authenticode, does not establish a Windows publisher identity, and does not by itself clear SmartScreen warnings. `SHA256SUMS.txt` is only a transport checksum, not a signature.
 
-- Project: AuraFolio / Aura
-- Repository: <https://github.com/Ck-epsilon/Aura>
-- License: MIT (OSI-approved; no commercial dual license)
-- Home page: <https://github.com/Ck-epsilon/Aura>
-- Download/release page: <https://github.com/Ck-epsilon/Aura/releases>
-- Privacy policy: [PRIVACY.md](PRIVACY.md)
-- Download and artifact guide: [DOWNLOAD.md](DOWNLOAD.md)
+## How the current update artifacts are signed
 
-AuraFolio is actively maintained. The source, issue tracker, CI history, compatibility notes, and release artifacts are public. The project contains only open-source code and has no proprietary components or commercial dual licensing for the signed product. The Electron Windows installer bundles the open-source Electron runtime, cloudflared, Caddy, and other open-source dependencies under their own open-source licenses; the experimental Tauri installer bundles Tauri, WebView2, and the same remote-access resources. Upstream binaries are included unsigned; the SignPath Foundation certificate is planned for the Electron NSIS installer only, as described below.
+`.github/workflows/folio-desktop-feed.yml` is the intended build-and-upload workflow for `folio-desktop-feed`. Its build step expects repository Actions secrets for `TAURI_SIGNING_PRIVATE_KEY` and, when configured, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. They are injected only into the build process. Private keys, passwords, decoded key material and signing commands containing key values must never be committed, printed, attached to a report or included in app logs.
 
-## Team and roles
+The release overlay `src-tauri/tauri.release.conf.json` enables updater artifacts. `pnpm desktop:build` passes it to Tauri and is intended to build the x64 NSIS installer plus its detached `.sig`. `scripts/prepare-release.mjs` requires the installer, a matching signature file and the current release notes; it copies installer/signature and emits `latest.json` and `SHA256SUMS.txt`. The configured endpoint is:
 
-The project currently has one maintainer. The same person holds the roles below while there is only one maintainer. The CI build user submits signing requests; a project maintainer reviews the source and build and manually approves each signing request. If additional maintainers join, roles will be split and each change will be reviewed by a team member before release.
+`https://github.com/Ck-epsilon/Aura/releases/download/folio-desktop-feed/latest.json`
 
-| Role | Member |
-|---|---|
-| Author / committer | [Ck-epsilon](https://github.com/Ck-epsilon) |
-| Reviewer | [Ck-epsilon](https://github.com/Ck-epsilon) |
-| Signing approver | [Ck-epsilon](https://github.com/Ck-epsilon) |
+The embedded updater public key is in `src-tauri/tauri.conf.json`. Public key material is intentionally public; its private counterpart is not in this repository. The updater is manual, checks that the signed version matches the manifest, and asks separately before download and install. It does not run at startup.
 
-All maintainers must enable multi-factor authentication for their GitHub and SignPath accounts. External changes are handled through pull requests and reviewed before merge. Reviews cover the full change, including CI and build scripts; a release is built only from a reviewed commit on `main`.
+Uploading assets to the release feed and triggering a publishing workflow are separate actions from building and signing locally. A source checkout, a test run, a locally signed installer, or the existence of this workflow must not be described as a published signed 0.3.1 release. In the 0.3.1 pass, the Tauri build emitted the NSIS installer but the command exited 1 at its final updater-signing step because the private-key environment was not loaded. The official Tauri signer then signed that installer offline with the production key and exited 0. No public feed upload or GitHub Release publication was performed. The dated [0.3.0 acceptance report](evidence/2026-12-20-folio-desktop-0.3.0.md) is historical; 0.3.1 hashes, independent verification, installation and rollback receipts are retained in the local release working evidence.
 
-## What is signed
+## Signing scope and limits
 
-The planned signing scope is the Windows NSIS installer produced by the repository's GitHub Actions workflow:
+- The current signed-update subject is the per-user NSIS installer produced by the release build. Bundled Caddy, cloudflared, WebView2 and other upstream binaries have their own provenance and licenses; they are not re-signed by Folio.
+- `latest.json`, `.sig`, checksums, release notes, source archives and the embedded updater public key are metadata, not Authenticode-signed PE files.
+- An Authenticode signature alone would not replace Tauri's update signature. Neither signature substitutes for independent review of the code, release scripts or secrets handling.
+- On installer handoff, the launcher stops only the official Host/phone remote it owns. Failure before the NSIS process starts can restore its stopped Host. Once the installer runs, its own rollback and elevation behavior governs.
+- The older Electron/Tauri `0.1.x` and `0.2.0` feeds and installer names are legacy and outside this current policy path. Their prior signing or release records do not establish the status of Folio 0.3.1.
 
-- `AuraFolio-Setup-<version>.exe`, built from a reviewed commit on `main`.
+## Project and release handling
 
-The following are outside the current SignPath Foundation signing scope:
+- Repository: <https://github.com/Ck-epsilon/Aura> — MIT license; source, issue tracker and CI history are public.
+- Maintainer: [Ck-epsilon](https://github.com/Ck-epsilon). Releases must come from reviewed source and pinned dependencies; do not publish from a dirty or ad-hoc local tree as if it were the reviewed commit.
+- [Privacy policy](PRIVACY.md) · [Download guide](DOWNLOAD.md) · [Current release notes](../folio-desktop/RELEASE-0.3.1.md).
 
-- The application executables inside the installers (the Electron-based `AuraFolio.exe` and the experimental Tauri `aurafolio.exe`), which are currently unsigned for Authenticode.
-- The bundled upstream Electron runtime, Caddy, cloudflared, and other third-party binaries. These are included under their own open-source licenses and are not signed with the SignPath Foundation certificate.
-- Portable `.zip` archives, which contain the unsigned application executable, and source archives. Neither is Authenticode-signed.
-- Non-PE update metadata (`latest.yml`, `.blockmap`, and Tauri's `latest.json`), which SignPath does not Authenticode-sign.
-- The experimental Tauri 2 installer (`AuraFolio-Tauri-Setup-<version>.exe`) and its pre-release feed, `aurafolio-tauri-feed`. It is signed only with a minisign key for in-app update verification; that is neither an Authenticode signature nor a SignPath Foundation certificate, and the Tauri installer is outside the current SignPath signing scope.
-
-Once signing is enabled, the stable update feed (GitHub Release `aurafolio-feed`) will carry the signed installer and its `latest.yml` manifest. Because signing changes the installer bytes, the feed manifest and differential blockmap will be regenerated and verified from the signed installer before publication; after signing is enabled, the feed will not reference an unsigned or mismatched installer.
-
-The Tauri feed is separate and does not participate in the SignPath flow. Its in-app minisign signature is generated in GitHub Actions from the repository's signing secret and verified by the installed Tauri app.
-
-## Release and signing process
-
-Once the SignPath subscription is active, the signing process is:
-
-1. A release is prepared from a reviewed commit on `main`.
-2. GitHub Actions builds and tests the Windows NSIS installer and portable artifacts. The installer is uploaded as a GitHub Actions workflow artifact for signing; SignPath verifies the repository, commit, allowed ref, workflow, and build job.
-3. The CI build user submits a signing request to SignPath for the installer, using the project's signing policy and artifact configuration.
-4. A project maintainer manually approves the signing request.
-5. After signing, the workflow regenerates the differential blockmap and `latest.yml` hashes from the signed installer and verifies them. The signed installer, blockmap, and `latest.yml` are published to `aurafolio-feed` using a `folio-v<version>` tag or an explicitly approved manual dispatch.
-6. Signing approval is recorded separately from the build; a failed or rejected signing request does not publish a feed manifest.
-
-AuraFolio does not auto-download or install updates without an explicit user action.
-
-The experimental Tauri feed follows a separate release path: a `folio-tauri-v<version>` tag or an explicit dispatch with `publish_tauri_feed=true` builds the Setup EXE with `tauri.release.conf.json`, signs it with the repository's minisign key for in-app updates, and publishes the Setup EXE, its `.exe.sig`, and `latest.json` to the `aurafolio-tauri-feed` pre-release. This minisign signature does not establish a Windows publisher identity and is not part of the SignPath process above.
-
-## Certificate and publisher identity
-
-SignPath Foundation certificates are issued in the name of **SignPath Foundation**, not AuraFolio. A signed release will show SignPath Foundation as the publisher. AuraFolio does not control the certificate or its revocation. The project will follow the [SignPath Foundation terms](https://signpath.org/terms) and code of conduct.
+An earlier SignPath Foundation application was submitted for old-shell code signing on 2026-12-17 and remained pending in the records reviewed on 2026-12-20. That application is **not evidence that SignPath signing is active**, and 0.3.1 does not claim SignPath Foundation or any other Authenticode certificate. Any future signing arrangement must be documented with its actual verified publisher identity and scope before release claims change.

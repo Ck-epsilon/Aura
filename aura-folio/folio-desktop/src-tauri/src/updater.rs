@@ -1,653 +1,546 @@
-//! The real, signed release channel for Folio Desktop.
+//! Tray-initiated in-place updates for the installed NSIS build.
 //!
-//! GitHub Releases serves the manifest and installer. Two measured third-party
-//! GitHub acceleration endpoints are tried first, followed by the official
-//! origin. A mirror is only a transport choice: `tauri-plugin-updater` still
-//! compares signed versions and verifies the minisign signature with the
-//! embedded public key before any bytes can become ready to install.
-//!
-//! This module owns that transport fallback and the observable state machine.
-//! The interface can show which source actually answered and never installs
-//! implicitly.
+//! The feed is a static minisign-signed manifest on GitHub. A check starts only
+//! when the user selects the tray item, and both the download and the install
+//! need an explicit confirmation. Only the official Host and phone-remote processes
+//! owned by this launcher are stopped; another Host on the machine is left
+//! untouched.
 
-use reqwest::Url;
-use semver::Version;
-use serde::Serialize;
-use serde_json::Value;
-use std::sync::{Mutex, MutexGuard};
-use std::time::Duration;
-use tauri::{AppHandle, Manager};
-use tauri_plugin_updater::{Update, UpdaterExt};
+use std::fs;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread;
 
-pub const CHANNEL_NAME: &str = "GitHub Releases · folio-desktop-feed";
-pub const FEED_URL: &str =
-    "https://github.com/Ck-epsilon/Aura/releases/download/folio-desktop-feed/latest.json";
-pub const RELEASE_URL: &str =
-    "https://github.com/Ck-epsilon/Aura/releases/tag/folio-desktop-feed";
-const RELEASE_ASSET_BASE: &str =
-    "https://github.com/Ck-epsilon/Aura/releases/download/folio-desktop-feed/";
-const MAX_MANIFEST_BYTES: usize = 2 * 1024 * 1024;
-const MANIFEST_TIMEOUT: Duration = Duration::from_secs(12);
-const MIRROR_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60);
-const OFFICIAL_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(120);
+use tauri::AppHandle;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_updater::UpdaterExt;
 
-#[derive(Clone, Copy, Debug)]
-struct FeedRoute {
-    #[allow(dead_code)] // Route identity is asserted in updater tests.
-    id: &'static str,
-    /// Shown only after this source actually supplied usable data.
-    label: &'static str,
-    /// `None` is the official GitHub origin. Prefixes are HTTPS origins with a
-    /// trailing slash, followed by the complete official GitHub URL.
-    proxy_prefix: Option<&'static str>,
-}
+use crate::launcher::Launcher;
 
-/// Order is deliberate and based on this network's repeated whole-installer
-/// probes (2026-12-19): gh-proxy.org was faster, gh-proxy.com also matched the
-/// official SHA-256. These are third-party community proxies, not GitHub
-/// infrastructure or verified companies. The origin is always the last resort.
-const FEED_ROUTES: &[FeedRoute] = &[
-    FeedRoute {
-        id: "gh-proxy-org",
-        label: "gh-proxy.org · 第三方加速节点",
-        proxy_prefix: Some("https://gh-proxy.org/"),
-    },
-    FeedRoute {
-        id: "gh-proxy-com",
-        label: "gh-proxy.com · 第三方加速节点",
-        proxy_prefix: Some("https://gh-proxy.com/"),
-    },
-    FeedRoute {
-        id: "github-official",
-        label: "GitHub Releases · 官方源",
-        proxy_prefix: None,
-    },
-];
+const UPDATE_TITLE: &str = "Folio 更新";
+const NOTES_LIMIT: usize = 600;
+const ERROR_LIMIT: usize = 800;
+#[cfg(windows)]
+const WINDOWS_REPARSE_POINT: u32 = 0x400;
 
-#[derive(Clone, Debug, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DownloadProgress {
-    pub downloaded: u64,
-    pub total: Option<u64>,
-    pub percent: Option<u8>,
-}
+static CHECK_ACTIVE: AtomicBool = AtomicBool::new(false);
+static INSTALLING: AtomicBool = AtomicBool::new(false);
+/// Set by the updater's pre-launch hook once this launcher's Host has been
+/// stopped. A failed install then knows that the Host must be restored.
+static HANDOFF_STARTED: AtomicBool = AtomicBool::new(false);
 
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AvailableUpdate {
-    pub version: String,
-    pub notes: String,
-    pub date: Option<String>,
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UpdateError {
-    /// check | download | install
-    pub stage: String,
-    pub code: String,
-    pub message: String,
-    pub retryable: bool,
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UpdateView {
-    /// idle | checking | up_to_date | available | downloading | ready | installing | error
-    pub phase: String,
-    pub current_version: String,
-    pub channel: String,
-    pub feed_url: String,
-    pub release_url: String,
-    /// The source that actually supplied the selected manifest (or every
-    /// reachable manifest, for an up-to-date result). Never a promise that all
-    /// configured mirrors were reachable.
-    pub feed_source: Option<String>,
-    /// The source that actually supplied installer bytes which passed the
-    /// updater's signature check. Cleared for each new download attempt.
-    pub download_source: Option<String>,
-    pub available: Option<AvailableUpdate>,
-    pub progress: DownloadProgress,
-    pub checked_at: Option<String>,
-    pub error: Option<UpdateError>,
-    /// Signature/version binding is performed by the updater crate. The flag is
-    /// only set after `download` returns verified bytes.
-    pub signature_verified: bool,
-}
-
-struct Inner {
-    view: UpdateView,
-    /// Kept in memory until the person explicitly presses install. It is never
-    /// written next to user data or automatically executed.
-    pending: Option<Update>,
-    bytes: Option<Vec<u8>>,
-}
-
-pub struct UpdateManager {
-    inner: Mutex<Inner>,
-}
-
-impl UpdateManager {
-    pub fn new(current_version: String) -> Self {
-        Self {
-            inner: Mutex::new(Inner {
-                view: UpdateView {
-                    phase: "idle".into(),
-                    current_version,
-                    channel: CHANNEL_NAME.into(),
-                    feed_url: FEED_URL.into(),
-                    release_url: RELEASE_URL.into(),
-                    feed_source: None,
-                    download_source: None,
-                    available: None,
-                    progress: DownloadProgress::default(),
-                    checked_at: None,
-                    error: None,
-                    signature_verified: false,
-                },
-                pending: None,
-                bytes: None,
-            }),
-        }
-    }
-
-    fn lock(&self) -> MutexGuard<'_, Inner> {
-        // A panic while mutating presentation state must not permanently brick
-        // the updater. Pending bytes and phases are simple owned values.
-        self.inner.lock().unwrap_or_else(|poison| poison.into_inner())
-    }
-
-    fn snapshot(&self) -> UpdateView {
-        self.lock().view.clone()
+/// The tray entry and its enabled state. Portable builds have no uninstaller
+/// and must not promise an in-place update; they update by replacing the zip.
+pub(crate) fn tray_entry(installed: bool) -> (&'static str, bool) {
+    if installed {
+        ("检查更新…", true)
+    } else {
+        ("检查更新…（仅安装版）", false)
     }
 }
 
-fn utc_now() -> String {
-    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+/// Installed NSIS builds put `uninstall.exe` beside `aurafolio.exe`. This is
+/// the same distinction the Electron launcher uses for its NSIS-only entry.
+pub(crate) fn is_installed() -> bool {
+    std::env::current_exe()
+        .map(|exe| is_installed_at(&exe))
+        .unwrap_or(false)
 }
 
-fn fail(manager: &UpdateManager, stage: &str, code: &str, prefix: &str, error: impl std::fmt::Display) -> UpdateView {
-    let mut inner = manager.lock();
-    inner.view.phase = "error".into();
-    inner.view.checked_at = Some(utc_now());
-    inner.view.error = Some(UpdateError {
-        stage: stage.into(),
-        code: code.into(),
-        message: format!("{prefix}：{error}"),
-        retryable: true,
-    });
-    inner.view.clone()
-}
-
-fn manifest_url(route: &FeedRoute) -> String {
-    match route.proxy_prefix {
-        Some(prefix) => format!("{prefix}{FEED_URL}"),
-        None => FEED_URL.to_string(),
-    }
-}
-
-/// The updater plugin enables reqwest's shared `rustls-no-provider` feature,
-/// so direct manifest requests must install the same ring provider it uses.
-/// Idempotent: another part of the process may already have installed one.
-#[allow(deprecated)] // Match the ring provider used by the pinned updater plugin; no new TLS stack.
-fn ensure_tls_provider() {
-    if rustls::crypto::CryptoProvider::get_default().is_none() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-    }
-}
-
-/// Installer URLs are derived locally from the validated version, never copied
-/// from the (unsigned) manifest. A mirror can therefore choose which transport
-/// carries a package, but cannot redirect the updater to arbitrary content.
-fn download_url_for(route: &FeedRoute, version: &str) -> Result<Url, String> {
-    let parsed = Version::parse(version).map_err(|error| format!("更新版本号无效：{error}"))?;
-    let asset = format!("Folio_{parsed}_x64-setup.exe");
-    let official = format!("{RELEASE_ASSET_BASE}{asset}");
-    let target = match route.proxy_prefix {
-        Some(prefix) => format!("{prefix}{official}"),
-        None => official,
-    };
-    let url = Url::parse(&target).map_err(|error| format!("更新包地址无效：{error}"))?;
-    if url.scheme() != "https" {
-        return Err("拒绝非 HTTPS 的更新包地址".into());
-    }
-    Ok(url)
-}
-
-/// Fetch one manifest with strict size/type checks. A 200 response is not
-/// enough: stale mirrors and parked domains have returned HTML or plain text.
-/// JSON only becomes an update after `Updater::restore_update` validates it.
-async fn fetch_manifest_json(client: &reqwest::Client, url: &str) -> Result<Value, String> {
-    let mut response = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|error| format!("网络错误：{error}"))?;
-    let status = response.status();
-    if !status.is_success() {
-        return Err(format!("HTTP {status}"));
-    }
-    if let Some(kind) = response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|value| value.to_str().ok()) {
-        if kind.to_ascii_lowercase().contains("text/html") {
-            return Err("返回了网页，不是更新清单".into());
-        }
-    }
-    if response.content_length().is_some_and(|length| length > MAX_MANIFEST_BYTES as u64) {
-        return Err("更新清单超过大小上限".into());
-    }
-    let mut bytes: Vec<u8> = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|error| format!("读取更新清单失败：{error}"))? {
-        if bytes.len().saturating_add(chunk.len()) > MAX_MANIFEST_BYTES {
-            return Err("更新清单超过大小上限".into());
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    if bytes.is_empty() {
-        return Err("更新清单为空".into());
-    }
-    serde_json::from_slice(&bytes).map_err(|_| format!("返回内容不是有效的 JSON 更新清单（{} 字节）", bytes.len()))
-}
-
-#[tauri::command]
-pub fn update_status(manager: tauri::State<'_, UpdateManager>) -> UpdateView {
-    manager.snapshot()
-}
-
-/// Checks the feed. `automatic` is only a label reported to the interface:
-/// an automatic check never downloads or installs anything. Checks are
-/// coalesced while another check/download/install is in flight.
-#[tauri::command(rename_all = "camelCase")]
-pub async fn update_check(app: AppHandle, automatic: bool) -> UpdateView {
-    let manager = app.state::<UpdateManager>();
+fn is_installed_at(exe: &Path) -> bool {
+    if !exe
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
     {
-        let mut inner = manager.lock();
-        if matches!(inner.view.phase.as_str(), "checking" | "downloading" | "installing") {
-            return inner.view.clone();
-        }
-        inner.view.phase = "checking".into();
-        inner.view.error = None;
-        inner.view.available = None;
-        inner.view.progress = DownloadProgress::default();
-        inner.view.signature_verified = false;
-        inner.view.checked_at = None;
-        inner.view.feed_source = None;
-        inner.view.download_source = None;
-        inner.pending = None;
-        inner.bytes = None;
+        return false;
     }
-
-    let checked = async {
-        ensure_tls_provider();
-        let updater = app
-            .updater_builder()
-            .timeout(Duration::from_secs(30))
-            .build()
-            .map_err(|error| format!("{error}"))?;
-        let client = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(5))
-            .timeout(MANIFEST_TIMEOUT)
-            .user_agent(format!("Folio-Desktop/{} update-check", env!("CARGO_PKG_VERSION")))
-            .build()
-            .map_err(|error| format!("无法创建更新检查连接：{error}"))?;
-        let mut failures: Vec<String> = Vec::new();
-        let mut reachable_current: Option<String> = None;
-
-        // A valid newer manifest may be used immediately. A valid
-        // "not newer" manifest is not enough on its own: several mirrors are
-        // cached with a short TTL, so continue to later routes (including the
-        // official origin) before reporting that everything is current.
-        for route in FEED_ROUTES {
-            let url = manifest_url(route);
-            let raw = match fetch_manifest_json(&client, &url).await {
-                Ok(value) => value,
-                Err(error) => {
-                    failures.push(format!("{}：{error}", route.label));
-                    continue;
-                }
-            };
-            match updater.restore_update(raw) {
-                Ok(Some(mut update)) => {
-                    update.timeout = Some(if route.proxy_prefix.is_some() {
-                        MIRROR_DOWNLOAD_TIMEOUT
-                    } else {
-                        OFFICIAL_DOWNLOAD_TIMEOUT
-                    });
-                    return Ok((Some(update), route.label.to_string()));
-                }
-                Ok(None) => {
-                    if reachable_current.is_none() {
-                        reachable_current = Some(route.label.to_string());
-                    }
-                }
-                Err(error) => failures.push(format!("{}：清单不适用于本机更新（{error}）", route.label)),
-            }
-        }
-        if let Some(source) = reachable_current {
-            return Ok((None, source));
-        }
-        Err(format!("所有更新源都未返回可用清单。{}", failures.join("；")))
-    }
-    .await;
-
-    match checked {
-        Ok((Some(update), source)) => {
-            let available = AvailableUpdate {
-                version: update.version.clone(),
-                notes: update.body.clone().unwrap_or_default(),
-                date: update.date.map(|date| date.to_string()),
-            };
-            let mut inner = manager.lock();
-            inner.pending = Some(update);
-            inner.view.available = Some(available);
-            inner.view.phase = "available".into();
-            inner.view.feed_source = Some(source);
-            inner.view.checked_at = Some(utc_now());
-            inner.view.error = None;
-            inner.view.clone()
-        }
-        Ok((None, source)) => {
-            let mut inner = manager.lock();
-            inner.view.phase = "up_to_date".into();
-            inner.view.feed_source = Some(source);
-            inner.view.checked_at = Some(utc_now());
-            inner.view.error = None;
-            inner.view.clone()
-        }
-        Err(error) => fail(
-            &manager,
-            "check",
-            "UPDATE_CHECK_FAILED",
-            if automatic { "自动检查未完成" } else { "无法连接更新源" },
-            error,
-        ),
-    }
+    exe.parent()
+        .map(|dir| dir.join("uninstall.exe").is_file())
+        .unwrap_or(false)
 }
 
-/// Downloads and verifies an available installer into memory. It never starts
-/// an installer; only `update_install` does that after a separate explicit click.
-#[tauri::command]
-pub async fn update_download(app: AppHandle) -> UpdateView {
-    ensure_tls_provider();
-    let manager = app.state::<UpdateManager>();
-    let pending = {
-        let mut inner = manager.lock();
-        let allowed = inner.pending.is_some()
-            && inner.bytes.is_none()
-            && (inner.view.phase == "available"
-                || (inner.view.phase == "error"
-                    && inner.view.error.as_ref().map(|e| e.stage.as_str()) == Some("download")));
-        if !allowed {
-            return inner.view.clone();
-        }
-        inner.view.phase = "downloading".into();
-        inner.view.error = None;
-        inner.view.progress = DownloadProgress::default();
-        inner.view.signature_verified = false;
-        inner.view.download_source = None;
-        inner.pending.clone().expect("checked above")
-    };
+pub(crate) fn is_installing() -> bool {
+    INSTALLING.load(Ordering::SeqCst)
+}
 
-    let mut failures: Vec<String> = Vec::new();
-    let mut verified: Option<(Vec<u8>, &'static str)> = None;
-    for route in FEED_ROUTES {
-        let mut candidate = pending.clone();
-        let url = match download_url_for(route, &candidate.version) {
-            Ok(url) => url,
-            Err(error) => {
-                failures.push(format!("{}：{error}", route.label));
+/// Remove temporary directories left by earlier update installs.
+///
+/// The updater plugin extracts the installer under the system temp directory
+/// and hands it to Windows with `ShellExecuteW`, then exits without removing
+/// the directory. Scan only names created by this app (`<name>-<version>-
+/// updater-*`), never unrelated temp data, and never follow links or Windows
+/// reparse points.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CleanupReport {
+    pub removed: usize,
+    pub failed: usize,
+}
+
+pub(crate) fn cleanup_stale_update_dirs(temp_root: &Path, app_name: &str) -> CleanupReport {
+    let mut report = CleanupReport::default();
+    if app_name.trim().is_empty() {
+        return report;
+    }
+    let prefix = format!("{app_name}-");
+    let entries = match fs::read_dir(temp_root) {
+        Ok(entries) => entries,
+        Err(_) => {
+            // A missing temp directory is normal; an unreadable one must not
+            // prevent the launcher from starting.
+            return report;
+        }
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with(&prefix) || !name.contains("-updater-") {
+            continue;
+        }
+        let path = entry.path();
+        let metadata = match fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(err) => {
+                crate::log(&format!(
+                    "updater: could not inspect stale update entry {name}: {err}"
+                ));
+                report.failed += 1;
                 continue;
             }
         };
-        candidate.download_url = url;
-        candidate.timeout = Some(if route.proxy_prefix.is_some() {
-            MIRROR_DOWNLOAD_TIMEOUT
-        } else {
-            OFFICIAL_DOWNLOAD_TIMEOUT
-        });
-        // A failed mirror may have delivered bytes that look like progress but
-        // did not pass verification. Never add those bytes to a retry.
-        {
-            let mut inner = manager.lock();
-            inner.view.progress = DownloadProgress::default();
-            inner.view.signature_verified = false;
-            inner.view.download_source = None;
+        if metadata.file_type().is_symlink() || is_reparse_point(&metadata) {
+            crate::log(&format!(
+                "updater: leaving link or reparse point named {name} in the temp directory"
+            ));
+            continue;
         }
-        let result = candidate
-            .download(
-                |chunk_len, content_length| {
-                    let mut inner = manager.lock();
-                    if inner.view.phase != "downloading" {
-                        return;
-                    }
-                    inner.view.progress.downloaded =
-                        inner.view.progress.downloaded.saturating_add(chunk_len as u64);
-                    inner.view.progress.total = content_length;
-                    inner.view.progress.percent = content_length.filter(|total| *total > 0).map(|total| {
-                        (((inner.view.progress.downloaded.min(total)) * 100) / total).min(100) as u8
-                    });
-                },
-                || {},
-            )
-            .await;
+        let result = if metadata.is_dir() {
+            fs::remove_dir_all(&path)
+        } else if metadata.is_file() {
+            fs::remove_file(&path)
+        } else {
+            // Sockets, devices and other special entries are not updater
+            // output and are left alone.
+            continue;
+        };
         match result {
-            // `Update::download` returns bytes only after its signature/version
-            // verification against the embedded public key has succeeded.
-            Ok(bytes) => {
-                verified = Some((bytes, route.label));
-                break;
+            Ok(()) => report.removed += 1,
+            Err(err) => {
+                crate::log(&format!(
+                    "updater: could not remove stale update entry {name}: {err}"
+                ));
+                report.failed += 1;
             }
-            Err(error) => failures.push(format!("{}：{error}", route.label)),
         }
     }
+    report
+}
 
-    match verified {
-        Some((bytes, source)) => {
-            let mut inner = manager.lock();
-            let length = bytes.len() as u64;
-            inner.bytes = Some(bytes);
-            inner.view.progress = DownloadProgress {
-                downloaded: length,
-                total: Some(length),
-                percent: Some(100),
-            };
-            inner.view.signature_verified = true;
-            inner.view.download_source = Some(source.to_string());
-            inner.view.phase = "ready".into();
-            inner.view.error = None;
-            inner.view.clone()
-        }
-        None => fail(
-            &manager,
-            "download",
-            "UPDATE_DOWNLOAD_FAILED",
-            "已尝试镜像与官方源，更新包仍未通过下载或签名校验（未安装任何内容）",
-            failures.join("；"),
-        ),
+#[cfg(windows)]
+fn is_reparse_point(metadata: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    metadata.file_attributes() & WINDOWS_REPARSE_POINT != 0
+}
+
+#[cfg(not(windows))]
+fn is_reparse_point(_metadata: &fs::Metadata) -> bool {
+    false
+}
+
+pub(crate) fn cleanup_update_dirs(app: &AppHandle, reason: &str) {
+    let report = cleanup_stale_update_dirs(&std::env::temp_dir(), &app.package_info().name);
+    if report.removed > 0 {
+        crate::log(&format!(
+            "updater: removed {} stale temporary update director{} ({reason})",
+            report.removed,
+            if report.removed == 1 { "y" } else { "ies" }
+        ));
+    }
+    if report.failed > 0 {
+        crate::log(&format!(
+            "updater: {} stale temporary update entr{} could not be removed ({reason})",
+            report.failed,
+            if report.failed == 1 { "y" } else { "ies" }
+        ));
     }
 }
 
-/// Launches the signed NSIS updater after an explicit click. On Windows a
-/// successful launch exits this process; Tauri's `/UPDATE /R` arguments let the
-/// installer restart the new version with Folio's original launch arguments.
-#[tauri::command]
-pub fn update_install(app: AppHandle) -> UpdateView {
-    let manager = app.state::<UpdateManager>();
-    let (update, bytes) = {
-        let mut inner = manager.lock();
-        if inner.view.phase != "ready" || !inner.view.signature_verified {
-            return inner.view.clone();
+pub(crate) fn check_for_updates(app: AppHandle, launcher: Arc<Launcher>) {
+    if !is_installed() {
+        show_error(
+            &app,
+            "当前不是安装版，无法使用应用内更新。请下载新版便携包并手动替换。",
+        );
+        return;
+    }
+    if INSTALLING.load(Ordering::SeqCst) {
+        return;
+    }
+    if CHECK_ACTIVE.swap(true, Ordering::SeqCst) {
+        crate::log("updater: a check or download is already in progress");
+        return;
+    }
+
+    // The updater API is async and dialogs must not run on the main thread.
+    // Keep the tray handler quick by doing the whole user flow on a worker
+    // thread; `block_on` runs the network work while the Tauri event loop
+    // continues to service dialogs.
+    thread::spawn(move || {
+        run_update_flow(&app, &launcher);
+        CHECK_ACTIVE.store(false, Ordering::SeqCst);
+    });
+}
+
+fn run_update_flow(app: &AppHandle, launcher: &Arc<Launcher>) {
+    crate::log("updater: checking for updates");
+    // The plugin's default Windows hook calls `cleanup_before_exit`, which
+    // clears the tray and window resources before ShellExecuteW. If the
+    // installer launch then fails, install() returns Err after those resources
+    // are already gone, so the error dialog and rollback could not work. This
+    // hook stops only the processes owned by this launcher and leaves the UI
+    // intact until the installer has actually been launched. A successful
+    // launch exits the process immediately afterwards.
+    let lifecycle = launcher.clone();
+    let updater = match app
+        .updater_builder()
+        .on_before_exit(move || before_install_exit(&lifecycle))
+        .build()
+    {
+        Ok(updater) => updater,
+        Err(err) => {
+            crate::log(&format!("updater: plugin unavailable: {err}"));
+            show_error(&app, "更新组件不可用。请重新下载安装器。");
+            return;
         }
-        let Some(update) = inner.pending.clone() else {
-            return inner.view.clone();
-        };
-        let Some(bytes) = inner.bytes.take() else {
-            return inner.view.clone();
-        };
-        inner.view.phase = "installing".into();
-        inner.view.error = None;
-        (update, bytes)
     };
 
-    match update.install(&bytes) {
-        Ok(()) => manager.snapshot(),
-        Err(error) => {
-            let mut inner = manager.lock();
-            inner.bytes = Some(bytes);
-            drop(inner);
-            fail(
-                &manager,
-                "install",
-                "UPDATE_INSTALL_FAILED",
-                "无法启动更新安装程序",
-                error,
-            )
+    let update = match tauri::async_runtime::block_on(updater.check()) {
+        Ok(update) => update,
+        Err(err) => {
+            crate::log(&format!("updater: check failed: {err}"));
+            show_error(
+                app,
+                &format!(
+                    "检查更新失败。\n\n{}\n\n当前版本继续运行，可稍后从托盘重试。",
+                    error_preview(&err.to_string())
+                ),
+            );
+            return;
+        }
+    };
+
+    let Some(update) = update else {
+        crate::log("updater: already up to date");
+        app.dialog()
+            .message(format!(
+                "当前已是最新版本（v{}）。",
+                app.package_info().version
+            ))
+            .title(UPDATE_TITLE)
+            .kind(MessageDialogKind::Info)
+            .buttons(MessageDialogButtons::Ok)
+            .blocking_show();
+        return;
+    };
+
+    crate::log(&format!(
+        "updater: v{} available (running v{})",
+        update.version, update.current_version
+    ));
+    let notes = notes_preview(update.body.as_deref().unwrap_or(""));
+    let mut message = format!(
+        "当前版本：v{}\n可用版本：v{}\n",
+        update.current_version, update.version
+    );
+    if !notes.is_empty() {
+        message.push_str("\n更新说明：\n");
+        message.push_str(&notes);
+        message.push('\n');
+    }
+    message
+        .push_str("\n下载与安装只会在你确认后进行。安装前会退出 Folio 启动的官方 DSH 与手机远程。");
+
+    if !confirm(app, &message, "下载更新", "稍后") {
+        crate::log("updater: download declined");
+        return;
+    }
+
+    crate::log("updater: downloading update");
+    let bytes = match tauri::async_runtime::block_on(update.download(|_, _| {}, || {})) {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            crate::log(&format!("updater: download failed: {err}"));
+            show_error(
+                app,
+                &format!(
+                    "下载更新失败。\n\n{}\n\n当前版本继续运行，可稍后从托盘重试。",
+                    error_preview(&err.to_string())
+                ),
+            );
+            return;
+        }
+    };
+    crate::log(&format!(
+        "updater: download complete ({} bytes)",
+        bytes.len()
+    ));
+
+    let prompt = format!(
+        "Folio v{} 已下载完成并通过签名校验。\n\n继续安装会退出当前界面，停止 Folio 启动的官方 DSH 与手机远程，运行安装器，然后重新打开新版本。DSH home 与现有会话不会被删除。\n\n继续安装？",
+        update.version
+    );
+    if !confirm(app, &prompt, "立即重启并安装", "稍后") {
+        crate::log("updater: install declined after download");
+        return;
+    }
+
+    install_update(app, launcher, &update, &bytes);
+}
+
+fn install_update(
+    app: &AppHandle,
+    launcher: &Arc<Launcher>,
+    update: &tauri_plugin_updater::Update,
+    bytes: &[u8],
+) {
+    if INSTALLING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    if launcher.is_exiting() {
+        INSTALLING.store(false, Ordering::SeqCst);
+        crate::log("updater: install aborted because the application is already quitting");
+        return;
+    }
+
+    HANDOFF_STARTED.store(false, Ordering::SeqCst);
+    crate::log("updater: installer launch starting");
+    match update.install(bytes) {
+        // On Windows the plugin exits this process after launching the NSIS
+        // installer successfully. Keep this branch for completeness.
+        Ok(()) => crate::log("updater: installer launched; waiting for application exit"),
+        Err(err) => {
+            crate::log(&format!("updater: install failed: {err}"));
+            // The installer was not launched, so any extracted package this
+            // attempt left behind is safe to remove now. Startup cleanup also
+            // covers a successful install, where the plugin exits the process.
+            cleanup_update_dirs(app, "install failed");
+            let restored = HANDOFF_STARTED.swap(false, Ordering::SeqCst);
+            if restored {
+                rollback_host(launcher);
+            }
+            INSTALLING.store(false, Ordering::SeqCst);
+            show_error(app, &install_failure_message(restored, &err.to_string()));
         }
     }
 }
 
-/// Small tests for the observable state invariants that do not need a window
-/// or network. Real check/download/signature/install/restart is exercised by
-/// the acceptance topology against the public GitHub feed.
+/// Runs after the updater has verified and extracted the package, immediately
+/// before ShellExecuteW. Claim the exit path just like the tray Quit action,
+/// then stop only this launcher's Host and phone remote. Marking the launcher
+/// as exiting keeps monitor/recovery threads from starting a new Host while
+/// the installer is handed the process.
+fn before_install_exit(launcher: &Arc<Launcher>) {
+    if HANDOFF_STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    if !launcher.prepare_update_install() {
+        crate::log("updater: exit already in progress before the installer launched");
+        return;
+    }
+    crate::log("updater: stopped launcher-owned official Host and phone remote before install");
+}
+
+fn rollback_host(launcher: &Arc<Launcher>) {
+    crate::log("updater: install failed; restarting the official Host");
+    if !launcher.resume_after_failed_update() {
+        crate::log("updater: Host was already exiting or restored; no second restart scheduled");
+    }
+}
+
+fn install_failure_message(restored: bool, error: &str) -> String {
+    let outcome = if restored {
+        "当前版本会继续运行，Folio 启动的官方 DSH 已恢复。可稍后从托盘重试。"
+    } else {
+        "当前版本会继续运行。Folio 启动的官方 DSH 没有被停止，可稍后从托盘重试。"
+    };
+    format!("更新安装失败。\n\n{}\n\n{outcome}", error_preview(error))
+}
+
+fn confirm(app: &AppHandle, message: &str, accept: &str, decline: &str) -> bool {
+    app.dialog()
+        .message(message)
+        .title(UPDATE_TITLE)
+        .kind(MessageDialogKind::Info)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            accept.to_string(),
+            decline.to_string(),
+        ))
+        .blocking_show()
+}
+
+fn show_error(app: &AppHandle, message: &str) {
+    crate::log(&format!("updater: user-visible error: {message}"));
+    app.dialog()
+        .message(message)
+        .title(UPDATE_TITLE)
+        .kind(MessageDialogKind::Error)
+        .buttons(MessageDialogButtons::Ok)
+        .blocking_show();
+}
+
+/// Release notes are supplied by the update feed. Strip markup before showing
+/// them in a native dialog and keep the result short enough to read.
+fn notes_preview(notes: &str) -> String {
+    let mut visible = String::with_capacity(notes.len());
+    let mut in_tag = false;
+    for ch in notes.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => visible.push(ch),
+            _ => {}
+        }
+    }
+    let visible = visible.replace('\r', "");
+    let collapsed = visible.split_whitespace().collect::<Vec<_>>().join(" ");
+    collapsed.chars().take(NOTES_LIMIT).collect()
+}
+
+fn error_preview(error: &str) -> String {
+    error
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(ERROR_LIMIT)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
-    fn fresh_manager_is_idle_and_never_claims_verification() {
-        let manager = UpdateManager::new("0.1.0".into());
-        let view = manager.snapshot();
-        assert_eq!(view.phase, "idle");
-        assert_eq!(view.current_version, "0.1.0");
-        assert!(!view.signature_verified);
-        assert!(view.error.is_none());
-        assert!(view.feed_url.starts_with("https://github.com/Ck-epsilon/Aura/releases/"));
-        assert!(view.feed_source.is_none());
-        assert!(view.download_source.is_none());
+    fn portable_builds_do_not_get_an_enabled_entry() {
+        assert_eq!(tray_entry(false), ("检查更新…（仅安装版）", false));
+        assert_eq!(tray_entry(true), ("检查更新…", true));
     }
 
     #[test]
-    fn install_refuses_when_nothing_was_downloaded() {
-        // State is public only through the manager; reproduce the guard used
-        // by update_install without needing a running Tauri application.
-        let manager = UpdateManager::new("0.1.0".into());
-        let inner = manager.lock();
-        assert!(inner.pending.is_none());
-        assert!(inner.bytes.is_none());
-        assert!(inner.view.phase != "ready");
-        assert!(!inner.view.signature_verified);
+    fn install_detection_requires_an_uninstaller_beside_the_exe() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("folio-desktop.exe");
+        assert!(!is_installed_at(&exe));
+
+        fs::write(dir.path().join("uninstall.exe"), b"stub").unwrap();
+        assert!(is_installed_at(&exe));
+        assert!(!is_installed_at(&dir.path().join("folio-desktop.bin")));
+        assert!(!is_installed_at(dir.path()));
     }
 
     #[test]
-    fn error_record_keeps_a_recoverable_stage() {
-        let manager = UpdateManager::new("0.1.0".into());
-        let view = fail(&manager, "check", "UPDATE_CHECK_FAILED", "测试", "network unavailable");
-        assert_eq!(view.phase, "error");
-        let error = view.error.expect("error must be visible");
-        assert_eq!(error.stage, "check");
-        assert!(error.retryable);
-        assert!(error.message.contains("network unavailable"));
-        assert!(!view.signature_verified);
-    }
-
-    #[test]
-    fn mirrors_are_first_and_the_official_origin_is_always_the_last_fallback() {
-        assert_eq!(FEED_ROUTES.len(), 3);
-        assert_eq!(FEED_ROUTES.last().unwrap().id, "github-official");
-        assert!(FEED_ROUTES[..2].iter().all(|route| route.proxy_prefix.is_some()));
-        for route in FEED_ROUTES {
-            let url = Url::parse(&manifest_url(route)).unwrap();
-            assert_eq!(url.scheme(), "https");
-            assert!(manifest_url(route).ends_with(FEED_URL));
-            assert!(!route.label.contains("官方") || route.id == "github-official");
-            assert!(!route.label.contains("公司"), "do not claim verified company ownership");
-        }
-        assert_eq!(manifest_url(&FEED_ROUTES[0]), format!("https://gh-proxy.org/{FEED_URL}"));
-        assert_eq!(manifest_url(&FEED_ROUTES[2]), FEED_URL);
-    }
-
-    #[test]
-    fn installer_url_is_derived_from_signed_version_not_from_mirror_manifest_json() {
-        // The malicious-looking field is intentionally irrelevant to our URL
-        // builder: only the version parsed by updater::restore_update is used.
-        let _hostile_manifest = serde_json::json!({
-            "version": "0.1.4",
-            "platforms": {"windows-x86_64": {
-                "url": "https://attacker.invalid/payload.exe",
-                "signature": "not-trusted-here"
-            }}
-        });
-        let official = download_url_for(&FEED_ROUTES[2], "0.1.4").unwrap();
+    fn release_notes_are_markup_stripped_and_bounded() {
         assert_eq!(
-            official.as_str(),
-            "https://github.com/Ck-epsilon/Aura/releases/download/folio-desktop-feed/Folio_0.1.4_x64-setup.exe"
+            notes_preview("<p>修复 <b>更新</b>\n流程</p>"),
+            "修复 更新 流程"
         );
-        let mirrored = download_url_for(&FEED_ROUTES[1], "0.1.4").unwrap();
-        assert_eq!(mirrored.origin().ascii_serialization(), "https://gh-proxy.com");
-        assert!(mirrored.as_str().ends_with("/Folio_0.1.4_x64-setup.exe"));
-        assert!(!mirrored.as_str().contains("attacker.invalid"));
-        assert!(download_url_for(&FEED_ROUTES[2], "../payload").is_err());
-        assert!(download_url_for(&FEED_ROUTES[2], "0.1.4-rc.1").unwrap().as_str().ends_with("Folio_0.1.4-rc.1_x64-setup.exe"));
-    }
-
-    fn spawn_http(response_body: &'static str, content_type: &'static str, status: &'static str) -> (String, std::thread::JoinHandle<()>) {
-        use std::io::{Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let handle = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-            let mut request = [0_u8; 2048];
-            let _ = stream.read(&mut request);
-            let headers = format!(
-                "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                response_body.len()
-            );
-            stream.write_all(headers.as_bytes()).unwrap();
-            stream.write_all(response_body.as_bytes()).unwrap();
-            stream.flush().unwrap();
-        });
-        (format!("http://{address}/latest.json"), handle)
+        let long = "a".repeat(NOTES_LIMIT + 50);
+        assert_eq!(notes_preview(&long).chars().count(), NOTES_LIMIT);
     }
 
     #[test]
-    fn an_html_200_is_rejected_then_a_real_json_manifest_is_accepted_from_the_next_endpoint() {
-        ensure_tls_provider();
-        let (html_url, html_server) = spawn_http(
-            "<!doctype html><title>Cloudflare Registrar</title>",
-            "text/html; charset=utf-8",
-            "200 OK",
-        );
-        let manifest = r#"{"version":"0.1.4","notes":"signed release","pub_date":"2026-12-19T00:00:00Z","platforms":{}}"#;
-        let (json_url, json_server) = spawn_http(manifest, "application/octet-stream", "200 OK");
-        let client = reqwest::Client::builder().timeout(Duration::from_secs(3)).build().unwrap();
-
-        let (html, json) = tauri::async_runtime::block_on(async {
-            let html = fetch_manifest_json(&client, &html_url).await;
-            let json = fetch_manifest_json(&client, &json_url).await;
-            (html, json)
-        });
-        html_server.join().unwrap();
-        json_server.join().unwrap();
-        assert!(html.unwrap_err().contains("网页"));
-        let json = json.unwrap();
-        assert_eq!(json["version"], "0.1.4");
-        assert_eq!(json["notes"], "signed release");
+    fn error_preview_is_bounded() {
+        let long = "x".repeat(ERROR_LIMIT + 50);
+        assert_eq!(error_preview(&long).chars().count(), ERROR_LIMIT);
     }
 
     #[test]
-    fn non_success_and_non_json_200_responses_are_reported_as_errors_not_updates() {
-        ensure_tls_provider();
-        let (missing_url, missing_server) = spawn_http("missing", "text/plain", "404 Not Found");
-        let (text_url, text_server) = spawn_http("not an update", "text/plain", "200 OK");
-        let client = reqwest::Client::builder().timeout(Duration::from_secs(3)).build().unwrap();
-        let (missing, text) = tauri::async_runtime::block_on(async {
-            let missing = fetch_manifest_json(&client, &missing_url).await;
-            let text = fetch_manifest_json(&client, &text_url).await;
-            (missing, text)
-        });
-        missing_server.join().unwrap();
-        text_server.join().unwrap();
-        assert!(missing.unwrap_err().contains("404"));
-        assert!(text.unwrap_err().contains("不是有效的 JSON"));
+    fn install_failure_message_matches_what_was_stopped() {
+        let stopped = install_failure_message(true, "installer refused");
+        assert!(stopped.contains("官方 DSH 已恢复"));
+        assert!(!stopped.contains("没有被停止"));
+
+        let untouched = install_failure_message(false, "installer refused");
+        assert!(untouched.contains("官方 DSH 没有被停止"));
+        assert!(!untouched.contains("已恢复"));
+    }
+
+    #[test]
+    fn tauri_config_version_matches_the_crate_version() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(config["version"], env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
+    fn release_config_enables_updater_artifacts() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.release.conf.json")).unwrap();
+        assert_eq!(config["bundle"]["createUpdaterArtifacts"], true);
+    }
+
+    #[test]
+    fn updater_config_stays_on_the_signed_github_feed() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let updater = &config["plugins"]["updater"];
+        assert_eq!(
+            updater["endpoints"][0],
+            "https://github.com/Ck-epsilon/Aura/releases/download/folio-desktop-feed/latest.json"
+        );
+        assert_eq!(updater["requireSignedVersion"], true);
+        assert_eq!(updater["windows"]["installMode"], "passive");
+        assert!(updater["pubkey"]
+            .as_str()
+            .is_some_and(|key| !key.is_empty()));
+    }
+
+    #[test]
+    fn stale_update_cleanup_removes_only_this_apps_installer_directories() {
+        let dir = tempfile::tempdir().unwrap();
+        let own = dir.path().join("AuraFolio Tauri-0.1.1-updater-abc123");
+        fs::create_dir_all(own.join("nested")).unwrap();
+        fs::write(own.join("AuraFolio Tauri_0.1.1_x64-setup.exe"), b"payload").unwrap();
+
+        let unrelated = dir.path().join("Clash Verge-2.6.0-updater-other");
+        fs::create_dir(&unrelated).unwrap();
+        let not_updater = dir.path().join("AuraFolio Tauri-0.1.1-something");
+        fs::create_dir(&not_updater).unwrap();
+        let other_prefix = dir.path().join("AuraFolio-0.1.1-updater-other");
+        fs::create_dir(&other_prefix).unwrap();
+
+        let report = cleanup_stale_update_dirs(dir.path(), "AuraFolio Tauri");
+        assert_eq!(
+            report,
+            CleanupReport {
+                removed: 1,
+                failed: 0
+            }
+        );
+        assert!(!own.exists());
+        assert!(unrelated.is_dir());
+        assert!(not_updater.is_dir());
+        assert!(other_prefix.is_dir());
+    }
+
+    #[test]
+    fn stale_update_cleanup_removes_matching_files_and_tolerates_missing_roots() {
+        let dir = tempfile::tempdir().unwrap();
+        let own_file = dir
+            .path()
+            .join("AuraFolio Tauri-0.1.2-updater-standalone.tmp");
+        fs::write(&own_file, b"stale").unwrap();
+        let report = cleanup_stale_update_dirs(dir.path(), "AuraFolio Tauri");
+        assert_eq!(report.removed, 1);
+        assert!(!own_file.exists());
+        assert_eq!(
+            cleanup_stale_update_dirs(&dir.path().join("missing"), "AuraFolio Tauri"),
+            CleanupReport::default()
+        );
+        assert_eq!(
+            cleanup_stale_update_dirs(dir.path(), "  "),
+            CleanupReport::default()
+        );
     }
 }

@@ -45,8 +45,7 @@ const sums = [installerName, `${installerName}.sig`].map((name) => {
   return `${digest}  ${name}`;
 });
 writeFileSync(path.join(out, 'SHA256SUMS.txt'), `${sums.join('\n')}\n`, 'utf8');
-for (const name of [...Object.keys(manifest.platforms), 'installer bytes', 'signature bytes']) {
-  if (name.includes(' ')) continue;
+for (const name of ['windows-x86_64-nsis', 'windows-x86_64']) {
   const entry = manifest.platforms[name];
   if (!entry?.url || !entry?.signature) throw new Error(`Incomplete manifest target: ${name}`);
 }

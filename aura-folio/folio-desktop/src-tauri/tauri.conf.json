@@ -1,38 +1,36 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Folio",
-  "version": "0.2.0",
+  "version": "0.3.1",
   "identifier": "dev.aurafolio.folio",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://127.0.0.1:1420",
-    "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build"
+    "beforeDevCommand": "node ./node_modules/vite/bin/vite.js --host 127.0.0.1 --port 1420",
+    "beforeBuildCommand": "node ./node_modules/vite/bin/vite.js build"
   },
   "app": {
-    "windows": [
-      {
-        "label": "main",
-        "title": "Folio · 从一句话开始",
-        "width": 1380,
-        "height": 900,
-        "minWidth": 760,
-        "minHeight": 600,
-        "center": true,
-        "backgroundColor": "#f5ecdf",
-        "resizable": true,
-        "decorations": false,
-        "shadow": false
-      }
-    ],
+    "windows": [],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src ipc: http://ipc.localhost",
+      "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src ipc: http://ipc.localhost ws://127.0.0.1:1420"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/Ck-epsilon/Aura/releases/download/folio-desktop-feed/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJBRDEyMDdGQzkyRUVGNDkKUldSSjd5N0pmeURSS3BWVnFyREQ1WjhxQlRBZDNuS3pxQ3VEb2tqVHNpM0haaDZWaEZrbDJFQmgK",
+      "requireSignedVersion": true,
+      "windows": {
+        "installMode": "passive"
+      }
     }
   },
   "bundle": {
     "active": true,
     "targets": ["nsis"],
-    "createUpdaterArtifacts": true,
     "icon": [
       "icons/folio.ico",
       "icons/32x32.png",
@@ -48,19 +46,21 @@
         "languages": ["SimpChinese", "English"]
       }
     },
-    "shortDescription": "Folio · 从一句话开始",
-    "longDescription": "Folio 把你想办成的事、实际依据和你的决定安静地留在本机。一次只问一件事，不启动或控制 DSH 会话。"
-  },
-  "plugins": {
-    "updater": {
-      "endpoints": [
-        "https://github.com/Ck-epsilon/Aura/releases/download/folio-desktop-feed/latest.json"
-      ],
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJBRDEyMDdGQzkyRUVGNDkKUldSSjd5N0pmeURSS3BWVnFyREQ1WjhxQlRBZDNuS3pxQ3VEb2tqVHNpM0haaDZWaEZrbDJFQmgK",
-      "windows": {
-        "installMode": "passive"
-      },
-      "requireSignedVersion": true
-    }
+    "resources": {
+      "../../packages/bundle": "packages/bundle",
+      "../../packages/cardea": "packages/cardea",
+      "../../packages/core": "packages/core",
+      "../../packages/loop": "packages/loop",
+      "../../packages/memory": "packages/memory",
+      "../../packages/rail": "packages/rail",
+      "../../packages/settings": "packages/settings",
+      "../../packages/theme": "packages/theme",
+      "../../packages/tools": "packages/tools",
+      "../../launcher/known-good.json": "known-good.json",
+      "../../launcher/assets/caddy": "caddy",
+      "../../launcher/assets/cloudflared": "cloudflared"
+    },
+    "shortDescription": "Folio · 官方 DSH 的桌面入口与增强",
+    "longDescription": "Folio 启动本机官方 DSH Web Host，并通过官方插件机制加载 Folio 增强。对话、工具、权限、会话与插件仍由官方 Host 负责；不启动独立模型或账本运行时。"
   }
 }

@@ -4,66 +4,41 @@
 
 [English](README.md)
 
-Aura 是 **AuraFolio** 的仓库：DSH（DeepSeek Harness）的 Windows 桌面外壳——一个接管 `dsh` 进程与窗口的启动器，加上一组把项目、回合、工具调用和主题做成一个产品的客户端插件。
+**Folio Desktop 0.3.1** 是这个仓库当前的 Windows 应用：用 **Tauri 2 + React + Rust** 为官方 DeepSeek Harness（DSH）Web Host 做桌面启动器。Folio 拥有窗口和自己启动的 Host 进程，并在同一个窗口打开真正的官方界面；`@aurafolio/*` 增强仍通过官方插件机制加载。
 
-AuraFolio 不重写聊天、工具、权限、会话存储：这些全部复用官方 DSH 实现，它只替换“怎么启动、怎么显示”。
+Folio **不**实现聊天、工具、权限、会话、模型或凭据。它不是 DeepSeek 官方产品；官方 DSH 需另行安装，不随 Folio 打包。
 
----
+![Folio 0.3.0 在官方 DSH 界面上的无边框桌面壳，历史截图](aura-folio/docs/evidence/assets/folio-0.3.0-frameless-official.webp)
 
-## AuraFolio
+## Folio 0.3.1 保留了什么
 
-- **外壳**：当前 Electron，迁移目标是 Tauri 2；仅支持 Windows。
-- **插件**：项目栈（`rail`）、按类聚合的过程台账，接 DSH 工作步骤四模式（`cardea`）、工具卡（`tools`）、纸感主题（`theme`）、设置分节（`settings`）、输入框行为（`core`）。
-- **宿主服务**：工作区记忆（append-only 原文 + 可重建索引）、会话内循环、独立审查（`/review` + `review_verdict`）。
-- **前提**：用户机器上已有官方 DSH 及其依赖；AuraFolio 不打包 DSH。
-- **兼容区间**：`engines.dsh = ">=0.3.0-rc.1 <0.4.0"`——放行整个 0.3 线（含 0.3.0 正式版）；推荐基线已在 0.3.0-rc.4 上核对，区间内的旧版（如 0.3.0-rc.1）仍直接沿用、不强制升级。
+- **官方 Host，不是第二个助手。** Folio 在动任何配置前先查已有官方 Host；若已存在，只显示它的回环端口，不停止、重启、修改或注入。没有时才通过官方 DSH CLI 准备共用的 `web` profile，启动并监管一个属于自己的 Host，并在适当的时候只回收这个进程树。
+- **九个随包 `@aurafolio/*` 包。** bundle 与八个它声明的增强：`rail`、`cardea`、`tools`、`theme`、`settings`、`core`、`loop`、`memory`。已退役的 AuraFolio 独立审查插件不再随包、也不再被声明。试验性的 `@aurafolio/folio` 目录不随应用安装。bundle 的 `engines.dsh` 范围为 `>=0.3.0-rc.1 <0.4.0`，已验证基线为 `0.3.0-rc.4`。
+- **真正的无边框窗口。** 本地 React 启动/恢复页与远程官方 UI 上都有可用的最小化、最大化/还原、关闭按钮。官方顶栏空白区保持可拖动、双击可最大化、窗口边缘仍由 Windows 原生调整大小；右侧操作组获得避让空间，不被按钮盖住。官方回环页面只通过独立 capability 得到六个窗口动作。
+- **原生托盘。** 显示 Folio、回到 Folio 左栏的手机远程入口、手动检查更新（仅 NSIS 安装版）与退出。再次启动只聚焦已有实例。正常退出只回收本启动器拥有的 Host 与手机远程进程。
+- **手机远程。** Folio 左栏保留官方 token/设备会话、Caddy 反代、Cloudflare 隧道、局域网选择、`auto` 与 IPv6 `direct6`。登录和设备吊销归官方 DSH。真实手机、公网隧道、真实路由器与 UAC/防火墙弹窗仍是明确未验边界。
+- **签名的桌面更新。** 安装版托盘手动检查；Tauri updater 用内嵌公钥验证安装包的版本绑定 minisign 签名，下载与安装分别确认。交接只停止属于本启动器的进程；安装器无法启动时恢复自己停掉的 Host。这里的 minisign 签名不是 Windows Authenticode。
 
-### 从克隆安装
+0.2.0 的「安静旅程」和 SQLite 账本已成为历史，不是 0.3.x 的功能；Folio 不读取、迁移或删除那些记录。Electron 与实验性的 `launcher-tauri` 目录及其旧文档、旧更新通道保留作历史，不是当前桌面应用。
 
-```powershell
-$r = '<本仓库>\aura-folio\packages'
-dsh plugin --profile web add "$r\core" "$r\rail" "$r\tools" "$r\theme" "$r\settings" "$r\cardea" "$r\loop" "$r\memory" "$r\review" "$r\bundle"
-```
+## 从这里开始
 
-子包必须显式添加：bundle 的 `link:` 依赖不会落到 profile 根，且只有 bundle 声明 `dsh.bundle`。
+- [Folio Desktop 使用与构建](aura-folio/folio-desktop/README.md) — 使用、数据位置、验证命令。
+- [Folio Desktop 设计](aura-folio/folio-desktop/DESIGN.md) — 进程与信任边界、无边框窗、loopback 桥、远程恢复、更新交接。
+- [Folio 0.3.1 发布说明](aura-folio/folio-desktop/RELEASE-0.3.1.md) — 阅读台、项目索引、记忆控制与旧审查插件的退役。
+- [0.3.0 历史验收记录](aura-folio/docs/evidence/2026-12-20-folio-desktop-0.3.0.md) — 上一版的产物、隔离验证与验收差距。
+- [隐私政策](aura-folio/docs/PRIVACY.md) · [下载说明](aura-folio/docs/DOWNLOAD.md) · [代码签名政策](aura-folio/docs/CODE_SIGNING_POLICY.md)。
 
-`web` 是浏览器版 `dsh web` 使用的 profile。AuraFolio 装进同一用户层，因此会话、凭据、pstack、模型与界面设置全部共享；旧 `aurafolio` profile 保留在磁盘上但不再使用，浏览器版的 Host 下次启动也会加载 AuraFolio。
+## 一屏看清数据与安全
 
-### 代码签名策略（Code signing policy）
+Folio 默认沿用官方 `~/.dsh`（或显式 `DSH_HOME`）与官方 `web` profile；没有私有的任务数据库。`%APPDATA%\dev.aurafolio.folio` 只放少量启动器偏好、日志和手机远程偏好（仅开关、模式和端口）；可复用配对值只存在进程内存、不落盘，日志避开启动令牌与配对材料。远程模式日志可能包含所选基础地址。本地插件桥只监听回环、使用每次启动随机令牌并要求请求携带与当前官方 Host 精确相等的 Origin，缺 Origin 拒绝。文件访问限制在 Host 登记的工作区根，写入仅限侧车目录，`open` 使用明确的文档/数据/源码/图片原生白名单，写入/打开拒绝路径链接别名。启动时没有遥测、没有随包模型凭据，也不静默升级官方 Host。
 
-AuraFolio 已向 SignPath Foundation 提交免费开源 Windows 代码签名申请（2026-12-17），目前正在等待审核，当前构建仍未获得 Authenticode 签名。实验性 Tauri 更新 feed 另带 minisign 签名，只用于应用内更新校验，不是 Authenticode 签名。项目、角色、计划签名范围和发布流程见 [Code signing policy](aura-folio/docs/CODE_SIGNING_POLICY.md)。本地数据与网络行为见[隐私政策](aura-folio/docs/PRIVACY.md)，Electron 与实验性 Tauri 产物见[下载指南](aura-folio/docs/DOWNLOAD.md)。
+## 源码与发布工程
 
-### 产物
+当前维护的桌面项目在 [`aura-folio/folio-desktop`](aura-folio/folio-desktop)。锁定的 JavaScript 依赖构建 React 资源，`cargo test --lib` 验证 Rust 启动器。签名发布 workflow 是 `.github/workflows/folio-desktop-feed.yml`：它需要仓库 Actions 中保存的 minisign 私钥 secrets，生成 NSIS 安装包与 `.sig`，再汇总 `latest.json` 和校验和到独立的 `folio-desktop-feed` 通道。发布是另一个显式 workflow 动作。0.3.1 安装器已用生产 minisign 密钥在本机构建、签名并验签，但尚未上传或发布到 feed。
 
-| 产物 | 做法 | 输出 |
-|---|---|---|
-| Tauri NSIS 安装器（实验） | 按 `launcher-tauri/README.md` 先准备 Caddy/cloudflared，再在 `aura-folio/launcher-tauri` 执行 `npx @tauri-apps/cli@2 build -- --locked` | `target/release/bundle/nsis/*-setup.exe` |
-| Tauri 签名更新 feed（实验） | 工作流 tag `folio-tauri-v<version>` 或带 `publish_tauri_feed=true` 的手动触发；构建使用 `tauri.release.conf.json` 与仓库签名 secrets | 预发布 `aurafolio-tauri-feed`：`AuraFolio-Tauri-Setup-<version>.exe`、`.exe.sig`、`latest.json` |
-| Tauri 免安装 zip | `aura-folio/scripts/package-tauri.ps1` | `aura-folio/release/*-win-x64.zip` |
-| Electron NSIS 安装器（可更新） | 在 `aura-folio/launcher` 执行 `electron-builder --win --publish never`；CI 只从 `folio-v<version>` 发布稳定 feed | `aura-folio/dist/installers/AuraFolio-Setup-<version>.exe` |
-| Electron 便携 dist/zip | 本地 `package.ps1` 或改动 `aura-folio/` 时 CI 构建 | `aura-folio/dist/AuraFolio` / GitHub 预发布 `ci-win-*` |
-
-Tauri 安装器在安装根目录带 `packages/`、`docs/`、`known-good.json`、`caddy/` 与 `cloudflared/`，并内嵌 WebView2 引导程序。Tauri 外壳仍是实验性：隔离 Host 测试已覆盖启动、托盘显示/隐藏/重启/退出操作、单实例聚焦、关窗隐藏、崩溃退避与重连页、窗口状态保存/恢复；手机远程支持 cloudflared 隧道、隧道加局域网的自动模式、局域网模式与 IPv6 直连模式，官方 token/cookie 会话、Caddy helper、二维码配对、地址轮换、Windows 防火墙/UAC 计划、吊销与重连均有 Rust 集成测试覆盖，但真实 UAC/防火墙弹窗与真实手机尚未验证。NSIS 安装器已与 Electron 版并装/卸载验证；安装后的二进制在另一个 dsh Host 占用端口时显示 busy 页、未启动第二个 Host。无其它 Host 时由 Tauri 自己启动真实 dsh Host 仍待验证。功能完整度仍以 Electron 版为准。Electron NSIS 安装版的托盘有 **检查更新…**；Tauri 安装版另有面向独立实验 feed 的手动托盘更新；便携 zip 仍需手动覆盖。后续桌面补齐轮次已加入 cloudflared 运行期下载回退、IPv6 DDNS hostname 设置、Electron userData 一次性迁移、托盘开机自启、`aurafolio://` 深链注册、`extra-plugins.json` 与启动时 WebView2 选择性缓存清理；见 [Tauri 桌面细节验证](aura-folio/docs/evidence/2026-12-18-tauri-parity.md)。
-
-### 源码结构
-
-```
-aura-folio/
-  packages/        客户端插件 + 宿主插件（由 bundle 汇总）
-  launcher/        Electron 启动器：拉起 dsh、窗口、托盘、手机远程（Caddy 反代）、文件桥
-  launcher-tauri/  Tauri 2 外壳：NSIS 安装器、免安装 zip、源码构建
-  preview/         工具卡与项目栈预览壳
-  docs/            产品、架构、兼容映射、验收
-  scripts/         打包与开发脚本
-```
-
-## 状态
-
-- GitHub Actions 工作流 `aura-folio` 在改动时构建 Electron NSIS 安装器与便携 zip，并发布 `ci-win-*` 预发布。稳定更新 feed（`aurafolio-feed`）只在显式 `folio-v<version>` 标签或手动触发时发布；0.1.3 已发布到 feed，2026-12-17 完成了真实 `0.1.2 → 0.1.3` NSIS 升级验证（见[更新证据](aura-folio/docs/evidence/2026-12-17-folio-updater-0.1.3.md)）。
-- 实验性 Tauri 更新 feed（`aurafolio-tauri-feed`）是独立的预发布。工作流只在显式 `folio-tauri-v<version>` 标签或带 `publish_tauri_feed=true` 的手动触发时发布 `AuraFolio-Tauri-Setup-<version>.exe`、对应的 `.exe.sig` 和 `latest.json`；minisign 签名只用于应用内更新校验，不是 Authenticode。该 feed 首次发布为 0.1.1（源 tag `folio-tauri-v0.1.1`），2026-12-18 已实测生产 feed 的 0.1.0 → 0.1.1 更新（见 [Tauri 更新器验证](aura-folio/docs/evidence/2026-12-18-tauri-updater.md)）。Tauri 安装版仅在用户从托盘选择 **检查更新…** 时访问该 feed。
-- Tauri 三件套（安装器、免安装 zip、bare exe）已构建，安装器做过静默安装/卸载验证（含与 Electron 版并装）：`packages/` 与 `docs/` 落在安装根目录，Tauri 的安装身份与快捷方式独立于 Electron，卸载会删除安装目录。当前安装器与免安装 zip 还带有 `caddy/`、`cloudflared/` 与 `known-good.json`；这些资源的布局已核对，但尚未用带这些资源的新安装器重新做安装/卸载验证。
-- Tauri 状态：首启 profile/插件 bootstrap、托盘、单实例、关窗到托盘、外部 Host 检测与 `host.json` 残留回收、窗口状态记忆、崩溃恢复与重连页、GUI 子系统发布日志、手动更新器，以及 Electron 文件桥的 op（`open`/`write` 按工作区范围校验，`read`/`stat` 与 Electron 版一样不检查范围）已进代码。更新器在安装前只停止本启动器拥有的 Host 与手机远程；安装器无法启动时恢复 Host；下载阶段校验与清单版本绑定的 minisign 签名，并在启动时与安装器启动失败后尽力清理匹配的过期更新临时目录。手机远程已支持 cloudflared 隧道、隧道加局域网的自动模式、局域网模式与 IPv6 直连模式，包含随包 Caddy helper 反代、DSH 官方 token/cookie 会话、二维码配对、Device Hub 吊销、重连、Host 生命周期钩子、稳定地址检测、地址轮换监视、按程序限定的 Windows 防火墙规则/UAC 流程与首扫判定；`ipv6-*` 桥 op 已接线，Caddy/helper/隧道/IPv6 集成测试均已通过。桌面补齐轮次已加入 cloudflared 运行期下载回退、IPv6 DDNS hostname、Electron userData 一次性迁移、托盘开机自启、`aurafolio://` 注册（收到的链接只记录并聚焦窗口）、`extra-plugins.json` 与启动时 WebView2 选择性缓存清理。NSIS 与免安装包也带上了所需二进制；`aura-folio` 工作流中的 Windows Tauri CI job 会先准备这些不提交的二进制，再测试启动器并构建、上传安装器；签名 feed 只在显式 tag 或手动触发时发布。隔离 Host 测试、崩溃/重连路径、窗口状态保存/恢复、真实 Host busy 路径以及上面的 NSIS 安装/卸载验证均已通过。尚未完成：无其它 Host 时由 Tauri 自己启动真实 dsh Host、在通知区域用鼠标实际点击托盘图标、真实 UAC/防火墙弹窗与真实手机验证，以及新迁移/自启/深链/DDNS/额外插件/WebView2 缓存清理/真实 cloudflared 下载/更新后临时目录清理的运行期验证。Electron 的 `--set-autostart=on|off` 与 `--self-check` headless 模式仍未移植。当前分工见 [launcher-tauri/README.md](aura-folio/launcher-tauri/README.md)。
+[`aura-folio/packages`](aura-folio/packages) 中的增强按 [`docs/compat.md`](aura-folio/docs/compat.md) 维护官方 DSH 兼容性。旧启动器说明保留作历史，不覆盖上面的当前 Folio 文档。
 
 ## 许可
 
-[MIT](LICENSE)。AuraFolio 不是 DeepSeek 官方项目；DSH 按其自身条款分发，本仓库不包含它。
+[MIT](LICENSE)。AuraFolio 不是 DeepSeek 官方项目；DSH 和相关插件按其自身条款分发。

@@ -24,4 +24,4 @@
 - 安装包没有 Windows Authenticode 签名，Windows 可能显示未知发布者。
 - 下载与安装始终分开，只有你点「下载并验证」「安装并重启」才进行。下载或验签失败不会运行安装器，也不会改动记录；若安装未能启动，应用会如实显示这一状态，不声称已更新。
 
-完整构建与旅程验收见仓库的 [0.2.0 验收报告](../docs/evidence/2026-12-19-folio-desktop-0.2.0-quiet-journey.md)。
+完整构建与旅程验收见仓库的 [0.2.0 验收报告](../docs/evidence/2026-12-19-folio-desktop-0.2.0-quiet-journey.md)，界面设计见 [0.2.0 设计存档](DESIGN-0.2.0.md)。0.3.0 已改为启动官方 DSH Web Host，不再提供这里的独立旅程或 SQLite 账本；旧版说明仅作历史。

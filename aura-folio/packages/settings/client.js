@@ -1,10 +1,10 @@
 /**
- * AuraFolio settings — Client half.
+ * AuraFolio settings — organised by what the reader wants to do.
  *
- * One `settings.section` page. AuraFolio-local display toggles live in the core
- * service's browser-local store (`ctx.aurafolio.prefs`); the theme preference is
- * written only through the theme service, whose Host settings scope is the
- * single writer shared with the official Appearance row.
+ * 外观 / 阅读与过程 / 设备与连接 / 工作记忆 / 诊断. The two form studies change
+ * live through @aurafolio/theme's `aurafolioTheme` service and persist
+ * independently of the official light/dark appearance. Nothing here calls the
+ * official font setters; the scoped study typography lives in the theme plugin.
  */
 window.__ModuleLoader__.load({
   id: '@aurafolio/settings',
@@ -12,544 +12,216 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
     const NS = 'aurafolio.settings'
-    // Visible build marker: bump on every change so a verification run can prove
-    // the page is executing the current bundle (see evidence/M4-persistence-defect.md).
-    const BUILD = 299
-    // Slot order: after the shipped sections, before diagnostics-only plugins.
+    const BUILD = 300
     const SECTION_ORDER = 40
+    const STYLE_ID = 'auraf-settings-v300'
 
-    const pageStyle = { padding: '4px 0 24px', maxWidth: '720px' }
-    const sectionStyle = {
-      border: '1px solid var(--dsw-alias-border-l1)',
-      background: 'var(--dsw-alias-bg-layer-1)',
-      borderRadius: '12px',
-      padding: '14px 16px',
-      margin: '0 0 14px',
-    }
-    const headingStyle = { fontSize: '13px', fontWeight: 600, margin: '0 0 10px' }
-    const rowStyle = { display: 'flex', alignItems: 'center', gap: '12px', padding: '6px 0' }
-    const labelStyle = { flex: '1 1 auto', fontSize: '13px' }
-    const hintStyle = { color: 'var(--dsw-alias-label-secondary)', fontSize: '11px', marginTop: '2px' }
-    const groupStyle = { display: 'inline-flex', gap: '6px' }
+    const CSS = `
+.auraf-set { padding: 4px 0 28px; max-width: 760px; color: var(--dsw-alias-label-primary); }
+.auraf-set * { box-sizing: border-box; }
+.auraf-set-head { display:flex; align-items:flex-end; gap:12px; padding:0 0 16px; border-bottom:1px solid var(--dsw-alias-border-l1); margin-bottom:16px; }
+.auraf-set-title { font-family:var(--auraf-heading-font, "Bahnschrift", "Microsoft YaHei UI", sans-serif); font-size:28px; line-height:1; font-weight:800; letter-spacing:.015em; margin:0; }
+.auraf-set-kicker { font-size:10px; letter-spacing:.18em; text-transform:uppercase; color:var(--auraf-accent, var(--dsw-alias-brand-primary)); font-weight:700; margin-bottom:6px; }
+.auraf-set-version { margin-left:auto; font:11px ui-monospace,Consolas,monospace; color:var(--dsw-alias-label-secondary); padding-bottom:2px; }
+.auraf-set-sec { margin:0 0 14px; padding:16px 18px; border:1px solid var(--dsw-alias-border-l1); border-radius:var(--auraf-r-card, 12px); background:var(--dsw-alias-bg-layer-1); box-shadow:var(--auraf-shadow-card, none); }
+.auraf-set-sec h2 { font-size:14px; font-weight:750; margin:0 0 3px; letter-spacing:.01em; }
+.auraf-set-lede { margin:0 0 13px; color:var(--dsw-alias-label-secondary); font-size:12px; line-height:1.6; }
+.auraf-set-row { display:flex; align-items:center; gap:16px; padding:11px 0; border-top:1px solid var(--dsw-alias-border-l1); }
+.auraf-set-row:first-of-type { border-top:0; padding-top:2px; }
+.auraf-set-copy { flex:1; min-width:0; }
+.auraf-set-label { font-size:13px; font-weight:600; }
+.auraf-set-hint { margin-top:3px; color:var(--dsw-alias-label-secondary); font-size:11px; line-height:1.6; }
+.auraf-set-btn { font:inherit; cursor:pointer; min-height:34px; padding:5px 13px; color:var(--dsw-alias-label-primary); background:transparent; border:1px solid var(--dsw-alias-border-l2); border-radius:var(--auraf-r-control, 8px); }
+.auraf-set-btn:hover { border-color:var(--auraf-accent, var(--dsw-alias-brand-primary)); color:var(--auraf-accent, var(--dsw-alias-brand-primary)); }
+.auraf-set button:focus-visible, .auraf-set summary:focus-visible { outline:2px solid var(--auraf-accent, var(--dsw-alias-brand-primary)); outline-offset:2px; }
+.auraf-set-btn[aria-pressed="true"] { border-color:var(--auraf-accent, var(--dsw-alias-brand-primary)); background:var(--auraf-accent, var(--dsw-alias-brand-primary)); color:var(--auraf-paper, #fff); }
+.auraf-switch { position:relative; display:inline-flex; align-items:center; flex:0 0 auto; width:46px; height:28px; padding:0; cursor:pointer; border-radius:var(--auraf-r-pill,999px); background:var(--dsw-alias-bg-layer-2); border:1px solid var(--dsw-alias-border-l2); }
+.auraf-switch[aria-checked="true"] { background:var(--auraf-accent, var(--dsw-alias-brand-primary)); border-color:var(--auraf-accent, var(--dsw-alias-brand-primary)); }
+.auraf-switch-knob { position:absolute; top:3px; width:20px; height:20px; border-radius:inherit; background:var(--auraf-paper, #fff); box-shadow:0 1px 3px rgba(0,0,0,.3); }
+.auraf-switch[aria-checked="false"] .auraf-switch-knob { background:var(--dsw-alias-label-tertiary, #9a9389); }
+.auraf-set-studies { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.auraf-study { text-align:left; cursor:pointer; position:relative; overflow:hidden; padding:0; color:var(--dsw-alias-label-primary); background:var(--dsw-alias-bg-layer-1); border:1px solid var(--dsw-alias-border-l1); border-radius:var(--auraf-r-card,12px); box-shadow:var(--auraf-shadow-card,none); }
+.auraf-study[aria-pressed="true"] { border-color:var(--auraf-accent,var(--dsw-alias-brand-primary)); box-shadow:0 0 0 1px var(--auraf-accent,var(--dsw-alias-brand-primary)),var(--auraf-shadow-card,none); }
+.auraf-study-swatch { display:block; height:78px; position:relative; overflow:hidden; border-bottom:1px solid var(--dsw-alias-border-l1); }
+.auraf-study-swatch b { position:absolute; display:block; font-family:"Bahnschrift","Microsoft YaHei UI",sans-serif; font-weight:900; font-size:34px; letter-spacing:-.025em; line-height:1; }
+.auraf-study-red .auraf-study-swatch { background:#f4e8d0; }
+.auraf-study-red .auraf-study-swatch b:first-child { color:#bd3a20; left:-8px; top:-6px; transform:skewX(-11deg); }
+.auraf-study-red .auraf-study-swatch b:last-child { color:#231b18; right:11px; bottom:-3px; font-size:16px; letter-spacing:.13em; transform:skewX(-11deg); }
+.auraf-study-stone .auraf-study-swatch { background:#d9d3c6; }
+.auraf-study-stone .auraf-study-swatch b:first-child { color:#252a29; left:18px; top:14px; font-size:27px; border-left:4px solid #a43d38; padding-left:9px; }
+.auraf-study-stone .auraf-study-swatch b:last-child { color:#726c60; right:14px; bottom:12px; font-size:11px; letter-spacing:.18em; }
+.auraf-study-copy { padding:12px 14px 14px; display:block; }
+.auraf-study-name { display:flex; align-items:baseline; gap:8px; font-size:15px; font-weight:750; }
+.auraf-study-latin { font-size:9px; letter-spacing:.13em; font-weight:700; color:var(--auraf-accent,var(--dsw-alias-brand-primary)); }
+.auraf-study-note { display:block; margin-top:5px; font-size:11px; line-height:1.6; color:var(--dsw-alias-label-secondary); }
+.auraf-study-mark { position:absolute; right:10px; top:10px; padding:2px 7px; font-size:10px; font-weight:700; background:var(--auraf-accent,var(--dsw-alias-brand-primary)); color:var(--auraf-paper,#fff); border-radius:var(--auraf-r-pill,99px); }
+.auraf-set-steps { display:flex; align-items:center; gap:6px; }
+.auraf-set-steps button { width:32px; padding:0; text-align:center; }
+.auraf-set-position { width:26px; text-align:center; font:12px ui-monospace,Consolas,monospace; color:var(--dsw-alias-label-secondary); }
+.auraf-set-mem { display:flex; align-items:center; gap:14px; padding:12px 14px; border:1px dashed var(--dsw-alias-border-l2); border-radius:var(--auraf-r-control,8px); background:var(--dsw-alias-bg-base); }
+.auraf-set-mem-copy { flex:1; min-width:0; font-size:12px; line-height:1.65; color:var(--dsw-alias-label-secondary); }
+.auraf-set-mem-copy strong { color:var(--dsw-alias-label-primary); font-weight:650; }
+.auraf-set details { padding:0; }
+.auraf-set summary { cursor:pointer; list-style:none; display:flex; align-items:center; gap:8px; font-size:13px; font-weight:650; }
+.auraf-set summary::-webkit-details-marker { display:none; }
+.auraf-set summary::before { content:"＋"; color:var(--auraf-accent,var(--dsw-alias-brand-primary)); font-weight:400; }
+.auraf-set details[open] summary::before { content:"－"; }
+.auraf-set-diagnostics { margin-top:12px; font:11px/1.8 ui-monospace,Consolas,monospace; color:var(--dsw-alias-label-secondary); overflow-wrap:anywhere; }
+.auraf-set-diagnostics div { display:flex; gap:12px; border-top:1px solid var(--dsw-alias-border-l1); padding:4px 0; }
+.auraf-set-diagnostics span:first-child { flex:0 0 88px; color:var(--dsw-alias-label-primary); }
+.auraf-set-foot { padding:5px 2px 0; font-size:11px; color:var(--dsw-alias-label-secondary); }
+@media (max-width:580px) { .auraf-set-studies { grid-template-columns:1fr; } .auraf-set { padding-bottom:20px; } .auraf-set-mem { align-items:flex-start; flex-direction:column; } }
+@media (prefers-reduced-motion:reduce) { .auraf-set * { transition:none !important; animation:none !important; } }
+`
 
-    function optionStyle(active) {
-      return {
-        padding: '4px 12px',
-        // 触屏命中区：24px 高的三选一按钮，相邻只隔 6px，手指很容易点错档。
-        minHeight: '32px',
-        display: 'inline-flex',
-        alignItems: 'center',
-        boxSizing: 'border-box',
-        borderRadius: '8px',
-        fontSize: '12px',
-        cursor: 'pointer',
-        border: '1px solid ' + (active ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-border-l1)'),
-        background: active ? 'var(--dsw-alias-bg-layer-2)' : 'transparent',
-        color: active ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-label-primary)',
-      }
-    }
-
-    function Choice(props) {
-      const { options, value, onPick } = props
-      return h(
-        'div',
-        { style: groupStyle, role: 'group' },
-        options.map((option) =>
-          h(
-            'button',
-            {
-              key: option.value,
-              type: 'button',
-              'aria-pressed': value === option.value ? 'true' : 'false',
-              onClick: () => onPick(option.value),
-              style: optionStyle(value === option.value),
-            },
-            option.label,
-          ),
-        ),
-      )
-    }
-
-    /**
-     * A switch is a state, not a command: the track shows the position without
-     * reading either word. Motion is skipped when the user turned motion off.
-     */
     function Switch(props) {
       const { checked, onChange, motionOn, label } = props
-      const duration = motionOn === false ? 'none' : '160ms ease'
-      return h(
-        'button',
-        {
-          type: 'button',
-          role: 'switch',
-          'aria-checked': checked ? 'true' : 'false',
-          'aria-label': label || '',
-          className: 'auraf-switch',
-          onClick: (event) => {
-            event.preventDefault()
-            event.stopPropagation()
-            if (typeof onChange === 'function') onChange(!checked)
-          },
-          style: {
-            position: 'relative',
-            display: 'inline-flex',
-            alignItems: 'center',
-            flex: '0 0 auto',
-            // 触屏命中区：22px 高的开关是设置页最容易“点不动”的地方。
-            width: '44px',
-            height: '26px',
-            padding: 0,
-            // Real token names: `--dsw-alias-success` does not exist, so the old
-            // fallback was the only value this switch ever showed. The track is now
-            // ink (near-black in light / white in dark) instead of success green:
-            // green in this product means "unread", and a settings switch is a state,
-            // not a status. Shape follows the theme's pill token so the switch turns
-            // square in the xAI dark theme.
-            border: '1px solid ' + (checked ? 'transparent' : 'var(--dsw-alias-border-l2, rgba(255,255,255,.28))'),
-            borderRadius: 'var(--auraf-r-pill, 999px)',
-            background: checked
-              ? 'var(--auraf-ink, #1d1d1f)'
-              : 'var(--dsw-alias-bg-layer-2, #232327)',
-            cursor: 'pointer',
-            transition: 'background ' + duration,
-          },
-        },
-        h('span', {
-          'aria-hidden': 'true',
-          style: {
-            position: 'absolute',
-            top: '2px',
-            left: checked ? '18px' : '2px',
-            width: '16px',
-            height: '16px',
-            // Inherits the track's radius: a circle on the Apple pill, a square on
-            // the xAI rectangle. The knob is paper-coloured so it reads against the
-            // ink track in light mode and against the white track in dark mode.
-            borderRadius: 'inherit',
-            background: 'var(--auraf-paper, #fff)',
-            boxShadow: 'var(--auraf-shadow-card, 0 1px 2px rgba(0,0,0,.35))',
-            transition: 'left ' + duration,
-          },
-        }),
-      )
+      return h('button', {
+        type: 'button', role: 'switch', 'aria-checked': checked ? 'true' : 'false', 'aria-label': label || '',
+        className: 'auraf-switch',
+        style: { transition: motionOn === false ? 'none' : 'background 160ms ease' },
+        onClick: () => { if (typeof onChange === 'function') onChange(!checked) },
+      }, h('span', {
+        'aria-hidden': 'true', className: 'auraf-switch-knob',
+        style: { left: checked ? '21px' : '3px', transition: motionOn === false ? 'none' : 'left 160ms ease' },
+      }))
     }
 
-    /**
-     * Report the fonts the conversation column actually renders with, instead of
-     * assuming its container font is what the text shows. rc.5 substitutes the
-     * `--dsw-font-markdown-*` tokens on <body>, so the markdown body and headings
-     * keep the official text font; the `.aurafont-term` container only supplies
-     * the font for text that sets none of its own (plus the code face).
-     */
+    function firstFamily(node) {
+      return ((window.getComputedStyle(node).fontFamily || '').split(',')[0].trim() || '?')
+    }
+
     function conversationFontReport() {
       const term = document.querySelector('.aurafont-term')
-      if (!term) return '未命中（打开一个会话后生效）'
-      const firstFamily = (node) => ((window.getComputedStyle(node).fontFamily || '').split(',')[0].trim() || '?')
-      // Markdown class names are content-hashed per build but keep their source name.
+      if (!term) return '尚未打开会话，暂无渲染样本'
       const markdown = term.querySelector('[class*="markdown"]')
       return '容器 ' + firstFamily(term) + ' · 正文 ' + (markdown ? firstFamily(markdown) : '未命中')
     }
 
-    function reviewBridge() {
-      try {
-        const bridge = typeof window !== 'undefined' ? window.__aurafBridge : undefined
-        return bridge && typeof bridge.enqueue === 'function' ? bridge : undefined
-      } catch (_noWindow) {
-        return undefined
-      }
-    }
-
-    // 独立审查的开关镜像：读/写启动器的 review.json（与宿主插件同一份），
-    // 让设置页不必记住 `/review on|off`。数据缺失时开关显示为开（宿主默认开）。
-    // The bridge exists only on the desktop page; a phone/LAN page cannot read or
-    // write the launcher's file, so it must not render a switch that only fakes it.
-    function ReviewRow() {
-      const bridge = reviewBridge()
-      const [state, setState] = React.useState({ enabled: true, reviews: [] })
-      React.useEffect(() => {
-        if (!bridge) return undefined
-        let alive = true
-        const load = () => {
-          bridge
-            .enqueue({ op: 'review-read' }, 4000)
-            .then((payload) => {
-              if (alive && payload) setState(payload)
-            })
-            .catch(() => {})
-        }
-        load()
-        const timer = setInterval(() => {
-          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
-          load()
-        }, 20000)
-        return () => {
-          alive = false
-          clearInterval(timer)
-        }
-      }, [bridge])
-      if (!bridge) {
-        return h(
-          'div',
-          { style: rowStyle },
-          h(
-            'div',
-            { style: labelStyle },
-            '独立审查',
-            h('div', { style: hintStyle }, '仅桌面端 AuraFolio 可用：手机/LAN 页面无法修改该开关'),
-          ),
-        )
-      }
-      const last = state.reviews && state.reviews.length > 0 ? state.reviews[state.reviews.length - 1] : null
-      const lastText = last ? ' · 上次 ' + String(last.verdict || '') : ''
-      return h(
-        'div',
-        { style: rowStyle },
-        h(
-          'div',
-          { style: labelStyle },
-          '独立审查',
-          h('div', { style: hintStyle }, '每轮有工具调用后自动审查（会话里不显示）；pass 需证据、fail 需缺口' + lastText),
-        ),
-        h(Switch, {
-          checked: state.enabled !== false,
-          label: '独立审查',
-          onChange: (next) => {
-            setState((current) => ({ ...current, enabled: next }))
-            bridge
-              .enqueue({ op: 'review-set', enabled: Boolean(next) }, 4000)
-              .then((payload) => {
-                if (payload) setState(payload)
-              })
-              .catch(() => {})
-          },
-        }),
-      )
-    }
-
     function SettingsPage(props) {
-      const { theme, prefs, version, t, features } = props
-      const [themeSnap, setThemeSnap] = React.useState(() =>
-        theme && typeof theme.getTheme === 'function' ? theme.getTheme() : null,
-      )
-      const [prefSnap, setPrefSnap] = React.useState(() => prefs.get())
-
-      React.useEffect(() => {
-        if (!prefs || typeof prefs.subscribe !== 'function') return undefined
-        return prefs.subscribe(setPrefSnap)
-      }, [prefs])
-
-      const preference = (themeSnap && themeSnap.preference) || 'system'
-
-      // One row per registered feature. The rail package declares them (id, label,
-      // hint, default), so this page has no feature list of its own to drift. A
-      // `prefSnap` that predates a key falls back to the declared default.
-      const featureRow = (key, label, hint, defaultOn) => {
-        const value = prefSnap[key] === undefined ? (defaultOn ? 'on' : 'off') : prefSnap[key] ? 'on' : 'off'
-        return h(
-          'div',
-          { key, style: rowStyle },
-          h('div', { style: labelStyle }, label, h('div', { style: hintStyle }, hint)),
-          h(Switch, {
-            checked: value === 'on',
-            motionOn: prefSnap.motion !== false,
-            label,
-            onChange: (next) => prefs.set({ [key]: next }),
-          }),
-        )
+      const { prefs, studio } = props
+      const [prefsState, setPrefsState] = React.useState(() => prefs.get())
+      const [study, setStudy] = React.useState(() => studio.getStudy())
+      React.useEffect(() => prefs.subscribe(setPrefsState), [prefs])
+      React.useEffect(() => studio.subscribe(setStudy), [studio])
+      const motionOn = prefsState.motion !== false
+      const studyList = studio.studies
+      const current = studyList.find((item) => item.id === study) || studyList[0]
+      const layers = Number(prefsState.railLayers) || 6
+      const openMemory = () => {
+        document.dispatchEvent(new CustomEvent('auraf:open-memory'))
+        // The memory panel is a sibling main panel, so leave the settings sheet
+        // after selecting it; otherwise its backdrop hides the destination.
+        const close = [...document.querySelectorAll('button')].find((node) => node.getBoundingClientRect().width > 0 && (node.getAttribute('aria-label') === '关闭' || node.innerText.trim() === '关闭'))
+        if (close) close.click()
       }
-
-      const pickTheme = (id) => {
-        try {
-          // The theme service is the only writer: it persists through the Host
-          // settings scope the official Appearance row also writes. Keeping a
-          // second localStorage copy is what used to revert that row's choice on
-          // the next page load.
-          theme.setTheme(id)
-          setThemeSnap(theme.getTheme())
-        } catch (err) {
-          console.error('[aurafolio] setTheme failed', err)
-        }
+      const pickStudy = (id) => {
+        try { studio.setStudy(id) } catch (_error) { /* read-only storage still switches in-memory */ }
       }
-
-// ── tool switches ─────────────────────────────────────────────────────
-      // The launcher exposes a loopback control surface (/tools, /host/restart).
-      // When the page is opened in a plain browser there is no control surface:
-      // say so instead of showing switches that quietly do nothing.
-      const [tools, setTools] = React.useState({ status: 'loading', families: [], disabled: [], dirty: false, restart: '' })
-      const controlPort = window.__AURAFOLIO_CONTROL_PORT__ || 1837
-      const controlBase = 'http://127.0.0.1:' + controlPort
-
-      React.useEffect(() => {
-        // Shelved: no control surface runs, so do not probe for one on open.
-        if (!window.__AURAFOLIO_TOOL_SWITCHES__) return undefined
-        let alive = true
-        fetch(controlBase + '/tools')
-          .then((response) => (response.ok ? response.json() : Promise.reject(new Error('HTTP ' + response.status))))
-          .then((body) => {
-            if (!alive) return
-            setTools({ status: 'ready', families: body.families || [], disabled: body.disabled || [], dirty: false, restart: '' })
-          })
-          .catch((error) => {
-            if (!alive) return
-            setTools((current) => ({ ...current, status: 'offline', restart: String(error && error.message || error) }))
-          })
-        return () => {
-          alive = false
-        }
-      }, [])
-
-      const toggleTool = (familyId) => {
-        const disabled = tools.disabled.includes(familyId)
-          ? tools.disabled.filter((id) => id !== familyId)
-          : tools.disabled.concat([familyId])
-        setTools((current) => ({ ...current, disabled, dirty: true, restart: '' }))
-        fetch(controlBase + '/tools', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ disabled }),
-        })
-          .then((response) => (response.ok ? response.json() : Promise.reject(new Error('HTTP ' + response.status))))
-          .catch((error) => {
-            setTools((current) => ({ ...current, status: 'offline', restart: String(error && error.message || error) }))
-          })
-      }
-
-      const restartHost = () => {
-        setTools((current) => ({ ...current, restart: '正在重启 Host…' }))
-        fetch(controlBase + '/host/restart', { method: 'POST' })
-          .then((response) => (response.ok ? response.json() : Promise.reject(new Error('HTTP ' + response.status))))
-          .then(() => setTools((current) => ({ ...current, dirty: false, restart: '已请求重启；窗口会在就绪后自动恢复' })))
-          .catch((error) => setTools((current) => ({ ...current, restart: '重启失败: ' + String(error && error.message || error) })))
-      }
-
-      const toolRow = (family) => {
-        const off = tools.disabled.includes(family.id)
-        return h(
-          'div',
-          { key: family.id, style: rowStyle },
-          h(
-            'div',
-            { style: labelStyle },
-            family.label,
-            h('div', { style: hintStyle }, family.hint || ''),
+      return h('div', { className: 'auraf-set', 'data-auraf-settings': String(BUILD) },
+        h('header', { className: 'auraf-set-head' },
+          h('div', null,
+            h('div', { className: 'auraf-set-kicker' }, 'AuraFolio · Reader’s desk'),
+            h('h1', { className: 'auraf-set-title' }, '设置'),
           ),
-          h(
-            'button',
-            {
-              type: 'button',
-              onClick: () => toggleTool(family.id),
-              disabled: tools.status !== 'ready',
-              'aria-pressed': off ? 'true' : 'false',
-              style: {
-                minWidth: '64px',
-                padding: '4px 10px',
-                borderRadius: '999px',
-                cursor: tools.status === 'ready' ? 'pointer' : 'not-allowed',
-                border: '1px solid var(--dsw-alias-border-l2)',
-                background: off ? 'transparent' : 'var(--dsw-alias-brand-primary)',
-                // On the brand fill the label must flip with the theme: the dark
-                // theme's brand is a light tan, where white text disappears.
-                color: off ? 'var(--dsw-alias-label-secondary)' : 'var(--dsw-alias-bg-base)',
-                fontSize: '12px',
+          h('span', { className: 'auraf-set-version' }, 'v' + props.version + ' · build ' + BUILD),
+        ),
+        h('section', { className: 'auraf-set-sec', 'aria-labelledby': 'auraf-appearance-title' },
+          h('h2', { id: 'auraf-appearance-title' }, '外观'),
+          h('p', { className: 'auraf-set-lede' }, '选择这套工作台的气质。切换立即生效并留在本机；它与官方「浅色 / 深色」独立，两者可以自由组合。'),
+          h('div', { className: 'auraf-set-studies', role: 'group', 'aria-label': 'AuraFolio 主题' },
+            studyList.map((item) => {
+              const selected = study === item.id
+              const cls = item.id === 'stone' ? 'auraf-study auraf-study-stone' : 'auraf-study auraf-study-red'
+              return h('button', {
+                key: item.id, type: 'button', className: cls, 'aria-pressed': selected ? 'true' : 'false',
+                'data-study': item.id, onClick: () => pickStudy(item.id),
               },
-            },
-            off ? '已关闭' : '已开启',
+                h('span', { className: 'auraf-study-swatch', 'aria-hidden': 'true' },
+                  h('b', null, item.id === 'stone' ? '序' : '动'), h('b', null, item.latin)),
+                h('span', { className: 'auraf-study-copy' },
+                  h('span', { className: 'auraf-study-name' }, item.name, h('span', { className: 'auraf-study-latin' }, item.latin)),
+                  h('span', { className: 'auraf-study-note' }, item.note),
+                ),
+                selected ? h('span', { className: 'auraf-study-mark' }, '正在使用') : null,
+              )
+            }),
           ),
-        )
-      }
-
-      return h(
-        'div',
-        { style: pageStyle },
-        h(
-          'section',
-          { style: sectionStyle },
-          h('h3', { style: headingStyle }, t('theme.title')),
-          h(
-            'div',
-            { style: rowStyle },
-            h(
-              'div',
-              { style: labelStyle },
-              t('theme.label'),
-              h('div', { style: hintStyle }, t('theme.hint')),
+        ),
+        h('section', { className: 'auraf-set-sec', 'aria-labelledby': 'auraf-reading-title' },
+          h('h2', { id: 'auraf-reading-title' }, '阅读与过程'),
+          h('p', { className: 'auraf-set-lede' }, '这里只保留真正改变阅读手感的偏好。过程台账始终跟随官方的工作详情：简洁、标准、详细时折叠，完全展开时让位给原界面。'),
+          h('div', { className: 'auraf-set-row' },
+            h('div', { className: 'auraf-set-copy' },
+              h('div', { className: 'auraf-set-label' }, '轻动效'),
+              h('div', { className: 'auraf-set-hint' }, '菜单、切换与导航的反馈；关闭后即时收敛。正文不会整块浮现或逐词刷出。'),
             ),
-            h(Choice, {
-              value: preference,
-              onPick: pickTheme,
-              options: [
-                { value: 'system', label: t('theme.system') },
-                { value: 'light', label: t('theme.light') },
-                { value: 'dark', label: t('theme.dark') },
-              ],
-            }),
+            h(Switch, { checked: motionOn, motionOn, label: '轻动效', onChange: (next) => prefs.set({ motion: next }) }),
           ),
-        ),
-        h(
-          'section',
-          { style: sectionStyle },
-          h('h3', { style: headingStyle }, t('rail.title')),
-          h(
-            'div',
-            { style: rowStyle },
-            h(
-              'div',
-              { style: labelStyle },
-              t('rail.layers'),
-              h('div', { style: hintStyle }, t('rail.layersHint')),
+          h('div', { className: 'auraf-set-row' },
+            h('div', { className: 'auraf-set-copy' },
+              h('div', { className: 'auraf-set-label' }, '项目栏纸叠厚度'),
+              h('div', { className: 'auraf-set-hint' }, '每个项目抽屉最多露出的纸页数，3 最克制、8 最丰厚。'),
             ),
-            h(Choice, {
-              value: prefSnap.railLayers,
-              onPick: (value) => prefs.set({ railLayers: value }),
-              options: [
-                { value: 2, label: '2' },
-                { value: 3, label: '3' },
-                { value: 4, label: '4' },
-                { value: 6, label: '6' },
-              ],
-            }),
-          ),
-          h(
-            'div',
-            { style: rowStyle },
-            h('div', { style: labelStyle }, t('rail.motion')),
-            h(Switch, {
-              checked: prefSnap.motion !== false,
-              motionOn: prefSnap.motion !== false,
-              label: t('rail.motion'),
-              onChange: (next) => prefs.set({ motion: next }),
-            }),
+            h('div', { className: 'auraf-set-steps', role: 'group', 'aria-label': '纸叠厚度' },
+              h('button', { type: 'button', className: 'auraf-set-btn', disabled: layers <= 3, 'aria-label': '减少纸叠厚度', onClick: () => prefs.set({ railLayers: layers - 1 }) }, '−'),
+              h('span', { className: 'auraf-set-position', 'aria-live': 'polite' }, String(layers)),
+              h('button', { type: 'button', className: 'auraf-set-btn', disabled: layers >= 8, 'aria-label': '增加纸叠厚度', onClick: () => prefs.set({ railLayers: layers + 1 }) }, '＋'),
+            ),
           ),
         ),
-        h(
-          'section',
-          { style: sectionStyle },
-          h('h3', { style: headingStyle }, t('feat.title')),
-          (features && typeof features.list === 'function' ? features.list() : []).map((def) =>
-            featureRow(def.id, def.label, def.hint, def.default),
-          ),
-          h(ReviewRow, {}),
+        h('section', { className: 'auraf-set-sec', 'aria-labelledby': 'auraf-devices-title' },
+          h('h2', { id: 'auraf-devices-title' }, '设备与连接'),
+          h('p', { className: 'auraf-set-lede', style: { marginBottom: '2px' } }, '手机入口常驻项目栈，不再藏在显示开关后面。实际连接、二维码与吊销仍由手机远程面板管理；这里不复制第二套连接状态。'),
         ),
-        // Tool switches are shelved: a profile-level overlay cannot govern
-        // preset-mounted tools, so the UI is gone rather than misleading.
-        h(
-          'section',
-          { style: sectionStyle },
-          h('h3', { style: headingStyle }, t('diag.title')),
-          h(
-            'div',
-            { style: { ...rowStyle, fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } },
-            h('div', null, 'AuraFolio v' + String(version || '?')),
-            h('div', null, t('diag.theme') + ': ' + ((themeSnap && themeSnap.active && themeSnap.active.id) || '?')),
-            h('div', null, t('diag.origin') + ': ' + String(window.location.port || '')),
-            h('div', null, '功能: ' + ((features && typeof features.list === 'function' ? features.list() : []).map((def) => {
-              const value = prefSnap[def.id] === undefined ? def.default : prefSnap[def.id]
-              return def.label + '=' + (value ? '开' : '关')
-            }).join(' · ') || '—')),
-            h('div', null, 'build: ' + String(BUILD)),
-            // Report what the page actually renders with. The old probe read
-            // `--dsw-font-family` off <html>, which DSH re-declares on <body>, so it
-            // said "applied" while the text was still the default stack.
-            h('div', null, '字体: ' +
-              ((window.getComputedStyle(document.body).getPropertyValue('--dsh-font-family-text') || '').trim() ||
-                '未设置（用官方字体）')),
-            h('div', null, '实际生效: ' +
-              ((window.getComputedStyle(document.body).fontFamily || '').split(',')[0].trim() || '?')),
-            h('div', null, '对话区: ' + conversationFontReport()),
+        h('section', { className: 'auraf-set-sec', 'aria-labelledby': 'auraf-memory-title' },
+          h('h2', { id: 'auraf-memory-title' }, '工作记忆'),
+          h('p', { className: 'auraf-set-lede' }, '记忆是当前项目的编年账本：每次保存的原文都在，索引可以重建。打开「记忆」页边注可检索、读原文、置顶、补充更正或选择不再记起。'),
+          h('div', { className: 'auraf-set-mem' },
+            h('div', { className: 'auraf-set-mem-copy' },
+              h('strong', null, '原文不改写，更正另记一笔。'),
+              ' 置顶与补充写在场边；「忘掉」会从搜索、读取和自动召回中排除，但只追加的本地原账本仍保留历史字节。',
+            ),
+            h('button', { type: 'button', className: 'auraf-set-btn', onClick: openMemory }, '打开记忆页边注'),
           ),
         ),
+        h('section', { className: 'auraf-set-sec' },
+          h('details', null,
+            h('summary', null, '诊断与版本'),
+            h('div', { className: 'auraf-set-diagnostics' },
+              h('div', null, h('span', null, '版本'), h('span', null, 'AuraFolio ' + props.version + ' · 设置界面 build ' + BUILD)),
+              h('div', null, h('span', null, '当前主题'), h('span', { 'data-diagnostic': 'study' }, current.name + ' / ' + current.latin)),
+              h('div', null, h('span', null, '主题持久化'), h('span', null, '本机独立存储 · 不写官方颜色或字体偏好')),
+              h('div', null, h('span', null, '阅读字形'), h('span', { 'data-diagnostic': 'fonts' }, conversationFontReport())),
+              h('div', null, h('span', null, '动效'), h('span', null, motionOn ? '轻动效开启' : '仅保留必要的即时状态变化')),
+              h('div', null, h('span', null, '智能体'), h('span', null, '过程折叠由官方工作详情决定 · 无独立审查')),
+            ),
+          ),
+        ),
+        h('div', { className: 'auraf-set-foot' }, '这些偏好只影响这台设备上的阅读界面，不会改写官方模型、工具或会话数据。'),
       )
-    }
-
-    const ZH = {
-      'page': 'AuraFolio',
-      'theme.title': '外观',
-      'theme.label': '主题',
-      'theme.hint': '跟随系统会随操作系统明暗自动切换',
-      'theme.system': '跟随系统',
-      'theme.light': '浅色',
-      'theme.dark': '深色',
-      'rail.title': '项目栈',
-      'rail.layers': '层数上限',
-      'rail.layersHint': '文件夹的最多纸边层数；会话越多堆得越厚，这个值封顶',
-      'rail.motion': '动效',
-      'feat.title': '功能',
-      'diag.title': '诊断',
-      'diag.theme': '当前主题',
-      'diag.origin': '端口',
-      'common.on': '开',
-      'common.off': '关',
-    }
-    const EN = {
-      'page': 'AuraFolio',
-      'theme.title': 'Appearance',
-      'theme.label': 'Theme',
-      'theme.hint': 'Following the system switches with your OS light/dark setting',
-      'theme.system': 'System',
-      'theme.light': 'Light',
-      'theme.dark': 'Dark',
-      'rail.title': 'Project stack',
-      'rail.layers': 'Layer cap',
-      'rail.layersHint': 'Maximum paper edges; fuller drawers stack thicker, up to this cap',
-      'rail.motion': 'Motion',
-      'feat.title': 'Features',
-      'diag.title': 'Diagnostics',
-      'diag.theme': 'Active theme',
-      'diag.origin': 'Port',
-      'common.on': 'On',
-      'common.off': 'Off',
     }
 
     return {
-      inject: ['aurafolio', 'slots', 'locale', 'theme'],
+      inject: ['aurafolio', 'aurafolioTheme', 'slots', 'locale'],
       apply(ctx) {
-        // Register each locale on its own: HMR re-runs apply, and a namespace that
-        // already holds `zh` throws — which used to abort the `en` registration
-        // too and print a red error on every hot reload.
-        try {
-          ctx.locale.register(NS, 'zh', ZH)
-        } catch (_zhExists) {
-          /* hot reload: the namespace already has this dictionary */
-        }
-        try {
-          ctx.locale.register(NS, 'en', EN)
-        } catch (_enExists) {
-          /* hot reload: the namespace already has this dictionary */
-        }
+        try { ctx.locale.register(NS, 'zh', { page: 'AuraFolio' }) } catch (_exists) {}
         const t = (key) => {
-          try {
-            const bind = ctx.locale.bind(NS)
-            const text = bind(key)
-            return typeof text === 'string' ? text : key
-          } catch (_bind) {
-            return ZH[key] || key
-          }
+          try { const value = ctx.locale.bind(NS)(key); return typeof value === 'string' ? value : 'AuraFolio' }
+          catch (_bind) { return 'AuraFolio' }
         }
-
-        ctx.slots.inject('settings.section', () => {
-          try {
-            return ctx.slots.register(
-              {
-                name: 'settings.section',
-                id: 'aurafolio',
-                order: SECTION_ORDER,
-                label: () => t('page'),
-                locale: NS,
-                inject: () => ({
-                  theme: ctx.theme,
-                  prefs: ctx.aurafolio.prefs,
-                  features: ctx.aurafolio.features,
-                  version: ctx.aurafolio.version,
-                  t,
-                }),
-              },
-              SettingsPage,
-            )
-          } catch (err) {
-            console.error('[aurafolio] settings section registration failed', err)
-            return () => {}
-          }
-        })
+        let style = document.getElementById(STYLE_ID)
+        if (!style) {
+          style = document.createElement('style')
+          style.id = STYLE_ID
+          style.textContent = CSS
+          document.head.appendChild(style)
+        }
+        ctx.effect(() => () => { const own = document.getElementById(STYLE_ID); if (own) own.remove() })
+        ctx.slots.inject('settings.section', () => ctx.slots.register({
+          name: 'settings.section', id: 'aurafolio', order: SECTION_ORDER, label: () => t('page'), locale: NS,
+          inject: () => ({ prefs: ctx.aurafolio.prefs, studio: ctx.aurafolioTheme, version: ctx.aurafolio.version }),
+        }, SettingsPage))
       },
     }
   },

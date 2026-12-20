@@ -1,6 +1,6 @@
 {
   "name": "@aurafolio/memory",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "engines": {
     "dsh": ">=0.3.0-rc.1 <0.4.0"
   },
@@ -8,11 +8,19 @@
   "type": "module",
   "description": "Workspace-scoped memory: append-only journal of original text plus a rebuildable bilingual index.",
   "exports": {
-    ".": "./index.js"
+    ".": "./index.js",
+    "./client": "./client.js"
   },
   "files": [
     "index.js",
     "engine.cjs",
-    "query-worker.cjs"
-  ]
+    "query-worker.cjs",
+    "api.js",
+    "client.js"
+  ],
+  "dsh": {
+    "client": {
+      "platform": "web"
+    }
+  }
 }

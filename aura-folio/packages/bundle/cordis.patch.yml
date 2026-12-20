@@ -28,9 +28,6 @@
     - id: aurafolio-memory
       name: '@aurafolio/memory'
 
-    # 独立审查：/review 起一个只读子代理，复跑验收并把结论交给 review_verdict
-    - id: aurafolio-review
-      name: '@aurafolio/review'
 
 # 手机扫码登录用官方 token 会话；默认 30 天，手机远程原先是一年有效。
 # 这里只延长会话，不改变官方校验与设备管理。

@@ -1,21 +1,19 @@
 /**
  * AuraFolio theme — Client half. Two form studies, no iconography.
  *
- * These themes abstract visual culture into colour, mass, axis, rhythm and
- * type. Study A, VERMILION DRIVE / 朱砂动势, takes the dominant red field,
- * diagonal drive and monumental type scale of communist poster culture.
- * Study B, STONE ORDER / 石序, takes axial symmetry, repeated column
- * rhythm and limestone/graphite restraint from official National Socialist-era
- * architecture and display. Neither reproduces an emblem, star, rune, eagle,
- * portrait, uniform, slogan, flag or ideology. Both are original, visual-only
- * client skins.
+ * These are two original reading-desk skins built from colour, mass, axis,
+ * rhythm and type. Study A, VERMILION DRIVE / 朱砂动势, pairs a vermilion ink
+ * field with carbon-black type and diagonal pressure. Study B, STONE ORDER /
+ * 石序, pairs limestone paper with graphite rules, a calm central axis and
+ * restrained oxide-red accents. Neither uses emblems, slogans or political
+ * imagery. Both are visual-only client skins.
  *
  * One registered theme package with official token overrides, one selected
  * form-study stylesheet, and the conversation type class. Every DOM resource
  * this module adds is registered through `ctx.effect` — the token override,
  * the three `<style>` elements and the class it puts on the conversation node —
- * so unloading the plugin retracts them. The font preference is the deliberate
- * exception: it is an official theme-setting write, visible in Appearance.
+ * so unloading the plugin retracts them. The official font preference is never
+ * written; the scoped reading fonts belong to AuraFolio's own stylesheet.
  */
 window.__ModuleLoader__.load({
   id: '@aurafolio/theme',
@@ -139,42 +137,9 @@ window.__ModuleLoader__.load({
     const FONT_STYLE_ID = 'aurafolio-fonts'
     const TERM_CLASS = 'aurafont-term'
 
-    /**
-     * Fonts: the official setter is the only writer that lands.
-     *
-     * DSH re-declares `--dsw-font-family` on <body> from `--dsh-font-family-text`
-     * (dsh-client-ui-theme/src/styles/base.css:29-31), so writing it on <html> —
-     * what this module used to do every 1.5s — never reached the rendered text.
-     * Only the theme service's own preference write reaches body, and it also
-     * keeps the official Appearance row honest about what is in use.
-     *
-     * Applied once, then left alone: someone who picks a font in the official
-     * settings keeps their choice instead of being reset to Sarasa on every load.
-     */
-    const FONT_APPLIED_KEY = 'auraf.font.aesthetic.applied'
-    function installFontPreference(ctx) {
-      let applied = false
-      try {
-        applied = window.localStorage.getItem(FONT_APPLIED_KEY) === '1'
-      } catch (_noStorage) {
-        applied = false
-      }
-      if (applied) return
-      const theme = ctx && ctx.theme
-      if (!theme || typeof theme.setFontFamily !== 'function') return
-      try {
-        theme.setFontFamily('text', UI_FONT)
-        theme.setFontFamily('code', TERM_FONT)
-      } catch (error) {
-        console.error('[aurafolio] font preference failed:', error)
-        return
-      }
-      try {
-        window.localStorage.setItem(FONT_APPLIED_KEY, '1')
-      } catch (_noStorage) {
-        /* re-applies next load: harmless, the write is idempotent */
-      }
-    }
+    // Typography never writes the official font settings. The two studies use
+    // their own heading face and keep the conversation's code face scoped; the
+    // reader's official UI and Markdown font choices remain authoritative.
 
     /**
      * Editorial roles shared by either study: headings are heavy and upright
@@ -220,8 +185,8 @@ window.__ModuleLoader__.load({
      */
     const REDFIELD_CSS = `/*
  * STUDY A — VERMILION DRIVE / 朱砂动势
- * The mass/diagonal/scale of communist poster culture translated into layout,
- * colour fields and type. No stars, emblems, slogans, flags, portraits or gold.
+ * A seal-red ink field, carbon type, warm stock and offset screen-print edges.
+ * The visual vocabulary is layout, colour and type: no emblems or imagery.
  */
 
 body {
@@ -294,6 +259,10 @@ body {
   --auraf-ink-soft: var(--rf-soft) !important;
   --auraf-accent: var(--rf-action) !important;
   --auraf-accent-soft: rgba(196, 34, 38, 0.13) !important;
+  --auraf-paper-edge: rgba(25, 20, 17, 0.42) !important;
+  --auraf-drawer: var(--rf-lo) !important;
+  --auraf-drawer-edge: var(--rf-rule) !important;
+  --auraf-drawer-shadow: rgba(25, 20, 17, 0.24) !important;
   --auraf-surface-2: var(--rf-lo) !important;
   --auraf-surface-3: #dbc49f !important;
   --auraf-shadow-card: 6px 6px 0 var(--rf-ink) !important;
@@ -373,6 +342,10 @@ body[data-ds-dark-theme] {
   --auraf-ink-soft: var(--rf-soft) !important;
   --auraf-accent: var(--rf-action) !important;
   --auraf-accent-soft: rgba(255, 97, 84, 0.18) !important;
+  --auraf-paper-edge: rgba(247, 233, 208, 0.30) !important;
+  --auraf-drawer: #30231d !important;
+  --auraf-drawer-edge: rgba(247, 233, 208, 0.25) !important;
+  --auraf-drawer-shadow: rgba(0, 0, 0, 0.55) !important;
   --auraf-surface-2: #30231d !important;
   --auraf-surface-3: #3d2d25 !important;
   --auraf-shadow-card: 6px 6px 0 var(--rf-ink) !important;
@@ -674,14 +647,37 @@ button[class*='_newSession'] kbd {
   button[class*='_newSession'] {
     transition: none !important;
   }
+}
+
+/* One material system for received tool cards, the Cardea ledger and rail.
+   Shapes and accents change here; fold state, hit targets and labels do not. */
+.auraf-toolcard {
+  border-radius: 0 !important;
+  border-color: var(--rf-rule) !important;
+  background: var(--rf-hi) !important;
+  box-shadow: 3px 3px 0 var(--rf-ink) !important;
+}
+.dcg-proc { border-bottom-color: var(--rf-rule) !important; }
+.dcg-proc-mark { color: var(--rf-action) !important; }
+.dcg-items { border-left-color: var(--rf-rule) !important; }
+.dcg-item { border-radius: 0 !important; }
+.dcg-item:hover { background: var(--auraf-accent-soft) !important; color: var(--rf-ink) !important; }
+.dcg-body {
+  border-radius: 0 !important;
+  border-left: 2px solid var(--rf-action);
+  background: var(--rf-lo) !important;
+  color: var(--rf-ink) !important;
+}
+.auraf-card[data-latest='true'] { box-shadow: 4px 4px 0 var(--rf-action) !important; }
+@media (prefers-reduced-motion: reduce) {
+  .auraf-card { transition: none !important; }
 }`
 
     const STONE_CSS = `/*
  * STUDY B — STONE ORDER / 石序
- * The axial symmetry, column rhythm, limestone/graphite contrast and engraved
- * restraint of official National Socialist-era visual culture, abstracted as
- * spatial order only. No swastika, eagle, rune, bust, wreath, uniform, salute,
- * torch, flag, slogan or party emblem appears here.
+ * Limestone paper, graphite groundwork, a quiet central axis and shallow
+ * architectural rules. The vocabulary is paper, stone and ink: no emblems,
+ * monuments or imagery.
  */
 
 body {
@@ -753,6 +749,10 @@ body {
   --auraf-ink-soft: var(--st-soft) !important;
   --auraf-accent: var(--st-accent) !important;
   --auraf-accent-soft: rgba(122, 30, 35, 0.11) !important;
+  --auraf-paper-edge: rgba(27, 30, 31, 0.32) !important;
+  --auraf-drawer: var(--st-lo) !important;
+  --auraf-drawer-edge: var(--st-rule) !important;
+  --auraf-drawer-shadow: rgba(27, 30, 31, 0.22) !important;
   --auraf-surface-2: var(--st-lo) !important;
   --auraf-surface-3: #b8af9c !important;
   --auraf-shadow-card: 4px 4px 0 var(--st-ink) !important;
@@ -829,6 +829,10 @@ body[data-ds-dark-theme] {
   --auraf-ink-soft: var(--st-soft) !important;
   --auraf-accent: var(--st-accent) !important;
   --auraf-accent-soft: rgba(164, 61, 56, 0.19) !important;
+  --auraf-paper-edge: rgba(232, 225, 209, 0.25) !important;
+  --auraf-drawer: #2c3334 !important;
+  --auraf-drawer-edge: rgba(232, 225, 209, 0.22) !important;
+  --auraf-drawer-shadow: rgba(0, 0, 0, 0.50) !important;
   --auraf-surface-2: var(--st-lo) !important;
   --auraf-surface-3: #343c3e !important;
   --auraf-shadow-card: 4px 4px 0 var(--st-ink) !important;
@@ -1129,6 +1133,30 @@ button[class*='_newSession'] kbd {
   button[class*='_newSession'] {
     transition: none !important;
   }
+}
+
+/* The stone counterpart: the same three surfaces share rules, square cut and
+   one oxide-red accent. No new state, labels or collapse control is added. */
+.auraf-toolcard {
+  border-radius: 0 !important;
+  border-color: var(--st-rule) !important;
+  background: var(--st-hi) !important;
+  box-shadow: inset 3px 0 0 var(--st-accent) !important;
+}
+.dcg-proc { border-bottom-color: var(--st-rule) !important; }
+.dcg-proc-mark { color: var(--st-accent) !important; }
+.dcg-items { border-left-color: var(--st-rule) !important; }
+.dcg-item { border-radius: 0 !important; }
+.dcg-item:hover { background: var(--auraf-accent-soft) !important; color: var(--st-ink) !important; }
+.dcg-body {
+  border-radius: 0 !important;
+  border-left: 2px solid var(--st-accent);
+  background: var(--st-lo) !important;
+  color: var(--st-ink) !important;
+}
+.auraf-card[data-latest='true'] { box-shadow: inset 3px 0 0 var(--st-accent), 3px 3px 0 var(--st-ink) !important; }
+@media (prefers-reduced-motion: reduce) {
+  .auraf-card { transition: none !important; }
 }`
 
     function selectedStudy() {
@@ -1141,19 +1169,71 @@ button[class*='_newSession'] kbd {
       }
     }
 
+    const STUDIES = [
+      { id: STUDY_REDFIELD, name: '朱砂动势', latin: 'VERMILION DRIVE', note: '红与墨相持。斜切的力场、偏置的字势，适合长时间推演。' },
+      { id: STUDY_STONE, name: '石序', latin: 'STONE ORDER', note: '石灰岩与石墨。正交的台阶、克制的朱印，适合整理与归档。' },
+    ]
+    const isStudy = (value) => value === STUDY_REDFIELD || value === STUDY_STONE
+    function writeStudy(study) {
+      try { window.localStorage.setItem(AESTHETIC_STORAGE_KEY, study) } catch (_noStorage) {}
+    }
+    function ownStyle() {
+      const current = document.getElementById(AESTHETIC_STYLE_ID)
+      return current && current.dataset.owner === 'aurafolio-theme' ? current : null
+    }
     function installAesthetic(ctx) {
-      const study = selectedStudy()
-      const existing = document.getElementById(AESTHETIC_STYLE_ID)
-      if (existing) {
-        if (existing.dataset.study === study) return
-        existing.remove()
+      const listeners = new Set()
+      let study = selectedStudy()
+      const applyStudy = (next) => {
+        if (!isStudy(next)) return false
+        const existing = ownStyle()
+        if (existing) {
+          if (existing.dataset.study === next) { study = next; return true }
+          existing.remove()
+        }
+        const style = document.createElement('style')
+        style.id = AESTHETIC_STYLE_ID
+        style.dataset.owner = 'aurafolio-theme'
+        style.dataset.study = next
+        style.textContent = next === STUDY_STONE ? STONE_CSS : REDFIELD_CSS
+        document.head.appendChild(style)
+        study = next
+        return true
       }
-      const style = document.createElement('style')
-      style.id = AESTHETIC_STYLE_ID
-      style.dataset.study = study
-      style.textContent = study === STUDY_STONE ? STONE_CSS : REDFIELD_CSS
-      document.head.appendChild(style)
-      ctx.effect(() => () => style.remove())
+      const publish = (next) => {
+        if (!isStudy(next)) throw new Error('未知的主题：' + String(next))
+        writeStudy(next)
+        applyStudy(next)
+        for (const listener of [...listeners]) {
+          try { listener(study) } catch (_listener) {}
+        }
+        return study
+      }
+      ctx.provide('aurafolioTheme', {
+        studies: STUDIES.map((item) => ({ ...item })),
+        getStudy: () => study,
+        setStudy: publish,
+        subscribe(listener) {
+          if (typeof listener !== 'function') return () => {}
+          listeners.add(listener)
+          return () => listeners.delete(listener)
+        },
+      })
+      applyStudy(study)
+      ctx.effect(() => {
+        const onStorage = (event) => {
+          if (event.key !== AESTHETIC_STORAGE_KEY) return
+          const next = isStudy(event.newValue) ? event.newValue : STUDY_REDFIELD
+          if (next !== study) { applyStudy(next); for (const listener of [...listeners]) { try { listener(study) } catch (_listener) {} } }
+        }
+        window.addEventListener('storage', onStorage)
+        return () => {
+          window.removeEventListener('storage', onStorage)
+          listeners.clear()
+          const current = ownStyle()
+          if (current) current.remove()
+        }
+      })
     }
 
     /**
@@ -1176,7 +1256,6 @@ button[class*='_newSession'] kbd {
      * Idempotent across HMR reloads; the style element is released on unload.
      */
     function installFonts(ctx) {
-      installFontPreference(ctx)
       if (document.getElementById(FONT_STYLE_ID)) return
       const style = document.createElement('style')
       style.id = FONT_STYLE_ID

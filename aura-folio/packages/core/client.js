@@ -9,21 +9,18 @@
 window.__ModuleLoader__.load({
   id: '@aurafolio/core',
   factory() {
-    const VERSION = '0.1.0'
+    const VERSION = '0.3.1'
     const MINUTE = 60000
     const HOUR = 3600000
     const DAY = 86400000
     const PREFS_KEY = 'aurafolio.prefs'
-// railLayers doubles as the cap on the deck's physical thickness (the rail scales
-// it by the number of files in a drawer); 6 lets a 40-file drawer read as a stack.
-// Feature toggles live here too: the settings page shows them, the other packages
-// read them through prefs. Only switches that still change behavior are listed;
-// the P22 silent-memory refactor retired resumeCard / evidenceReceipts /
-// skillLibrary / planFirst (they only edited a brief that is no longer composed).
+// railLayers caps the deck's physical thickness (3..8); six is the default.
+// Only two browser-local presentation choices remain: paper thickness and motion.
+// Theme lives in the theme service; memory actions live in the memory ledger API.
+// Unknown keys in an older localStorage snapshot are deliberately ignored.
 const DEFAULTS = {
   railLayers: 6,
   motion: true,
-  remotePanel: true,
 }
 
     /**
@@ -59,92 +56,36 @@ const DEFAULTS = {
     }
 
     /**
-     * Feature registry. Packages declare the display features the settings page
-     * lists, so settings renders the registry instead of hardcoding toggles. A
-     * repeated id keeps its original position and takes the latest definition.
-     */
-    function createFeatures() {
-      const order = []
-      const byId = new Map()
-      return {
-        register(def) {
-          if (!def || typeof def.id !== 'string' || def.id === '') return
-          const entry = {
-            id: def.id,
-            label: typeof def.label === 'string' && def.label !== '' ? def.label : def.id,
-            hint: typeof def.hint === 'string' ? def.hint : '',
-            default: def.default !== false,
-          }
-          if (!byId.has(def.id)) order.push(def.id)
-          byId.set(def.id, entry)
-        },
-        list() {
-          return order.map((id) => ({ ...byId.get(id) }))
-        },
-        /** Fallbacks for feature keys the user never chose, in registration order. */
-        defaults() {
-          const out = {}
-          for (const id of order) out[id] = byId.get(id).default
-          return out
-        },
-      }
-    }
-
-    /**
      * Browser-local display preferences with a tiny subscribe API. Only values the
-     * user chose are persisted: DEFAULTS and the feature registry supply the rest,
-     * so a registered feature's declared default applies until its switch is used.
+     * user chose are persisted; DEFAULTS supply the rest.
      */
-    function createPrefs(featureDefaults) {
+    function createPrefs() {
       const listeners = new Set()
-      let stored = {}
+      let stored = { motion: true, railLayers: DEFAULTS.railLayers }
       try {
         const raw = window.localStorage.getItem(PREFS_KEY)
-        if (raw) {
-          const parsed = JSON.parse(raw)
-          if (parsed && typeof parsed === 'object') stored = parsed
+        const parsed = raw ? JSON.parse(raw) : null
+        if (parsed && typeof parsed === 'object') {
+          if (typeof parsed.motion === 'boolean') stored.motion = parsed.motion
+          const layers = Number(parsed.railLayers)
+          if (Number.isInteger(layers) && layers >= 3 && layers <= 8) stored.railLayers = layers
         }
-      } catch (_read) {
-        /* storage unavailable: keep defaults */
-      }
-      const registeredDefaults = () => {
-        try {
-          return typeof featureDefaults === 'function' ? featureDefaults() || {} : {}
-        } catch (_defaults) {
-          return {}
-        }
-      }
-      // A stored choice always wins. Otherwise the registry's declaration wins
-      // over DEFAULTS for the keys it owns, and DEFAULTS covers everything else.
-      const snapshot = () => {
-        const registered = registeredDefaults()
-        const base = { ...DEFAULTS }
-        for (const key of Object.keys(registered)) delete base[key]
-        const next = { ...base, ...stored }
-        for (const key of Object.keys(registered)) {
-          if (next[key] === undefined) next[key] = registered[key]
-        }
-        return next
-      }
+      } catch (_read) { /* unavailable or malformed storage: defaults */ }
+      const snapshot = () => ({ ...stored })
       return {
         get: snapshot,
         set(patch) {
-          stored = { ...stored, ...patch }
-          try {
-            window.localStorage.setItem(PREFS_KEY, JSON.stringify(stored))
-          } catch (_write) {
-            /* storage unavailable: in-memory only */
-          }
+          if (!patch || typeof patch !== 'object') return snapshot()
+          if (typeof patch.motion === 'boolean') stored.motion = patch.motion
+          const layers = Number(patch.railLayers)
+          if (Number.isInteger(layers) && layers >= 3 && layers <= 8) stored.railLayers = layers
+          try { window.localStorage.setItem(PREFS_KEY, JSON.stringify(stored)) } catch (_write) {}
           const next = snapshot()
-          for (const listener of listeners) {
-            try {
-              listener(next)
-            } catch (_listener) {
-              /* a broken listener must not stop the others */
-            }
-          }
+          for (const listener of [...listeners]) { try { listener(next) } catch (_listener) {} }
+          return next
         },
         subscribe(listener) {
+          if (typeof listener !== 'function') return () => {}
           listeners.add(listener)
           return () => listeners.delete(listener)
         },
@@ -237,16 +178,11 @@ const DEFAULTS = {
 
     return {
       apply(ctx) {
-        const features = createFeatures()
         ctx.provide('aurafolio', {
           version: VERSION,
           formatRelative,
           shortPath,
-          prefs: createPrefs(() => features.defaults()),
-          features: {
-            register: (def) => features.register(def),
-            list: () => features.list(),
-          },
+          prefs: createPrefs(),
         })
         // 手机一打开页面就要生效（core 是 immediately 层），不必等任何面板。
         ctx.effect(() => installMobileComposerEnter())

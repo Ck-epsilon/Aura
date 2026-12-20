@@ -1,41 +1,45 @@
 # Privacy policy
 
-AuraFolio is a local Windows shell and plugin set for DeepSeek Harness (DSH). AuraFolio itself does not include analytics, telemetry, advertising, or crash reporting, and it does not create an account or sell or share user data.
+This policy describes the current **Folio Desktop 0.3.1** app. Folio is a local Windows desktop launcher and a set of plugins for DeepSeek Harness (DSH). It contains no analytics, telemetry, advertising or crash reporter, creates no AuraFolio account, and does not sell or share user data. DSH is a separate product with its own behavior and privacy terms.
 
-## Data stored on your computer
+## Data kept on your computer
 
-- DSH stores its sessions, settings, credentials, and workspace data in the configured DSH home. That storage belongs to DSH and is governed by DSH's own behavior and your configuration.
-- AuraFolio stores its preferences in local browser storage and application data, and writes logs locally.
-- The experimental Tauri shell uses `%APPDATA%\dev.aurafolio.desktop` for its preferences, logs, window and remote state, unread markers, optional `extra-plugins.json`, and any downloaded cloudflared copy. On first run it imports compatible preferences from the Electron launcher's `%APPDATA%\aurafolio-launcher` once (the Electron login-item flag, `host.json`, logs, WebView caches, and cloudflared caches are not imported). At startup it clears a subset of WebView2 caches (disk cache, Cache Storage, IndexedDB, service workers) while retaining cookies and local storage. Optional autostart and `aurafolio://` deep-link integration write per-user Windows registry entries.
-- The updater does not run at startup and contacts a release feed only after you choose an update action. The Electron updater downloads installers into a local update cache. The experimental Tauri updater downloads and extracts the installer into a temporary folder; matching stale updater folders are removed at later launcher startups and after a failed installer launch on a best-effort basis, and a folder still in use may remain until a later start.
+- **Official DSH data.** By default Folio uses the existing `~/.dsh`; an explicit `DSH_HOME` takes priority. Sessions, workspace registrations, credentials, installed plugins, model settings and official profile data belong to DSH and remain under its management. Folio links its bundled packages into the shared `web` profile through the official CLI. It does not copy or delete old Folio 0.1.x/0.2.x homes or the 0.2.0 SQLite ledger.
+- **Folio launcher data.** The current identifier is `dev.aurafolio.folio`; on the tested Windows account its roaming application-data directory is `%APPDATA%\dev.aurafolio.folio`. It contains small settings/preferences, unread markers, bounded diagnostic logs (`logs\folio-launcher.log` and its previous rotation), phone-remote preferences (enabled/mode/port only) and temporary Caddy/helper configuration while remote access is running. A reusable Folio pairing value is kept only in process memory: it is not written to `remote-state.json`, and a legacy candidate's stored field is dropped and scrubbed on load. Window behavior and preferences are recorded locally. Theme choice, rail thickness and quiet-motion preferences are stored in the WebView's browser-local storage under AuraFolio's own keys; they do not rewrite official DSH theme or font preferences. The old Electron `%APPDATA%\aurafolio-launcher` and experimental `%APPDATA%\dev.aurafolio.desktop` directories are not the current app's state and are not imported by 0.3.1.
+- **WebView2.** Microsoft's WebView2 runtime renders both Folio's local page and the official Host. The official web application may keep site data such as cookies, local storage, cache, IndexedDB or service workers in the WebView2 user-data folder. Folio does not install analytics in that page. Current 0.3.1 has no WebView2 cache-clearing, autostart, custom URL protocol/deep-link or legacy-Home migration path; the old shells' features do not describe this app.
+- **Diagnostics.** Logs are local, size-bounded text. Folio does not intentionally write Host startup URLs/tokens, bridge tokens, pairing values/URLs, QR contents or chat content to them. Remote-mode diagnostics can include the chosen LAN, tunnel or IPv6 base URL and address; that base URL is not the pairing QR URL and alone does not grant the official login. Treat logs and whole app-data folders as private when sharing diagnostics; errors can include local paths.
+- **Bundled remote tools.** Caddy and cloudflared are installed as private resources beside the application, not as system services. If the bundled cloudflared resource is missing or too small, an explicitly enabled tunnel can download a replacement from Cloudflare's GitHub releases into Folio's local application data. Downloads and temporary state are not uploaded to the project.
 
-## Network connections
+Uninstalling Folio removes its program files through the NSIS uninstaller. It does not intentionally erase the official DSH home or its sessions/credentials. Remove local app data separately only if you want those preferences and logs gone.
 
-AuraFolio itself contacts another system only for a function you request:
+## When the network is used
 
-- **Update check / install.** When you choose “检查更新…” (or accept an update prompt), the Electron launcher requests `latest.yml` and the installer from the project's `aurafolio-feed` GitHub Release, and the experimental Tauri shell requests `latest.json`, the installer, and its `.exe.sig` from the separate `aurafolio-tauri-feed` pre-release.
-- **Phone access.** If you enable the phone remote feature, AuraFolio starts the bundled Caddy reverse proxy and, when selected, a Cloudflare Quick Tunnel. Connections from your phone reach your local DSH UI through those components; Cloudflare carries traffic while the tunnel is active. If the bundled cloudflared copy is missing or too small, both launchers download it from Cloudflare's GitHub Release and store it in AuraFolio's local application data. The feature is off unless you start it.
-- **Deep links and local files.** Opening a local file or a transcript path happens only in response to your action.
-- **DSH and model providers.** AuraFolio launches the DSH you installed. DSH and any model provider or integration you configure communicate with their own endpoints under their own terms and privacy policies. AuraFolio does not bundle DSH or model credentials.
+Folio itself contacts another system only for a function you request or a component you choose to use:
 
-AuraFolio includes third-party open-source components. Their licenses and privacy terms apply when they are used; the bundled licenses are listed in [THIRD-PARTY.md](THIRD-PARTY.md). The links below identify the relevant projects and privacy policies.
+- **Official DSH, models and integrations.** The installed official Host and any provider you configure communicate with their own endpoints under their terms. Folio does not bundle DSH, model credentials or model weights. Opening the official UI may involve the normal resources it requests.
+- **Phone access.** Remote access is off until started from Folio. The bundled Caddy reverse proxy publishes only the official Host on the interface/mode you choose. With `tunnel` or an `auto` fallback, a Cloudflare Quick Tunnel carries traffic through Cloudflare while active; Cloudflare's terms and privacy policy apply. LAN and `direct6` connect directly to your chosen local address instead of creating that tunnel. The official DSH login/device session controls access. Pairing URLs, QR contents and login tokens are secrets and are never included in this repository or project logs.
+- **Manual updates.** Updates are never checked at startup. Only choosing the installed app's tray update entry contacts the `folio-desktop-feed` GitHub Release for `latest.json`, then downloads the referenced installer and its signature if you confirm. There is no background update poll.
+- **Local files/applications.** Opening a registered workspace file, URL or application occurs only in response to an action through the official UI and the authenticated loopback bridge.
 
-- **Electron** — the application framework: <https://www.electronjs.org/>. Electron adds no analytics to AuraFolio's behavior; network connections are those described above.
-- **Tauri and its official updater, dialog, single-instance, deep-link, autostart, and tray plugins** — the experimental Rust/Tauri shell and its desktop integrations: <https://tauri.app/>. The updater contacts only the configured feed when you choose an update action and adds no analytics.
-- **Caddy** — the bundled local reverse proxy: <https://caddyserver.com/>. The Caddy server has no telemetry; it only proxies the connections you configure.
-- **cloudflared / Cloudflare Quick Tunnel** — <https://github.com/cloudflare/cloudflared>. When you enable the optional quick tunnel, traffic passes through Cloudflare; Cloudflare's privacy policy: <https://www.cloudflare.com/privacypolicy/>.
-- **qrcode-svg** — a local QR code generator library; it makes no network connections.
-- **Microsoft WebView2** — the experimental Tauri prototype may use the WebView2 runtime: <https://learn.microsoft.com/microsoft-edge/webview2/>. WebView2's data and privacy documentation: <https://learn.microsoft.com/microsoft-edge/webview2/concepts/data-privacy>; Microsoft privacy statement: <https://www.microsoft.com/en-us/privacy/privacystatement>. The Tauri prototype may use the WebView2 bootstrapper, which can download the runtime from Microsoft if it is not already installed.
-- **DeepSeek Harness (DSH)** — installed by the user, not bundled; DeepSeek Harness privacy policy: <https://www.deepseek.com/en/harness/privacy/>.
+## Loopback services
 
-## SignPath code signing
+Folio opens a per-launch loopback bridge for the official page's bundled plugins, using a random per-launch token and requiring an exact current-Host `Origin`; a missing `Origin` or a request before Host readiness is denied. File read, stat, write and open operations are confined to registered workspace roots after resolving links/junctions. Writes are further limited to the `.aurafolio` sidecar or root `AGENTS.md`, with type and size restrictions. Open accepts only an explicit native allowlist of document/data/source/image extensions and refuses unknown types, directories, executable/script-host/installer/shortcut/macro types; HTML/SVG are browser content rather than claimed inert content. Write and open reject link aliases below the root and re-check their real target against those restrictions. The bridge is not bound to a public interface. Phone remote, when explicitly started, adds its own loopback reverse-proxy/helper and selected LAN, tunnel or IPv6 listener; this is the network exposure you requested. No generic shell-execution service is exposed by the bridge.
 
-Once code signing is active, release artifacts are built by the project's GitHub Actions workflow and submitted to SignPath.io for signing. Signing concerns the build artifact, not information gathered from users on their machines. See the [code signing policy](CODE_SIGNING_POLICY.md).
+## Third-party components
 
-## This program and network transfer
+Their licenses and terms apply when used. The main runtime components relevant to this policy are:
 
-This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it, or required by a component the user chooses to use (for example DSH, a model provider, or a phone-remote tunnel).
+- **Tauri and its official tray, single-instance, dialog and updater components** — desktop framework and local integration: <https://tauri.app/>. The updater contacts only its configured feed after a manual action and adds no analytics.
+- **Microsoft Edge WebView2** — local browser runtime: <https://learn.microsoft.com/microsoft-edge/webview2/> and its [data/privacy documentation](https://learn.microsoft.com/microsoft-edge/webview2/concepts/data-privacy). The installer's WebView2 bootstrapper may contact Microsoft only if the runtime needs to be installed.
+- **Caddy** — bundled local reverse proxy used for phone access: <https://caddyserver.com/>. It serves the configured reverse proxy while remote access is active.
+- **cloudflared / Cloudflare Quick Tunnel** — optional tunnel: <https://github.com/cloudflare/cloudflared/>; [Cloudflare privacy policy](https://www.cloudflare.com/privacypolicy/).
+- **Rust `qrcodegen`, `tiny_http`, `ureq`, `getrandom`, `if-addrs`, `semver` and related libraries** — local QR rendering, loopback helper and networking. QR rendering itself makes no network connection. See [THIRD-PARTY.md](THIRD-PARTY.md) for the repository's component notices.
+- **DeepSeek Harness (DSH)** — installed separately, not bundled. Refer to DeepSeek's own privacy terms for the Host and configured providers.
 
-## Contact
+The Electron and experimental Tauri launchers in this repository are legacy software. Their old feeds, cache clearing, autostart/deep-link registry entries and state directories are not behavior of Folio 0.3.1 and are not covered as current functionality by this policy.
 
-Questions about this policy can be raised in the public repository's issue tracker: <https://github.com/Ck-epsilon/Aura/issues>.
+## Code signing and network transfer
+
+Current minisign signatures authenticate in-app update payloads; they do not identify a Windows publisher, and they do not gather user information. The previously submitted SignPath Foundation application is not an active signing service for 0.3.1; see the [code signing policy](CODE_SIGNING_POLICY.md).
+
+This program does not transfer information to other networked systems unless requested by the user or operator, or required by a component they choose to use, such as DSH, a configured model provider, a phone-remote tunnel, or a manual update. Questions can be raised through the public [issue tracker](https://github.com/Ck-epsilon/Aura/issues) without including tokens, private logs or session content.

@@ -1,6 +1,6 @@
 {
   "name": "@aurafolio/cardea",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "displayName": "AuraCardea",
   "description": "AuraCardea — 过程台账：按类聚合工具/推理/上下文，接入 DSH 0.3 工作步骤四模式，统计程序子调用、失败与耗时，并支持展开详情。",

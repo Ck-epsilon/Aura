@@ -1,10 +1,10 @@
 # AuraFolio
 
-AuraFolio 的唯一安装单元。装它等于装齐九个包（`cordis.patch.yml` 插九行，两者必须一致）：
+AuraFolio 的唯一安装单元。装它等于装齐八个增强包（`cordis.patch.yml` 插八行，两者必须一致）：
 
 | 包 | 作用 |
 |---|---|
-| `@aurafolio/theme` | 两套主题令牌（浅 Apple / 深 xAI）、形状令牌与字体偏好 |
+| `@aurafolio/theme` | 两套原创阅读台皮肤（朱砂动势 / 石序），各自支持浅色、深色与间隔纸叠，按设备持久化 |
 | `@aurafolio/core` | 提供 `aurafolio` 客户端服务（版本、相对时间、偏好存储） |
 | `@aurafolio/cardea` | Chat 轮次折叠（`turn-process` 渲染位） |
 | `@aurafolio/rail` | 项目栈左栏 + 会话头状态胶囊 + 收件箱 |
@@ -12,13 +12,12 @@ AuraFolio 的唯一安装单元。装它等于装齐九个包（`cordis.patch.ym
 | `@aurafolio/settings` | 设置页「AuraFolio」分区 |
 | `@aurafolio/loop` | 会话内循环：`/loop` 命令，回合同隙投递，任务表与运行记录 |
 | `@aurafolio/memory` | 工作区记忆：append-only 原文块（brotli + sha256 去重）+ 分片 FTS5 索引（可重建）；`memory_search` / `memory_fetch` / `memory_status`；存储位置可用 `AURAFOLIO_MEMORY_ROOT` 或 `<DSH_HOME>/aurafolio/memory.json` 指定，默认跟随工作区 |
-| `@aurafolio/review` | 独立审查：`/review` 启动只读子代理，复跑验收并把结论交给 `review_verdict`（pass 必须有 checkedArtifacts，fail 必须有 gaps，blocked 必须列 ≥2 条路线）；`/review on\|off` 开关，结论落 `<DSH_HOME>/aurafolio/reviews.jsonl` |
 
 ## 安装（一条命令，子包必须显式添加）
 
 ```powershell
 $r = '<仓库>\packages'
-dsh plugin --profile web add "$r\core" "$r\cardea" "$r\rail" "$r\tools" "$r\theme" "$r\settings" "$r\loop" "$r\memory" "$r\review" "$r\bundle"
+dsh plugin --profile web add "$r\core" "$r\cardea" "$r\rail" "$r\tools" "$r\theme" "$r\settings" "$r\loop" "$r\memory" "$r\bundle"
 ```
 
 > 仓库里另有 `packages/context`，它是已下线的记忆工具包：**不在**本 patch 里、也不随

@@ -11,8 +11,7 @@
  *
  * The renderer also reads DSH 0.3's `usePresentation`: verbose mode
  * (`foldCompletedTurns: false` / `programCallsOpen: true`) yields every
- * process row and program-call tree to the shipped views; `cardeaFold` off does
- * the same. In that pass-through the header remains as a read-only receipt and
+ * process row and program-call tree to the shipped views. In that pass-through the header remains as a read-only receipt and
  * no hide rules are emitted.
  *
  * Everything the renderer needs comes from standard/owner slot props:
@@ -114,9 +113,6 @@ const CSS = [
 	'[data-cardea-motion="off"] .dcg-chevron{transition:none}',
 	'@media (prefers-reduced-motion:reduce){.dcg-live-dot,.dcg-item-mark{animation:none}.dcg-chevron{transition:none}}',
 	'[data-chat-flow-kind="turn-process"][data-turn-process-hidden]{display:block!important;content-visibility:visible!important}',
-	'.auraf-block-in{animation:auraf-block-in 180ms ease-out both}',
-	'@keyframes auraf-block-in{from{opacity:0}to{opacity:1}}',
-	'@media (prefers-reduced-motion:reduce){.auraf-block-in{animation:none}}',
 ].join('\n')
 
 /**
@@ -219,11 +215,10 @@ function cardeaModeOf(policy) {
  *
  * Both official fields matter: `foldCompletedTurns` closes the shipped Turn fold,
  * while `programCallsOpen` (true only in verbose) means every nested program row
- * must stay reachable. Either false open state makes Cardea yield. The user's
- * own `cardeaFold` switch is the outer gate.
+ * must stay reachable. Either false open state makes Cardea yield. The
+ * official work-details policy is the sole gate: no Folio switch can disable it.
  */
-function cardeaFolds(foldPref, policy) {
-	if (foldPref !== true) return false
+function cardeaFolds(policy) {
 	const mode = cardeaModeOf(policy)
 	return mode !== 'verbose' && policy.foldCompletedTurns === true && policy.programCallsOpen !== true
 }
@@ -799,7 +794,7 @@ if (typeof globalThis !== 'undefined') globalThis.__cardeaCollectProcess = (args
 if (typeof globalThis !== 'undefined') {
 	globalThis.__cardeaPresentation = (args) => {
 		const policy = args !== undefined && args !== null && args.policy !== undefined && args.policy !== null ? args.policy : FALLBACK_PRESENTATION
-		return { ...cardeaDensityOf(policy), fold: cardeaFolds(args !== undefined && args !== null && args.fold !== false, policy) }
+		return { ...cardeaDensityOf(policy), fold: cardeaFolds(policy) }
 	}
 }
 
@@ -1571,13 +1566,14 @@ function TurnHeader(props) {
 
 
 /**
- * The AuraFolio preference switches Cardea reads (`cardeaFold` and `motion`).
+ * The AuraFolio motion preference Cardea reads. Process folding is no longer a
+ * setting: it always follows the official work-details policy.
  *
  * Read through the AuraFolio preference service on every render and re-read on
  * every change, so flipping either switch reaches mounted Turns without a reload.
  * A page without the service keeps the ledger and motion on.
  * @param ctx - owning Cordis context (the `aurafolio` service rides on it).
- * @returns `{ fold, motion }` from the preference snapshot.
+ * @returns `{ motion }` from the preference snapshot.
  */
 function useCardeaPrefs(ctx) {
 	const service = () => {
@@ -1589,20 +1585,18 @@ function useCardeaPrefs(ctx) {
 		}
 	}
 	const read = () => {
-		let fold = true
 		let motion = true
 		try {
 			const aurafolio = service()
 			const prefs = aurafolio !== null ? aurafolio.prefs : null
 			if (prefs && typeof prefs.get === 'function') {
 				const value = prefs.get()
-				fold = value.cardeaFold !== false
 				motion = value.motion !== false
 			}
 		} catch (_prefs) {
 			/* a broken preference read must not remove the fold */
 		}
-		return { fold, motion }
+		return { motion }
 	}
 	const [values, setValues] = React.useState(read)
 	React.useEffect(() => {
@@ -1751,8 +1745,9 @@ function TurnStatusView(props) {
  * Build the `turn-process` renderer around the two presentation switches.
  *
  * Cardea reads the `usePresentation` supplied to every 0.3 Chat node. The Turn
- * folds only when the user's `cardeaFold` is on, the active work-details mode
- * folds completed Turns, and the mode does not open program calls outright.
+ * folds whenever the active work-details mode folds completed Turns and does
+ * not open program calls outright; this is a core ledger behaviour, not a
+ * preference. Disabling a setting cannot silently turn the ledger into plain rows.
  * Otherwise the owner is unfolded through `turnProcess.setOpen(true)` and the
  * shipped rows are left visible; the renderer itself never returns null, which
  * once blanked the official header for every plain answer.
@@ -1767,7 +1762,7 @@ function createTurnStatusView(ctx) {
 		// is true only in verbose mode; `foldCompletedTurns` is false there too, so
 		// either field is enough to yield, and carrying both keeps the intent clear.
 		const policy = props.usePresentation((value) => value) || FALLBACK_PRESENTATION
-		const fold = cardeaFolds(prefs.fold === true, policy)
+		const fold = cardeaFolds(policy)
 		const turnProcess = props.turnProcess
 		React.useEffect(() => {
 			if (fold) return
@@ -1789,148 +1784,6 @@ function createTurnStatusView(ctx) {
 }
 
 /**
- * P19 — assistant answers arrive as whole Markdown blocks, not as a token
- * stream.
- *
- * The Host still owns and renders the answer (`assistant-step` / `response`);
- * this bundle only watches it. Each top-level Markdown block is tagged once,
- * when that element first appears, and the class carries a one-shot fade/rise
- * from the stylesheet. Nothing is wrapped, hidden, resized, reordered or
- * replaced: from the first frame the block is in the layout, selectable and
- * findable. After the animation the class is inert.
- *
- * `BLOCK_REVEAL` is the single place to follow a Host DOM rename. Every failure
- * path below leaves the Host DOM exactly as it rendered it.
- */
-const BLOCK_REVEAL = {
-	/** Stable main area; it outlives the per-session body replacement. */
-	anchor: '[data-slot="main"]',
-	/** Conversation body; replaced when the Session changes, so watched for arming. */
-	host: '[data-conversation-content]',
-	/** The reply half of an assistant step; reasoning rows are not prose. */
-	seat: '[data-chat-flow-kind="assistant-step"][data-chat-group-part="response"]',
-	/** Tags a Markdown body can emit as a top-level block. */
-	blocks: 'p,h1,h2,h3,h4,pre,ul,ol,blockquote,table,hr',
-	/** One-shot marker class; the animation lives in the stylesheet above. */
-	className: 'auraf-block-in',
-}
-
-/** The AuraFolio motion choice; an unavailable store means "motion on". */
-function blockMotionOn(ctx) {
-	try {
-		const prefs = ctx.aurafolio && ctx.aurafolio.prefs
-		if (prefs && typeof prefs.get === 'function') return prefs.get().motion !== false
-	} catch (_prefs) {
-		/* a broken preference read must not remove the answer from the page */
-	}
-	return true
-}
-
-/**
- * Tag assistant Markdown blocks once, as the Host inserts them.
- * @param ctx - owning Cordis context (for `aurafolio.prefs`).
- * @returns a disposer that detaches the observers.
- */
-function startBlockReveal(ctx) {
-	const tagged = new WeakSet()
-	let observer = null
-	let host = null
-	let anchorObserver = null
-	let watchedAnchor = null
-	let disposed = false
-
-	const tag = (block) => {
-		if (disposed || tagged.has(block) || block.isConnected !== true) return
-		const seat = block.closest(BLOCK_REVEAL.seat)
-		if (seat === null) return
-		// Top-level only: a <p> inside a <ul>/<blockquote>/<table> rides its
-		// container's animation instead of fading in separately.
-		let parent = block.parentElement
-		while (parent !== null && parent !== seat) {
-			if (parent.matches(BLOCK_REVEAL.blocks)) return
-			parent = parent.parentElement
-		}
-		if (parent !== seat) return
-		tagged.add(block)
-		if (!blockMotionOn(ctx)) return
-		block.classList.add(BLOCK_REVEAL.className)
-	}
-
-	const consider = (node) => {
-		if (node.nodeType !== 1) return
-		if (node.matches(BLOCK_REVEAL.blocks)) {
-			// Nested blocks belong to this one; the whole subtree moves together.
-			tag(node)
-			return
-		}
-		for (const block of node.querySelectorAll(BLOCK_REVEAL.blocks)) tag(block)
-	}
-
-	/** Keep a lifecycle watcher on the stable main area, not on the Session body. */
-	function watchAnchor() {
-		if (disposed) return
-		const next = document.querySelector(BLOCK_REVEAL.anchor) || document.documentElement
-		if (next === watchedAnchor && anchorObserver !== null) return
-		if (anchorObserver !== null) anchorObserver.disconnect()
-		watchedAnchor = next
-		anchorObserver = new MutationObserver(() => {
-			if (disposed) return
-			if (host === null || host.isConnected !== true) attach()
-		})
-		if (next !== null) anchorObserver.observe(next, { childList: true, subtree: true })
-	}
-
-	/** Scan a freshly mounted body and follow the blocks the Host appends. */
-	function attach() {
-		if (disposed) return true
-		const next = document.querySelector(BLOCK_REVEAL.host)
-		if (next === null) return false
-		if (next === host && observer !== null) return true
-		if (observer !== null) observer.disconnect()
-		host = next
-		observer = new MutationObserver((records) => {
-			for (const record of records) {
-				for (const node of record.addedNodes) consider(node)
-			}
-		})
-		observer.observe(host, { childList: true, subtree: true })
-		for (const block of host.querySelectorAll(BLOCK_REVEAL.blocks)) tag(block)
-		watchAnchor()
-		return true
-	}
-
-	function detach() {
-		if (observer !== null) {
-			observer.disconnect()
-			observer = null
-		}
-		if (anchorObserver !== null) {
-			anchorObserver.disconnect()
-			anchorObserver = null
-		}
-		watchedAnchor = null
-		host = null
-	}
-
-	try {
-		// The body can mount after this plugin (fresh page) and is replaced on
-		// every Session switch; the anchor watcher arms whichever body exists.
-		watchAnchor()
-		attach()
-	} catch (error) {
-		console.warn('aura-cardea: block reveal observer failed to start (answer untouched)', error)
-		detach()
-	}
-
-	return () => {
-		disposed = true
-		detach()
-		// The class is left in place on purpose: it no longer animates and holds
-		// no geometry, so removing it would only create a visible sweep.
-	}
-}
-
-/**
  * Mount the client half: own the stylesheet and take the `turn-process` cell.
  * @param ctx - owning Cordis context.
  */
@@ -1945,41 +1798,6 @@ function apply(ctx) {
 		}
 	}, 'aura-cardea: stylesheet')
 
-	// The feature registry and the P19 gate live on the `aurafolio` service.
-	// Inject it instead of assuming it: a page loaded without AuraFolio core still
-	// gets the fold and its stylesheet, exactly as before.
-	ctx.inject(['aurafolio'], (scoped) => {
-		// Declare both display features so the AuraFolio settings page lists them.
-		// A missing registry (older core) is not fatal: both then behave as before.
-		try {
-			const features = scoped.aurafolio && scoped.aurafolio.features
-			if (features && typeof features.register === 'function') {
-				features.register({ id: 'cardeaFold', label: '过程台账', hint: '按类别折叠过程；关闭后不再折叠（过程行保持可见）', default: true })
-				// P19: the observer below is gated on this switch, not the other way round.
-				features.register({ id: 'cardeaBlocks', label: '正文整块浮现', hint: 'assistant 回答按段落淡入，不再逐词刷出（重载后生效）', default: true })
-			}
-		} catch (error) {
-			console.warn('aura-cardea: feature registration failed', error)
-		}
-
-		// Consume the P19 switch before doing anything: off means no observer, so
-		// the Host page is not even watched. The switch is read once per page load,
-		// so a flip takes effect on the next reload (as the hint says).
-		scoped.effect(() => {
-			let enabled = true
-			try {
-				const prefs = scoped.aurafolio && scoped.aurafolio.prefs
-				if (prefs && typeof prefs.get === 'function') enabled = prefs.get().cardeaBlocks !== false
-			} catch (error) {
-				console.warn('aura-cardea: could not read cardeaBlocks; block reveal stays on', error)
-			}
-			if (!enabled) {
-				console.info('aura-cardea ' + BUILD + ': cardeaBlocks off, block reveal not started')
-				return
-			}
-			return startBlockReveal(scoped)
-		}, 'aura-cardea: block reveal')
-	})
 
 	console.info('aura-cardea ' + BUILD + ' loaded (apply ran)')
 	// DSH 0.3.0 registers its own keyed `turn-process` view at priority 0. A second

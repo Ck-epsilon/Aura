@@ -1,42 +1,34 @@
-# Download AuraFolio
+# Download Folio Desktop
 
-## What AuraFolio does
+## Current app: 0.3.1
 
-AuraFolio is a Windows desktop launcher and UI suite for DeepSeek Harness (DSH). It starts and manages the local DSH host, wraps its UI in a desktop window, and adds client plugins for project, turn, tool, theme, and settings views, plus a tray launcher, a local file bridge, optional phone access, and manual update checks. DSH itself and model credentials are not included; the [project README](https://github.com/Ck-epsilon/Aura#readme) has the feature summary.
+**Folio Desktop 0.3.1** is the current Tauri 2 + React + Rust Windows x64 desktop launcher for the official DeepSeek Harness (DSH) Web Host. It provides a frameless window, native tray, phone remote, and manual signed updates while the separately installed official Host remains authoritative for chats, tools, permissions, sessions, models and plugins. See the [current README](https://github.com/Ck-epsilon/Aura/blob/main/aura-folio/folio-desktop/README.md) and [0.3.1 release notes](https://github.com/Ck-epsilon/Aura/blob/main/aura-folio/folio-desktop/RELEASE-0.3.1.md).
 
-## Downloads
+The intended signed update channel is the GitHub Release tagged **`folio-desktop-feed`** in <https://github.com/Ck-epsilon/Aura/releases>. Its assets, once published, are:
 
-All official Windows releases are published in the GitHub Releases of <https://github.com/Ck-epsilon/Aura>. The stable Electron update feed is the `aurafolio-feed` release; the experimental Tauri shell uses the separate pre-release `aurafolio-tauri-feed`.
+| Asset | Purpose |
+|---|---|
+| `Folio_<version>_x64-setup.exe` | Per-user NSIS installer and the in-app update payload |
+| `Folio_<version>_x64-setup.exe.sig` | Detached minisign signature verified by the installed app's embedded public key |
+| `latest.json` | Tauri updater manifest with version, notes, signed target and download URL for `folio-desktop-feed` |
+| `SHA256SUMS.txt` | Transport checksums for inspection; not a replacement for the minisign signature |
 
-- **NSIS installer (recommended, supports tray updates):** `AuraFolio-Setup-<version>.exe`
-- **Portable zip:** `AuraFolio-<version>-win.zip` (manual update)
-- **Tauri 2 experimental installer:** `AuraFolio-Tauri-Setup-<version>.exe` in the `aurafolio-tauri-feed` pre-release, with its `.exe.sig` and `latest.json`. It installs as **AuraFolio Tauri** and can coexist with the Electron launcher; see the [Tauri shell README](https://github.com/Ck-epsilon/Aura/blob/main/aura-folio/launcher-tauri/README.md) for current parity, the remaining headless-mode differences, and runtime verification gaps. The Tauri shell remains experimental.
-- **Source:** install from a clone as described in the repository README.
+The public release page is the authority for public availability. The 0.3.1 installer was staged, signed and verified locally in this pass; it was not uploaded to the public feed, so do not treat this source page as a public download announcement. The older Electron feeds (`aurafolio-feed`), experimental feeds (`aurafolio-tauri-feed`), portable `AuraFolio-*` archives and `AuraFolio-Setup-*.exe` names are historical and are not the Folio 0.3.1 download or update path. Do not feed an old Tauri installer to the new updater.
 
-The installers are per-user and do not require administrator rights. They install under the current user profile and add an uninstall entry in Windows Settings. The installed launcher can be quit from its tray menu; closing the window hides it to the tray. Data in the DSH home and AuraFolio app data is kept when the app is updated; removing the installer does not delete the DSH home.
+## Install and remove
 
-## Code signing policy
+The NSIS package is per-user and does not normally require administrator rights. The default installed product is **Folio** (`folio-desktop.exe`), with an uninstall entry in Windows Settings. It needs WebView2 and a separately installed compatible official DSH CLI; see the [Folio Desktop README](../folio-desktop/README.md). Official DSH/model credentials are not included. Normal closing ends Folio and stops only a Host it started; it is not a background hide-to-tray launcher. The old shells' hide-on-close behavior is not part of 0.3.1. Uninstall removes the app, not the official DSH home, old 0.2.0 ledger, or the user's sessions.
 
-AuraFolio's code signing policy: Free code signing provided by SignPath.io, certificate by SignPath Foundation. AuraFolio has applied to the SignPath Foundation program for free open-source Windows code signing. Current status: **application submitted on 2026-12-17 and pending review; published builds are not yet Authenticode-signed.**
+## Updates and signatures
 
-Once the SignPath subscription is active, the Electron NSIS installer will be signed by SignPath.io with a certificate issued to SignPath Foundation. The experimental Tauri installer's `.exe.sig` is a **minisign** signature used only by AuraFolio's in-app updater; it is not an Authenticode signature, and it does not change the SmartScreen warning. See the [Code signing policy](CODE_SIGNING_POLICY.md) and [privacy policy](PRIVACY.md).
+Only an installed NSIS build exposes the tray's manual check-update entry. Startup does not check. A check contacts the configured `folio-desktop-feed` manifest only after you choose it; download and install each require confirmation. The updater checks the minisign signature against the embedded public key and requires the signed version to match the manifest. This protects the update channel; it does **not** Authenticode-sign the installer or remove an unknown-publisher SmartScreen warning.
 
-## Update feed
+Before installer handoff, only the Host and phone-remote processes owned by this Folio are stopped. If Windows cannot launch the installer, the launcher restores the Host it stopped. Once NSIS actually starts, its own failure behavior applies and the launcher cannot roll that back. Successful update, failed-launch restoration, and public-feed publication each require their own evidence; tests of an old feed do not prove a 0.3.1 signing or publication event.
 
-Neither launcher checks for updates at startup. Choose **检查更新…** from the tray to check, then confirm the download and the restart/install step. Portable zip builds are updated manually in both cases.
+The intended publisher workflow is `.github/workflows/folio-desktop-feed.yml`: it uses repository Actions secrets for the Tauri minisign private key, invokes `pnpm desktop:build` with `tauri.release.conf.json`, and `scripts/prepare-release.mjs` assembles the installer, detached signature, manifest and checksums. Uploading them is a separate explicit action. A local build without that private signing key can produce an unsigned installer for testing but cannot produce a valid signed updater payload.
 
-### Electron launcher (stable)
+## Build from source
 
-The stable feed is the GitHub Release tagged `aurafolio-feed` and contains `latest.yml` plus the NSIS installer. The installer name is `AuraFolio-Setup-<version>.exe`; the installed app verifies the downloaded installer against the manifest before running it. The feed is published only from a `folio-v<version>` tag or an explicit manual dispatch.
+Use the Windows x64 toolchain described in the [Folio Desktop README](../folio-desktop/README.md). For a local unsigned test package, build the frontend and invoke Tauri without the signed-release overlay; for the signed release command use `pnpm desktop:build` with the signing environment supplied privately on the build machine. Never put a minisign private key or its password into this repository, a command line, or a bug report. The [0.3.0 evidence report](evidence/2026-12-20-folio-desktop-0.3.0.md) is historical. In the 0.3.1 pass, Tauri produced the NSIS installer but its final signing step exited 1 because the private signing environment was not loaded; the official Tauri signer signed the already-built installer offline, and a separate verifier accepted it. The 0.3.1 artifact hashes and acceptance receipts are kept in the local release working evidence, not in this public download guide.
 
-### Tauri shell (experimental)
-
-The separate pre-release `aurafolio-tauri-feed` contains:
-
-- `AuraFolio-Tauri-Setup-<version>.exe` — the installer; the same file is the in-app update payload;
-- `AuraFolio-Tauri-Setup-<version>.exe.sig` — the minisign signature over that installer;
-- `latest.json` — the update manifest with the version, download URL, and signature.
-
-Installed Tauri builds check `latest.json` only when you choose the tray entry. Before offering an install the updater verifies the minisign signature and requires the signed version to match the manifest version; a tampered payload or a manifest pointing at an installer for another version is rejected. The update flow stops only the dsh Host and phone remote that this launcher started; if another process owns the Host, it is left alone. If Windows cannot start the downloaded installer, the current version keeps running and restarts the Host it stopped. Once the NSIS installer has actually started, its own failure handling applies and Tauri's automatic rollback no longer covers it. Tauri's updater extracts the installer into a `AuraFolio Tauri-<version>-updater-*` folder under `%TEMP%`; the launcher cleans matching stale updater folders at startup and after a failed installer launch (best effort, skipping links, only this app's prefix). A folder still in use may remain and be retried on the next startup; cleanup after a successful update has not been verified end to end.
-
-The Tauri installer is not Authenticode-signed. The feed's minisign signature protects in-app update downloads but does not establish a Windows publisher identity. The feed is published only from a `folio-tauri-v<version>` tag or an explicit manual dispatch with `publish_tauri_feed=true`.
+See the [code signing policy](CODE_SIGNING_POLICY.md) and [privacy policy](PRIVACY.md).

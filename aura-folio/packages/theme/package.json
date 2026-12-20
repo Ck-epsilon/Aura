@@ -1,12 +1,12 @@
 {
   "name": "@aurafolio/theme",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "engines": {
     "dsh": ">=0.3.0-rc.1 <0.4.0"
   },
   "private": true,
   "type": "module",
-  "description": "AuraFolio form studies for DSH Web: VERMILION DRIVE (default) and STONE ORDER. Colour fields, typography, symmetry and rhythm, not emblems.",
+  "description": "AuraFolio reading-desk studies for DSH Web: default Vermilion Drive and Stone Order. Warm print in vermilion or calm stone-and-graphite; no emblems or political imagery.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

@@ -1,0 +1,114 @@
+/* Only fixed, transparent controls: no painted bar and no window outline. */
+.folio-shell-chrome {
+  --folio-chrome-ink: light-dark(#735b54, #d4beb0);
+  --folio-chrome-hover: light-dark(rgba(91, 42, 36, .085), rgba(255, 232, 211, .105));
+  --folio-chrome-pressed: light-dark(rgba(91, 42, 36, .15), rgba(255, 232, 211, .18));
+  --folio-chrome-close-hover: light-dark(#ad2b25, #c8463b);
+  --folio-chrome-close-pressed: light-dark(#92211c, #a73730);
+  --folio-chrome-focus: light-dark(#c4472c, #e27a5f);
+  position: fixed !important;
+  z-index: 2147483646 !important;
+  inset: 4px 8px auto auto !important;
+  width: auto !important;
+  height: 30px !important;
+  display: flex !important;
+  flex-flow: row nowrap !important;
+  align-items: flex-start !important;
+  gap: 2px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color-scheme: inherit;
+  pointer-events: none !important;
+  user-select: none;
+  -webkit-user-select: none;
+  transform: none !important;
+}
+
+.folio-shell-chrome .folio-shell-control {
+  width: 40px !important;
+  height: 30px !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  display: grid !important;
+  place-items: center !important;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0 !important;
+  border-radius: 8px !important;
+  outline: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--folio-chrome-ink) !important;
+  font: inherit;
+  line-height: 1;
+  cursor: default;
+  pointer-events: auto !important;
+  transition: background .12s ease, color .12s ease;
+}
+
+.folio-shell-chrome .folio-shell-control svg {
+  width: 16px !important;
+  height: 16px !important;
+  display: block !important;
+  fill: none !important;
+  stroke: currentColor !important;
+  stroke-width: 1.2 !important;
+  stroke-linecap: round !important;
+  stroke-linejoin: round !important;
+}
+
+.folio-shell-chrome .folio-shell-control:hover {
+  color: var(--folio-chrome-ink) !important;
+  background: var(--folio-chrome-hover) !important;
+}
+.folio-shell-chrome .folio-shell-control:active {
+  background: var(--folio-chrome-pressed) !important;
+}
+.folio-shell-chrome .folio-shell-control:focus-visible {
+  outline: 2px solid var(--folio-chrome-focus) !important;
+  outline-offset: -3px !important;
+}
+.folio-shell-chrome .folio-shell-close:hover {
+  color: #fff8f0 !important;
+  background: var(--folio-chrome-close-hover) !important;
+}
+.folio-shell-chrome .folio-shell-close:active {
+  color: #fff8f0 !important;
+  background: var(--folio-chrome-close-pressed) !important;
+}
+
+/* Reserve the upper-right corner for the three window buttons. The official
+   header keeps its own layout; only its right padding moves its controls clear.
+   A right-hand pane's small action group moves the same way when it is open. */
+[data-folio-window-reserve="gutter"] {
+  padding-right: 160px !important;
+  box-sizing: border-box !important;
+}
+[data-folio-window-reserve="trail"] {
+  margin-right: 144px !important;
+}
+
+/* Official startup and error documents may not have a header yet. In that one
+   case only, an invisible top rail supplies the missing native drag / double-
+   click target. It disappears as soon as an official header is reconcilable. */
+.folio-shell-drag-fallback {
+  display: none !important;
+}
+html[data-folio-window-no-header] .folio-shell-drag-fallback {
+  display: block !important;
+  position: fixed !important;
+  z-index: 2147483645 !important;
+  inset: 0 140px auto 0 !important;
+  height: 38px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  pointer-events: auto !important;
+}
