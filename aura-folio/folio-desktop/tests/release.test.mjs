@@ -131,6 +131,8 @@ test('release workflow pins every action and delegates to the isolated signing b
   assert.ok(refs.length >= 9);
   for (const ref of refs) assert.match(ref, /^[^\s@]+@[0-9a-f]{40}$/, ref);
   assert.match(workflow, /pnpm desktop:build/);
+  assert.match(workflow, /TAURI_SIGNING_PRIVATE_KEY: \$\{\{ secrets\.FOLIO_DESKTOP_SIGNING_PRIVATE_KEY \}\}/);
+  assert.doesNotMatch(workflow, /secrets\.TAURI_SIGNING_PRIVATE_KEY/);
   assert.equal(JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).scripts['desktop:build'], 'node scripts/build-signed-release.mjs');
   assert.equal(JSON.parse(readFileSync(path.join(root, 'src-tauri', 'tauri.unsigned.conf.json'), 'utf8')).bundle.createUpdaterArtifacts, false);
 });

@@ -38,7 +38,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib --offline
 
 `pnpm test` 运行三份 Node 测试，覆盖启动界面、窗口动作、发布身份与随包公钥、签名环境隔离、合成载荷验签、不可变发布门控与装配自检；`pnpm build` 生成 Vite `dist/`。Rust 库测试覆盖启动状态机、CLI 兼容与链接、文件桥来源/令牌/路径边界与锚定写入、手机远程/IPv6、更新交接和窗口动作；`folio-test-harness` feature 另运行隔离测试入口。CI 还运行随包插件与主题/设置回归。单元测试不等于真实手机、真实 UAC、签名安装或所有官方页面的验收。
 
-正式签名构建需要构建机的 `TAURI_SIGNING_PRIVATE_KEY`（及设置了口令时的 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`），私钥绝不进仓库。`pnpm desktop:build` 调用 `scripts/build-signed-release.mjs`：先清除签名变量、编译并生成未签名 NSIS 包，再仅向独立 Tauri signer 传入私钥；它用随包公钥验签后才报告成功，并拒绝覆盖同版的既有安装器或签名。0.3.2 的公开构建由 `.github/workflows/folio-desktop-feed.yml` 在受门控的 Windows runner 上走这条路径；不能用本地临时签名替代生产发布证据。
+正式签名构建需要构建机的 `TAURI_SIGNING_PRIVATE_KEY`（及设置了口令时的 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`），私钥绝不进仓库。CI 仅从专用的 `FOLIO_DESKTOP_SIGNING_PRIVATE_KEY` repository secret 提供 Folio Desktop 的密钥；不会复用旧启动器 `aura-folio.yml` 的 `TAURI_SIGNING_PRIVATE_KEY`，它是另一把密钥。`pnpm desktop:build` 调用 `scripts/build-signed-release.mjs`：先清除签名变量、编译并生成未签名 NSIS 包，再仅向独立 Tauri signer 传入私钥；它用随包公钥验签后才报告成功，并拒绝覆盖同版的既有安装器或签名。0.3.2 的公开构建由 `.github/workflows/folio-desktop-feed.yml` 在受门控的 Windows runner 上走这条路径；不能用本地临时签名替代生产发布证据。
 
 ```powershell
 node scripts/prepare-release.mjs --out <资产目录>
