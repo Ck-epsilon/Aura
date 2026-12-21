@@ -13,6 +13,7 @@ window.__ModuleLoader__.load({
     const MINUTE = 60000
     const HOUR = 3600000
     const DAY = 86400000
+    const MAX_DATE_MS = 8640000000000000
     const PREFS_KEY = 'aurafolio.prefs'
 // railLayers caps the deck's physical thickness (3..8); six is the default.
 // Only two browser-local presentation choices remain: paper thickness and motion.
@@ -32,7 +33,12 @@ const DEFAULTS = {
      * the current day.
      */
     function formatRelative(ts, now = Date.now()) {
-      if (!Number.isFinite(ts)) return ''
+      // Number.isFinite alone lets enormous values through, then Date returns
+      // NaN getters and the UI paints "NaN-NaN". Check the actual Date limits
+      // for both operands before doing any date arithmetic.
+      const validDateMs = (value) =>
+        typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= MAX_DATE_MS
+      if (!validDateMs(ts) || !validDateMs(now)) return ''
       const delta = now - ts
       if (delta < MINUTE) return '刚刚'
       const startOfDay = (value) => {

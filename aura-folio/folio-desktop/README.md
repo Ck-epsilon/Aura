@@ -1,4 +1,4 @@
-# Folio Desktop 0.3.1
+# Folio Desktop 0.3.2
 
 Folio 是 Windows x64 上官方 DeepSeek Harness（DSH）Web 的桌面入口。窗口用 **Tauri 2 + React + Rust**；对话、工具、权限、会话、模型选择和插件加载仍由同一个官方 DSH Host 负责。Folio 不自带模型、不另开聊天界面，也不再有独立的任务、依据或 SQLite 账本。
 
@@ -13,15 +13,15 @@ Folio 是 Windows x64 上官方 DeepSeek Harness（DSH）Web 的桌面入口。�
 
 ## 托盘、手机与更新
 
-- **原生托盘。** 右键或菜单键打开托盘菜单：`显示 Folio`、`手机远程…`、`检查更新…`、`退出 Folio`。左键托盘图标也显示并聚焦窗口。`手机远程…` 只把窗口带回 Folio 左栏已有的入口，不另造一套手机控制面板。
-- **关闭与退出。** 关闭窗口会结束 Folio；托盘 `退出 Folio` 和应用的正常退出路径会先停掉本进程拥有的官方 Host 与手机远程。既有、并非本进程启动的 Host 不会被停。启动器自己拥有的进程使用任务树结束，正常退出与关闭已做真实进程检查。
-- **手机远程。** 在官方界面的 Folio 左栏开启，沿用 Electron 版的官方 token/设备登录与 Caddy 反代、cloudflared 隧道能力。模式有 `tunnel`、`lan`、`auto` 和 IPv6 `direct6`；`auto` 可先选可达的局域网地址并保留隧道回退。登录、会话与设备吊销归官方 Host；Folio 只管理自己的反代/隧道、展示入口及回收自己拥有的进程。Folio 的配对能力只存在于当前进程内存：不写入 `remote-state.json`，载入旧候选状态时也不复用并会清掉遗留字段；重启进程或吊销后重新生成二维码。详见下文「验证范围与尚未闭合的部分」。
-- **手动签名更新。** 只有安装版（可执行文件旁存在 NSIS 的 `uninstall.exe`）的托盘更新入口可用。启动时不检查；点托盘项后才读 GitHub `folio-desktop-feed` 的静态 `latest.json`，下载前和安装前分别确认。内嵌公钥验证安装包及其版本绑定签名；只接受同一 minisign 信任链签出的载荷。安装交接只停止 Folio 拥有的 Host/手机远程；安装器根本无法启动时恢复自己停掉的 Host。NSIS 一旦开始运行，其失败处理不再由应用回滚。更新包使用 Tauri minisign 签名，这不是 Windows Authenticode；当前安装包可能显示未知发布者。
+- **原生托盘。** 右键或菜单键打开托盘菜单：`显示 Folio`、`手机远程…`、`检查更新…`、`退出 Folio`。左键托盘图标也显示并聚焦窗口。`手机远程…` 只把主窗口取消最小化、显示并聚焦，不自动切换到手机面板，也不另造一套手机控制面板；入口和状态在官方界面的 `rail` 内。
+- **关闭与退出。** 关闭窗口会结束 Folio；托盘 `退出 Folio` 和正常退出会先回收本进程拥有的官方 Host 与手机远程，既有外部 Host 不会被停。0.3.2 的 Windows 构建用每子进程一个 kill-on-close Job Object 监管自主启动的 Host、Caddy、隧道、安装超时探针和定时 IPv6 命令：先挂起创建，确认线程并分配到作业后才恢复；准备失败会回收根进程。短时 `.output()`/`.status()` 探测、安装器本身、非 Windows 构建与强制终止所有者进程时的极端竞争不在同等保证内，仍须查[设计说明](DESIGN.md)与[隐私政策](../docs/PRIVACY.md)。
+- **手机远程。** 从官方侧栏的「手机远程」打开 `rail` 的手机远程页；实际可用模式是局域网（`lan`）、IPv6 直连（`direct6`）与 Cloudflare 隧道（`tunnel`），自建中继卡禁用并标明尚未接入，旧后端分支的 `auto` 不是可选入口。登录、会话与设备吊销归官方 Host，Folio 负责本地 helper、Caddy 反代、隧道及 IPv6 防火墙接线并以官方 token/Device Hub 发起登录、吊销。配对材料只在进程内存；吊销会停当前连接并清除旧二维码，下次启动远程时再生成新码。0.3.2 的默认 Rust 构建不读取测试环境覆盖，显式覆盖仅在编译期 `folio-test-harness` feature 内。真实手机、公网/蜂窝链路和 Windows UAC 防火墙路径未因这一版文档宣称而验证。
+- **手动签名更新。** 只有安装版（可执行文件旁存在 NSIS 的 `uninstall.exe`）的托盘入口可用；启动时不检查，点“检查更新…”才读公开 `folio-desktop-feed` 的 `latest.json`，下载与安装前分别确认。内嵌公钥核验安装包签名、密钥身份与版本绑定；只停自己拥有的 Host/远程，安装器无法启动时尝试恢复 Host，NSIS 已开始后的失败不回滚。0.3.2 的安装包由 CI 在精确标签上用生产 minisign 密钥签名并公开，供已有 0.3.1 发现；实际安装由用户确认。它是 Tauri minisign，不是 Windows Authenticode，Windows 仍可能显示未知发布者。
 
 ## 数据与边界
 
 - **官方数据。** 默认沿用当前用户的 `~/.dsh`；显式 `DSH_HOME` 优先。没有私有 DSH home、旧 Folo home 接管或副本。Folio 用官方 `dsh --profile web …` 路径，不修改 `web` 以外的旧 profile，也不删除旧账本。
-- **Folio 自己的少量状态。** 安装版在 `%APPDATA%\dev.aurafolio.folio` 保存设置、日志、手机远程偏好与窗口行为记录。手机远程条目只保存开关、模式和端口偏好，不保存可复用配对值。默认位于 `~/.dsh` 的官方资料、凭据、会话和已安装 AuraFolio 插件设置不归 Folio 私有状态目录管理。日志会规避 Host URL 启动参数和令牌，不应把整个数据目录当作公开附件。
+- **Folio 自己的少量状态。** Folio 的 `%APPDATA%\dev.aurafolio.folio` 保存启动器日志、未读标记、窗口/启动偏好及手机远程偏好；远程启用期间还会临时写 Caddy/helper 配置，cloudflared 缺失的例外回退可能下载固定官方版本并在 `tools\` 保存已校验的第三方程序。配对材料不落盘，自动选出的 IPv6 地址不持久化。官方资料、凭据、会话与已安装 AuraFolio 设置位于官方 `~/.dsh`。日志不是脱敏文本：单条限长但活文件可增长，只在启动时尝试轮转，Host stderr 仅保留有限尾部并部分替换，不应把日志作为公开附件。
 - **本地桥不是通用远程命令口。** 页面中的随包插件通过随机令牌保护的 loopback 桥请求文件读写、打开文档、未读与远程控制。桥要求请求带有当前官方 Host 的精确 Origin；缺 Origin、Host 尚未就绪或其他来源都拒绝。`read`/`stat` 与 `write`/`open` 都限定在官方 Host 登记的工作区根内；检查会解析已有符号链接和目录联接，拒绝真实目标越界或悬空链接。`write` 只允许根内 `.aurafolio` 的受限类型/大小或根 `AGENTS.md`；`open` 只接受明确列出的文档/数据/源码/图片类型（例如 `.md`、`.txt`、`.png`、`.pdf`、`.html`），以默认应用打开，拒绝未知类型以及 `.hta`、`.lnk`、`.js`、`.ps1`、`.msi`、带宏的 Office 文件等可执行/脚本宿主类型。两者还拒绝工作区根以下路径中的链接别名，并对真实目标复核完整策略（例如别名不能把 `.aurafolio` 指向普通源码，也不能把 `.txt` 指向 `.exe`）。HTML/SVG 在浏览器中仍是活动内容；允许的是浏览器隔离的展示，不是原生代码执行。官方页面上的窄窗口权限只覆盖循环地址上的六个窗口操作，不授予文件、对话框、shell 或 `core:default`。
 - **没有第二个运行时。** 新包没有独立账本、独立任务状态机或 mock 对话界面；`packages/` 里的八个增强插件及汇总包 bundle 仍然是随官方 Host 运行的源码，不随这次 Rust 重写改写为 Folio 的私有逻辑。
 
@@ -31,24 +31,24 @@ Folio 是 Windows x64 上官方 DeepSeek Harness（DSH）Web 的桌面入口。�
 
 ```powershell
 # 在 aura-folio/folio-desktop，依赖已按 pnpm-lock.yaml 安装时：
-node --test tests/launcher.test.mjs tests/window-actions.test.mjs
+node --test tests/launcher.test.mjs tests/window-actions.test.mjs tests/release.test.mjs
 node node_modules/vite/bin/vite.js build
 cargo test --manifest-path src-tauri/Cargo.toml --lib --offline
 ```
 
-`pnpm test` 运行两份 Node 测试；`pnpm build` 只生成 Vite `dist/`。Rust 库测试覆盖启动状态机、官方 CLI 兼容探测与链接、工作区文件桥的 Origin/令牌/路径边界、手机远程状态机与 IPv6、托盘更新交接、窗口按钮动作和注入样式。它们不等于真实手机、真实 UAC、真实签名升级或全部官方页面路径的验收。
+`pnpm test` 运行三份 Node 测试，覆盖启动界面、窗口动作、发布身份与随包公钥、签名环境隔离、合成载荷验签、不可变发布门控与装配自检；`pnpm build` 生成 Vite `dist/`。Rust 库测试覆盖启动状态机、CLI 兼容与链接、文件桥来源/令牌/路径边界与锚定写入、手机远程/IPv6、更新交接和窗口动作；`folio-test-harness` feature 另运行隔离测试入口。CI 还运行随包插件与主题/设置回归。单元测试不等于真实手机、真实 UAC、签名安装或所有官方页面的验收。
 
-正式签名构建需要构建机提供 `TAURI_SIGNING_PRIVATE_KEY`（及设置了口令时的 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`）；私钥绝不进仓库。`pnpm desktop:build` 使用 `src-tauri/tauri.release.conf.json` 生成 NSIS 安装包、分离 `.sig` 与更新载荷。
+正式签名构建需要构建机的 `TAURI_SIGNING_PRIVATE_KEY`（及设置了口令时的 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`），私钥绝不进仓库。`pnpm desktop:build` 调用 `scripts/build-signed-release.mjs`：先清除签名变量、编译并生成未签名 NSIS 包，再仅向独立 Tauri signer 传入私钥；它用随包公钥验签后才报告成功，并拒绝覆盖同版的既有安装器或签名。0.3.2 的公开构建由 `.github/workflows/folio-desktop-feed.yml` 在受门控的 Windows runner 上走这条路径；不能用本地临时签名替代生产发布证据。
 
 ```powershell
 node scripts/prepare-release.mjs --out <资产目录>
 # 仅在构建机已提供签名私钥、且目标资产存在时运行。
 ```
 
-汇总脚本核对版本、安装包、分离签名与 `latest.json` 的平台条目，输出 `SHA256SUMS.txt`。GitHub `folio-desktop-feed` 的发布 workflow 使用仓库 Actions secrets 构建同样的产物；未提供签名凭据的环境只能构建未签名安装包，不能生成可发布的更新签名。本次已在仓库外使用本机既有生产密钥为最终冻结安装器签名并装配本地发布暂存；没有上传到公开 feed，也没有触发该 workflow。
+`.github/workflows/folio-desktop-feed.yml` 是 0.3.2 的签名发布通道：tag push 只构建并上传 Actions 产物；显式 `publish=true` 且精确 `folio-desktop-v0.3.2` 标签、peeled commit 一致时才进入发布 job。它先验证声明版本/Release notes，运行冻结依赖、桌面测试、Rust 和插件回归，再签名、独立验签、装配并校验；发布 job 查同版安装包/签名的不可变性，上传 `latest.json`、`SHA256SUMS.txt`、`release-receipt.json`，最后从公开 URL 核对。`prepare-release.mjs` 生成清单、哈希与收据，`verify-release.mjs` 独立核验签名/哈希/版本/URL；收据本身不是签名。`desktop:build` 不发布，公开可用性以 GitHub 的 `folio-desktop-feed` Release、CI 运行和公开收据为准。
 
-## 验证范围与尚未闭合的部分
+## 验证范围与边界
 
-0.3.0 的构建、隔离安装、生产 minisign 验签与升级回滚记录见[0.3.0 验收记录](../docs/evidence/2026-12-20-folio-desktop-0.3.0.md)。那是上一版的实测记录，不是 0.3.1 的验收证据。0.3.1 的变更、最终产物与验证范围以随版发布说明及独立验收记录为准；本地签名和隔离测试不等于公开 feed 已发布或 Windows Authenticode 已签名。
+0.3.2 的发布证据是 GitHub Actions 生产签名运行的结论、已上传的安装包/`.sig`/公开清单和独立哈希/验签检查，以及已有 0.3.1 的内置更新器发现该版本。作者侧隔离 Host 的界面验收覆盖两套皮肤、浅深配色、设置预览的真实切换/持久化/禁用态/键盘焦点和通用标题字重；它不能替代公开下载、用户 UAC 确认或安装后的完整实机验收。实际安装由用户触发，本次不覆盖 NSIS 开始后的失败回滚或 Windows Authenticode/SmartScreen 信誉。
 
-上一版验收记录同样列有明确的未覆盖项：真实手机扫码登录与跨公网/蜂窝链路、真实 IPv6 路由器与 UAC 防火墙弹窗、公开 feed 发布及 Windows Authenticode/SmartScreen 信誉。自动化的状态测试、隔离实跑与生产密钥签名证明不同层级，不能互相替代。
+0.3.1 是上一版仅本地签名、安装和回退的历史记录，未上传公开源；其详情与限制见 [0.3.1 发布说明](RELEASE-0.3.1.md)。0.3.0 的记录同样只是历史。真实手机扫码、公网/蜂窝链路、真实 IPv6 路由与防火墙 UAC 弹窗仍不在这一版的已验收范围；自动化的状态测试、源码审计与生产签名证明不同层级，不能互相替代。

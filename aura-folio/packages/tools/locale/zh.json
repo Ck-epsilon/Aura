@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "AuraFolio 工具卡",
-    "description": "把选定工具的会话卡片换成 AuraFolio 纸卡：头部给出路径与结果状态，正文可展开查看记录的输出。",
+    "description": "为 read、bash、pwsh、edit、write 与 apply_patch 提供 AuraFolio 可展开工具卡：头部显示文件路径、命令或补丁摘要及结果状态，展开后呈现收到的文本结果、命令或补丁，以及可用的编辑前后片段。",
     "detail": "docs/DETAIL.md"
   }
 }

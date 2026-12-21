@@ -81,7 +81,7 @@ const CSS = [
 	'.dcg-fail{color:var(--dsw-alias-state-error-primary)}',
 	'.dcg-items{display:flex;flex-direction:column;gap:1px;margin:1px 0 4px 14px;padding-left:8px;border-left:.5px solid var(--dsw-alias-border-l2)}',
 	'.dcg-item{box-sizing:border-box;display:flex;align-items:center;gap:6px;width:100%;min-width:0;height:24px;margin:0;padding:0 4px;border:0;border-radius:4px;background:none;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:var(--dsh-content-font-size-secondary,13px);line-height:24px;text-align:left;cursor:pointer;overflow:hidden}',
-	'.dcg-item:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}',
+	'.dcg-item:not([data-static]):hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}',
 	'.dcg-item:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}',
 	'.dcg-item[data-static]{cursor:default}',
 	'.dcg-item-mark{flex:none;display:inline-flex;align-items:center;justify-content:center;width:10px;height:10px;font-size:calc(var(--dsh-content-font-size-secondary,13px) - 2px);line-height:10px;color:var(--dsw-alias-label-caption)}',
@@ -100,6 +100,9 @@ const CSS = [
 	'.dcg-thumbs{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 6px 22px}',
 	'.dcg-thumb{display:block;max-width:120px;max-height:90px;border-radius:var(--dsw-radius-sm,6px);object-fit:cover;cursor:zoom-in}',
 	'.dcg-thumb-pending{width:72px;height:54px;border-radius:var(--dsw-radius-sm,6px);background:var(--dsw-alias-bg-layer-3)}',
+	'.dcg-thumb-failed{display:inline-flex;width:auto;height:auto;align-items:center;gap:6px;padding:4px 7px;background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px}',
+	'.dcg-thumb-retry,.dcg-thumb:focus-visible,.dcg-zoom-close:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#1e5b78);outline-offset:2px}',
+	'.dcg-thumb-retry{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm,6px);padding:2px 7px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);cursor:pointer}',
 	'.dcg-body{margin:2px 0 6px 22px;padding:8px 10px;border-radius:var(--dsw-radius-sm,6px);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:var(--dsh-content-font-size-secondary,13px);line-height:1.55;white-space:pre-wrap;word-break:break-word;overflow:auto;max-height:320px}',
 	'.dcg-more{align-self:flex-start;margin:2px 0;padding:0;border:0;background:none;color:var(--dsw-alias-brand-primary);font:inherit;font-size:var(--dsh-content-font-size-secondary,13px);cursor:pointer}',
 	'.dcg-more:hover{text-decoration:underline}',
@@ -790,6 +793,10 @@ function chevron(open) {
  */
 /** Test hook: liveness rules are pure given a store; a probe can assert them. */
 if (typeof globalThis !== 'undefined') globalThis.__cardeaCollectProcess = (args) => collectProcess(args.spec, args.order, args.store, args.t, args.live, args.streamingReasoning)
+if (typeof globalThis !== 'undefined') globalThis.__cardeaItemRow = (props) => ItemRow(props)
+/** Test hook: expanded-detail order and the cap are pure given the collected items. */
+if (typeof globalThis !== 'undefined') globalThis.__cardeaVisibleCategoryItems = (items, showAll) => visibleCategoryItems(items, showAll)
+if (typeof globalThis !== 'undefined') globalThis.__cardeaCategoryBody = (props) => CategoryBody(props)
 /** Test hook: the four work-details modes' fold / density decision is pure. */
 if (typeof globalThis !== 'undefined') {
 	globalThis.__cardeaPresentation = (args) => {
@@ -1248,47 +1255,89 @@ function Thumb(props) {
 		return null
 	})
 	const [zoomed, setZoomed] = React.useState(false)
+	const [loadFailed, setLoadFailed] = React.useState(false)
+	const [retry, setRetry] = React.useState(0)
+	const zoomRef = React.useRef(null)
+	const thumbRef = React.useRef(null)
+	const closeRef = React.useRef(null)
 	React.useEffect(() => {
 		if (url !== null) return undefined
-		if (typeof loadImage !== 'function') return undefined
+		setLoadFailed(false)
+		if (typeof loadImage !== 'function') { setLoadFailed(true); return undefined }
 		let active = true
 		let pending = null
 		try {
 			pending = loadImage(props.attachment)
 		} catch (error) {
 			console.error('aura-cardea: image load failed', error)
+			setLoadFailed(true)
 			return undefined
 		}
 		if (pending !== null && typeof pending.then === 'function') {
 			pending.then((value) => {
-				if (active && typeof value === 'string' && value !== '') setUrl(value)
+				if (!active) return
+				if (typeof value === 'string' && value !== '') setUrl(value)
+				else setLoadFailed(true)
 			}, (error) => {
 				console.error('aura-cardea: image load failed', error)
+				if (active) setLoadFailed(true)
 			})
+		} else if (typeof pending === 'string' && pending !== '') {
+			setUrl(pending)
+		} else {
+			setLoadFailed(true)
 		}
 		return () => {
 			active = false
 		}
-	}, [url, loadImage, props.attachment])
+	}, [url, loadImage, props.attachment, retry])
 	React.useEffect(() => {
 		if (!zoomed) return undefined
+		const dialog = zoomRef.current
+		const close = closeRef.current
+		if (close) close.focus()
 		const onKeyDown = (event) => {
-			if (event.key === 'Escape') setZoomed(false)
+			if (event.key === 'Escape') { event.preventDefault(); setZoomed(false); return }
+			if (event.key !== 'Tab') return
+			// The close control is the dialog's only tab stop. Keep keyboard
+			// focus inside the modal instead of allowing it behind the overlay.
+			event.preventDefault()
+			if (close && dialog && dialog.contains(close)) close.focus()
 		}
 		window.addEventListener('keydown', onKeyDown)
-		return () => window.removeEventListener('keydown', onKeyDown)
+		return () => {
+			window.removeEventListener('keydown', onKeyDown)
+			const trigger = thumbRef.current
+			if (trigger && trigger.isConnected) trigger.focus()
+		}
 	}, [zoomed])
-	if (url === null) return React.createElement('span', { className: 'dcg-thumb-pending' }, '图片加载中…')
+	if (url === null) {
+		if (!loadFailed) return React.createElement('span', { className: 'dcg-thumb-pending', role: 'status' }, '图片加载中…')
+		return React.createElement('span', { className: 'dcg-thumb-failed', role: 'group', 'aria-label': '图片加载失败' },
+			React.createElement('span', { role: 'status' }, '图片未能加载'),
+			React.createElement('button', { type: 'button', className: 'dcg-thumb-retry', onClick: () => setRetry((value) => value + 1) }, '重试'),
+		)
+	}
 	const label = props.name === '' ? '图片' : props.name
 	const thumb = React.createElement('img', {
+		ref: thumbRef,
 		className: 'dcg-thumb',
 		src: url,
 		alt: label,
-		title: '双击放大，Esc 关闭预览',
+		title: '双击或按 Enter 放大，Esc 关闭预览',
+		tabIndex: 0,
+		role: 'button',
+		'aria-label': '放大图片：' + label,
 		onDoubleClick: () => setZoomed(true),
+		onKeyDown: (event) => {
+			if (event.key !== 'Enter' && event.key !== ' ') return
+			event.preventDefault()
+			setZoomed(true)
+		},
 	})
 	if (!zoomed) return thumb
 	const zoom = React.createElement('div', {
+		ref: zoomRef,
 		className: 'dcg-zoom',
 		role: 'dialog',
 		'aria-modal': 'true',
@@ -1297,6 +1346,7 @@ function Thumb(props) {
 		onDoubleClick: () => setZoomed(false),
 	},
 		React.createElement('button', {
+			ref: closeRef,
 			type: 'button',
 			className: 'dcg-zoom-close',
 			onClick: (event) => {
@@ -1329,7 +1379,6 @@ function ItemRow(props) {
 	const showMeta = props.showMeta !== false
 	const now = typeof props.now === 'number' ? props.now : Date.now()
 	const properties = {
-		type: 'button',
 		className: 'dcg-item',
 		'data-open': expanded ? '' : undefined,
 		'data-running': item.state === 'running' ? '' : undefined,
@@ -1337,6 +1386,7 @@ function ItemRow(props) {
 		'data-cardea-motion': props.motion === false ? 'off' : undefined,
 	}
 	if (hasBody) {
+		properties.type = 'button'
 		properties.onClick = () => setOpen((value) => !value)
 		properties['aria-expanded'] = expanded
 	} else {
@@ -1373,7 +1423,7 @@ function ItemRow(props) {
 		}))
 	}
 	return React.createElement(React.Fragment, null,
-		React.createElement('button', properties,
+		React.createElement(hasBody ? 'button' : 'div', properties,
 			mark,
 			props.showOrdinal === true && typeof item.ordinal === 'number' ? React.createElement('span', { className: 'dcg-item-ord' }, '#' + item.ordinal) : null,
 			item.depth > 0 ? React.createElement('span', { className: 'dcg-item-depth', 'aria-hidden': 'true' }, '↳') : null,
@@ -1391,10 +1441,18 @@ function ItemRow(props) {
 }
 
 /** Expanded item list of one category, capped unless the reader asks for all. */
+function visibleCategoryItems(items, showAll) {
+	// Expanded details are newest-first so work arriving after a reader expands
+	// a category appears where they are already looking. Keep the collector's
+	// original order intact: ordinals and interleaving still describe the Turn.
+	if (showAll || items.length <= ITEM_LIMIT) return items.slice().reverse()
+	return items.slice(-ITEM_LIMIT).reverse()
+}
+
 function CategoryBody(props) {
 	const [showAll, setShowAll] = React.useState(false)
 	const items = Array.isArray(props.group.items) ? props.group.items : []
-	const visible = showAll || items.length <= ITEM_LIMIT ? items : items.slice(0, ITEM_LIMIT)
+	const visible = visibleCategoryItems(items, showAll)
 	const rows = []
 	const showPreview = props.showText !== false && (props.group.think !== true || props.showReasoningPreview !== false)
 	for (const item of visible) {
@@ -1417,7 +1475,7 @@ function CategoryBody(props) {
 			type: 'button',
 			className: 'dcg-more',
 			onClick: () => setShowAll(true),
-		}, '还有 ' + hiddenCount + ' 条'))
+		}, '展开更早的 ' + hiddenCount + ' 条'))
 	}
 	return React.createElement('div', {
 		className: 'dcg-items',

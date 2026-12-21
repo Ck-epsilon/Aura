@@ -6,7 +6,7 @@
   },
   "private": true,
   "type": "module",
-  "description": "AuraFolio settings page: theme preference, rail display options, and diagnostics.",
+  "description": "AuraFolio settings section: study selection, local motion and project-stack thickness preferences, phone-access and memory guidance, and version diagnostics.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

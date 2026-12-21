@@ -9,7 +9,7 @@
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -20,12 +20,12 @@ use tauri::{AppHandle, Manager};
 use url::Url;
 
 use crate::bridge::Bridge;
+use crate::owned_process::OwnedChild;
 use crate::remote::RemoteService;
-use crate::{bootstrap, dsh_setup, host, kill_process_tree};
+use crate::{bootstrap, dsh_setup, host};
 
 pub const WINDOW: &str = "main";
 const HOST_START_TIMEOUT: Duration = Duration::from_secs(90);
-const TEST_PARALLEL: &str = "FOLIO_TEST_ALLOW_CONCURRENT_HOST";
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -62,7 +62,7 @@ impl LauncherView {
 }
 
 struct HostProcess {
-    child: Child,
+    child: OwnedChild,
 }
 
 struct Inner {
@@ -190,7 +190,7 @@ impl Launcher {
 
         // Check before touching any profile byte. Discovery failure is not
         // permission to start a competing Host.
-        if std::env::var_os(TEST_PARALLEL).is_none() {
+        if !crate::test_harness::allow_parallel_host() {
             match host::try_find_hosts() {
                 Ok(ports) if !ports.is_empty() => {
                     let port = ports[0];
@@ -220,6 +220,35 @@ impl Launcher {
             }
         } else {
             crate::log("test isolation override active: concurrent Host discovery skipped");
+        }
+
+        // Host discovery above found no running Host. Retire only references
+        // created by our own earlier payload before the official CLI links the
+        // current packages. Any backup failure aborts before profile mutation.
+        match crate::profile_migration::migrate_retired_profile_entries(&self.home, &self.app_data)
+        {
+            Ok(report)
+                if !report.removed_dependencies.is_empty()
+                    || !report.removed_selections.is_empty()
+                    || !report.removed_links.is_empty() =>
+            {
+                crate::log(&format!(
+                    "profile migration: removed {} retired dependencies, {} selections, {} links; {} items need attention",
+                    report.removed_dependencies.len(),
+                    report.removed_selections.len(),
+                    report.removed_links.len(),
+                    report.skipped.len()
+                ));
+            }
+            Ok(report) => {
+                for skipped in report.skipped {
+                    crate::log(&format!("profile migration: {skipped}"));
+                }
+            }
+            Err(error) => {
+                self.fail(generation, "无法安全清理旧的 Folio 插件引用", error);
+                return;
+            }
         }
 
         if !self.update(generation, |view| {
@@ -312,7 +341,7 @@ impl Launcher {
 
         // A Host may have appeared while the official CLI was linking. Never
         // start a second one in normal mode.
-        if std::env::var_os(TEST_PARALLEL).is_none() {
+        if !crate::test_harness::allow_parallel_host() {
             match host::try_find_hosts() {
                 Ok(ports) if ports.is_empty() => {}
                 Ok(ports) => {
@@ -361,11 +390,6 @@ impl Launcher {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x0800_0000);
-        }
         // Reserve the host slot before spawning, while holding the same lock
         // used by shutdown and updater handoff. A stop either wins the lock
         // first (so no child is created) or finds the new process in
@@ -378,7 +402,7 @@ impl Launcher {
             if inner.generation != generation || inner.exiting {
                 return;
             }
-            let mut child = match command.spawn() {
+            let mut child = match OwnedChild::spawn(&mut command, crate::CREATE_NO_WINDOW) {
                 Ok(child) => child,
                 Err(err) => {
                     drop(inner);
@@ -595,9 +619,7 @@ impl Launcher {
                 Ok(None) => {}
                 Err(err) => crate::log(&format!("owned host state unavailable: {err}")),
             }
-            kill_process_tree(host.child.id());
-            let _ = host.child.kill();
-            let _ = host.child.wait();
+            host.child.terminate_tree();
             crate::log("stopped launcher-owned official Host tree");
         }
     }

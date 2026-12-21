@@ -42,6 +42,7 @@ mod tests {
         assert!(CHROME_CSS.contains("padding-right: 160px !important"));
         assert!(CHROME_CSS.contains("margin-right: 144px !important"));
         assert!(CHROME_CSS.contains("background: transparent !important"));
+        assert!(CHROME_CSS.contains("inset: 10px 8px auto auto !important"));
         assert!(CHROME_CSS.contains("pointer-events: none !important"));
         assert!(CHROME_CSS.contains("pointer-events: auto !important"));
         assert!(CHROME_CSS.contains("html[data-folio-window-no-header] .folio-shell-drag-fallback"));

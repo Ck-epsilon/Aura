@@ -13,7 +13,7 @@
     "aurafolio"
   ],
   "type": "module",
-  "description": "AuraFolio single-install bundle: selects the theme, core and rail packages with one profile entry.",
+  "description": "AuraFolio bundle: one profile entry declares the theme, core, rail, settings, tools, Cardea, loop, and memory packages; its patch also sets authentication-token cookieMaxAgeDays to 365.",
   "exports": {
     ".": "./index.js",
     "./locale/*.json": "./locale/*.json",

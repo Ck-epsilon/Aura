@@ -34,6 +34,8 @@ const collect = sandbox.__cardeaCollectProcess
 if (typeof collect !== 'function') throw new Error('collector hook missing')
 const present = sandbox.__cardeaPresentation
 if (typeof present !== 'function') throw new Error('presentation hook missing')
+const visibleItems = sandbox.__cardeaVisibleCategoryItems
+if (typeof visibleItems !== 'function') throw new Error('visible-items hook missing')
 
 function result(callId, name, start, end, extra = {}) {
 	return {
@@ -136,6 +138,16 @@ check('compact hides metadata', compact.showMeta === false && compact.showText =
 check('standard shows timing and previews', standard.showMeta === true && standard.showText === true && standard.showReasoningPreview === true && standard.showLiveDetail === true && standard.detailed === false)
 check('detailed adds history detail', detailed.showMeta === true && detailed.detailed === true && detailed.showRanges === true)
 check('verbose hides rows but keeps the official preview policy', verbose.showMeta === false && verbose.showReasoningPreview === true)
+
+const chronological = Array.from({ length: 30 }, (_, index) => ({ key: 'call-' + (index + 1), ordinal: index + 1 }))
+const recent = visibleItems(chronological, false)
+check('expanded details put the newest call first', recent.length === 25 && recent[0].key === 'call-30', JSON.stringify(recent.slice(0, 2)))
+check('the newest-first cap hides only older calls', recent[recent.length - 1].key === 'call-6' && !recent.some((item) => item.key === 'call-1'), JSON.stringify(recent.slice(-2)))
+const complete = visibleItems(chronological, true)
+check('show-all keeps newest-first order without dropping history', complete.length === 30 && complete[0].key === 'call-30' && complete[29].key === 'call-1', JSON.stringify([complete[0], complete[29]]))
+check('display ordering leaves the collected order intact', chronological[0].key === 'call-1' && chronological[29].key === 'call-30')
+const inserted = visibleItems(chronological.concat({ key: 'call-31', ordinal: 31 }), false)
+check('a call arriving in an already-expanded category appears at the top', inserted[0].key === 'call-31' && inserted[1].key === 'call-30' && inserted[inserted.length - 1].key === 'call-7', JSON.stringify(inserted.slice(0, 2)))
 
 if (failures.length > 0) {
 	console.error('FAIL\n' + failures.join('\n'))

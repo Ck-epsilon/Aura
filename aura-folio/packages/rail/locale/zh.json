@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "AuraFolio 左栏",
-    "description": "AuraFolio 桌面形态的项目栈左栏。当前为占位实现，用于验证核心服务的跨包注入。",
+    "title": "AuraFolio 项目栈",
+    "description": "以堆叠会话卡浏览项目，在会话头部查看待决策、运行中和待查看状态，并提供手机远程入口。",
     "detail": "docs/DETAIL.md"
   }
 }

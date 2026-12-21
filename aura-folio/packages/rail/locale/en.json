@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "AuraFolio rail",
-    "description": "Project-stack rail for the AuraFolio desktop surface. Currently a placeholder that consumes the shared core service.",
+    "title": "AuraFolio project stack",
+    "description": "Browse projects as stacks of session cards, with pending decisions, running sessions, and unread results in the conversation header; phone-access controls are available from the sidebar.",
     "detail": "docs/DETAIL.md"
   }
 }

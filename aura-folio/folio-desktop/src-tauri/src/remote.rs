@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 use std::io::Read;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
@@ -23,9 +23,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use qrcodegen::{QrCode, QrCodeEcc};
 use serde::Serialize;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use tiny_http::Server;
 
 use crate::ipv6;
+use crate::owned_process::OwnedChild;
 
 use crate::store;
 #[cfg(unix)]
@@ -41,8 +43,12 @@ const QR_BACKGROUND: &str = "#ffffff";
 
 const MIN_CADDY_BYTES: u64 = 10 * 1024 * 1024;
 const MIN_CLOUDFLARED_BYTES: u64 = 20 * 1024 * 1024;
-const CLOUDFLARED_DOWNLOAD_BASE: &str =
-    "https://github.com/cloudflare/cloudflared/releases/latest/download/";
+// Runtime recovery downloads an executable. Pin both identity and bytes; never
+// follow a mutable release channel for an unverified binary. The digest is the
+// official release checksum for cloudflared-windows-amd64.exe.
+const CLOUDFLARED_VERSION: &str = "2026.11.2";
+const CLOUDFLARED_WINDOWS_X64_SHA256: &str =
+    "555b46c85582461d189cac30d14ad05480d612613801be9f110b8ce08c5b2113";
 const CADDY_WAIT_MS: u64 = 6000;
 const DEFAULT_TUNNEL_TIMEOUT_MS: u64 = 45_000;
 const DEFAULT_RETRY_DELAYS_MS: [u64; 3] = [5_000, 15_000, 45_000];
@@ -50,7 +56,7 @@ const DEFAULT_STABLE_RESET_MS: u64 = 30_000;
 const DEFAULT_GUARD_POLL_MS: u64 = 500;
 const TUNNEL_BUFFER_LIMIT: usize = 64 * 1024;
 
-#[cfg(windows)]
+// Passed to shared call sites of `OwnedChild::spawn`, which ignores it off Windows.
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 type LanProvider = Arc<dyn Fn(u16) -> Vec<LanCandidate> + Send + Sync>;
@@ -98,21 +104,35 @@ impl RemoteOptions {
             "x64"
         }
         .to_string();
-        let caddy_override = nonempty_env("AURAFOLIO_CADDY").map(PathBuf::from);
-        let tunnel_override = nonempty_env("AURAFOLIO_TUNNEL_CMD").map(PathBuf::from);
-        let tunnel_override_args = tunnel_override.as_ref().map(|_| {
-            std::env::var("AURAFOLIO_TUNNEL_ARGS")
+        // Executable overrides are test seams, not user configuration. A normal
+        // release never reads them, even if inherited from a parent process.
+        #[cfg(feature = "folio-test-harness")]
+        let (caddy_override, tunnel_override, tunnel_override_args, remote_ttl_ms) = {
+            let caddy_override = nonempty_env("AURAFOLIO_CADDY").map(PathBuf::from);
+            let tunnel_override = nonempty_env("AURAFOLIO_TUNNEL_CMD").map(PathBuf::from);
+            let tunnel_override_args = tunnel_override.as_ref().map(|_| {
+                std::env::var("AURAFOLIO_TUNNEL_ARGS")
+                    .ok()
+                    .filter(|raw| !raw.trim().is_empty())
+                    .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
+                    .unwrap_or_default()
+            });
+            let remote_ttl_ms = std::env::var("AURAFOLIO_REMOTE_TTL_MS")
                 .ok()
-                .filter(|raw| !raw.trim().is_empty())
-                .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
-                .unwrap_or_default()
-        });
-        let remote_ttl_ms = std::env::var("AURAFOLIO_REMOTE_TTL_MS")
-            .ok()
-            .and_then(|raw| raw.trim().parse::<f64>().ok())
-            .filter(|value| value.is_finite() && *value > 0.0)
-            .map(|value| value as u64)
-            .unwrap_or(0);
+                .and_then(|raw| raw.trim().parse::<f64>().ok())
+                .filter(|value| value.is_finite() && *value > 0.0)
+                .map(|value| value as u64)
+                .unwrap_or(0);
+            (
+                caddy_override,
+                tunnel_override,
+                tunnel_override_args,
+                remote_ttl_ms,
+            )
+        };
+        #[cfg(not(feature = "folio-test-harness"))]
+        let (caddy_override, tunnel_override, tunnel_override_args, remote_ttl_ms) =
+            (None, None, None, 0);
         Self {
             platform,
             arch,
@@ -175,6 +195,7 @@ impl RemoteOptions {
     }
 }
 
+#[cfg(feature = "folio-test-harness")]
 fn nonempty_env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
 }
@@ -312,8 +333,8 @@ struct State {
     pairing: String,
     session: Option<Session>,
     helper: Option<HelperHandle>,
-    caddy: Option<Child>,
-    tunnel: Option<Child>,
+    caddy: Option<OwnedChild>,
+    tunnel: Option<OwnedChild>,
     listener_port: u16,
     public_url: String,
     smart_entry: String,
@@ -1688,14 +1709,7 @@ impl RemoteService {
             format!(":{listener_port}")
         };
         let config = caddy_config(&listen, helper_port, spec.port);
-        let config_bytes = match serde_json::to_vec_pretty(&config) {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                self.stop_locked("start failed", false);
-                return Err(format!("无法生成远程配置：{error}"));
-            }
-        };
-        if let Err(error) = std::fs::write(&config_path, config_bytes) {
+        if let Err(error) = crate::store::write_json_atomic(&config_path, &config) {
             self.stop_locked("start failed", false);
             return Err(format!("无法写入远程配置：{error}"));
         }
@@ -2644,11 +2658,14 @@ impl RemoteService {
             .join(binary_name("cloudflared"));
         let key = self.core.options.bundle_key();
         let url = cloudflared_download_url(&self.core.options.platform, &self.core.options.arch);
+        let checksum =
+            cloudflared_download_sha256(&self.core.options.platform, &self.core.options.arch);
         let cancelled = || self.stop_epoch() != entry_epoch;
         ensure_cloudflared_available(
             &bundled,
             &cached,
             url.as_deref(),
+            checksum,
             MIN_CLOUDFLARED_BYTES,
             &key,
             &cancelled,
@@ -2751,7 +2768,7 @@ impl RemoteService {
         Ok((binary, default_tunnel_args(port)))
     }
 
-    fn launch_tunnel(&self, port: u16, entry_epoch: u64) -> Result<(Child, String), String> {
+    fn launch_tunnel(&self, port: u16, entry_epoch: u64) -> Result<(OwnedChild, String), String> {
         self.check_cancelled(entry_epoch)?;
         let (binary, args) = self.tunnel_command(port, entry_epoch)?;
         self.check_cancelled(entry_epoch)?;
@@ -2821,7 +2838,7 @@ impl RemoteService {
         binary: &Path,
         args: &[String],
         entry_epoch: u64,
-    ) -> Result<Child, String> {
+    ) -> Result<OwnedChild, String> {
         let mut attempt = 0;
         loop {
             self.check_cancelled(entry_epoch)?;
@@ -2830,8 +2847,7 @@ impl RemoteService {
             command.stdin(Stdio::null());
             command.stdout(Stdio::piped());
             command.stderr(Stdio::piped());
-            hide_command(&mut command);
-            match command.spawn() {
+            match OwnedChild::spawn(&mut command, CREATE_NO_WINDOW) {
                 Ok(child) => return Ok(child),
                 Err(error) if tunnel_busy(&error) && attempt < 5 => {
                     attempt += 1;
@@ -2848,15 +2864,13 @@ impl RemoteService {
         config: &Path,
         port: u16,
         entry_epoch: u64,
-    ) -> Result<Child, String> {
+    ) -> Result<OwnedChild, String> {
         let mut command = Command::new(binary);
         command.arg("run").arg("--config").arg(config);
         command.stdin(Stdio::null());
         command.stdout(Stdio::null());
         command.stderr(Stdio::null());
-        hide_command(&mut command);
-        let mut child = command
-            .spawn()
+        let mut child = OwnedChild::spawn(&mut command, CREATE_NO_WINDOW)
             .map_err(|error| format!("Caddy 启动失败：{error}"))?;
         let deadline = Instant::now() + Duration::from_millis(CADDY_WAIT_MS);
         loop {
@@ -3216,14 +3230,26 @@ fn usable_file(path: &Path, min_bytes: u64) -> bool {
 }
 
 fn cloudflared_download_url(platform: &str, arch: &str) -> Option<String> {
-    let name = match (platform, arch) {
-        ("win32", "x64") => "cloudflared-windows-amd64.exe",
-        ("win32", "arm64") => "cloudflared-windows-arm64.exe",
-        ("darwin", "arm64") => "cloudflared-darwin-arm64.tgz",
-        ("darwin", "x64") => "cloudflared-darwin-amd64.tgz",
-        _ => return None,
-    };
-    Some(format!("{CLOUDFLARED_DOWNLOAD_BASE}{name}"))
+    // Only the shipped Windows x64 artifact has a pinned binary digest. Other
+    // platforms must use a bundled binary; refuse an unverifiable auto-download.
+    if (platform, arch) != ("win32", "x64") {
+        return None;
+    }
+    Some(format!(
+        "https://github.com/cloudflare/cloudflared/releases/download/{CLOUDFLARED_VERSION}/cloudflared-windows-amd64.exe"
+    ))
+}
+
+fn cloudflared_download_sha256(platform: &str, arch: &str) -> Option<&'static str> {
+    ((platform, arch) == ("win32", "x64")).then_some(CLOUDFLARED_WINDOWS_X64_SHA256)
+}
+
+fn hex_lower(bytes: &[u8]) -> String {
+    let mut output = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let _ = write!(&mut output, "{byte:02x}");
+    }
+    output
 }
 
 fn ureq_error_label(error: &ureq::Error) -> String {
@@ -3233,33 +3259,11 @@ fn ureq_error_label(error: &ureq::Error) -> String {
     }
 }
 
-fn extract_cloudflared_archive(archive: &Path, directory: &Path) -> Result<(), String> {
-    let mut command = Command::new("tar");
-    command.arg("-xzf").arg(archive).arg("-C").arg(directory);
-    command.stdin(Stdio::null());
-    command.stdout(Stdio::null());
-    command.stderr(Stdio::piped());
-    hide_command(&mut command);
-    let output = command
-        .output()
-        .map_err(|error| format!("无法解压 cloudflared：{error}"))?;
-    if output.status.success() {
-        return Ok(());
-    }
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let detail: String = stderr.trim().chars().take(400).collect();
-    let message = if detail.is_empty() {
-        exit_code_label(&output.status)
-    } else {
-        detail
-    };
-    Err(format!("解压 cloudflared 失败（{message}）"))
-}
-
 fn download_cloudflared(
     url: &str,
     destination: &Path,
     min_bytes: u64,
+    expected_sha256: &str,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(), String> {
     use std::io::Write as _;
@@ -3277,6 +3281,11 @@ fn download_cloudflared(
     }
 
     let result = (|| -> Result<(), String> {
+        if expected_sha256.len() != 64
+            || !expected_sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Err("下载的 cloudflared 缺少有效的 SHA-256 校验值".to_string());
+        }
         if cancelled() {
             return Err(CANCELLED.to_string());
         }
@@ -3303,6 +3312,7 @@ fn download_cloudflared(
             let mut file = std::fs::File::create(&temp)
                 .map_err(|error| format!("无法写入 cloudflared 临时文件：{error}"))?;
             let mut buffer = [0u8; 64 * 1024];
+            let mut hasher = Sha256::new();
             loop {
                 if cancelled() {
                     return Err(CANCELLED.to_string());
@@ -3313,39 +3323,32 @@ fn download_cloudflared(
                 if read == 0 {
                     break;
                 }
+                hasher.update(&buffer[..read]);
                 file.write_all(&buffer[..read])
                     .map_err(|error| format!("写入 cloudflared 失败：{error}"))?;
             }
             file.flush()
                 .map_err(|error| format!("写入 cloudflared 失败：{error}"))?;
+            file.sync_all()
+                .map_err(|error| format!("同步 cloudflared 临时文件失败：{error}"))?;
+            let actual = hex_lower(&hasher.finalize());
+            if actual != expected_sha256.to_ascii_lowercase() {
+                return Err("下载的 cloudflared SHA-256 与固定版本不匹配，已拒绝执行".to_string());
+            }
         }
         if cancelled() {
             return Err(CANCELLED.to_string());
         }
-        if url.ends_with(".tgz") {
-            if let Err(error) = extract_cloudflared_archive(&temp, parent) {
-                let _ = std::fs::remove_file(destination);
-                return Err(error);
-            }
-            if !usable_file(destination, min_bytes) {
-                let size = std::fs::metadata(destination)
-                    .map(|metadata| metadata.len())
-                    .unwrap_or(0);
-                let _ = std::fs::remove_file(destination);
-                return Err(format!("下载的 cloudflared 不完整（{size} bytes）"));
-            }
-        } else {
-            let size = std::fs::metadata(&temp)
-                .map(|metadata| metadata.len())
-                .unwrap_or(0);
-            if size < min_bytes {
-                return Err(format!(
-                    "下载的 cloudflared 不完整（{size} bytes < {min_bytes}）"
-                ));
-            }
-            std::fs::rename(&temp, destination)
-                .map_err(|error| format!("无法替换 cloudflared 缓存：{error}"))?;
+        let size = std::fs::metadata(&temp)
+            .map(|metadata| metadata.len())
+            .unwrap_or(0);
+        if size < min_bytes {
+            return Err(format!(
+                "下载的 cloudflared 不完整（{size} bytes < {min_bytes}）"
+            ));
         }
+        std::fs::rename(&temp, destination)
+            .map_err(|error| format!("无法替换 cloudflared 缓存：{error}"))?;
         #[cfg(unix)]
         {
             std::fs::set_permissions(destination, std::fs::Permissions::from_mode(0o755))
@@ -3369,6 +3372,7 @@ fn ensure_cloudflared_available(
     bundled: &[PathBuf],
     cached: &Path,
     download_url: Option<&str>,
+    expected_sha256: Option<&str>,
     min_bytes: u64,
     platform_key: &str,
     cancelled: &dyn Fn() -> bool,
@@ -3394,25 +3398,17 @@ fn ensure_cloudflared_available(
             "未找到 cloudflared，且没有适用于 {platform_key} 的下载地址；先运行 node scripts/prepare-cloudflared.cjs"
         ));
     };
-    download_cloudflared(url, cached, min_bytes, cancelled)?;
+    let Some(checksum) = expected_sha256 else {
+        return Err(format!(
+            "未找到 cloudflared，且 {platform_key} 没有固定 SHA-256 的可信下载；请使用随包资源"
+        ));
+    };
+    download_cloudflared(url, cached, min_bytes, checksum, cancelled)?;
     Ok(cached.to_path_buf())
 }
 
-fn hide_command(command: &mut Command) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = command;
-    }
-}
-
-fn kill_child(child: &mut Child) {
-    let _ = child.kill();
-    let _ = child.wait();
+fn kill_child(child: &mut OwnedChild) {
+    child.terminate_tree();
 }
 
 fn exit_code_label(status: &ExitStatus) -> String {
@@ -3423,8 +3419,7 @@ fn exit_code_label(status: &ExitStatus) -> String {
 }
 
 fn tunnel_busy(error: &std::io::Error) -> bool {
-    error.kind() == std::io::ErrorKind::PermissionDenied
-        || matches!(error.raw_os_error(), Some(32) | Some(33))
+    matches!(error.raw_os_error(), Some(32) | Some(33))
 }
 
 fn spawn_output_reader<R: Read + Send + 'static>(
@@ -3516,6 +3511,17 @@ mod tests {
     use std::fs;
     use std::io::Write as _;
     use std::sync::atomic::{AtomicI32, AtomicUsize};
+
+    #[test]
+    fn tunnel_retry_only_treats_sharing_or_lock_conflicts_as_busy() {
+        assert!(tunnel_busy(&std::io::Error::from_raw_os_error(32)));
+        assert!(tunnel_busy(&std::io::Error::from_raw_os_error(33)));
+        assert!(!tunnel_busy(&std::io::Error::from_raw_os_error(5)));
+        assert!(!tunnel_busy(&std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "supervision setup refusal",
+        )));
+    }
 
     struct RemoteHarness {
         service: RemoteService,
@@ -4068,7 +4074,7 @@ mod tests {
         let harness = RemoteHarness::new("caddy-end-to-end", options);
         let service = &harness.service;
         service.set_host(mock.port, "T".to_string(), 1);
-        crate::store::unread_apply(&harness.app_data, &json!({ "mark": ["seed-1"] }));
+        crate::store::unread_apply(&harness.app_data, &json!({ "mark": ["seed-1"] })).unwrap();
         let loop_dir = harness.home.join("aurafolio");
         fs::create_dir_all(&loop_dir).unwrap();
         fs::write(
@@ -5435,24 +5441,25 @@ mod tests {
     }
 
     #[test]
-    fn cloudflared_download_urls_match_electrons_assets() {
+    fn cloudflared_download_is_pinned_to_one_reviewed_windows_binary() {
         assert_eq!(
             cloudflared_download_url("win32", "x64").as_deref(),
-            Some("https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe")
+            Some("https://github.com/cloudflare/cloudflared/releases/download/2026.11.2/cloudflared-windows-amd64.exe")
         );
         assert_eq!(
-            cloudflared_download_url("win32", "arm64").as_deref(),
-            Some("https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-arm64.exe")
+            cloudflared_download_sha256("win32", "x64"),
+            Some(CLOUDFLARED_WINDOWS_X64_SHA256)
         );
-        assert_eq!(
-            cloudflared_download_url("darwin", "arm64").as_deref(),
-            Some("https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-arm64.tgz")
-        );
-        assert_eq!(
-            cloudflared_download_url("darwin", "x64").as_deref(),
-            Some("https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-amd64.tgz")
-        );
+        assert_eq!(cloudflared_download_url("win32", "arm64"), None);
+        assert_eq!(cloudflared_download_url("darwin", "arm64"), None);
+        assert_eq!(cloudflared_download_url("darwin", "x64"), None);
         assert_eq!(cloudflared_download_url("linux", "x64"), None);
+        assert_eq!(cloudflared_download_sha256("linux", "x64"), None);
+        assert_eq!(CLOUDFLARED_VERSION, "2026.11.2");
+    }
+
+    fn cloudflared_test_digest(bytes: &[u8]) -> String {
+        hex_lower(&Sha256::digest(bytes))
     }
 
     #[test]
@@ -5463,11 +5470,13 @@ mod tests {
         let bundled = dir.path().join("bundled").join(binary_name("cloudflared"));
         cloudflared_fixture(&bundled, 64, 2);
         let unreachable = "http://127.0.0.1:1/cloudflared.exe";
+        let checksum = "0".repeat(64);
 
         let picked = ensure_cloudflared_available(
             &[bundled.clone()],
             &cache,
             Some(unreachable),
+            Some(&checksum),
             64,
             "win32-x64",
             &|| false,
@@ -5480,6 +5489,7 @@ mod tests {
             &[dir.path().join("missing")],
             &cache,
             Some(unreachable),
+            Some(&checksum),
             64,
             "win32-x64",
             &|| false,
@@ -5494,11 +5504,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let cache = dir.path().join("tools").join(binary_name("cloudflared"));
         let body = vec![0x5a; 80];
+        let checksum = cloudflared_test_digest(&body);
         let (url, server) = serve_cloudflared_once(200, Vec::new(), body.clone());
 
-        let picked =
-            ensure_cloudflared_available(&[], &cache, Some(&url), 64, "win32-x64", &|| false)
-                .unwrap();
+        let picked = ensure_cloudflared_available(
+            &[],
+            &cache,
+            Some(&url),
+            Some(&checksum),
+            64,
+            "win32-x64",
+            &|| false,
+        )
+        .unwrap();
         assert_eq!(picked, cache);
         assert_eq!(fs::read(&picked).unwrap(), body);
         assert!(leftover_cloudflared_downloads(cache.parent().unwrap()).is_empty());
@@ -5511,11 +5529,19 @@ mod tests {
         let cache = dir.path().join("tools").join(binary_name("cloudflared"));
         cloudflared_fixture(&cache, 4, 9);
         let body = vec![7; 96];
+        let checksum = cloudflared_test_digest(&body);
         let (url, server) = serve_cloudflared_once(200, Vec::new(), body.clone());
 
-        let picked =
-            ensure_cloudflared_available(&[], &cache, Some(&url), 64, "win32-x64", &|| false)
-                .unwrap();
+        let picked = ensure_cloudflared_available(
+            &[],
+            &cache,
+            Some(&url),
+            Some(&checksum),
+            64,
+            "win32-x64",
+            &|| false,
+        )
+        .unwrap();
         assert_eq!(picked, cache);
         assert_eq!(fs::read(&picked).unwrap(), body);
         assert!(leftover_cloudflared_downloads(cache.parent().unwrap()).is_empty());
@@ -5527,6 +5553,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let cache = dir.path().join("tools").join(binary_name("cloudflared"));
         let body = vec![3; 80];
+        let checksum = cloudflared_test_digest(&body);
         let (target_url, target_server) = serve_cloudflared_once(200, Vec::new(), body.clone());
         let (redirect_url, redirect_server) =
             serve_cloudflared_once(302, vec![("Location".to_string(), target_url)], Vec::new());
@@ -5535,6 +5562,7 @@ mod tests {
             &[],
             &cache,
             Some(&redirect_url),
+            Some(&checksum),
             64,
             "win32-x64",
             &|| false,
@@ -5551,10 +5579,18 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let cache = dir.path().join("tools").join(binary_name("cloudflared"));
         let (url, server) = serve_cloudflared_once(404, Vec::new(), Vec::new());
+        let checksum = cloudflared_test_digest(&[]);
 
-        let error =
-            ensure_cloudflared_available(&[], &cache, Some(&url), 64, "win32-x64", &|| false)
-                .unwrap_err();
+        let error = ensure_cloudflared_available(
+            &[],
+            &cache,
+            Some(&url),
+            Some(&checksum),
+            64,
+            "win32-x64",
+            &|| false,
+        )
+        .unwrap_err();
         assert!(error.contains("下载 cloudflared 失败"), "{error}");
         assert!(error.contains("404"), "{error}");
         assert!(!cache.exists());
@@ -5566,11 +5602,20 @@ mod tests {
     fn cloudflared_runtime_download_rejects_an_incomplete_file() {
         let dir = tempfile::tempdir().unwrap();
         let cache = dir.path().join("tools").join(binary_name("cloudflared"));
-        let (url, server) = serve_cloudflared_once(200, Vec::new(), vec![4; 16]);
+        let body = vec![4; 16];
+        let checksum = cloudflared_test_digest(&body);
+        let (url, server) = serve_cloudflared_once(200, Vec::new(), body);
 
-        let error =
-            ensure_cloudflared_available(&[], &cache, Some(&url), 64, "win32-x64", &|| false)
-                .unwrap_err();
+        let error = ensure_cloudflared_available(
+            &[],
+            &cache,
+            Some(&url),
+            Some(&checksum),
+            64,
+            "win32-x64",
+            &|| false,
+        )
+        .unwrap_err();
         assert!(error.contains("不完整"), "{error}");
         assert!(!cache.exists());
         assert!(leftover_cloudflared_downloads(cache.parent().unwrap()).is_empty());
@@ -5581,8 +5626,9 @@ mod tests {
     fn cloudflared_reports_a_missing_platform_download() {
         let dir = tempfile::tempdir().unwrap();
         let cache = dir.path().join("tools").join(binary_name("cloudflared"));
-        let error = ensure_cloudflared_available(&[], &cache, None, 64, "linux-x64", &|| false)
-            .unwrap_err();
+        let error =
+            ensure_cloudflared_available(&[], &cache, None, None, 64, "linux-x64", &|| false)
+                .unwrap_err();
         assert!(error.contains("linux-x64"), "{error}");
         assert!(!cache.exists());
     }
@@ -5591,16 +5637,66 @@ mod tests {
     fn cloudflared_runtime_download_can_be_cancelled() {
         let dir = tempfile::tempdir().unwrap();
         let cache = dir.path().join("tools").join(binary_name("cloudflared"));
+        let checksum = "0".repeat(64);
         let error = ensure_cloudflared_available(
             &[],
             &cache,
             Some("http://127.0.0.1:1/cloudflared.exe"),
+            Some(&checksum),
             64,
             "win32-x64",
             &|| true,
         )
         .unwrap_err();
         assert_eq!(error, CANCELLED);
+        assert!(!cache.exists());
+    }
+
+    #[test]
+    fn cloudflared_runtime_download_rejects_same_length_tampering_without_replacing_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("tools").join(binary_name("cloudflared"));
+        cloudflared_fixture(&cache, 16, 9);
+        let expected_body = vec![0x5a; 80];
+        let mut tampered = expected_body.clone();
+        tampered[37] ^= 1;
+        let checksum = cloudflared_test_digest(&expected_body);
+        let (url, server) = serve_cloudflared_once(200, Vec::new(), tampered);
+        let error = ensure_cloudflared_available(
+            &[],
+            &cache,
+            Some(&url),
+            Some(&checksum),
+            64,
+            "win32-x64",
+            &|| false,
+        )
+        .unwrap_err();
+        assert!(error.contains("SHA-256"), "{error}");
+        assert_eq!(
+            fs::read(&cache).unwrap(),
+            vec![9; 16],
+            "the unusable prior cache must not be replaced by tampered bytes"
+        );
+        assert!(leftover_cloudflared_downloads(cache.parent().unwrap()).is_empty());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn cloudflared_runtime_download_fails_closed_without_an_expected_digest() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("tools").join(binary_name("cloudflared"));
+        let error = ensure_cloudflared_available(
+            &[],
+            &cache,
+            Some("http://127.0.0.1:1/unused.exe"),
+            None,
+            64,
+            "win32-x64",
+            &|| false,
+        )
+        .unwrap_err();
+        assert!(error.contains("固定 SHA-256"), "{error}");
         assert!(!cache.exists());
     }
 }

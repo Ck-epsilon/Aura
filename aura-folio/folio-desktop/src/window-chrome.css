@@ -24,11 +24,12 @@
   position: fixed;
   z-index: 1100;
   inset: 0 0 auto 0;
-  height: 38px;
+  height: 40px;
   display: flex;
   justify-content: flex-end;
   align-items: flex-start;
-  padding: 4px 8px 0 0;
+  /* Match the official header controls' 25px vertical centre. */
+  padding: 10px 8px 0 0;
   background: transparent;
   user-select: none;
   -webkit-user-select: none;

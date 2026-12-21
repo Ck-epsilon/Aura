@@ -37,6 +37,7 @@ use semver::{Comparator, Op, Version, VersionReq};
 use serde_json::Value;
 
 use crate::bootstrap;
+use crate::owned_process::OwnedChild;
 
 const DSH_PACKAGE: &str = "@deepseek-ai/dsh";
 const PNPM_PACKAGE: &str = "pnpm";
@@ -46,7 +47,7 @@ const KNOWN_GOOD_JSON: &str = include_str!("../../../launcher/known-good.json");
 const BUNDLE_MANIFEST: &str = include_str!("../../../packages/bundle/package.json");
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
-#[cfg(windows)]
+// Passed to shared call sites of `OwnedChild::spawn`, which ignores it off Windows.
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 static INSTALLING: AtomicBool = AtomicBool::new(false);
@@ -985,10 +986,7 @@ fn npm_execute(
         .stderr(Stdio::from(stderr_file))
         .env("NO_COLOR", "1")
         .env("npm_config_update_notifier", "false");
-    #[cfg(windows)]
-    command.creation_flags(CREATE_NO_WINDOW);
-
-    let mut child = command.spawn().map_err(|err| {
+    let mut child = OwnedChild::spawn(&mut command, CREATE_NO_WINDOW).map_err(|err| {
         format!(
             "无法启动 npm（{} {}）：{err}",
             toolchain.node.display(),
@@ -1001,9 +999,7 @@ fn npm_execute(
             Ok(Some(status)) => break status,
             Ok(None) => {
                 if started.elapsed() >= INSTALL_TIMEOUT {
-                    crate::kill_process_tree(child.id());
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    child.terminate_tree();
                     let run = read_npm_logs(&stdout_path, &stderr_path);
                     return Err(format!(
                         "npm 安装超过 {} 分钟，已终止。{}",
@@ -1014,9 +1010,7 @@ fn npm_execute(
                 thread::sleep(Duration::from_millis(200));
             }
             Err(err) => {
-                crate::kill_process_tree(child.id());
-                let _ = child.kill();
-                let _ = child.wait();
+                child.terminate_tree();
                 return Err(format!("等待 npm 退出失败：{err}"));
             }
         }

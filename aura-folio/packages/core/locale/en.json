@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "AuraFolio core",
-    "description": "Provides the shared AuraFolio client service (version, relative time, path shortening) that the other AuraFolio packages inject.",
+    "description": "Provides the shared AuraFolio client service (version, relative time, path shortening, and browser-local display preferences), plus a mobile input patch that rewrites eligible plain Enter presses in the composer as Shift+Enter newlines.",
     "detail": "docs/DETAIL.md"
   }
 }

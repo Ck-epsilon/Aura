@@ -148,7 +148,14 @@ fn is_reparse_point(_metadata: &fs::Metadata) -> bool {
 }
 
 pub(crate) fn cleanup_update_dirs(app: &AppHandle, reason: &str) {
-    let report = cleanup_stale_update_dirs(&std::env::temp_dir(), &app.package_info().name);
+    let root = match crate::test_harness::temp_root(std::env::temp_dir()) {
+        Ok(root) => root,
+        Err(error) => {
+            crate::log(&format!("updater: cleanup skipped: {error}"));
+            return;
+        }
+    };
+    let report = cleanup_stale_update_dirs(&root, &app.package_info().name);
     if report.removed > 0 {
         crate::log(&format!(
             "updater: removed {} stale temporary update director{} ({reason})",

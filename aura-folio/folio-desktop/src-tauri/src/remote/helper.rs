@@ -396,8 +396,13 @@ fn serve_unread(request: &mut Request, state: &HelperSnapshot) -> Result<HttpRep
         ),
         _ => (Value::Null, Value::Null),
     };
-    let applied = store::unread_apply(&state.app_data, &json!({ "mark": mark, "ack": ack }));
-    Ok(unread_reply(200, &applied))
+    match store::unread_apply(&state.app_data, &json!({ "mark": mark, "ack": ack })) {
+        Ok(applied) => Ok(unread_reply(200, &applied)),
+        Err(_) => Ok(unread_reply(
+            500,
+            &json!({ "error": "unread store write failed" }),
+        )),
+    }
 }
 
 fn unread_reply(status: u16, body: &Value) -> HttpReply {
@@ -929,6 +934,38 @@ li[data-state="ok"] .state{color:#9dcaff}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unread_write_failure_is_a_server_error_and_keeps_the_saved_set() {
+        let dir = tempfile::tempdir().unwrap();
+        let app_data = dir.path().join("appdata");
+        store::unread_apply(&app_data, &json!({ "mark": ["saved"] })).unwrap();
+        std::fs::create_dir(app_data.join(".unread.json.bak")).unwrap();
+        let state = HelperSnapshot {
+            pairing: "pair".into(),
+            upstream_port: 1,
+            upstream_token: "token".into(),
+            mode: "lan".into(),
+            lan: Vec::new(),
+            public_url: String::new(),
+            home: dir.path().to_path_buf(),
+            app_data: app_data.clone(),
+            paired_at: Arc::new(AtomicU64::new(0)),
+            last_request_at: Arc::new(AtomicU64::new(0)),
+        };
+        let mut request: Request = tiny_http::TestRequest::new()
+            .with_method(tiny_http::Method::Post)
+            .with_body(r#"{"mark":["not-persisted"]}"#)
+            .into();
+        let reply = serve_unread(&mut request, &state).unwrap();
+        assert_eq!(reply.status, 500);
+        let body: Value = serde_json::from_slice(&reply.body).unwrap();
+        assert_eq!(body, json!({ "error": "unread store write failed" }));
+        assert_eq!(
+            store::unread_snapshot(&state.app_data)["unread"],
+            json!(["saved"])
+        );
+    }
 
     #[test]
     fn cookie_cleaning_removes_domains_and_relaxes_samesite() {

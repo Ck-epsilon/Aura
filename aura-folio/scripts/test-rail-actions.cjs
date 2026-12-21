@@ -77,6 +77,23 @@ const push = (name, actual, expected) => {
 }
 const truthy = (name, value) => cases.push({ name, actual: Boolean(value), expected: true, pass: Boolean(value) })
 
+// Long titles stay complete in data and search; CSS, not string surgery, owns
+// visual ellipsis. A query matching the tail must find the session.
+const titleMatches = sandbox.window.__aurafTitleMatches
+truthy('full-title search predicate is exposed', typeof titleMatches === 'function')
+const longSessionTitle = 'Quarterly Review ' + '甲'.repeat(42) + ' — Final Unique Marker'
+push('long title is not shortened to 34 characters', sandbox.window.__aurafUnreadRows(
+  [{ sessionIds: ['long-session'] }],
+  { 'long-session': { title: longSessionTitle } },
+  new Set(['long-session']),
+)[0].title, longSessionTitle)
+push('tail match finds a long title', titleMatches({ title: longSessionTitle }, 'final unique marker'), true)
+push('middle match finds a long CJK title', titleMatches({ title: longSessionTitle }, '甲甲甲甲甲'), true)
+push('missing search text stays unmatched', titleMatches({ title: longSessionTitle }, 'not-present'), false)
+push('untitled fallback remains readable', titleMatches({}, '未命名会话'), true)
+push('blank fallback remains readable', titleMatches({ blank: true }, '新会话'), true)
+push('legacy shortTitle helper is gone', code.includes('shortTitle'), false)
+
 // A Host refusal names the work that must stop; anything else must stay a plain error.
 const refusal = sandbox.window.__aurafArchiveRefusal
 const describe = sandbox.window.__aurafDescribeArchiveActivity

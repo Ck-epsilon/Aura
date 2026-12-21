@@ -19,7 +19,6 @@ const { ipv6Origin, rotationDecision } = require('./ipv6')
 const lan = require('./lan')
 
 const TUNNEL_PATTERN = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i
-const AUTO_STOP_MS = Math.max(0, Number(process.env.AURAFOLIO_REMOTE_TTL_MS || 0) || 0)
 const TUNNEL_TIMEOUT_MS = 45000
 const RETRY_DELAYS_MS = [5000, 15000, 45000]
 const MAX_RETRIES = RETRY_DELAYS_MS.length
@@ -28,12 +27,14 @@ const ADDRESS_WATCH_MS = 10000
 const MIN_CLOUDFLARED_BYTES = 20 * 1024 * 1024
 const MIN_CADDY_BYTES = 10 * 1024 * 1024
 const CADDY_VERSION = '2.11.9'
+const CLOUDFLARED_VERSION = '2026.11.2'
+const CLOUDFLARED_WINDOWS_X64_SHA256 = '555b46c85582461d189cac30d14ad05480d612613801be9f110b8ce08c5b2113'
+// Only download artifacts whose bytes are pinned here. Other legacy targets
+// still accept a packaged binary but fail closed rather than fetch `latest`.
 const DOWNLOAD_URLS = {
-  'win32-x64': 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe',
-  'win32-arm64': 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-arm64.exe',
-  'darwin-arm64': 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-arm64.tgz',
-  'darwin-x64': 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-amd64.tgz',
+  'win32-x64': `https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-windows-amd64.exe`,
 }
+const CLOUDFLARED_CHECKSUMS = { 'win32-x64': CLOUDFLARED_WINDOWS_X64_SHA256 }
 const CADDY_URLS = {
   'win32-x64': `https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}/caddy_${CADDY_VERSION}_windows_amd64.zip`,
   'win32-arm64': `https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}/caddy_${CADDY_VERSION}_windows_arm64.zip`,
@@ -151,10 +152,16 @@ async function ensureCloudflared({ userData, log, resourcesPath = process.resour
   const bin = cloudflaredPath(userData, platform)
   if (usable(bin, minBytes)) { say('remote: using cached cloudflared (' + bin + ')'); return bin }
   const url = DOWNLOAD_URLS[cloudflaredKey(platform, arch)]
-  if (!url) throw new Error('no cloudflared build for ' + cloudflaredKey(platform, arch))
+  const expected = CLOUDFLARED_CHECKSUMS[cloudflaredKey(platform, arch)]
+  if (!url || !expected) throw new Error('no pinned cloudflared build for ' + cloudflaredKey(platform, arch))
   const tmp = bin + '.' + Date.now() + '.download'
   say('remote: downloading cloudflared')
   await download(url, tmp)
+  const digest = crypto.createHash('sha256').update(fs.readFileSync(tmp)).digest('hex')
+  if (digest !== expected) {
+    try { fs.unlinkSync(tmp) } catch (_cleanupFailed) {}
+    throw new Error('cloudflared download failed SHA-256 verification')
+  }
   const archive = url.endsWith('.tgz')
   try {
     if (archive) {
@@ -184,11 +191,6 @@ function bundledCaddyCandidates({ resourcesPath, appDir, platform, arch }) {
   return [...new Set(candidates)]
 }
 function resolveCaddy({ resourcesPath = process.resourcesPath, appDir = __dirname, platform = process.platform, arch = process.arch } = {}) {
-  const override = process.env.AURAFOLIO_CADDY || ''
-  if (override) {
-    if (usable(override, 1)) return override
-    throw new Error('AURAFOLIO_CADDY 不可用：' + override)
-  }
   for (const file of bundledCaddyCandidates({ resourcesPath, appDir, platform, arch })) {
     if (usable(file, MIN_CADDY_BYTES)) return file
   }
@@ -297,7 +299,14 @@ function createRemote({
   retryDelaysMs = RETRY_DELAYS_MS, addressWatchMs = ADDRESS_WATCH_MS,
   networkInterfaces = os.networkInterfaces,
   direct6Hostname = '', addressProvider = null, persistPairing = null,
+  // Explicit dependencies for local tests. Production main.js passes none of
+  // these, and ambient environment variables must not be able to select them.
+  remoteTtlMs = 0, caddyExecutable = '', tunnelExecutable = '', tunnelArguments = [],
 }) {
+  const autoStopMs = Number.isFinite(remoteTtlMs) && remoteTtlMs > 0 ? remoteTtlMs : 0
+  const customCaddy = String(caddyExecutable || '')
+  const customTunnel = String(tunnelExecutable || '')
+  const customTunnelArgs = Array.isArray(tunnelArguments) ? [...tunnelArguments] : []
   let helper = null
   let caddy = null
   let caddyBinary = ''
@@ -605,11 +614,7 @@ function createRemote({
     }
   }
   function tunnelArgsFor(proxyPort) {
-    if (process.env.AURAFOLIO_TUNNEL_CMD) {
-      const raw = process.env.AURAFOLIO_TUNNEL_ARGS
-      if (!raw) return []
-      try { return JSON.parse(raw) } catch (_badArgs) { return [] }
-    }
+    if (customTunnel) return [...customTunnelArgs]
     return ['tunnel', '--url', 'http://127.0.0.1:' + proxyPort, '--no-autoupdate']
   }
   function spawnTunnelProcess(bin, args) {
@@ -924,7 +929,7 @@ function createRemote({
     retryExhausted = false
     retryAt = 0
     phase = 'starting'
-    caddyBinary = resolveCaddy({ resourcesPath, appDir, platform, arch })
+    caddyBinary = customCaddy || resolveCaddy({ resourcesPath, appDir, platform, arch })
     upstreamPort = Number(port) || 0
     upstreamToken = String(token || '')
     const helperPort = await startHelper()
@@ -960,17 +965,14 @@ function createRemote({
       log('remote: proxy on 127.0.0.1:' + listenerPort)
     }
     startedAt = Date.now()
-    expiresAt = AUTO_STOP_MS > 0 ? startedAt + AUTO_STOP_MS : 0
-    if (AUTO_STOP_MS > 0) {
-      timer = setTimeout(() => stop('expired'), AUTO_STOP_MS)
+    expiresAt = autoStopMs > 0 ? startedAt + autoStopMs : 0
+    if (autoStopMs > 0) {
+      timer = setTimeout(() => stop('expired'), autoStopMs)
       if (timer.unref) timer.unref()
     }
     if (wantedMode === 'tunnel' || wantedMode === 'auto') {
       try {
-        let bin = ''
-        const override = process.env.AURAFOLIO_TUNNEL_CMD || ''
-        if (override !== '') bin = override
-        else bin = await ensureCloudflared({ userData, log, resourcesPath, appDir, platform, arch })
+        const bin = customTunnel || await ensureCloudflared({ userData, log, resourcesPath, appDir, platform, arch })
         tunnelBin = bin
         const args = tunnelArgsFor(listenerPort)
         tunnelArgs = args
@@ -1055,5 +1057,6 @@ module.exports = {
   RETRY_DELAYS_MS, MAX_RETRIES, reconnectPlan, shouldAutoResume,
   downloadCloudflared: download, download,
   CLOUDFLARED_URLS: DOWNLOAD_URLS, CLOUDFLARED_MIN_BYTES: MIN_CLOUDFLARED_BYTES,
+  CLOUDFLARED_CHECKSUMS,
   CADDY_VERSION, CADDY_URLS, CADDY_CHECKSUMS_URL, CADDY_MIN_BYTES: MIN_CADDY_BYTES,
 }

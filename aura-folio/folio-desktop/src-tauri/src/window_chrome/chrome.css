@@ -8,7 +8,9 @@
   --folio-chrome-focus: light-dark(#c4472c, #e27a5f);
   position: fixed !important;
   z-index: 2147483646 !important;
-  inset: 4px 8px auto auto !important;
+  /* The official header's corner buttons are 28px tall at y=11 (centre 25px).
+     Our 30px controls share that centre at y=10; y=4 left them visibly high. */
+  inset: 10px 8px auto auto !important;
   width: auto !important;
   height: 30px !important;
   display: flex !important;

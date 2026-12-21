@@ -1,6 +1,6 @@
 [package]
 name = "folio-desktop"
-version = "0.3.1"
+version = "0.3.2"
 description = "Folio — 启动同一个官方 DSH Web Host，由官方插件机制加载 Folio 增强。"
 authors = ["AuraFolio"]
 edition = "2021"
@@ -9,6 +9,13 @@ rust-version = "1.90"
 [lib]
 name = "folio_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+default = []
+# Test installers only. This feature adds explicit data roots and permits a
+# concurrent Host for isolated smoke runs. It must never be enabled for a
+# release candidate or a production installer.
+folio-test-harness = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -20,6 +27,7 @@ tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
 semver = "1"
 url = "2"
 getrandom = "0.3"
@@ -28,6 +36,13 @@ tiny_http = "0.12"
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
 qrcodegen = "1.8"
 if-addrs = "0.16"
+
+[target.'cfg(windows)'.dependencies]
+# A private, kill-on-close Job Object anchors each long-running child and all
+# of its descendants to this launcher process. Only the owned process handle is
+# placed in the job; Folio itself (and updater installers it opens via the
+# Windows shell) stay out of it.
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Threading", "Wdk_Foundation", "Wdk_Storage_FileSystem"] }
 
 [dev-dependencies]
 tempfile = "3"

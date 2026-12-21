@@ -368,11 +368,13 @@ async function testDirect6Proxy() {
   await new Promise((resolve) => mock.listen(0, '127.0.0.1', resolve))
   const upstreamPort = mock.address().port
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'auraf-ipv6-'))
-  const previousTunnelCmd = process.env.AURAFOLIO_TUNNEL_CMD
   // A missing binary is deliberate: if direct6 ever spawns cloudflared, start()
   // fails with ENOENT and this check fails instead of silently passing.
-  process.env.AURAFOLIO_TUNNEL_CMD = path.join(userData, 'no-cloudflared-here')
-  const remote = createRemote({ userData, log: () => {} })
+  const remote = createRemote({
+    userData,
+    log: () => {},
+    tunnelExecutable: path.join(userData, 'no-cloudflared-here'),
+  })
   try {
     let info
     try {
@@ -413,8 +415,6 @@ async function testDirect6Proxy() {
   } finally {
     remote.stop('test done')
     mock.close()
-    if (previousTunnelCmd === undefined) delete process.env.AURAFOLIO_TUNNEL_CMD
-    else process.env.AURAFOLIO_TUNNEL_CMD = previousTunnelCmd
     fs.rmSync(userData, { recursive: true, force: true })
   }
 }

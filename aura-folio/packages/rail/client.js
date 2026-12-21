@@ -40,6 +40,23 @@ window.__ModuleLoader__.load({
     const TITLE_BLINK_MS = 900
     const BRIDGE_TIMEOUT_MS = 4000
     const SHORT_ID_CHARS = 6
+    // The live preference is provided by the mounted plugin below. The OS
+    // setting is always consulted at the moment a motion starts, not cached at
+    // module load, so changing it while Folio is open takes effect immediately.
+    let motionPreferenceAllows = () => true
+    function motionEnabled(prefs) {
+      try {
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false
+      } catch (_noMedia) {}
+      try {
+        if (prefs && typeof prefs.get === 'function' && prefs.get().motion === false) return false
+      } catch (_noPrefs) {}
+      try {
+        return motionPreferenceAllows() !== false
+      } catch (_noPreference) {
+        return true
+      }
+    }
 
     // P22: session injection is gone. Purge the old receipt keys once per page
     // load; a stale record must not survive as a second, contradictory memory.
@@ -215,6 +232,7 @@ const titleStyle = {
       rule: 'var(--auraf-paper-edge, rgba(120,105,80,0.24))',
       accent: 'var(--auraf-accent, #c0491f)',
       accentSoft: 'var(--auraf-accent-soft, #e08a5e)',
+      accentText: 'var(--auraf-accent-text, #a31b20)',
     }
 
     // Two materials, one component: Apple's white sheet with a soft shadow in light,
@@ -247,16 +265,27 @@ const titleStyle = {
     }
 
     // updatedAt is a number in the controller summaries and an ISO string in some
-    // persisted records; subtracting strings yields NaN and silently disables the
-    // sort (the drawer then opens on whatever order the store returned).
-    function updatedAtMs(session) {
-      const value = session && session.updatedAt
-      if (typeof value === 'number') return Number.isFinite(value) ? value : 0
-      if (typeof value === 'string') {
-        const parsed = Date.parse(value)
-        return Number.isFinite(parsed) ? parsed : 0
+    // persisted records. Normalize both before sorting or handing the value to the
+    // Host formatter; `Date` rejects anything beyond this inclusive range with
+    // "Invalid Date", even though the numeric value is finite.
+    const MAX_DATE_MS = 8640000000000000
+    function timestampMs(value) {
+      let parsed
+      if (typeof value === 'number') {
+        parsed = value
+      } else if (typeof value === 'string') {
+        const trimmed = value.trim()
+        if (trimmed === '') return null
+        parsed = /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(trimmed) ? Number(trimmed) : Date.parse(trimmed)
+      } else {
+        return null
       }
-      return 0
+      return Number.isFinite(parsed) && Math.abs(parsed) <= MAX_DATE_MS ? parsed : null
+    }
+
+    function updatedAtMs(session) {
+      const value = timestampMs(session && session.updatedAt)
+      return value === null ? 0 : value
     }
 
     // A session without a title used to fall back to eight characters of its id,
@@ -269,18 +298,87 @@ const titleStyle = {
       return '未命名会话'
     }
 
-    function shortTitle(session, fallbackId) {
-      const title = titleOf(session)
-      if (title.length > 34) return title.slice(0, 33) + '…'
-      if (title !== '未命名会话' && title !== '新会话') return title
-      // keep the id available on hover for untitled sessions
-      return title
+    // Search the complete title. Width containers ellipsize visually; keeping
+    // the full string also lets a match near the end be found and announced.
+    function titleMatches(session, normalizedNeedle) {
+      return titleOf(session).toLowerCase().includes(normalizedNeedle)
     }
 
     function fmtTime(value, formatRelative) {
-      if (typeof value !== 'number' || !isFinite(value)) return ''
-      if (typeof formatRelative === 'function') return formatRelative(value)
-      return ''
+      const timestamp = timestampMs(value)
+      if (timestamp === null || typeof formatRelative !== 'function') return ''
+      try {
+        const formatted = formatRelative(timestamp)
+        // The Host owns locale wording. A malformed record must not turn the
+        // whole row into "Invalid Date" or crash a card during render.
+        return typeof formatted === 'string' && !/^\s*invalid date\s*$/i.test(formatted) ? formatted : ''
+      } catch (_invalidTimestamp) {
+        return ''
+      }
+    }
+
+    // One row of the stack's cross-project title search. The project label is
+    // deliberately single-line: a long workspace name must not paint across the
+    // session title. Full label/title remain in tooltips and the accessible name.
+    function GlobalSearchResultRow(props) {
+      const label = String(props.label || '')
+      const title = String(props.title || '')
+      return h(
+        'button',
+        {
+          type: 'button',
+          onClick: props.onOpen,
+          style: {
+            display: 'flex',
+            alignItems: 'baseline',
+            gap: '12px',
+            padding: '6px 4px',
+            background: 'transparent',
+            border: 'none',
+            borderBottom: '1px solid var(--dsw-alias-border-l1)',
+            color: 'var(--dsw-alias-label-primary)',
+            fontSize: '13px',
+            textAlign: 'left',
+            cursor: 'pointer',
+          },
+        },
+        h(
+          'span',
+          {
+            title: label,
+            style: {
+              flex: '0 0 150px',
+              width: '150px',
+              minWidth: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              color: 'var(--dsw-alias-label-secondary)',
+              fontSize: '12px',
+            },
+          },
+          label,
+        ),
+        h(
+          'span',
+          {
+            title,
+            style: {
+              flex: '1 1 auto',
+              minWidth: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            },
+          },
+          title,
+        ),
+        h(
+          'span',
+          { style: { flex: '0 0 auto', color: 'var(--dsw-alias-label-secondary)', fontSize: '11px' } },
+          props.time || '',
+        ),
+      )
     }
 
     /**
@@ -626,22 +724,350 @@ const titleStyle = {
     // store still shows the last set it knew instead of going blank.
     const UNREAD_ROUTE = '/__aura/unread'
     const UNREAD_MIGRATED = 'auraf.unread.shared'
-    let unseenCache = readLocalUnseen()
+    const UNREAD_SEEDED = 'auraf.unread.legacy-seeded.v1'
+    // Round-12's single shared journal could only be replaced as one value, so
+    // two same-origin tabs overwrote each other. Each new intent now has its
+    // own key; the old key is read once and converted below.
+    const UNREAD_PENDING = 'auraf.unread.pending.v1'
+    const UNREAD_INTENT = 'auraf.unread.intent.v1.'
+    const UNREAD_LEGACY_INTENT = 'auraf.unread.migrated.v1.'
+    const UNREAD_LEGACY_READY = 'auraf.unread.migrated.ready.v1'
+    const UNREAD_LOCK = 'auraf.unread.queue.v1'
+    const UNREAD_RETRY_MS = 30000
+    const UNREAD_TIMEOUT_MS = 4000
+    let unseenCache = new Set()
+    let unreadMirrorLoaded = false
+    unreadMirrorLoaded = reloadLocalUnseen()
+    let unreadRecords = []
+    let unreadPending = new Map()
+    let unreadOrder = 0
+    const unreadInstance = Math.random().toString(36).slice(2) + Date.now().toString(36)
+    let unreadRetryAt = 0
+    let unreadQueue = Promise.resolve(false)
+    let unreadMirrorReady = false
+    const unreadHasLocks = unreadLocksAvailable()
+    if (!unreadHasLocks) {
+      // Legacy migration is synchronous only in the per-tab fallback. With
+      // Web Locks it runs as this tab's first queued task, so no two updated
+      // tabs can read the old journal and then overwrite each other's commit.
+      migrateLegacyUnreadPending()
+      refreshUnreadRecords()
+    }
 
     function readLocalUnseen() {
+      let raw
       try {
-        const raw = window.localStorage.getItem(UNSEEN_KEY)
-        const parsed = raw === null ? [] : JSON.parse(raw)
-        return new Set(Array.isArray(parsed) ? parsed.map(String) : [])
+        raw = window.localStorage.getItem(UNSEEN_KEY)
       } catch (_noStorage) {
+        // An unavailable read is not an empty mirror. Keeping this distinct is
+        // what lets initialization retry before an authoritative adoption.
+        return null
+      }
+      if (raw === null) return new Set()
+      try {
+        const parsed = JSON.parse(raw)
+        return new Set(Array.isArray(parsed) ? parsed.map(String) : [])
+      } catch (_malformedMirror) {
         return new Set()
       }
     }
 
+    function reloadLocalUnseen() {
+      const loaded = readLocalUnseen()
+      if (loaded === null) return false
+      unseenCache = loaded
+      unreadMirrorLoaded = true
+      return true
+    }
+
     function writeLocalUnseen(set) {
+      // Until the first successful read, the on-disk mirror is unknown. An
+      // optimistic write here would destroy legacy marks that have not been
+      // sampled yet. Keep local changes in memory/pending until it is loaded.
+      if (!unreadMirrorLoaded) return
       try {
         window.localStorage.setItem(UNSEEN_KEY, JSON.stringify(Array.from(set)))
       } catch (_noStorage) {}
+    }
+
+    function olderUnreadRecord(first, second) {
+      if (first.order !== second.order) return first.order - second.order
+      return first.key < second.key ? -1 : first.key > second.key ? 1 : 0
+    }
+
+    function rebuildUnreadPending() {
+      unreadRecords.sort(olderUnreadRecord)
+      const pending = new Map()
+      for (const record of unreadRecords) pending.set(record.id, record.wanted)
+      unreadPending = pending
+    }
+
+    function readStoredUnreadRecords() {
+      const records = []
+      try {
+        const storage = window.localStorage
+        const legacyReady = storage.getItem(UNREAD_LEGACY_READY) === '1'
+        const keys = []
+        for (let index = 0; index < storage.length; index += 1) {
+          const key = storage.key(index)
+          if (typeof key === 'string' && (key.startsWith(UNREAD_INTENT) || legacyReady && key.startsWith(UNREAD_LEGACY_INTENT))) keys.push(key)
+        }
+        for (const key of keys) {
+          let raw
+          try {
+            raw = storage.getItem(key)
+          } catch (_unreadable) {
+            return null
+          }
+          if (raw === null) continue
+          try {
+            const record = JSON.parse(raw)
+            if (
+              record &&
+              typeof record.id === 'string' &&
+              record.id !== '' &&
+              typeof record.wanted === 'boolean' &&
+              Number.isSafeInteger(record.order) &&
+              record.order > 0
+            ) {
+              records.push({ key, id: record.id, wanted: record.wanted, order: record.order, persisted: true })
+            }
+          } catch (_badRecord) {}
+        }
+      } catch (_noStorage) {
+        // An unreadable journal is different from an empty one. Keep the
+        // intents this tab already holds so an availability blip cannot drop a
+        // still-owed write from memory.
+        return null
+      }
+      return records
+    }
+
+    // Read back what other tabs committed to the shared journal. Records that
+    // could not be persisted stay in this tab's memory so they still retry.
+    function refreshUnreadRecords() {
+      const merged = new Map()
+      const stored = readStoredUnreadRecords()
+      if (stored !== null) {
+        for (const record of stored) merged.set(record.key, record)
+        for (const record of unreadRecords) {
+          if (!record.persisted) {
+            try {
+              window.localStorage.setItem(record.key, JSON.stringify({ id: record.id, wanted: record.wanted, order: record.order }))
+              record.persisted = true
+              merged.set(record.key, record)
+            } catch (_noStorage) {
+              if (!merged.has(record.key)) merged.set(record.key, record)
+            }
+          } else if (merged.has(record.key)) {
+            // The scan already read this persisted record. Reuse the memory
+            // object (same immutable value); otherwise storage is authoritative
+            // and a record observed as deleted by another tab stays deleted.
+            merged.set(record.key, record)
+          }
+        }
+        unreadRecords = Array.from(merged.values())
+      } else if (unreadRecords.length > 0) {
+        for (const record of unreadRecords) merged.set(record.key, record)
+      }
+      for (const record of unreadRecords) if (record.order > unreadOrder) unreadOrder = record.order
+      rebuildUnreadPending()
+    }
+
+    function nextUnreadOrder() {
+      // Millisecond time gives tabs a common order; the counter distinguishes
+      // several intents in one millisecond and never moves backwards on reload.
+      unreadOrder = Math.max(unreadOrder + 1, Date.now() * 1024)
+      return unreadOrder
+    }
+
+    function addUnreadIntent(id, wanted) {
+      const order = nextUnreadOrder()
+      const key = UNREAD_INTENT + order.toString(36) + '.' + unreadInstance
+      const record = { key, id, wanted, order, persisted: false }
+      try {
+        window.localStorage.setItem(key, JSON.stringify({ id, wanted, order }))
+        record.persisted = true
+      } catch (_noStorage) {}
+      unreadRecords.push(record)
+      rebuildUnreadPending()
+      return record
+    }
+
+    // Stage the round-12 whole-map journal as deterministic, low-order records.
+    // The READY key is the commit marker: readers ignore staging keys without
+    // it, and a write failure leaves the old journal intact for a later retry.
+    // Order numbers are fixed (not wall-clock based), so a repeated migration
+    // can never outrank newer intents written after the first attempt.
+    function migrateLegacyUnreadPending() {
+      try {
+        const storage = window.localStorage
+        if (storage.getItem(UNREAD_LEGACY_READY) === '1') {
+          // READY makes any surviving old key a harmless backup, never input.
+          try { storage.removeItem(UNREAD_PENDING) } catch (_noStorage) {}
+          return
+        }
+        const raw = storage.getItem(UNREAD_PENDING)
+        if (raw === null) return
+        let parsed
+        try { parsed = JSON.parse(raw) } catch (_badLegacy) { return }
+        const desired = new Map()
+        const collect = (list, wanted) => {
+          for (const id of Array.isArray(list) ? list : []) {
+            if (typeof id === 'string' && id !== '') desired.set(id, wanted)
+          }
+        }
+        // Match round-12's mark-then-ack precedence while retaining the first
+        // insertion position of each id in the derived pending view.
+        if (parsed && typeof parsed === 'object') {
+          collect(parsed.mark, true)
+          collect(parsed.ack, false)
+        }
+        let order = 0
+        for (const [id, wanted] of desired) {
+          order += 1
+          const key = UNREAD_LEGACY_INTENT + order.toString(36) + '.v1'
+          try {
+            storage.setItem(key, JSON.stringify({ id, wanted, order }))
+          } catch (_writeFailed) {
+            // No READY marker: none of these uncommitted staged records are
+            // visible to this or any other tab. Re-enter migration on refresh.
+            return
+          }
+        }
+        try {
+          storage.setItem(UNREAD_LEGACY_READY, '1')
+        } catch (_commitFailed) {
+          return
+        }
+        try { storage.removeItem(UNREAD_PENDING) } catch (_noStorage) {}
+      } catch (_noStorage) {
+        return
+      }
+    }
+
+    function removeConfirmedUnreadRecords(sentRecords) {
+      const removedKeys = new Set()
+      // sentRecords is in ascending order. Stop at the first failure rather
+      // than deleting a newer conflicting record after an older one survived.
+      for (const record of sentRecords) {
+        if (record.persisted) {
+          try {
+            window.localStorage.removeItem(record.key)
+          } catch (_noStorage) {
+            break
+          }
+        }
+        removedKeys.add(record.key)
+      }
+      unreadRecords = unreadRecords.filter((record) => !removedKeys.has(record.key))
+      // Pick up intents written by other tabs while this request was in flight.
+      refreshUnreadRecords()
+      // A non-standard storage shim may silently ignore removeItem. Check the
+      // journal rather than letting drain loop resend that record forever.
+      if (sentRecords.some((record) => unreadRecords.some((left) => left.key === record.key))) {
+        throw new Error('unread journal cleanup failed')
+      }
+    }
+
+    function overlayUnreadPending(set) {
+      for (const [id, wanted] of unreadPending) {
+        if (wanted) set.add(id)
+        else set.delete(id)
+      }
+      return set
+    }
+
+    // Another tab's optimistic change may have missed this tab's mirror write.
+    // Reapply all observed intents when this tab adds one, without waiting for
+    // the next poll; pending marks stay visible until a canonical response says
+    // otherwise or a newer intent supersedes them.
+    function reconcileUnreadWithPending() {
+      refreshUnreadRecords()
+      const next = overlayUnreadPending(new Set(unseenCache))
+      let changed = next.size !== unseenCache.size
+      if (!changed) for (const id of next) if (!unseenCache.has(id)) { changed = true; break }
+      if (!changed) return false
+      unseenCache = next
+      writeLocalUnseen(unseenCache)
+      notifyAttentionChanged()
+      return true
+    }
+
+    function readUnreadFlag(key) {
+      try {
+        return window.localStorage.getItem(key)
+      } catch (_noStorage) {
+        // A failed read is not evidence that seeding never happened. Leave the
+        // snapshot untouched and retry after storage becomes readable again.
+        return undefined
+      }
+    }
+
+    function markUnreadMigrated() {
+      try {
+        window.localStorage.setItem(UNREAD_MIGRATED, '1')
+      } catch (_noStorage) {}
+    }
+
+    function markUnreadSeeded() {
+      try {
+        window.localStorage.setItem(UNREAD_SEEDED, '1')
+      } catch (_noStorage) {}
+    }
+
+    function initializeUnreadMirror(notify) {
+      if (!unreadMirrorLoaded) {
+        if (!reloadLocalUnseen()) return false
+        // Marks made while the mirror was unreadable exist only in memory.
+        // Merge their durable intents over the newly loaded snapshot before
+        // this tab is allowed to publish or overwrite the mirror.
+        unseenCache = overlayUnreadPending(new Set(unseenCache))
+        writeLocalUnseen(unseenCache)
+        if (notify) notifyAttentionChanged()
+      }
+      const migratedFlag = readUnreadFlag(UNREAD_MIGRATED)
+      const seededFlag = readUnreadFlag(UNREAD_SEEDED)
+      if (migratedFlag === undefined || seededFlag === undefined) return false
+      // Copy the old browser-local set into the pending journal once. This flag
+      // records the copy, not a successful upload: if another intent is still
+      // pending, a reload must not resample the live mirror (which by then also
+      // contains confirmed shared ids) and resurrect marks acknowledged elsewhere.
+      if (migratedFlag !== '1' && seededFlag !== '1') {
+        let seeded = false
+        let copied = true
+        for (const id of unseenCache) {
+          if (!unreadPending.has(id)) {
+            if (!addUnreadIntent(id, true).persisted) copied = false
+            seeded = true
+          }
+        }
+        if (!seeded || copied) markUnreadSeeded()
+      }
+      // Another tab may have optimistically changed an id after this tab last
+      // wrote the mirror. The durable pending intents still win on reload.
+      const initiallyVisible = overlayUnreadPending(new Set(unseenCache))
+      let initialMirrorChanged = initiallyVisible.size !== unseenCache.size
+      if (!initialMirrorChanged) {
+        for (const id of initiallyVisible) if (!unseenCache.has(id)) { initialMirrorChanged = true; break }
+      }
+      if (initialMirrorChanged) {
+        unseenCache = initiallyVisible
+        writeLocalUnseen(unseenCache)
+        if (notify) notifyAttentionChanged()
+      }
+      return true
+    }
+    if (!unreadHasLocks) unreadMirrorReady = initializeUnreadMirror(false)
+    else {
+      // Seeding must see migrated acknowledgements before it decides which
+      // browser-local marks are absent from pending. Keep it in the locked task.
+      enqueueUnread(() => {
+        migrateLegacyUnreadPending()
+        refreshUnreadRecords()
+        if (!unreadMirrorReady && initializeUnreadMirror(true)) unreadMirrorReady = true
+        return false
+      })
     }
 
     function unseenSet() {
@@ -665,17 +1091,52 @@ const titleStyle = {
               headers: { 'content-type': 'application/json' },
               body: JSON.stringify(body),
             }
-      return fetch(UNREAD_ROUTE, init).then((res) => {
-        if (!res.ok) throw new Error('unread ' + res.status)
-        return res.json()
+      // A serialized queue is only as live as its slowest request. Bound both
+      // the headers and the body (res.json is still tied to this signal), and
+      // race the timeout too so a runtime that ignores abort cannot wedge it.
+      const controller = typeof AbortController === 'function' ? new AbortController() : null
+      let timer
+      const timedOut = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          try {
+            if (controller) controller.abort()
+          } catch (_noAbort) {}
+          reject(new Error('unread timeout'))
+        }, UNREAD_TIMEOUT_MS)
       })
+      const request = Promise.resolve()
+        .then(() => fetch(UNREAD_ROUTE, controller ? Object.assign({}, init, { signal: controller.signal }) : init))
+        .then((res) => {
+          if (!res.ok) throw new Error('unread ' + res.status)
+          return res.json()
+        })
+      return Promise.race([request, timedOut]).then(
+        (value) => {
+          clearTimeout(timer)
+          return value
+        },
+        (error) => {
+          clearTimeout(timer)
+          throw error
+        },
+      )
     }
 
-    /** Adopt a store answer; returns true when the visible set actually changed. */
-    function adoptUnread(payload) {
+    function unreadPayloadSet(payload) {
       const list = payload && Array.isArray(payload.unread) ? payload.unread : null
-      if (!list) return false
-      const next = new Set(list.map(String))
+      return list ? new Set(list.map(String)) : null
+    }
+
+    /**
+     * Adopt the store's confirmed set while keeping newer, unsent intents on
+     * top. Without this overlay a slow POST response could erase a click that
+     * happened after its snapshot was taken.
+     */
+    function adoptUnread(payload) {
+      const next = unreadPayloadSet(payload)
+      if (!next) return false
+      refreshUnreadRecords()
+      overlayUnreadPending(next)
       let changed = next.size !== unseenCache.size
       if (!changed) for (const id of next) if (!unseenCache.has(id)) { changed = true; break }
       unseenCache = next
@@ -684,42 +1145,124 @@ const titleStyle = {
       return changed
     }
 
-    // A missing store (older launcher, proxy down) must not turn every write into a
-    // 4s timeout: back off for a while and keep rendering from the local mirror.
-    let unreadRetryAt = 0
+    // Web Locks extends the same ordering across same-origin tabs: a tab waits
+    // for an older request to settle before snapshotting its newer intent.
+    // Environments without Web Locks keep the original per-tab ordering only.
+    function unreadLockManager() {
+      let locks = null
+      try {
+        if (typeof navigator !== 'undefined') locks = navigator.locks
+      } catch (_noLocks) {}
+      return locks && typeof locks.request === 'function' ? locks : null
+    }
 
-    /** Pull the shared set (and push this client's old local one exactly once). */
+    function unreadLocksAvailable() {
+      return Boolean(unreadLockManager())
+    }
+
+    function withUnreadLock(task) {
+      const locks = unreadLockManager()
+      if (!locks) return task()
+      let entered = false
+      let request
+      try {
+        request = locks.request(UNREAD_LOCK, () => {
+          entered = true
+          return task()
+        })
+      } catch (_lockUnavailable) {
+        return task()
+      }
+      return Promise.resolve(request).catch((error) => {
+        // An unusable lock manager falls back exactly like an absent one. Do
+        // not rerun a task whose callback already started (it may have sent).
+        if (!entered) return task()
+        throw error
+      })
+    }
+
+    // All unread reads and writes share one promise chain in this tab too.
+    function enqueueUnread(task) {
+      const run = unreadQueue.then(() => {
+        if (Date.now() < unreadRetryAt) return false
+        return withUnreadLock(task)
+      }).catch(() => {
+        // A missing store (older launcher, proxy down) must not turn every
+        // click into a 4s timeout. Intents stay in the pending journal and the
+        // next retry time is shared by reads and writes.
+        unreadRetryAt = Date.now() + UNREAD_RETRY_MS
+        return false
+      })
+      unreadQueue = run.catch(() => false)
+      return run
+    }
+
+    function readUnreadShared() {
+      return unreadTransport().then((payload) => {
+        if (!unreadPayloadSet(payload)) throw new Error('invalid unread snapshot')
+        const changed = adoptUnread(payload)
+        unreadRetryAt = 0
+        if (unreadPending.size === 0) markUnreadMigrated()
+        return changed
+      })
+    }
+
+    function sendUnreadPending() {
+      refreshUnreadRecords()
+      const sentRecords = unreadRecords.slice()
+      const sent = new Map(unreadPending)
+      const body = { mark: [], ack: [] }
+      for (const [id, wanted] of sent) (wanted ? body.mark : body.ack).push(id)
+      return unreadTransport(body).then((payload) => {
+        if (!unreadPayloadSet(payload)) throw new Error('invalid unread snapshot')
+        // Only acknowledge what this request carried. A newer opposite intent
+        // for the same id stays pending, and ids added meanwhile were not sent.
+        removeConfirmedUnreadRecords(sentRecords)
+        const changed = adoptUnread(payload)
+        unreadRetryAt = 0
+        if (unreadPending.size === 0) markUnreadMigrated()
+        return changed
+      })
+    }
+
+    async function drainUnreadPending() {
+      let changed = false
+      while (unreadPending.size > 0) {
+        if (await sendUnreadPending()) changed = true
+      }
+      return changed
+    }
+
+    /** Flush recorded intents first; only a clean queue performs a shared read. */
+    function pumpUnread(wantRead) {
+      return enqueueUnread(() => {
+        // With Web Locks this runs inside the same-origin critical section;
+        // without it, it is the same per-tab fallback used by all unread work.
+        migrateLegacyUnreadPending()
+        refreshUnreadRecords()
+        if (!unreadMirrorReady) {
+          if (!initializeUnreadMirror(true)) return false
+          unreadMirrorReady = true
+        }
+        // Do not drain or read before seeding has inspected the old mirror.
+        // An authoritative adoption would overwrite an unseeded local mark
+        // while storage is unreadable, making that legacy intent unrecoverable.
+        if (unreadPending.size > 0) return drainUnreadPending()
+        return wantRead ? readUnreadShared() : Promise.resolve(false)
+      })
+    }
+
+    /** Pull the shared set (pending local intents are flushed before the read). */
     function hydrateUnread() {
-      if (Date.now() < unreadRetryAt) return Promise.resolve(false)
-      return Promise.resolve()
-        .then(() => {
-          let migrated = false
-          try {
-            migrated = window.localStorage.getItem(UNREAD_MIGRATED) === '1'
-          } catch (_noStorage) {}
-          if (migrated || unseenCache.size === 0) return unreadTransport()
-          return unreadTransport({ mark: Array.from(unseenCache) }).then((payload) => {
-            try {
-              window.localStorage.setItem(UNREAD_MIGRATED, '1')
-            } catch (_noStorage) {}
-            return payload
-          })
-        })
-        .then((payload) => adoptUnread(payload))
-        .catch(() => {
-          unreadRetryAt = Date.now() + 30000
-          return false
-        })
+      return pumpUnread(true)
     }
 
     function pushUnread(body) {
-      if (Date.now() < unreadRetryAt) return
-      Promise.resolve()
-        .then(() => unreadTransport(body))
-        .then((payload) => adoptUnread(payload))
-        .catch(() => {
-          unreadRetryAt = Date.now() + 30000
-        })
+      refreshUnreadRecords()
+      for (const id of Array.isArray(body.mark) ? body.mark : []) addUnreadIntent(String(id), true)
+      for (const id of Array.isArray(body.ack) ? body.ack : []) addUnreadIntent(String(id), false)
+      reconcileUnreadWithPending()
+      return pumpUnread(false)
     }
 
     // The watcher writes marks from an effect and the deck renders in the header:
@@ -744,10 +1287,10 @@ const titleStyle = {
         unseenCache.add(key)
         added.push(key)
       }
-      if (added.length === 0) return
+      if (added.length === 0) return Promise.resolve(false)
       writeLocalUnseen(unseenCache)
       notifyAttentionChanged()
-      pushUnread({ mark: added })
+      return pushUnread({ mark: added })
     }
 
     function clearUnseen(ids) {
@@ -758,10 +1301,10 @@ const titleStyle = {
         unseenCache.delete(key)
         removed.push(key)
       }
-      if (removed.length === 0) return
+      if (removed.length === 0) return Promise.resolve(false)
       writeLocalUnseen(unseenCache)
       notifyAttentionChanged()
-      pushUnread({ ack: removed })
+      return pushUnread({ ack: removed })
     }
 
     // ── Loop tasks (read-only here) ──────────────────────────────────────────────
@@ -1063,7 +1606,7 @@ const titleStyle = {
           const id = String(sessionId)
           const session = known[id]
           if (!session || !marked(id) || isMainView(session)) continue
-          rows.push({ id, title: shortTitle(session), at: updatedAtMs(session) })
+          rows.push({ id, title: titleOf(session), at: updatedAtMs(session) })
         }
       }
       rows.sort((a, b) => b.at - a.at)
@@ -1135,6 +1678,10 @@ const titleStyle = {
       // Assertion hooks: the indicator is a pure function, so the launcher can
       // exercise it on a fixture and read the three states back as data.
       window.__aurafIndicatorFor = indicatorFor
+      window.__aurafTitleMatches = titleMatches
+      window.__aurafFmtTime = fmtTime
+      window.__aurafUpdatedAtMs = updatedAtMs
+      window.__aurafGlobalSearchRow = GlobalSearchResultRow
       window.__aurafAskOf = askDataOf
       window.__aurafIsMainView = isMainView
       window.__aurafUnreadRows = unreadRowsFor
@@ -1142,8 +1689,21 @@ const titleStyle = {
       window.__aurafUnreadStore = {
         read: () => unseenSet(),
         hydrate: () => hydrateUnread(),
+        mark: (ids) => markUnseen(ids),
+        clear: (ids) => clearUnseen(ids),
+        pending: () => {
+          const mark = []
+          const ack = []
+          for (const [id, wanted] of unreadPending) (wanted ? mark : ack).push(id)
+          return { mark, ack }
+        },
+        retryAt: () => unreadRetryAt,
         route: UNREAD_ROUTE,
         shared: () => Boolean(window.__aurafBridge) || Boolean(window.fetch),
+        subscribe: (listener) => {
+          attentionListeners.add(listener)
+          return () => attentionListeners.delete(listener)
+        },
       }
       window.__aurafStopsToCheck = stopsToCheck
       window.__aurafRunningSubagentCount = runningSubagentCount
@@ -1243,9 +1803,16 @@ const titleStyle = {
           window.__aurafLog.push({ at: Date.now(), ev: eventName })
         } catch (_noWindow) {}
       }
+      if (!motionEnabled()) {
+        log('open:motion-off')
+        openSessionFn(id)
+        return
+      }
       try {
         if (window.__aurafZoomBusy) {
           log('open:skip')
+          // A skipped flight must never turn a click into a no-op.
+          openSessionFn(id)
           return
         }
         window.__aurafZoomBusy = true
@@ -1544,7 +2111,7 @@ const titleStyle = {
                     color: PAPER.ink,
                   },
                 },
-                shortTitle(session),
+                titleOf(session),
               ),
               h(
                 'div',
@@ -1671,7 +2238,7 @@ const titleStyle = {
                 wordBreak: 'break-word',
               },
             },
-            shortTitle(session),
+            titleOf(session),
           ),
           // a filing rule, like the printed line on a folder's face
           h('div', { 'aria-hidden': 'true', style: { borderTop: '1px solid ' + PAPER.rule, margin: '4px 0' } }),
@@ -1753,7 +2320,7 @@ const titleStyle = {
                     style: {
                       marginLeft: '6px',
                       flex: '0 0 auto',
-                      color: '#9a7ce0',
+                      color: PAPER.accentText,
                       fontWeight: 600,
                       cursor: 'pointer',
                     },
@@ -1826,7 +2393,7 @@ const titleStyle = {
       // them is a viewer, not a replacement.
       const needle = query.trim().toLowerCase()
       const rows = needle
-        ? sessions.filter((session) => shortTitle(session).toLowerCase().includes(needle))
+        ? sessions.filter((session) => titleMatches(session, needle))
         : sessions
       // Rendering every row of a 5,000-session drawer would stall the panel; the
       // first 200 are enough to scan, and the footer says what was cut.
@@ -1916,14 +2483,14 @@ const titleStyle = {
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
                           whiteSpace: 'nowrap',
-                          color: sessionIdOf(session) === latestId ? PAPER.accentSoft : 'inherit',
+                          color: sessionIdOf(session) === latestId ? PAPER.accentText : 'inherit',
                           fontWeight: sessionIdOf(session) === latestId ? 600 : 400,
                         },
                       },
-                      shortTitle(session),
+                      titleOf(session),
                     ),
                     sessionIdOf(session) === latestId
-                      ? h('span', { style: { flex: '0 0 auto', color: PAPER.accentSoft, fontSize: '10px' } }, '最新')
+                      ? h('span', { style: { flex: '0 0 auto', color: PAPER.accentText, fontSize: '10px' } }, '最新')
                       : null,
                   ),
                 ),
@@ -2242,7 +2809,7 @@ const titleStyle = {
                   // The slab folds into its slot before it leaves the list: the
                   // archive call lands after the motion, so the card is never
                   // yanked out from under the animation.
-                  setExiting(true)
+                  setExiting(motion !== false)
                   const id = sessionIdOf(front)
                   const startedAt = Date.now()
                   try {
@@ -2251,13 +2818,15 @@ const titleStyle = {
                   } catch (_noWindow) {
                     /* non-browser harness */
                   }
-                  setTimeout(() => {
+                  const finishArchive = () => {
                     try {
                       window.__aurafLog.push({ at: Date.now(), ev: 'archive:call', id, ms: Date.now() - startedAt })
                     } catch (_noWindow) {}
                     onArchive(id)
                     setExiting(false)
-                  }, 340)
+                  }
+                  if (motion === false) finishArchive()
+                  else setTimeout(finishArchive, 340)
                 },
               },
               '归档当前会话',
@@ -3417,8 +3986,17 @@ const titleStyle = {
 
       // Display preferences live in the core service; re-render when they change.
       React.useEffect(() => {
+        const applyMotionAttribute = () => {
+          try {
+            document.body.dataset.aurafMotion = motionEnabled(prefs) ? 'on' : 'off'
+          } catch (_noBody) {}
+        }
+        applyMotionAttribute()
         if (!prefs || typeof prefs.subscribe !== 'function') return undefined
-        return prefs.subscribe(() => forceTick((value) => value + 1))
+        return prefs.subscribe(() => {
+          applyMotionAttribute()
+          forceTick((value) => value + 1)
+        })
       }, [prefs])
 
       // Opening is immediate: the 250ms disambiguation delay only existed to
@@ -3440,6 +4018,11 @@ const titleStyle = {
                 window.__aurafLog = window.__aurafLog || []
                 window.__aurafLog.push({ at: Date.now(), ev: eventName })
               } catch (_noWindow) {}
+            }
+            if (!motionEnabled(prefs)) {
+              log('open:motion-off')
+              openSession(id)
+              return
             }
             try {
               const target = _event && _event.currentTarget
@@ -3677,7 +4260,7 @@ const titleStyle = {
               sessions: group.sessions.length,
               titled: group.sessions.filter((s) => s && (s.title || s.displayTitle)).length,
               front: group.sessions[0]
-                ? { t: shortTitle(group.sessions[0]).slice(0, 10), at: group.sessions[0].updatedAt || 0, keys: Object.keys(group.sessions[0]).length }
+                ? { t: titleOf(group.sessions[0]).slice(0, 10), at: group.sessions[0].updatedAt || 0, keys: Object.keys(group.sessions[0]).length }
                 : null,
             })),
             running: Object.values(byId).filter((s) => s && s.running === true).length,
@@ -3762,7 +4345,7 @@ const titleStyle = {
               const runningSubagents = children.filter((child) => child.running).length
               return Object.assign({}, session, { runningSubagents, subagentPeek: children })
             })
-            .filter((session) => session.blank !== true && shortTitle(session) !== '新会话' && shortTitle(session) !== ''),
+            .filter((session) => session.blank !== true && titleOf(session) !== '新会话' && titleOf(session) !== ''),
         }))
         .map((group) => {
           // A small index the header chip can read: which project a session belongs to.
@@ -3771,7 +4354,7 @@ const titleStyle = {
             const label = projectLabel(group.workspace)
             for (const session of group.sessions) {
               const sessionId = sessionIdOf(session)
-              if (sessionId) window.__aurafMeta[sessionId] = { workspace: label, title: shortTitle(session) }
+              if (sessionId) window.__aurafMeta[sessionId] = { workspace: label, title: titleOf(session) }
             }
           } catch (_noWindow) {}
           return group
@@ -3823,7 +4406,7 @@ const titleStyle = {
             const at = updatedAtMs(session)
             if (pending && ASK_KINDS[pending.kind] === true) {
               askCount += 1
-              ask = keepNewest(ask, { id, title: shortTitle(session), at })
+              ask = keepNewest(ask, { id, title: titleOf(session), at })
             }
             if (session.running === true) running += 1
           }
@@ -4070,6 +4653,8 @@ const titleStyle = {
                     '待决策 ' + inbox.askCount + ' · ' + String(inbox.ask.title).slice(0, 16),
                     'var(--auraf-state-ask, #f2c94c)',
                     inbox.ask.id,
+                    '待决策 ' + inbox.askCount + ' · ' + String(inbox.ask.title),
+                    { 'aria-label': '待决策 ' + inbox.askCount + ' · ' + String(inbox.ask.title) },
                   )
                 : null,
               inbox.unread
@@ -4084,8 +4669,11 @@ const titleStyle = {
                       '未读：' + inbox.unreadTitles.join('、')
                         + (inbox.unreadCount > 3 ? ' 等 ' + inbox.unreadCount + ' 条' : ''),
                       {
-                        'aria-haspopup': 'menu',
-                        'aria-expanded': inboxOpen ? 'true' : 'false',
+                      'aria-haspopup': 'menu',
+                      'aria-expanded': inboxOpen ? 'true' : 'false',
+                      'aria-label':
+                        '待查看 ' + inbox.unreadCount + ' · ' + inbox.unreadTitles.join('、') +
+                        (inbox.unreadCount > 3 ? ' 等 ' + inbox.unreadCount + ' 条' : ''),
                         onClick: (event) => {
                           event.preventDefault()
                           event.stopPropagation()
@@ -4158,7 +4746,7 @@ const titleStyle = {
                 const found = []
                 for (const group of groups) {
                   for (const session of group.sessions) {
-                    if (shortTitle(session).toLowerCase().includes(globalNeedle)) {
+                    if (titleMatches(session, globalNeedle)) {
                       found.push({ session, group })
                     }
                   }
@@ -4171,42 +4759,13 @@ const titleStyle = {
                   )
                 }
                 return found.map(({ session, group }) =>
-                  h(
-                    'button',
-                    {
-                      key: sessionIdOf(session) + '@' + group.workspace.workspaceId,
-                      type: 'button',
-                      onClick: (event) => open(event, session),
-                      style: {
-                        display: 'flex',
-                        alignItems: 'baseline',
-                        gap: '12px',
-                        padding: '6px 4px',
-                        background: 'transparent',
-                        border: 'none',
-                        borderBottom: '1px solid var(--dsw-alias-border-l1)',
-                        color: 'var(--dsw-alias-label-primary)',
-                        fontSize: '13px',
-                        textAlign: 'left',
-                        cursor: 'pointer',
-                      },
-                    },
-                    h(
-                      'span',
-                      { style: { flex: '0 0 auto', width: '150px', color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' } },
-                      projectLabel(group.workspace),
-                    ),
-                    h(
-                      'span',
-                      { style: { flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
-                      shortTitle(session),
-                    ),
-                    h(
-                      'span',
-                      { style: { flex: '0 0 auto', color: 'var(--dsw-alias-label-secondary)', fontSize: '11px' } },
-                      fmtTime(session.updatedAt, formatRelative) || '',
-                    ),
-                  ),
+                  h(GlobalSearchResultRow, {
+                    key: sessionIdOf(session) + '@' + group.workspace.workspaceId,
+                    label: projectLabel(group.workspace),
+                    title: titleOf(session),
+                    time: fmtTime(session.updatedAt, formatRelative) || '—',
+                    onOpen: (event) => open(event, session),
+                  }),
                 )
               })(),
             )
@@ -4244,7 +4803,7 @@ const titleStyle = {
               variant,
               layers,
               unreadIds: unseen,
-              motion: prefs && typeof prefs.get === 'function' ? prefs.get().motion !== false : true,
+              motion: motionEnabled(prefs),
             }),
           ),
         ),
@@ -4329,7 +4888,7 @@ const titleStyle = {
                         borderRadius: 'var(--auraf-r-pill, 999px)',
                         border: '1px solid transparent',
                         background: 'var(--dsw-alias-state-error-primary, #d70015)',
-                        color: '#fff',
+                        color: 'var(--auraf-on-error, #fff4df)',
                         font: 'inherit',
                         cursor: 'pointer',
                       },
@@ -4629,6 +5188,14 @@ const titleStyle = {
         // from above (previous), then settles — one short, physical move. Gated by
         // the 动效 preference, which also covers prefers-reduced-motion users who
         // switch it off.
+        motionPreferenceAllows = () => {
+          try {
+            const prefs = ctx.aurafolio && ctx.aurafolio.prefs
+            return !(prefs && typeof prefs.get === 'function' && prefs.get().motion === false)
+          } catch (_noPrefs) {
+            return true
+          }
+        }
         const STYLE_ID = 'auraf-rail-motion'
         if (!document.getElementById(STYLE_ID)) {
           const style = document.createElement('style')
@@ -4663,9 +5230,15 @@ const titleStyle = {
             '.auraf-thread[data-armed="true"] .auraf-thread-bar { height:40px; background: #f4f9ff }',
 	'.auraf-thread[data-armed="true"] .auraf-thread-glow { height:40px; opacity:.8 }',
             '.auraf-search:focus-visible { outline:2px solid var(--dsw-alias-brand-primary); outline-offset:1px }',
-            '.auraf-thread:focus-visible { opacity:1; outline:none }',
-            '.auraf-thread:focus-visible .auraf-thread-bar { height:40px; background:#f4f9ff }',
+            '.auraf-thread:focus-visible { opacity:1; outline:2px solid ' + PAPER.accentText + '; outline-offset:2px; border-radius:4px }',
+            '.auraf-thread:focus-visible .auraf-thread-bar { height:40px; background:' + PAPER.accentText + ' }',
             '@keyframes auraf-thread-breathe { 0%,100% { opacity:.2; transform: translateY(-2px) } 50% { opacity:.6; transform: translateY(2px) } }',
+            // Quiet motion is not merely a slower animation. Pointer lifts, the
+            // breathing thread and running-title letter waves stop entirely; the
+            // static outlined dot and current-colour title still carry state.
+            'body[data-auraf-motion="off"] .auraf-card, body[data-auraf-motion="off"] .auraf-thread, body[data-auraf-motion="off"] .auraf-thread-bar, body[data-auraf-motion="off"] .auraf-menu-btn, body[data-auraf-motion="off"] .auraf-new-btn, body[data-auraf-motion="off"] .auraf-mini { transition:none !important }',
+            'body[data-auraf-motion="off"] .auraf-card:hover, body[data-auraf-motion="off"] .auraf-card:active, body[data-auraf-motion="off"] .auraf-mini:hover, body[data-auraf-motion="off"] .auraf-mini:active { transform:none !important }',
+            'body[data-auraf-motion="off"] .auraf-card, body[data-auraf-motion="off"] .auraf-thread-glow, body[data-auraf-motion="off"] .auraf-run-title i { animation:none !important }',
 // Manage-workspace is a discovery entry, not a secret: a hover-only 20px dot was
             // invisible in practice. It rests faintly visible and brightens on hover.
             '.auraf-menu-btn { position:absolute; top:8px; right:8px; width:20px; height:20px; padding:0; border:none; border-radius:6px; background:transparent; color: var(--dsw-alias-label-secondary); font-size:14px; line-height:18px; cursor:pointer; opacity:.45; transition: opacity var(--auraf-dur-1,120ms) }',
@@ -4705,7 +5278,7 @@ const titleStyle = {
             '.auraf-chip:hover { color: var(--dsw-alias-label-primary) }',
 '.auraf-status { margin-left: 2px; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: 999px; font-size: 10px; line-height: 16px; border: 1px solid transparent; flex: 0 0 auto; white-space: nowrap }',
             '.auraf-status-dot { width: 5px; height: 5px; border-radius: 999px; background: currentColor }',
-            '.auraf-status-running { color: #7cb8ff; border-color: color-mix(in srgb, #7cb8ff 35%, transparent) }',
+            '.auraf-status-running { color: var(--auraf-state-run, #1e5b78); border-color: color-mix(in srgb, var(--auraf-state-run, #1e5b78) 35%, transparent) }',
             '.auraf-status-new { color: var(--dsw-alias-brand-primary); border-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 30%, transparent) }',
             '.auraf-prev { display:inline-flex; align-items:center; gap:6px; max-width:260px; padding:2px 8px; border-radius:999px; border:1px solid var(--dsw-alias-border-l1); background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size:12px; line-height:18px; cursor:pointer; white-space:nowrap; overflow:hidden }',
             '.auraf-prev:hover { color: var(--dsw-alias-label-primary); background: var(--auraf-layer-hover, rgba(0,0,0,0.04)) }',
@@ -4723,7 +5296,7 @@ const titleStyle = {
             '.auraf-mini:hover { transform: translateY(-1px); background: var(--auraf-surface-3, rgba(255,255,255,0.12)) }',
             // 蓝色只表示“在跑”：之前这抹蓝还兼着“当前会话”，于是没在跑的当前会话也在说
             // “运行中”，而在跑的其它项目却是灰的。当前用边框表达，状态用颜色表达。
-            '.auraf-mini[data-current="true"] { border-color: #9dcaff; font-weight: 600; background: var(--auraf-surface-2, rgba(255,255,255,0.06)) }',
+            '.auraf-mini[data-current="true"] { border-color: var(--auraf-state-run, #1e5b78); font-weight: 600; background: var(--auraf-surface-2, rgba(255,255,255,0.06)) }',
             '.auraf-mini[data-state="running"] { color: var(--auraf-state-run, #7cb8ff) }',
             '.auraf-mini[data-state="ask"] { color: var(--auraf-state-ask, #f2c94c) }',
             '.auraf-mini[data-state="new"] { color: var(--auraf-state-new, #34c759) }',
@@ -4741,22 +5314,18 @@ const titleStyle = {
 	// and the two meanings were competing on the same pill.
 	'.auraf-ind[data-kind="running"] { color: var(--auraf-state-run, #7cb8ff); animation: auraf-ind-pulse 1.8s ease-in-out infinite }',
 	// Running titles copy the compressed-process label: each character jumps in
-	// sequence with a warm-white halo. Pulse is a beat, not a fade — the dot keeps
-	// its own (smaller) pulse and nothing else about it changes.
+	// sequence with a warm halo. The title keeps the theme's own running ink;
+	// forcing white made it vanish on light paper and fight reduced motion.
 	'.auraf-run-title i { display:inline-block; white-space:pre; font-style:inherit; animation: auraf-run-char 2.3s ease-in-out infinite }',
-// Warm white, not blue: the crest is #fff3e2 with an amber halo. The blue in the
-// fold's own labels was inherited from a running-tint experiment and reads cold.
-'@keyframes auraf-run-char { 0%,100% { opacity:.6; transform:translateY(0); text-shadow:0 0 0 rgba(255,214,150,0) } 28% { opacity:1; color:#fff3e2; transform:translateY(-1.5px); text-shadow:0 0 10px rgba(255,214,150,.9) } 52% { opacity:.92; transform:translateY(0); text-shadow:0 0 0 rgba(255,214,150,0) } }',
+'@keyframes auraf-run-char { 0%,100% { opacity:.6; transform:translateY(0); text-shadow:0 0 0 rgba(255,214,150,0) } 28% { opacity:1; transform:translateY(-1.5px); text-shadow:0 0 10px rgba(255,214,150,.9) } 52% { opacity:.92; transform:translateY(0); text-shadow:0 0 0 rgba(255,214,150,0) } }',
             '.auraf-ind[data-kind="new"] { color: var(--auraf-state-new, #34c759) }',
             '.auraf-ind[data-kind="ask"] { color: var(--auraf-state-ask, #f2c94c) }',
             // The shape, not the motion, has to carry the state for these users.
-// Reduced motion drops the scale pulse but keeps the warm-white glow: the glow is
-// light, not movement, and without it a running session looks identical to idle.
-// The dot respects reduced motion (it becomes a hollow ring); the title keeps the
-// jump. The user asked for this exact gesture and it is the deck's only signal that
-// a row is running, so the motion stays even when the OS asks for less.
-'@media (prefers-reduced-motion: reduce) { .auraf-ind[data-kind="running"] { animation:none; background:transparent; box-shadow: inset 0 0 0 1.5px currentColor } }',
+// Reduced motion drops the pulse and leaves the outlined dot plus the state
+// title. It is a preference, not an invitation to keep animating the title.
+            '@media (prefers-reduced-motion: reduce) { .auraf-card, .auraf-thread, .auraf-thread-bar, .auraf-menu-btn, .auraf-new-btn, .auraf-mini { transition:none !important } .auraf-card:hover, .auraf-card:active, .auraf-mini:hover, .auraf-mini:active { transform:none !important } .auraf-card, .auraf-thread-glow, .auraf-run-title i { animation:none !important } .auraf-ind[data-kind="running"] { animation:none; background:transparent; box-shadow: inset 0 0 0 1.5px currentColor } }',
             '.auraf-ind[data-kind="running"][data-motion="off"] { animation:none; background:transparent; box-shadow: inset 0 0 0 1.5px currentColor }',
+            '.auraf-run-title[data-motion="off"] i { animation:none !important }',
             // Only rows that carry an indicator lose 16px of label width; idle rows
             // keep the old footprint so the deck does not visibly shift per state.
 '.auraf-mini-n { margin:0 4px 0 1px; font-size:10px; line-height:1; color:var(--auraf-state-run,#7cb8ff); font-variant-numeric:tabular-nums; opacity:.95 }',
@@ -5012,6 +5581,15 @@ const titleStyle = {
                 window.__aurafLog = window.__aurafLog || []
                 window.__aurafLog.push({ at: Date.now(), ev: eventName })
               } catch (_noWindow) {}
+            }
+            if (!motionEnabled()) {
+              try {
+                ctx.layout.selectPanel(PANEL_ID)
+              } catch (err) {
+                console.error('[aurafolio] selectPanel failed', err)
+              }
+              log('close:motion-off')
+              return
             }
             const pane = conversationPane()
             const stored = (() => {
@@ -5387,6 +5965,15 @@ const titleStyle = {
         const MiniWorkspaceSwitch = (props) => {
         const [open, setOpen] = React.useState(false)
         const deckRef = React.useRef(null)
+          // The deck menu is a real body-portal menu. Keyboard focus has to be
+          // able to enter it, move inside it, and return to the pill that opened it.
+          const deckMenuRef = React.useRef(null)
+          const deckMenuOpenerRef = React.useRef(null)
+          const deckMenuFocusRef = React.useRef(0)
+          const deckMenuFocusAfterRenderRef = React.useRef(null)
+          const suppressDeckFocusOpenRef = React.useRef(false)
+          const deckMenuOpenRef = React.useRef(open)
+          deckMenuOpenRef.current = open
           const closeTimer = React.useRef(null)
           // The ask card is a body-level fixed overlay (the header clips in-flow
           // children), so its lifetime is managed by hand.
@@ -5427,7 +6014,7 @@ const titleStyle = {
               if (node && node.parentNode) node.parentNode.removeChild(node)
             }
           }, [prefs])
-          const motionOn = !prefs || typeof prefs.get !== 'function' || prefs.get().motion !== false
+          const motionOn = motionEnabled(prefs)
           let current = ''
           try {
             // Only a real slot prop counts. A cached "last opened" id marks the wrong
@@ -5474,7 +6061,7 @@ const titleStyle = {
                 if (!session) continue
                 // Blank rows say only "新会话": useless in a switcher, so skip them.
                 if (session.blank === true) continue
-                const title = shortTitle(session)
+                const title = titleOf(session)
                 if (title === '新会话' || title === '') continue
                 const at = updatedAtMs(session)
                 if (latest === null || at > latest.at) latest = { id: sessionId, at, session, title }
@@ -5504,7 +6091,7 @@ const titleStyle = {
                 if (isAsk) state = 'ask'
                 else if (isRunning) state = 'running'
                 else if (unread) state = 'new'
-                const title = shortTitle(session)
+                const title = titleOf(session)
                 const isLatest = latest !== null && latest.id === sessionId
                 // Blank sessions and "新会话" titles are noise in a switcher, but a
                 // running one still belongs here.
@@ -5667,7 +6254,7 @@ const titleStyle = {
               'font:12px/1.5 ui-sans-serif,system-ui,"Segoe UI",sans-serif;text-align:left'
             const head = document.createElement('div')
             head.style.cssText =
-              'display:flex;align-items:center;gap:6px;margin-bottom:6px;font-weight:600;color:#f2c94c'
+        'display:flex;align-items:center;gap:6px;margin-bottom:6px;font-weight:600;color:var(--auraf-state-ask, #75540f)'
             const headDot = document.createElement('span')
             headDot.className = 'auraf-ind'
             headDot.dataset.kind = 'ask'
@@ -5774,12 +6361,14 @@ const titleStyle = {
           // its overflow, so an in-flow dropdown is cut in half (that is exactly what
           // the first attempt did).
           React.useEffect(() => {
+            deckMenuRef.current = null
             if (!open) return undefined
             const anchor = deckRef.current
             if (!anchor) return undefined
             const rect = anchor.getBoundingClientRect()
             const menu = document.createElement('div')
             menu.setAttribute('data-auraf-deck-menu', 'true')
+            menu.id = 'auraf-deck-menu'
             // 一个浮层菜单要有名字和角色，读屏才不是"一组匿名按钮"。
             menu.setAttribute('role', 'menu')
             menu.setAttribute('aria-label', '按项目切换最近会话')
@@ -5804,6 +6393,8 @@ const titleStyle = {
             const addRow = (label, state, current, onClick, level) => {
               const row = document.createElement('button')
               row.type = 'button'
+              row.setAttribute('role', 'menuitem')
+              row.tabIndex = -1
               // The parent must read as the parent. Level 1 is the strong row
               // (12px, 600, primary); the sessions hang under it with a guide line,
               // lighter type and an indent, so the shape says which is which.
@@ -5824,12 +6415,13 @@ const titleStyle = {
               dot.setAttribute('aria-hidden', 'true')
               if (state !== 'ask' && state !== 'running' && state !== 'new') dot.style.visibility = 'hidden'
               const text = document.createElement('span')
+              text.dataset.motion = motionOn ? 'on' : 'off'
               // A running title owns its own colour through the animation; letting the
               // "current session" tint through made the crest interpolate from blue to
               // warm white — which is why it still looked blue.
               text.style.cssText =
                 'flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' +
-                (current && state !== 'running' ? ';color:#9dcaff' : '')
+                (current && state !== 'running' ? ';color:var(--auraf-state-run, #1e5b78)' : '')
               // Only the SESSION row pulses: the workspace row is the container, and
               // its state is an aggregate (it says "this project has work", not "this
               // row is working"). Animating both made the whole list look alive.
@@ -5913,6 +6505,30 @@ menu.addEventListener('mouseenter', () => {
               if (closeTimer.current) clearTimeout(closeTimer.current)
               closeTimer.current = setTimeout(() => setOpen(false), 220)
             })
+            const menuItems = () => Array.from(menu.querySelectorAll('[role="menuitem"]'))
+            const setRoving = (items, index) => {
+              deckMenuFocusRef.current = index
+              items.forEach((item, itemIndex) => { item.tabIndex = itemIndex === index ? 0 : -1 })
+            }
+            const itemList = menuItems()
+            itemList.forEach((item, index) => {
+              item.addEventListener('focus', () => setRoving(itemList, index))
+            })
+            menu.addEventListener('keydown', (event) => {
+              const items = menuItems()
+              const index = items.indexOf(document.activeElement)
+              if (index < 0) return
+              let next = -1
+              if (event.key === 'ArrowDown') next = (index + 1) % items.length
+              else if (event.key === 'ArrowUp') next = (index - 1 + items.length) % items.length
+              else if (event.key === 'Home') next = 0
+              else if (event.key === 'End') next = items.length - 1
+              if (next < 0) return
+              event.preventDefault()
+              event.stopPropagation()
+              setRoving(items, next)
+              items[next].focus()
+            })
             // 触屏没有 mouseleave：点在菜单外的地方必须收起，否则菜单会一直停在屏幕上。
             const onOutsidePointerDown = (event) => {
               const target = event.target
@@ -5925,18 +6541,49 @@ menu.addEventListener('mouseenter', () => {
             // 键盘也要能收起：这组菜单只认"指针离开"和"点外部"，用键盘走到这里的人
             // 之前只能靠移动鼠标才能关闭它。Esc 是这类浮层的通行约定。
             const onMenuKeyDown = (event) => {
-              if (event.key !== 'Escape') return
-              event.preventDefault()
-              event.stopPropagation()
-              closeAskCard()
-              setOpen(false)
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                event.stopPropagation()
+                closeAskCard()
+                setOpen(false)
+                return
+              }
+              if (event.key === 'Tab' && menu.contains(document.activeElement)) {
+                // A menu is not a modal. Tab leaves it and returns the reader to
+                // the control that opened it; a second Tab continues from there.
+                event.preventDefault()
+                event.stopPropagation()
+                setOpen(false)
+              }
             }
             document.addEventListener('keydown', onMenuKeyDown, true)
             document.body.appendChild(menu)
+            deckMenuRef.current = menu
+            const wanted = deckMenuFocusAfterRenderRef.current
+            if (wanted !== null) {
+              deckMenuFocusAfterRenderRef.current = null
+              const index = wanted === 'first' ? 0 : wanted === 'last' ? itemList.length - 1 : Math.max(0, Math.min(wanted, itemList.length - 1))
+              if (itemList[index]) {
+                setRoving(itemList, index)
+                itemList[index].focus()
+              }
+            }
             return () => {
               document.removeEventListener('pointerdown', onOutsidePointerDown, true)
               document.removeEventListener('keydown', onMenuKeyDown, true)
               if (closeTimer.current) clearTimeout(closeTimer.current)
+              const activeIndex = itemList.indexOf(document.activeElement)
+              if (activeIndex >= 0) {
+                if (deckMenuOpenRef.current) deckMenuFocusAfterRenderRef.current = activeIndex
+                else {
+                  const opener = deckMenuOpenerRef.current
+                  if (opener && opener.isConnected) {
+                    suppressDeckFocusOpenRef.current = true
+                    opener.focus()
+                  }
+                }
+              }
+              if (deckMenuRef.current === menu) deckMenuRef.current = null
               if (menu.parentNode) menu.parentNode.removeChild(menu)
             }
           }, [open, signature])
@@ -5972,9 +6619,16 @@ menu.addEventListener('mouseenter', () => {
                 closeTimer.current = setTimeout(() => setOpen(false), 220)
               },
               onFocus: () => {
+                if (suppressDeckFocusOpenRef.current) {
+                  suppressDeckFocusOpenRef.current = false
+                  return
+                }
                 if (!hoverAsk.current) setOpen(true)
               },
-              onBlur: () => {
+              onBlur: (event) => {
+                const next = event.relatedTarget
+                if (next && ((deckRef.current && deckRef.current.contains(next)) ||
+                    (deckMenuRef.current && deckMenuRef.current.contains(next)))) return
                 setOpen(false)
                 closeAskCard()
               },
@@ -5998,7 +6652,7 @@ menu.addEventListener('mouseenter', () => {
               // 同一张底：只有这一轮是本次页面看着开跑的，秒表才出场。
               const pillClocked = (row.running || []).some((entry) => runningClocked(entry.id))
               const title =
-                projectLabel(row.workspace) + ' · ' + (row.latest.title || shortTitle(row.latest.session)) +
+                projectLabel(row.workspace) + ' · ' + (row.latest.title || titleOf(row.latest.session)) +
                 (stateText ? ' · ' + stateText : '')
               const visible = indicator.kind === 'ask' || indicator.kind === 'running' || indicator.kind === 'new'
               return h(
@@ -6012,9 +6666,13 @@ menu.addEventListener('mouseenter', () => {
                   style: { zIndex: String(40 - index) },
                   title,
                   'aria-label':
-                    projectLabel(row.workspace) + '：' + (row.latest.title || shortTitle(row.latest.session)) +
+                    projectLabel(row.workspace) + '：' + (row.latest.title || titleOf(row.latest.session)) +
                     (stateText ? '，' + stateText : ''),
+                  'aria-haspopup': 'menu',
+                  'aria-expanded': open ? 'true' : 'false',
+                  'aria-controls': open ? 'auraf-deck-menu' : undefined,
                   onMouseEnter: (event) => {
+                    deckMenuOpenerRef.current = event.currentTarget
                     if (indicator.kind === 'ask') openAsk(indicator, event.currentTarget)
                     else {
                       hoverAsk.current = false
@@ -6025,10 +6683,36 @@ menu.addEventListener('mouseenter', () => {
                     if (indicator.kind === 'ask') leaveAsk()
                   },
                   onFocus: (event) => {
+                    if (suppressDeckFocusOpenRef.current) return
+                    deckMenuOpenerRef.current = event.currentTarget
                     if (indicator.kind === 'ask') openAsk(indicator, event.currentTarget)
                   },
-                  onBlur: () => {
+                  onBlur: (event) => {
+                    const next = event.relatedTarget
+                    if (next && ((deckRef.current && deckRef.current.contains(next)) ||
+                        (deckMenuRef.current && deckMenuRef.current.contains(next)))) return
                     if (indicator.kind === 'ask') leaveAsk()
+                  },
+                  onKeyDown: (event) => {
+                    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+                    event.preventDefault()
+                    event.stopPropagation()
+                    deckMenuOpenerRef.current = event.currentTarget
+                    if (indicator.kind === 'ask') {
+                      hoverAsk.current = false
+                      closeAskCard()
+                    }
+                    const menu = deckMenuRef.current
+                    const items = menu ? Array.from(menu.querySelectorAll('[role="menuitem"]')) : []
+                    if (items.length > 0) {
+                      const index = event.key === 'ArrowDown' ? 0 : items.length - 1
+                      items.forEach((item, itemIndex) => { item.tabIndex = itemIndex === index ? 0 : -1 })
+                      deckMenuFocusRef.current = index
+                      items[index].focus()
+                    } else {
+                      deckMenuFocusAfterRenderRef.current = event.key === 'ArrowDown' ? 'first' : 'last'
+                      setOpen(true)
+                    }
                   },
                   // 触屏没有 hover：点一枚「在等你回答」的胶囊，第一下必须打开决策卡
                   // （否则 iPhone 上那张卡永远不出现、Android 上刚出现就被跳转掐掉），

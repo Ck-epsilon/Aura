@@ -6,7 +6,7 @@
   },
   "private": true,
   "type": "module",
-  "description": "Shared AuraFolio client service: version facts and formatting helpers that every other AuraFolio package consumes.",
+  "description": "Shared AuraFolio client service: version facts, relative-time and path-shortening helpers, browser-local display preferences, plus a mobile-composer input patch.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

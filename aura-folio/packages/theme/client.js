@@ -1,19 +1,18 @@
 /**
- * AuraFolio theme — Client half. Two form studies, no iconography.
+ * AuraFolio theme — Client half. Two reading-desk form studies, no iconography.
  *
- * These are two original reading-desk skins built from colour, mass, axis,
- * rhythm and type. Study A, VERMILION DRIVE / 朱砂动势, pairs a vermilion ink
- * field with carbon-black type and diagonal pressure. Study B, STONE ORDER /
- * 石序, pairs limestone paper with graphite rules, a calm central axis and
- * restrained oxide-red accents. Neither uses emblems, slogans or political
- * imagery. Both are visual-only client skins.
+ * VERMILION DRIVE / 朱砂动势: warm stock, carbon ink and one vermilion printing
+ * plate. A faint diagonal veil and oblique welcome headline carry the gesture;
+ * reading, tool records and every menu remain upright and quiet.
+ * STONE ORDER / 石序: chalk-limestone paper, blue-grey graphite and a restrained
+ * oxide seal. Soft top-light, understated sedimentary beds and layered shadows
+ * give depth without hard offset blocks or a red rule around every surface.
  *
  * One registered theme package with official token overrides, one selected
  * form-study stylesheet, and the conversation type class. Every DOM resource
  * this module adds is registered through `ctx.effect` — the token override,
- * the three `<style>` elements and the class it puts on the conversation node —
- * so unloading the plugin retracts them. The official font preference is never
- * written; the scoped reading fonts belong to AuraFolio's own stylesheet.
+ * the `<style>` elements and the class it puts on the conversation node — so
+ * unloading the plugin retracts them. Official font settings are never written.
  */
 window.__ModuleLoader__.load({
   id: '@aurafolio/theme',
@@ -21,85 +20,79 @@ window.__ModuleLoader__.load({
     /**
      * VERMILION DRIVE / 朱砂动势 — default palette for both colour schemes.
      *
-     * Light is saturated field red, stock cream and carbon ink. Dark is a deep
-     * oxblood column beside warm carbon paper with hot vermilion light. Values
-     * are deliberate product colours, not a tint laid over a neutral theme.
+     * Light is warm stock, carbon ink and printing vermilion; dark is warm
+     * carbon paper with lighter ink and coral vermilion. Red is reserved for
+     * actions, focus, selection and links, never washed behind reading text.
      * STONE ORDER overrides these official tokens in its stone stylesheet.
      */
     const TOKENS = {
-      '--dsw-alias-bg-base': { light: '#f3e8d2', dark: '#181312' },
-      '--dsw-alias-bg-layer-1': { light: '#fff4df', dark: '#241c19' },
-      '--dsw-alias-bg-layer-2': { light: '#e6d4b5', dark: '#362822' },
-      '--dsw-alias-bg-layer-3': { light: '#fff4df', dark: '#30231d' },
-      '--dsw-alias-bg-overlay': { light: '#fff4df', dark: '#241c19' },
-      '--dsw-alias-border-l1': { light: 'rgba(25,20,17,0.24)', dark: 'rgba(247,233,208,0.22)' },
-      '--dsw-alias-border-l2': { light: 'rgba(25,20,17,0.42)', dark: 'rgba(247,233,208,0.36)' },
-      '--dsw-alias-border-l3': { light: 'rgba(25,20,17,0.16)', dark: 'rgba(247,233,208,0.16)' },
-      '--dsw-alias-border-l4': { light: 'rgba(25,20,17,0.55)', dark: 'rgba(247,233,208,0.44)' },
-      '--dsw-alias-border-selected': { light: '#c42226', dark: '#ff6154' },
-      '--dsw-alias-brand-primary': { light: '#c42226', dark: '#ff6154' },
-      '--dsw-alias-label-primary': { light: '#191411', dark: '#f7e9d0' },
-      '--dsw-alias-label-secondary': { light: '#5b4437', dark: '#ceb9a2' },
-      '--dsw-alias-label-tertiary': { light: '#705748', dark: '#bda892' },
-      '--dsw-alias-label-caption': { light: '#5b4437', dark: '#ceb9a2' },
-      '--dsw-alias-label-primary-inverted': { light: '#fff4df', dark: '#1b1512' },
-      '--dsw-alias-state-error-primary': { light: '#9a1b20', dark: '#ff8b7d' },
+      '--dsw-alias-bg-base': { light: '#f5eee2', dark: '#181412' },
+      '--dsw-alias-bg-layer-1': { light: '#fffaf1', dark: '#211b19' },
+      '--dsw-alias-bg-layer-2': { light: '#eadfcf', dark: '#2c2420' },
+      '--dsw-alias-bg-layer-3': { light: '#fffaf1', dark: '#2a221f' },
+      '--dsw-alias-bg-overlay': { light: '#fffaf1', dark: '#241d1b' },
+      '--dsw-alias-border-l1': { light: 'rgba(40,29,24,0.17)', dark: 'rgba(243,235,221,0.16)' },
+      '--dsw-alias-border-l2': { light: 'rgba(40,29,24,0.30)', dark: 'rgba(243,235,221,0.27)' },
+      '--dsw-alias-border-l3': { light: 'rgba(40,29,24,0.10)', dark: 'rgba(243,235,221,0.10)' },
+      '--dsw-alias-border-l4': { light: 'rgba(40,29,24,0.42)', dark: 'rgba(243,235,221,0.38)' },
+      '--dsw-alias-border-selected': { light: '#b6392f', dark: '#e16354' },
+      '--dsw-alias-brand-primary': { light: '#a62e26', dark: '#ff9383' },
+      '--dsw-alias-label-primary': { light: '#281d18', dark: '#f3ebdd' },
+      '--dsw-alias-label-secondary': { light: '#5f4c40', dark: '#cfbca8' },
+      '--dsw-alias-label-tertiary': { light: '#6c5749', dark: '#b39f8b' },
+      '--dsw-alias-label-caption': { light: '#5f4c40', dark: '#cfbca8' },
+      '--dsw-alias-label-primary-inverted': { light: '#fff9ee', dark: '#1d1512' },
+      '--dsw-alias-state-error-primary': { light: '#9a1b20', dark: '#ff9383' },
       '--dsw-alias-state-success-primary': { light: '#28633e', dark: '#82c99a' },
       '--dsw-alias-state-warn-primary': { light: '#75540f', dark: '#efbf5a' },
       '--dsw-alias-state-idle-primary': { light: '#756a5d', dark: '#b9ad9c' },
-      '--dsw-specific-sidebar-fill': { light: '#c42226', dark: '#8e1e26' },
-      '--dsw-alias-appearance-selected-border': { light: '#c42226', dark: '#ff6154' },
-
-      // Primary actions. The composer's send button has its own treatment below;
-      // these keep menus, dialogs and transient controls in the same ink family.
-      '--dsw-alias-button-primary-fill': { light: '#c42226', dark: '#ff6154' },
-      '--dsw-alias-button-primary-hover': { light: '#a31b20', dark: '#ff877a' },
-      '--dsw-alias-button-primary-dimmed': { light: '#e6d4b5', dark: '#362822' },
-      '--dsw-alias-button-info-fill': { light: '#c42226', dark: '#ff6154' },
-      '--dsw-alias-button-info-hover': { light: '#a31b20', dark: '#ff877a' },
-      '--dsw-alias-button-ghost-active-fill': { light: 'rgba(196,34,38,0.12)', dark: 'rgba(255,97,84,0.18)' },
-      '--dsw-alias-button-ghost-active-border': { light: '#a31b20', dark: '#ff6154' },
-      '--dsw-alias-button-floating-fill': { light: '#fff4df', dark: '#30231d' },
-      '--dsw-alias-button-floating-hover': { light: '#ead9ba', dark: '#3d2d25' },
-      '--dsw-alias-button-elevated-fill': { light: '#fff4df', dark: '#30231d' },
-      '--dsw-alias-button-contrast-fill': { light: '#191411', dark: '#f7e9d0' },
-      '--dsw-alias-card-fill': { light: '#fff4df', dark: '#241c19' },
-      '--dsw-alias-card-fill-hover': { light: '#e6d4b5', dark: '#362822' },
-      '--dsw-alias-card-tile-fill': { light: 'rgba(255,244,223,0.65)', dark: 'rgba(247,233,208,0.05)' },
-      '--dsw-alias-bg-mask-1': { light: 'rgba(25,20,17,0.42)', dark: 'rgba(0,0,0,0.64)' },
-
-      // Code and prose in an active session: keep the paper/ink hierarchy, while
-      // preserving enough separation for inline code, banners and fenced blocks.
-      '--dsw-alias-markdown-code-block': { light: '#ead9ba', dark: '#1b1512' },
-      '--dsw-alias-markdown-code-block-banner': { light: '#e6d4b5', dark: '#30231d' },
-      '--dsw-alias-markdown-inline-code': { light: '#ead9ba', dark: '#30231d' },
-      '--dsw-alias-markdown-tag': { light: '#e6d4b5', dark: '#362822' },
-      '--dsw-alias-markdown-citation': { light: '#a31b20', dark: '#ff9e8d' },
-      '--dsw-alias-bg-document-selection': { light: 'rgba(222,58,43,0.52)', dark: 'rgba(255,97,84,0.36)' },
-
-      // AuraFolio project-stack and rail materials. Shape, shadow and ink change
-      // with the theme; no soft white Apple cards survive this palette.
-      '--auraf-drawer': { light: '#ead9ba', dark: '#201916' },
-      '--auraf-drawer-edge': { light: 'rgba(25,20,17,0.55)', dark: 'rgba(247,233,208,0.25)' },
-      '--auraf-drawer-shadow': { light: 'rgba(25,20,17,0.24)', dark: 'rgba(0,0,0,0.55)' },
-      '--auraf-paper': { light: '#fff4df', dark: '#241c19' },
-      '--auraf-paper-edge': { light: 'rgba(25,20,17,0.65)', dark: 'rgba(247,233,208,0.27)' },
-      '--auraf-paper-shadow': { light: 'rgba(196,34,38,0.30)', dark: 'rgba(0,0,0,0.40)' },
-      '--auraf-paper-hi': { light: 'rgba(255,255,255,0.38)', dark: 'rgba(247,233,208,0.06)' },
-      '--auraf-paper-lo': { light: 'rgba(25,20,17,0.055)', dark: 'rgba(0,0,0,0.28)' },
-      '--auraf-paper-face': { light: '#fff4df', dark: '#241c19' },
-      '--auraf-paper-face-lo': { light: '#e6d4b5', dark: '#30231d' },
-      '--auraf-ink': { light: '#191411', dark: '#f7e9d0' },
-      '--auraf-ink-soft': { light: '#5b4437', dark: '#ceb9a2' },
-      '--auraf-accent': { light: '#c42226', dark: '#ff6154' },
-      '--auraf-accent-soft': { light: 'rgba(196,34,38,0.16)', dark: 'rgba(255,97,84,0.18)' },
-      '--auraf-r-card': { light: '0px', dark: '0px' },
-      '--auraf-r-control': { light: '0px', dark: '0px' },
-      '--auraf-r-pill': { light: '0px', dark: '0px' },
-      '--auraf-shadow-card': { light: '6px 6px 0 rgba(25,20,17,0.95)', dark: '6px 6px 0 #8f161d' },
-      '--auraf-shadow-pop': { light: '8px 8px 0 #191411', dark: '8px 8px 0 #d33832' },
-
-      // Scale and motion are unchanged: density should feel like the same tool.
+      '--dsw-specific-sidebar-fill': { light: '#eee4d4', dark: '#1e1917' },
+      '--dsw-alias-appearance-selected-border': { light: '#b6392f', dark: '#e16354' },
+      '--dsw-alias-button-primary-fill': { light: '#b6392f', dark: '#e16354' },
+      '--dsw-alias-button-primary-hover': { light: '#9e2e26', dark: '#ef7868' },
+      '--dsw-alias-button-primary-dimmed': { light: '#e3d4bf', dark: '#3b2c27' },
+      '--dsw-alias-button-info-fill': { light: '#b6392f', dark: '#e16354' },
+      '--dsw-alias-button-info-hover': { light: '#9e2e26', dark: '#ef7868' },
+      '--dsw-alias-button-ghost-active-fill': { light: 'rgba(166,46,38,0.10)', dark: 'rgba(255,147,131,0.13)' },
+      '--dsw-alias-button-ghost-active-border': { light: '#a62e26', dark: '#ff9383' },
+      '--dsw-alias-button-floating-fill': { light: '#fffaf1', dark: '#28211e' },
+      '--dsw-alias-button-floating-hover': { light: '#f1e6d5', dark: '#382e29' },
+      '--dsw-alias-button-elevated-fill': { light: '#fffaf1', dark: '#28211e' },
+      '--dsw-alias-button-contrast-fill': { light: '#281d18', dark: '#f3ebdd' },
+      '--dsw-alias-card-fill': { light: '#fffaf1', dark: '#211b19' },
+      '--dsw-alias-card-fill-hover': { light: '#f2e8d8', dark: '#2c2420' },
+      '--dsw-alias-card-tile-fill': { light: 'rgba(255,250,241,0.72)', dark: 'rgba(255,238,218,0.055)' },
+      '--dsw-alias-bg-mask-1': { light: 'rgba(24,18,15,0.38)', dark: 'rgba(0,0,0,0.64)' },
+      '--dsw-alias-markdown-code-block': { light: '#eee4d5', dark: '#15110f' },
+      '--dsw-alias-markdown-code-block-banner': { light: '#e5d7c3', dark: '#2c2420' },
+      '--dsw-alias-markdown-inline-code': { light: '#ede1d0', dark: '#2c2420' },
+      '--dsw-alias-markdown-tag': { light: '#e8d9c4', dark: '#342a25' },
+      '--dsw-alias-markdown-citation': { light: '#a62e26', dark: '#ff9e8d' },
+      '--dsw-alias-bg-document-selection': { light: 'rgba(183,57,47,0.26)', dark: 'rgba(225,99,84,0.30)' },
+      '--auraf-drawer': { light: '#eee4d4', dark: '#221c19' },
+      '--auraf-drawer-edge': { light: 'rgba(40,29,24,0.22)', dark: 'rgba(243,235,221,0.16)' },
+      '--auraf-drawer-shadow': { light: 'rgba(41,27,18,0.20)', dark: 'rgba(0,0,0,0.50)' },
+      '--auraf-paper': { light: '#fffaf1', dark: '#211b19' },
+      '--auraf-paper-edge': { light: 'rgba(40,29,24,0.22)', dark: 'rgba(243,235,221,0.18)' },
+      '--auraf-paper-shadow': { light: 'rgba(63,42,29,0.16)', dark: 'rgba(0,0,0,0.38)' },
+      '--auraf-paper-hi': { light: 'rgba(255,255,255,0.55)', dark: 'rgba(255,238,218,0.055)' },
+      '--auraf-paper-lo': { light: 'rgba(41,29,24,0.045)', dark: 'rgba(0,0,0,0.20)' },
+      '--auraf-paper-face': { light: '#fffaf1', dark: '#211b19' },
+      '--auraf-paper-face-lo': { light: '#eee4d4', dark: '#2c2420' },
+      '--auraf-ink': { light: '#281d18', dark: '#f3ebdd' },
+      '--auraf-ink-soft': { light: '#5f4c40', dark: '#cfbca8' },
+      '--auraf-accent': { light: '#b6392f', dark: '#e16354' },
+      '--auraf-accent-soft': { light: 'rgba(183,57,47,0.10)', dark: 'rgba(225,99,84,0.12)' },
+      '--auraf-accent-text': { light: '#a62e26', dark: '#ff9383' },
+      '--auraf-on-accent': { light: '#fff9ee', dark: '#1d1512' },
+      '--auraf-on-error': { light: '#fff9ee', dark: '#1d1512' },
+      '--auraf-action-hover': { light: '#9e2e26', dark: '#ef7868' },
+      '--auraf-focus': { light: '#a62e26', dark: '#ff9383' },
+      '--auraf-r-card': { light: '4px', dark: '4px' },
+      '--auraf-r-control': { light: '3px', dark: '3px' },
+      '--auraf-r-pill': { light: '999px', dark: '999px' },
+      '--auraf-shadow-card': { light: '0 1px 2px rgba(41,29,24,0.08), 0 8px 20px -16px rgba(41,29,24,0.30)', dark: '0 1px 2px rgba(0,0,0,0.40), 0 10px 24px -18px rgba(0,0,0,0.65)' },
+      '--auraf-shadow-pop': { light: '0 12px 32px -12px rgba(41,29,24,0.28), 0 2px 6px rgba(41,29,24,0.08)', dark: '0 14px 36px -12px rgba(0,0,0,0.70), 0 2px 6px rgba(0,0,0,0.35)' },
       '--auraf-space-1': { light: '4px', dark: '4px' },
       '--auraf-space-2': { light: '8px', dark: '8px' },
       '--auraf-space-3': { light: '12px', dark: '12px' },
@@ -107,20 +100,16 @@ window.__ModuleLoader__.load({
       '--auraf-dur-1': { light: '120ms', dark: '120ms' },
       '--auraf-dur-2': { light: '180ms', dark: '180ms' },
       '--auraf-dur-3': { light: '240ms', dark: '240ms' },
-      '--auraf-layer-hover': { light: 'rgba(196,34,38,0.08)', dark: 'rgba(255,97,84,0.13)' },
-      '--auraf-layer-press': { light: 'rgba(196,34,38,0.16)', dark: 'rgba(255,97,84,0.22)' },
-      '--auraf-surface-2': { light: '#ead9ba', dark: '#30231d' },
-      '--auraf-surface-3': { light: '#dbc49f', dark: '#3d2d25' },
-      '--auraf-label-caption': { light: '#5b4437', dark: '#ceb9a2' },
-
-      // Status hues are deliberately less shouty than the brand vermilion so a
-      // running dot, a warning and a destructive action don't read as the same
-      // thing. They remain paired with their original icons and labels.
+      '--auraf-layer-hover': { light: 'rgba(41,29,24,0.055)', dark: 'rgba(255,238,218,0.07)' },
+      '--auraf-layer-press': { light: 'rgba(41,29,24,0.10)', dark: 'rgba(255,238,218,0.12)' },
+      '--auraf-surface-2': { light: '#eee4d4', dark: '#2c2420' },
+      '--auraf-surface-3': { light: '#e4d6c1', dark: '#342a25' },
+      '--auraf-label-caption': { light: '#5f4c40', dark: '#cfbca8' },
       '--auraf-state-run': { light: '#1e5b78', dark: '#8bc1d8' },
       '--auraf-state-new': { light: '#28633e', dark: '#82c99a' },
       '--auraf-state-ask': { light: '#75540f', dark: '#efbf5a' },
-      '--auraf-lamp-ring': { light: 'rgba(25,20,17,0.32)', dark: 'rgba(0,0,0,0.56)' },
-      '--auraf-lamp-glow': { light: 'rgba(40,99,62,0.26)', dark: 'rgba(130,201,154,0.44)' },
+      '--auraf-lamp-ring': { light: 'rgba(40,29,24,0.24)', dark: 'rgba(0,0,0,0.50)' },
+      '--auraf-lamp-glow': { light: 'rgba(40,99,62,0.24)', dark: 'rgba(130,201,154,0.40)' },
     }
 
     // Typography. The shipped app derives every text style from two variables:
@@ -142,14 +131,11 @@ window.__ModuleLoader__.load({
     // reader's official UI and Markdown font choices remain authoritative.
 
     /**
-     * Editorial roles shared by either study: headings are heavy and upright
-     * in both colour schemes, with extra tracking for an engraved voice.
-     * The study-specific headline and controls live in the CSS below.
-     *
-     * Buttons deliberately keep the UI face because their labels are mostly CJK;
-     * the display voice belongs to headings and Latin
-     * captions. The stylesheet is owned by the plugin fiber: unloading the plugin
-     * removes the element, so no heading override survives it.
+     * Editorial roles shared by either study: a clear but lighter hierarchy.
+     * First- and second-level headings use weight 700; h3–h6 use 600. Body copy
+     * stays at the official reading weight and is never swept into bold. Headings
+     * keep the display face; study-specific welcome titles live in the CSS below.
+     * The stylesheet belongs to the plugin fiber, so unloading removes it.
      */
     const TYPE_STYLE_ID = 'auraf-type-roles'
     function installTypeRoles(ctx) {
@@ -157,10 +143,15 @@ window.__ModuleLoader__.load({
       const style = document.createElement('style')
       style.id = TYPE_STYLE_ID
       style.textContent = [
-        'body h1, body h2, body h3, body h4, body h5, body h6 {',
+        'body h1, body h2 {',
         '  font-family: "Bahnschrift", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Sarasa Gothic SC", sans-serif;',
-        '  font-weight: 800 !important;',
+        '  font-weight: 700 !important;',
         '  letter-spacing: 0.02em !important;',
+        '}',
+        'body h3, body h4, body h5, body h6 {',
+        '  font-family: "Bahnschrift", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Sarasa Gothic SC", sans-serif;',
+        '  font-weight: 600 !important;',
+        '  letter-spacing: 0.012em !important;',
         '}',
       ].join('\n')
       document.head.appendChild(style)
@@ -173,991 +164,680 @@ window.__ModuleLoader__.load({
     const STUDY_STONE = 'stone'
 
     /**
-     * Two abstract form studies, never two sets of icons. VERMILION DRIVE
-     * (default) is an expansive red mass with a diagonal field and type offset
-     * like a second ink plate. STONE ORDER is limestone, graphite fluting,
-     * a strict central axis and restrained oxide-red accents.
+     * Two material form studies, never two sets of icons. VERMILION DRIVE is
+     * a warm stock sheet with a single printing plate and a welcome-poster
+     * gesture. STONE ORDER is top-lit limestone paired with a graphite column,
+     * recessive sedimentary lines and a restrained oxide seal. Both are
+     * text-first; neither puts a colour block or pattern behind active reading.
      *
      * A small developer switch keeps both studies in the same original product
      * skin for review: localStorage['auraf.aesthetic.study'] = 'stone', then
      * reload. Unknown values fall back to redfield. This changes only the
      * selected stylesheet, nothing about sessions, labels, behaviour or data.
      */
-    const REDFIELD_CSS = `/*
- * STUDY A — VERMILION DRIVE / 朱砂动势
- * A seal-red ink field, carbon type, warm stock and offset screen-print edges.
- * The visual vocabulary is layout, colour and type: no emblems or imagery.
- */
-
+    const REDFIELD_CSS = `
+/* VERMILION DRIVE — ink on warm stock, with one vermilion printing plate.
+   The oblique gesture is reserved for the welcome poster. Reading, tool logs,
+   menus and the sidebar stay upright, quiet and legible. */
 body {
-  --rf-bg: #f3e8d2;
-  --rf-hi: #fff4df;
-  --rf-lo: #e6d4b5;
-  --rf-ink: #191411;
-  --rf-soft: #5b4437;
-  --rf-rule: rgba(25, 20, 17, 0.28);
-  --rf-field: #c42226;
-  --rf-field-ink: #fff4df;
-  --rf-field-rule: rgba(255, 244, 223, 0.3);
-  --rf-field-hover: rgba(0, 0, 0, 0.17);
-  --rf-hot: #de3a2b;
-  --rf-action: #c42226;
-  --rf-on-action: #fff4df;
-  --rf-halftone: rgba(25, 20, 17, 0.075);
-  --rf-cta-bg: #191411;
-  --rf-cta-ink: #fff4df;
-  --rf-cta-shadow: #de3a2b;
-  --rf-cta-hover: #c42226;
-  --rf-cta-hover-ink: #fff4df;
-  --dsw-alias-bg-base: var(--rf-bg) !important;
-  --dsw-alias-bg-layer-1: var(--rf-hi) !important;
-  --dsw-alias-bg-layer-2: var(--rf-lo) !important;
-  --dsw-alias-bg-layer-3: var(--rf-hi) !important;
-  --dsw-alias-bg-overlay: var(--rf-hi) !important;
-  --dsw-alias-border-l1: rgba(25, 20, 17, 0.25) !important;
-  --dsw-alias-border-l2: rgba(25, 20, 17, 0.45) !important;
-  --dsw-alias-border-l3: rgba(25, 20, 17, 0.16) !important;
-  --dsw-alias-border-l4: rgba(25, 20, 17, 0.58) !important;
-  --dsw-alias-border-selected: var(--rf-action) !important;
-  --dsw-alias-brand-primary: var(--rf-action) !important;
-  --dsw-alias-label-primary: var(--rf-ink) !important;
-  --dsw-alias-label-secondary: var(--rf-soft) !important;
-  --dsw-alias-label-tertiary: #705748 !important;
-  --dsw-alias-label-caption: var(--rf-soft) !important;
-  --dsw-alias-label-primary-inverted: var(--rf-on-action) !important;
-  --dsw-alias-state-error-primary: #9a1b20 !important;
-  --dsw-alias-state-success-primary: #28633e !important;
-  --dsw-alias-state-warn-primary: #75540f !important;
-  --dsw-alias-state-idle-primary: #756a5d !important;
-  --dsw-specific-sidebar-fill: var(--rf-field) !important;
-  --dsw-alias-appearance-selected-border: var(--rf-action) !important;
-  --dsw-alias-button-primary-fill: var(--rf-action) !important;
-  --dsw-alias-button-primary-hover: #a31b20 !important;
-  --dsw-alias-button-primary-dimmed: var(--rf-lo) !important;
-  --dsw-alias-button-info-fill: var(--rf-action) !important;
-  --dsw-alias-button-info-hover: #a31b20 !important;
-  --dsw-alias-button-ghost-active-fill: rgba(196, 34, 38, 0.12) !important;
-  --dsw-alias-button-ghost-active-border: #a31b20 !important;
-  --dsw-alias-button-floating-fill: var(--rf-hi) !important;
-  --dsw-alias-button-floating-hover: var(--rf-lo) !important;
-  --dsw-alias-button-elevated-fill: var(--rf-hi) !important;
-  --dsw-alias-button-contrast-fill: var(--rf-ink) !important;
-  --dsw-alias-card-fill: var(--rf-hi) !important;
-  --dsw-alias-card-fill-hover: var(--rf-lo) !important;
-  --dsw-alias-card-tile-fill: rgba(255, 244, 223, 0.68) !important;
-  --dsw-alias-bg-mask-1: rgba(25, 20, 17, 0.45) !important;
-  --dsw-alias-markdown-code-block: #ead9ba !important;
-  --dsw-alias-markdown-code-block-banner: var(--rf-lo) !important;
-  --dsw-alias-markdown-inline-code: #ead9ba !important;
-  --dsw-alias-markdown-tag: var(--rf-lo) !important;
-  --dsw-alias-markdown-citation: #9e1d22 !important;
-  --dsw-alias-bg-document-selection: rgba(222, 58, 43, 0.22) !important;
-  --auraf-paper: var(--rf-hi) !important;
-  --auraf-paper-face: var(--rf-hi) !important;
-  --auraf-paper-face-lo: var(--rf-lo) !important;
-  --auraf-ink: var(--rf-ink) !important;
-  --auraf-ink-soft: var(--rf-soft) !important;
-  --auraf-accent: var(--rf-action) !important;
-  --auraf-accent-soft: rgba(196, 34, 38, 0.13) !important;
-  --auraf-paper-edge: rgba(25, 20, 17, 0.42) !important;
-  --auraf-drawer: var(--rf-lo) !important;
-  --auraf-drawer-edge: var(--rf-rule) !important;
-  --auraf-drawer-shadow: rgba(25, 20, 17, 0.24) !important;
-  --auraf-surface-2: var(--rf-lo) !important;
-  --auraf-surface-3: #dbc49f !important;
-  --auraf-shadow-card: 6px 6px 0 var(--rf-ink) !important;
-  --auraf-shadow-pop: 8px 8px 0 var(--rf-action) !important;
-  --auraf-r-card: 0px !important;
-  --auraf-r-control: 0px !important;
-  --auraf-r-pill: 0px !important;
+  --rf-veil: rgba(183, 57, 47, 0.055);
+  --rf-seam: rgba(183, 57, 47, 0.22);
+  --rf-title-echo: rgba(183, 57, 47, 0.30);
+  background-color: var(--dsw-alias-bg-base) !important;
+  color: var(--dsw-alias-label-primary);
+  caret-color: var(--auraf-accent);
+  accent-color: var(--auraf-accent);
 }
-
 body[data-ds-dark-theme] {
-  --rf-bg: #181312;
-  --rf-hi: #241c19;
-  --rf-lo: #362822;
-  --rf-ink: #f7e9d0;
-  --rf-soft: #ceb9a2;
-  --rf-rule: rgba(247, 233, 208, 0.26);
-  --rf-field: #8e1e26;
-  --rf-field-ink: #f7e9d0;
-  --rf-field-rule: rgba(247, 233, 208, 0.24);
-  --rf-field-hover: rgba(0, 0, 0, 0.25);
-  --rf-hot: #ff6154;
-  --rf-action: #ff6154;
-  --rf-on-action: #1b1512;
-  --rf-halftone: rgba(247, 233, 208, 0.055);
-  --rf-cta-bg: #f7e9d0;
-  --rf-cta-ink: #1b1512;
-  --rf-cta-shadow: #ff6154;
-  --rf-cta-hover: #ff6154;
-  --rf-cta-hover-ink: #1b1512;
-  --dsw-alias-bg-base: var(--rf-bg) !important;
-  --dsw-alias-bg-layer-1: var(--rf-hi) !important;
-  --dsw-alias-bg-layer-2: var(--rf-lo) !important;
-  --dsw-alias-bg-layer-3: var(--rf-hi) !important;
-  --dsw-alias-bg-overlay: var(--rf-hi) !important;
-  --dsw-alias-border-l1: rgba(247, 233, 208, 0.24) !important;
-  --dsw-alias-border-l2: rgba(247, 233, 208, 0.38) !important;
-  --dsw-alias-border-l3: rgba(247, 233, 208, 0.17) !important;
-  --dsw-alias-border-l4: rgba(247, 233, 208, 0.47) !important;
-  --dsw-alias-border-selected: var(--rf-action) !important;
-  --dsw-alias-brand-primary: var(--rf-action) !important;
-  --dsw-alias-label-primary: var(--rf-ink) !important;
-  --dsw-alias-label-secondary: var(--rf-soft) !important;
-  --dsw-alias-label-tertiary: #bda892 !important;
-  --dsw-alias-label-caption: var(--rf-soft) !important;
-  --dsw-alias-label-primary-inverted: #1b1512 !important;
-  --dsw-alias-state-error-primary: #ff8b7d !important;
-  --dsw-alias-state-success-primary: #82c99a !important;
-  --dsw-alias-state-warn-primary: #efbf5a !important;
-  --dsw-alias-state-idle-primary: #b9ad9c !important;
-  --dsw-specific-sidebar-fill: var(--rf-field) !important;
-  --dsw-alias-appearance-selected-border: var(--rf-action) !important;
-  --dsw-alias-button-primary-fill: #d33832 !important;
-  --dsw-alias-button-primary-hover: #b12829 !important;
-  --dsw-alias-button-primary-dimmed: var(--rf-lo) !important;
-  --dsw-alias-button-info-fill: #d33832 !important;
-  --dsw-alias-button-info-hover: #b12829 !important;
-  --dsw-alias-button-ghost-active-fill: rgba(255, 97, 84, 0.17) !important;
-  --dsw-alias-button-ghost-active-border: var(--rf-action) !important;
-  --dsw-alias-button-floating-fill: var(--rf-hi) !important;
-  --dsw-alias-button-floating-hover: var(--rf-lo) !important;
-  --dsw-alias-button-elevated-fill: var(--rf-hi) !important;
-  --dsw-alias-button-contrast-fill: var(--rf-ink) !important;
-  --dsw-alias-card-fill: var(--rf-hi) !important;
-  --dsw-alias-card-fill-hover: var(--rf-lo) !important;
-  --dsw-alias-card-tile-fill: rgba(247, 233, 208, 0.055) !important;
-  --dsw-alias-bg-mask-1: rgba(0, 0, 0, 0.67) !important;
-  --dsw-alias-markdown-code-block: #201916 !important;
-  --dsw-alias-markdown-code-block-banner: #30231d !important;
-  --dsw-alias-markdown-inline-code: #30231d !important;
-  --dsw-alias-markdown-tag: #362822 !important;
-  --dsw-alias-markdown-citation: #ff9e8d !important;
-  --dsw-alias-bg-document-selection: rgba(255, 97, 84, 0.34) !important;
-  --auraf-paper: var(--rf-hi) !important;
-  --auraf-paper-face: var(--rf-hi) !important;
-  --auraf-paper-face-lo: #30231d !important;
-  --auraf-ink: var(--rf-ink) !important;
-  --auraf-ink-soft: var(--rf-soft) !important;
-  --auraf-accent: var(--rf-action) !important;
-  --auraf-accent-soft: rgba(255, 97, 84, 0.18) !important;
-  --auraf-paper-edge: rgba(247, 233, 208, 0.30) !important;
-  --auraf-drawer: #30231d !important;
-  --auraf-drawer-edge: rgba(247, 233, 208, 0.25) !important;
-  --auraf-drawer-shadow: rgba(0, 0, 0, 0.55) !important;
-  --auraf-surface-2: #30231d !important;
-  --auraf-surface-3: #3d2d25 !important;
-  --auraf-shadow-card: 6px 6px 0 var(--rf-ink) !important;
-  --auraf-shadow-pop: 8px 8px 0 var(--rf-action) !important;
+  --rf-veil: rgba(225, 99, 84, 0.065);
+  --rf-seam: rgba(225, 99, 84, 0.28);
+  --rf-title-echo: rgba(225, 99, 84, 0.26);
 }
+::selection { background: var(--dsw-alias-bg-document-selection); color: inherit; }
 
-body {
-  background-color: var(--rf-bg) !important;
-  color: var(--rf-ink);
-  caret-color: var(--rf-action);
-  accent-color: var(--rf-action);
-}
-
-::selection {
-  background: var(--rf-action);
-  color: var(--rf-on-action);
-}
-
-:where(button, a, input, textarea, select, [role='button'], [contenteditable='true']):focus-visible {
-  outline: 2px solid var(--rf-action) !important;
+/* One consistent keyboard ring for native controls and the hosted plugins. */
+:where(button, a, input, textarea, select, [role='button'], [role='tab'], [contenteditable='true']):focus-visible {
+  outline: 2px solid var(--auraf-focus) !important;
   outline-offset: 2px !important;
 }
 
-/* Field 01: the sidebar is the dominant red mass. No trim, ornament or icon. */
+/* The sidebar is warm stock, bound by a single vermilion registration rule. */
 [class*='_sidebarCol'] {
-  background-color: var(--rf-field) !important;
-  box-shadow: inset -5px 0 0 var(--rf-ink);
+  background-color: var(--dsw-specific-sidebar-fill) !important;
+  background-image: linear-gradient(90deg, var(--auraf-accent) 0 3px, transparent 3px) !important;
+  box-shadow: inset -1px 0 0 var(--dsw-alias-border-l1) !important;
 }
-
-[data-slot='sidebar'] > div {
-  background: transparent !important;
-  color: var(--rf-field-ink);
+[data-slot='sidebar'] { color: var(--dsw-alias-label-primary); }
+[data-slot='sidebar'] button[class*='_panelRow'] {
+  border-radius: var(--auraf-r-control) !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.01em !important;
 }
-
-[data-slot='sidebar'] button,
-[data-slot='sidebar'] [class*='_sectionLabel'],
-[data-slot='sidebar'] [class*='_emptyState'],
-[data-slot='sidebar'] [class*='_emptyState'] > div {
-  color: var(--rf-field-ink) !important;
+[data-slot='sidebar'] button[class*='_panelRow']:hover,
+[data-slot='sidebar'] button[class*='_searchButton']:hover {
+  background-color: var(--auraf-layer-hover) !important;
 }
-
-[data-slot='sidebar'] svg,
-[data-slot='sidebar'] [class*='_folder'] {
-  color: inherit !important;
+[data-slot='sidebar'] [class*='_sessionRow'] { border-radius: var(--auraf-r-control) !important; }
+[data-slot='sidebar'] [class*='_sessionRow']:not([class*='_selected']):hover {
+  background-color: var(--auraf-layer-hover) !important;
 }
-
-[class*='_logoRow'] button[class*='_brand'] {
-  height: 34px !important;
-  padding: 4px 7px !important;
-  background: var(--rf-hi) !important;
-  color: var(--rf-ink) !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
+[data-slot='sidebar'] [class*='_sessionRow'][class*='_selected'] {
+  background-color: var(--auraf-accent-soft) !important;
+  color: var(--dsw-alias-label-primary) !important;
+  box-shadow: inset 2px 0 0 var(--auraf-accent) !important;
 }
-
-[class*='_logoRow'] button[class*='_toggle'] {
-  color: var(--rf-field-ink) !important;
-  opacity: 0.84;
-}
-
 button[class*='_newSession'] {
-  background: var(--rf-cta-bg) !important;
-  color: var(--rf-cta-ink) !important;
-  border: 2px solid var(--rf-cta-bg) !important;
-  border-radius: 0 !important;
-  box-shadow: 4px 4px 0 var(--rf-cta-shadow) !important;
-  font-weight: 800 !important;
-  letter-spacing: 0.075em !important;
-  transition: transform 120ms ease, box-shadow 120ms ease, background-color 120ms ease !important;
+  background-color: var(--auraf-accent) !important;
+  color: var(--dsw-alias-label-primary-inverted) !important;
+  border: 1px solid transparent !important;
+  border-radius: var(--auraf-r-control) !important;
+  box-shadow: var(--auraf-shadow-card) !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.015em !important;
+  transition: background-color var(--auraf-dur-1) ease, box-shadow var(--auraf-dur-1) ease !important;
 }
-
 button[class*='_newSession']:hover {
-  background: var(--rf-cta-hover) !important;
-  color: var(--rf-cta-hover-ink) !important;
-  transform: translate(-1px, -1px);
-  box-shadow: 5px 5px 0 var(--rf-cta-shadow) !important;
+  background-color: var(--auraf-action-hover) !important;
+  color: var(--dsw-alias-label-primary-inverted) !important;
 }
-
-button[class*='_newSession']:active {
-  transform: translate(2px, 2px);
-  box-shadow: 2px 2px 0 var(--rf-cta-shadow) !important;
-}
-
+button[class*='_newSession']:active { transform: translateY(1px); box-shadow: none !important; }
+button[class*='_newSession']:disabled { opacity: 0.48 !important; cursor: not-allowed; box-shadow: none !important; }
 button[class*='_newSession'] kbd {
   color: inherit !important;
   background: transparent !important;
   border-color: currentColor !important;
+  opacity: 0.85;
 }
 
-[data-slot='sidebar'] button[class*='_panelRow'] {
-  border-radius: 0 !important;
-  font-weight: 600 !important;
-  letter-spacing: 0.055em;
+/* The reading field is a clean sheet. No dots, bars or coloured blocks behind prose. */
+[class*='_centerCol'], [class*='_mainPanel'] {
+  background-color: var(--dsw-alias-bg-base) !important;
+  color: var(--dsw-alias-label-primary);
 }
-
-[data-slot='sidebar'] button[class*='_panelRow']:hover,
-[data-slot='sidebar'] button[class*='_iconButton']:hover,
-[data-slot='sidebar'] button[class*='_searchButton']:hover {
-  background-color: var(--rf-field-hover) !important;
+[data-slot='main.conversation'], [data-slot='main.conversation'] > div {
+  background-color: var(--dsw-alias-bg-base) !important;
+  color: var(--dsw-alias-label-primary) !important;
 }
-
-[data-slot='sidebar'] [class*='_sessionRow'] {
-  border-radius: 0 !important;
+[data-slot='main.conversation'] > div { background-image: none !important; }
+[data-slot='main.conversation'] [class*='_userStack'] [class*='_bubble'] {
+  background-color: var(--dsw-alias-bg-layer-2) !important;
+  color: var(--dsw-alias-label-primary) !important;
+  border: 1px solid var(--dsw-alias-border-l3) !important;
+  border-radius: 12px !important;
+  box-shadow: none !important;
 }
-
-[data-slot='sidebar'] [class*='_sessionRow'][class*='_selected'] {
-  background: var(--rf-field-hover) !important;
-  box-shadow: inset 3px 0 0 var(--rf-field-ink);
-  color: var(--rf-field-ink) !important;
+/* Welcome only: a shallow tinted diagonal and its registration hairline. */
+[data-slot='main.conversation']:has([class*='_composerHero']):has([class*='_headline']) > div {
+  background-image: linear-gradient(116deg, transparent 0 calc(100% - 184px), var(--rf-seam) calc(100% - 184px) calc(100% - 183px), var(--rf-veil) calc(100% - 183px) 100%) !important;
+  background-repeat: no-repeat !important;
 }
-
-[data-slot='sidebar'] [class*='_sectionHeader'] {
-  border-bottom: 1px solid var(--rf-field-rule);
-  color: var(--rf-field-ink) !important;
-  border-radius: 0 !important;
-}
-
-[data-slot='sidebar'] [class*='_sectionLabel'] {
-  font-weight: 800 !important;
-  letter-spacing: 0.15em !important;
-}
-
-[data-slot='sidebar'] [class*='_emptyState'] {
-  color: var(--rf-field-ink) !important;
-  opacity: 0.76;
-  letter-spacing: 0.06em;
-}
-
-[data-slot='sidebar'] input {
-  color: var(--rf-field-ink) !important;
-}
-
-[data-slot='sidebar'] :focus-visible {
-  outline-color: var(--rf-field-ink) !important;
-}
-
-/* Field 02: one bright diagonal mass against stock; no emblem in the hero. */
-[class*='_centerCol'],
-[class*='_mainPanel'],
-[data-slot='main'] {
-  background-color: var(--rf-bg) !important;
-  color: var(--rf-ink);
-}
-
-[class*='_centerCol'] {
-  background-image: radial-gradient(circle at center, var(--rf-halftone) 0 1px, transparent 1.3px);
-  background-size: 11px 11px;
-}
-
-[data-slot='main.conversation'],
-[data-slot='main.conversation'] > div {
-  background-color: var(--rf-bg) !important;
-  color: var(--rf-ink) !important;
-}
-
-[data-slot='main.conversation'] > div {
-  background-image:
-    radial-gradient(circle at center, var(--rf-halftone) 0 1px, transparent 1.3px),
-    linear-gradient(116deg, transparent 0 75%, var(--rf-hot) 75% 100%) !important;
-  background-size: 11px 11px, auto !important;
-  background-repeat: repeat, no-repeat !important;
-  background-position: 0 0, center !important;
-}
-
 [data-slot='conversation.header'] > header {
   background: transparent !important;
-  color: var(--rf-ink) !important;
-  box-shadow: inset 0 -1px 0 var(--rf-rule);
+  color: var(--dsw-alias-label-primary) !important;
+  box-shadow: inset 0 -1px 0 var(--dsw-alias-border-l1);
 }
-
-[data-slot='conversation.header'] > header::before,
-[data-slot='conversation.header'] > header::after {
-  content: none !important;
-  display: none !important;
+button[class*='_tab']:hover { color: var(--dsw-alias-label-primary) !important; }
+[class*='_tabActive'], [class*='_tabActive']:hover {
+  color: var(--auraf-accent-text) !important;
+  box-shadow: inset 0 -2px 0 var(--auraf-accent-text) !important;
 }
+[data-conversation-content] a { color: var(--auraf-accent-text) !important; text-underline-offset: 2px; }
+button[class*='_fileLink'], button[class*='_fileMention'] { color: var(--auraf-accent-text) !important; }
+button[class*='_fileLink']:hover, button[class*='_fileMention']:hover { background-color: var(--auraf-accent-soft) !important; }
 
-[data-slot='main.conversation'] [class*='_headline'] {
-  align-items: center;
-  gap: 16px !important;
-  min-height: 68px;
-}
-
-[data-slot='main.conversation'] [class*='_headline'] [class*='_fishHitbox'] {
-  display: none !important;
-}
-
+/* The poster is allowed one skewed headline and a slight overprint echo. */
 [data-slot='main.conversation'] [class*='_titleGroup'] {
-  color: var(--rf-ink) !important;
-  font-family: 'Bahnschrift', 'Microsoft YaHei UI', 'Microsoft YaHei', 'SimHei', 'Sarasa Gothic SC', sans-serif !important;
-  font-size: 56px !important;
-  font-weight: 900 !important;
-  line-height: 1.12 !important;
-  letter-spacing: 0.045em !important;
-  white-space: nowrap;
-  text-shadow: 4px 4px 0 var(--rf-hot);
+  color: var(--dsw-alias-label-primary) !important;
+  font-family: 'Bahnschrift', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif !important;
+  font-size: clamp(32px, 3.7vw, 52px) !important;
+  font-weight: 700 !important;
+  line-height: 1.16 !important;
+  letter-spacing: 0.035em !important;
+  white-space: normal !important;
+  text-shadow: 2px 2px 0 var(--rf-title-echo) !important;
+  transform: skewX(-2deg);
+  transform-origin: left center;
 }
-
 [data-slot='main.conversation'] [class*='_previewBadge'] {
   align-self: center;
-  background: var(--rf-action) !important;
-  color: var(--rf-on-action) !important;
+  background: var(--auraf-accent) !important;
+  color: var(--dsw-alias-label-primary-inverted) !important;
   border: 0 !important;
-  border-radius: 0 !important;
+  border-radius: var(--auraf-r-control) !important;
   box-shadow: none !important;
   font-size: 11px !important;
-  font-weight: 800 !important;
-  letter-spacing: 0.09em !important;
+  font-weight: 650 !important;
+  letter-spacing: 0.06em !important;
   line-height: 18px !important;
-  padding: 3px 7px !important;
+  padding: 2px 7px !important;
+  text-shadow: none !important;
+  transform: skewX(2deg);
 }
-
 [data-slot='main.conversation'] [class*='_composerHero'] [class*='_workspace'][aria-label] {
-  background: var(--rf-hi) !important;
-  color: var(--rf-ink) !important;
-  border: 1px solid var(--rf-ink) !important;
-  border-radius: 0 !important;
+  background: var(--dsw-alias-bg-layer-1) !important;
+  color: var(--dsw-alias-label-primary) !important;
+  border: 1px solid var(--dsw-alias-border-l1) !important;
+  border-radius: var(--auraf-r-control) !important;
   box-shadow: none !important;
-  font-weight: 800 !important;
-  letter-spacing: 0.05em !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.015em !important;
 }
-
 [data-slot='main.conversation'] [class*='_composerHero'] [class*='_workspace'][aria-label]:hover {
-  background: var(--rf-action) !important;
-  color: var(--rf-on-action) !important;
+  background: var(--auraf-accent-soft) !important;
+  color: var(--auraf-accent-text) !important;
+  border-color: var(--auraf-focus) !important;
 }
 
-[data-slot='main.conversation'] [class*='_composerStack'] [class*='_card'] {
-  background: var(--rf-hi) !important;
-  color: var(--rf-ink) !important;
-  border: 2px solid var(--rf-ink) !important;
-  border-radius: 0 !important;
-  box-shadow: 8px 8px 0 var(--rf-ink), inset 0 5px 0 var(--rf-action) !important;
-  caret-color: var(--rf-action);
+/* Composer: one crisp sheet on a soft shadow, never a hard black drop block. */
+[data-composer-card] {
+  background: var(--dsw-alias-bg-layer-1) !important;
+  color: var(--dsw-alias-label-primary) !important;
+  border: 1px solid var(--dsw-alias-border-l1) !important;
+  border-radius: var(--auraf-r-card) !important;
+  box-shadow: var(--auraf-shadow-card) !important;
+  caret-color: var(--auraf-accent) !important;
+  transition: border-color var(--auraf-dur-1) ease, box-shadow var(--auraf-dur-1) ease !important;
 }
-
-[data-slot='main.conversation'] [class*='_composerStack'] [class*='_card']:focus-within {
-  border-color: var(--rf-action) !important;
-  box-shadow: 8px 8px 0 var(--rf-ink), inset 0 5px 0 var(--rf-action) !important;
+[data-composer-card]:focus-within {
+  border-color: var(--auraf-focus) !important;
+  box-shadow: var(--auraf-shadow-card) !important;
 }
-
-[data-slot='conversation.composer'] [class*='_input'] {
-  color: var(--rf-ink) !important;
-  font-weight: 500;
+[data-composer-input], [data-slot='conversation.composer'] [class*='_input'] {
+  color: var(--dsw-alias-label-primary) !important;
+  font-weight: 400 !important;
 }
-
-[data-slot='conversation.composer'] [class*='_placeholder'] {
-  color: var(--rf-soft) !important;
+[data-composer-placeholder], [data-slot='conversation.composer'] [class*='_placeholder'] {
+  color: var(--dsw-alias-label-secondary) !important;
   opacity: 1 !important;
-  letter-spacing: 0.03em;
+  letter-spacing: 0 !important;
 }
-
 [data-slot='conversation.composer'] button[class*='_add'] {
-  background: var(--rf-bg) !important;
-  color: var(--rf-ink) !important;
-  border: 2px solid var(--rf-ink) !important;
-  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--dsw-alias-label-secondary) !important;
+  border: 0 !important;
+  border-radius: var(--auraf-r-control) !important;
   box-shadow: none !important;
 }
-
 [data-slot='conversation.composer'] button[class*='_add']:hover {
-  background: var(--rf-action) !important;
-  color: var(--rf-on-action) !important;
+  background: var(--auraf-layer-hover) !important;
+  color: var(--dsw-alias-label-primary) !important;
 }
-
 [data-slot='conversation.composer'] button[class*='_primary'] {
-  border: 2px solid var(--rf-ink) !important;
-  border-radius: 0 !important;
-  background: var(--rf-action) !important;
-  color: var(--rf-on-action) !important;
-  box-shadow: 3px 3px 0 var(--rf-ink) !important;
+  background: var(--auraf-accent) !important;
+  color: var(--dsw-alias-label-primary-inverted) !important;
+  border: 0 !important;
+  border-radius: var(--auraf-r-control) !important;
+  box-shadow: none !important;
   opacity: 1 !important;
+  transition: background-color var(--auraf-dur-1) ease !important;
 }
-
-[data-slot='conversation.composer'] button[class*='_primary']:hover {
-  filter: brightness(0.88);
+[data-slot='conversation.composer'] button[class*='_primary']:hover:not(:disabled) {
+  background: var(--auraf-action-hover) !important;
 }
-
+[data-slot='conversation.composer'] button[class*='_primary']:active:not(:disabled) { transform: translateY(1px); }
 [data-slot='conversation.composer'] button[class*='_primary']:disabled {
-  background: var(--rf-lo) !important;
-  color: var(--rf-soft) !important;
-  border-color: var(--rf-rule) !important;
+  background: var(--dsw-alias-button-primary-dimmed) !important;
+  color: var(--auraf-ink-soft) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  opacity: 1 !important;
+  cursor: not-allowed;
+}
+
+/* Tool records and authored cards use the same paper tokens as the rest of AuraFolio.
+   Only a live turn carries the distinct running hue; finished work stays neutral. */
+.auraf-toolcard {
+  border-radius: var(--auraf-r-card) !important;
+  border-color: var(--dsw-alias-border-l1) !important;
+  background: var(--dsw-alias-card-fill) !important;
   box-shadow: none !important;
 }
-
-@media (max-width: 960px) {
-  [data-slot='main.conversation'] [class*='_titleGroup'] {
-    font-size: 48px !important;
-  }
+.auraf-toolcard[data-latest='true'] {
+  box-shadow: none !important;
+  border-left: 2px solid var(--auraf-accent) !important;
 }
-
-@media (max-width: 860px) {
-  [data-slot='main.conversation'] [class*='_titleGroup'] {
-    font-size: 38px !important;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  button[class*='_newSession'] {
-    transition: none !important;
-  }
-}
-
-/* One material system for received tool cards, the Cardea ledger and rail.
-   Shapes and accents change here; fold state, hit targets and labels do not. */
-.auraf-toolcard {
-  border-radius: 0 !important;
-  border-color: var(--rf-rule) !important;
-  background: var(--rf-hi) !important;
-  box-shadow: 3px 3px 0 var(--rf-ink) !important;
-}
-.dcg-proc { border-bottom-color: var(--rf-rule) !important; }
-.dcg-proc-mark { color: var(--rf-action) !important; }
-.dcg-items { border-left-color: var(--rf-rule) !important; }
-.dcg-item { border-radius: 0 !important; }
-.dcg-item:hover { background: var(--auraf-accent-soft) !important; color: var(--rf-ink) !important; }
+.dcg-proc { color: var(--dsw-alias-label-secondary) !important; }
+.dcg-proc[data-turn-status='running'] .dcg-proc-mark { color: var(--auraf-state-run) !important; }
 .dcg-body {
-  border-radius: 0 !important;
-  border-left: 2px solid var(--rf-action);
-  background: var(--rf-lo) !important;
-  color: var(--rf-ink) !important;
+  border-radius: var(--auraf-r-control) !important;
+  border-left: 1px solid var(--dsw-alias-border-l2) !important;
+  background: var(--dsw-alias-bg-layer-2) !important;
+  color: var(--dsw-alias-label-primary) !important;
 }
-.auraf-card[data-latest='true'] { box-shadow: 4px 4px 0 var(--rf-action) !important; }
+.dcg-item:not([data-static]):hover { background: var(--auraf-layer-hover) !important; color: var(--dsw-alias-label-primary) !important; }
+
 @media (prefers-reduced-motion: reduce) {
-  .auraf-card { transition: none !important; }
-}`
-
-    const STONE_CSS = `/*
- * STUDY B — STONE ORDER / 石序
- * Limestone paper, graphite groundwork, a quiet central axis and shallow
- * architectural rules. The vocabulary is paper, stone and ink: no emblems,
- * monuments or imagery.
- */
-
-body {
-  --st-bg: #d6d0c2;
-  --st-hi: #e6e0d3;
-  --st-lo: #c2baa9;
-  --st-ink: #1b1e1f;
-  --st-soft: #4f504b;
-  --st-rule: rgba(27, 30, 31, 0.3);
-  --st-field: #1e2223;
-  --st-field-2: #2a3031;
-  --st-field-ink: #ebe4d5;
-  --st-field-line: rgba(235, 228, 213, 0.085);
-  --st-field-rule: rgba(235, 228, 213, 0.19);
-  --st-field-hover: rgba(235, 228, 213, 0.075);
-  --st-plaque: #ebe4d5;
-  --st-plaque-ink: #1b1e1f;
-  --st-accent: #7a1e23;
-  --st-accent-deep: #5f171b;
-  --st-on-accent: #f2ead9;
-  --st-rib: rgba(27, 30, 31, 0.055);
-  --dsw-alias-bg-base: var(--st-bg) !important;
-  --dsw-alias-bg-layer-1: var(--st-hi) !important;
-  --dsw-alias-bg-layer-2: var(--st-lo) !important;
-  --dsw-alias-bg-layer-3: var(--st-hi) !important;
-  --dsw-alias-bg-overlay: var(--st-hi) !important;
-  --dsw-alias-border-l1: rgba(27, 30, 31, 0.25) !important;
-  --dsw-alias-border-l2: rgba(27, 30, 31, 0.45) !important;
-  --dsw-alias-border-l3: rgba(27, 30, 31, 0.17) !important;
-  --dsw-alias-border-l4: rgba(27, 30, 31, 0.58) !important;
-  --dsw-alias-border-selected: var(--st-accent) !important;
-  --dsw-alias-brand-primary: var(--st-accent) !important;
-  --dsw-alias-label-primary: var(--st-ink) !important;
-  --dsw-alias-label-secondary: var(--st-soft) !important;
-  --dsw-alias-label-tertiary: #626258 !important;
-  --dsw-alias-label-caption: var(--st-soft) !important;
-  --dsw-alias-label-primary-inverted: var(--st-on-accent) !important;
-  --dsw-alias-state-error-primary: #8f2025 !important;
-  --dsw-alias-state-success-primary: #2c5f4a !important;
-  --dsw-alias-state-warn-primary: #73561e !important;
-  --dsw-alias-state-idle-primary: #6f6a5e !important;
-  --dsw-specific-sidebar-fill: var(--st-field) !important;
-  --dsw-alias-appearance-selected-border: var(--st-accent) !important;
-  --dsw-alias-button-primary-fill: var(--st-accent) !important;
-  --dsw-alias-button-primary-hover: var(--st-accent-deep) !important;
-  --dsw-alias-button-primary-dimmed: var(--st-lo) !important;
-  --dsw-alias-button-info-fill: var(--st-accent) !important;
-  --dsw-alias-button-info-hover: var(--st-accent-deep) !important;
-  --dsw-alias-button-ghost-active-fill: rgba(122, 30, 35, 0.1) !important;
-  --dsw-alias-button-ghost-active-border: var(--st-accent) !important;
-  --dsw-alias-button-floating-fill: var(--st-hi) !important;
-  --dsw-alias-button-floating-hover: var(--st-lo) !important;
-  --dsw-alias-button-elevated-fill: var(--st-hi) !important;
-  --dsw-alias-button-contrast-fill: var(--st-ink) !important;
-  --dsw-alias-card-fill: var(--st-hi) !important;
-  --dsw-alias-card-fill-hover: var(--st-lo) !important;
-  --dsw-alias-card-tile-fill: rgba(230, 224, 211, 0.5) !important;
-  --dsw-alias-bg-mask-1: rgba(15, 17, 18, 0.5) !important;
-  --dsw-alias-markdown-code-block: #cbc4b4 !important;
-  --dsw-alias-markdown-code-block-banner: var(--st-lo) !important;
-  --dsw-alias-markdown-inline-code: #cbc4b4 !important;
-  --dsw-alias-markdown-tag: var(--st-lo) !important;
-  --dsw-alias-markdown-citation: #7a1e23 !important;
-  --dsw-alias-bg-document-selection: rgba(122, 30, 35, 0.22) !important;
-  --auraf-paper: var(--st-hi) !important;
-  --auraf-paper-face: var(--st-hi) !important;
-  --auraf-paper-face-lo: var(--st-lo) !important;
-  --auraf-ink: var(--st-ink) !important;
-  --auraf-ink-soft: var(--st-soft) !important;
-  --auraf-accent: var(--st-accent) !important;
-  --auraf-accent-soft: rgba(122, 30, 35, 0.11) !important;
-  --auraf-paper-edge: rgba(27, 30, 31, 0.32) !important;
-  --auraf-drawer: var(--st-lo) !important;
-  --auraf-drawer-edge: var(--st-rule) !important;
-  --auraf-drawer-shadow: rgba(27, 30, 31, 0.22) !important;
-  --auraf-surface-2: var(--st-lo) !important;
-  --auraf-surface-3: #b8af9c !important;
-  --auraf-shadow-card: 4px 4px 0 var(--st-ink) !important;
-  --auraf-shadow-pop: 6px 6px 0 var(--st-accent) !important;
-  --auraf-r-card: 0px !important;
-  --auraf-r-control: 0px !important;
-  --auraf-r-pill: 0px !important;
+  button[class*='_newSession'], button[class*='_primary'], [data-composer-card],
+  .auraf-card, .auraf-switch, .auraf-switch-knob { transition: none !important; }
+  button[class*='_newSession']:hover, button[class*='_newSession']:active,
+  button[class*='_primary']:hover, button[class*='_primary']:active { transform: none !important; }
 }
+`
 
+    const STONE_CSS = `
+/* STONE ORDER — chalk, limestone, graphite and a restrained oxide seal.
+   Depth comes from a top-lit surface, a recessed layer and soft contact shadow,
+   never from a hard offset block or a red rule around every surface. */
+body:not([data-ds-dark-theme]) {
+  --dsw-alias-bg-base: #e8e2d5 !important;
+  --dsw-alias-bg-layer-1: #f3eee3 !important;
+  --dsw-alias-bg-layer-2: #dbd4c5 !important;
+  --dsw-alias-bg-layer-3: #f7f2e8 !important;
+  --dsw-alias-bg-overlay: #faf6ee !important;
+  --dsw-alias-border-l1: rgba(36,47,45,0.17) !important;
+  --dsw-alias-border-l2: rgba(36,47,45,0.29) !important;
+  --dsw-alias-border-l3: rgba(36,47,45,0.10) !important;
+  --dsw-alias-border-l4: rgba(36,47,45,0.40) !important;
+  --dsw-alias-border-selected: #a4493f !important;
+  --dsw-alias-brand-primary: #8e3d36 !important;
+  --dsw-alias-label-primary: #222927 !important;
+  --dsw-alias-label-secondary: #4d5955 !important;
+  --dsw-alias-label-tertiary: #505b56 !important;
+  --dsw-alias-label-caption: #4d5955 !important;
+  --dsw-alias-label-primary-inverted: #fbf1e4 !important;
+  --dsw-alias-state-idle-primary: #5d6963 !important;
+  --dsw-specific-sidebar-fill: #273230 !important;
+  --dsw-alias-appearance-selected-border: #a4493f !important;
+  --dsw-alias-button-primary-fill: #a4493f !important;
+  --dsw-alias-button-primary-hover: #873830 !important;
+  --dsw-alias-button-primary-dimmed: #d8d1c3 !important;
+  --dsw-alias-button-info-fill: #a4493f !important;
+  --dsw-alias-button-info-hover: #873830 !important;
+  --dsw-alias-button-ghost-active-fill: rgba(142,61,54,0.10) !important;
+  --dsw-alias-button-ghost-active-border: #8e3d36 !important;
+  --dsw-alias-button-floating-fill: #f8f4eb !important;
+  --dsw-alias-button-floating-hover: #ece7dc !important;
+  --dsw-alias-button-elevated-fill: #f8f4eb !important;
+  --dsw-alias-button-contrast-fill: #222927 !important;
+  --dsw-alias-card-fill: #f3eee3 !important;
+  --dsw-alias-card-fill-hover: #e8e2d5 !important;
+  --dsw-alias-card-tile-fill: rgba(255,252,246,0.55) !important;
+  --dsw-alias-bg-mask-1: rgba(21,29,28,0.38) !important;
+  --dsw-alias-markdown-code-block: #e4ded1 !important;
+  --dsw-alias-markdown-code-block-banner: #dad3c4 !important;
+  --dsw-alias-markdown-inline-code: #e5dfd2 !important;
+  --dsw-alias-markdown-tag: #d9d2c3 !important;
+  --dsw-alias-markdown-citation: #8e3d36 !important;
+  --dsw-alias-bg-document-selection: rgba(164,73,63,0.24) !important;
+  --auraf-drawer: #dcd4c4 !important;
+  --auraf-drawer-edge: rgba(36,47,45,0.22) !important;
+  --auraf-drawer-shadow: rgba(28,38,35,0.20) !important;
+  --auraf-paper: #f3eee3 !important;
+  --auraf-paper-edge: rgba(36,47,45,0.22) !important;
+  --auraf-paper-shadow: rgba(33,42,37,0.16) !important;
+  --auraf-paper-hi: rgba(255,255,253,0.65) !important;
+  --auraf-paper-lo: rgba(36,47,45,0.045) !important;
+  --auraf-paper-face: #f3eee3 !important;
+  --auraf-paper-face-lo: #e8e2d5 !important;
+  --auraf-ink: #222927 !important;
+  --auraf-ink-soft: #4d5955 !important;
+  --auraf-accent: #a4493f !important;
+  --auraf-accent-soft: rgba(164,73,63,0.10) !important;
+  --auraf-accent-text: #8e3d36 !important;
+  --auraf-on-accent: #fbf1e4 !important;
+  --auraf-action-hover: #873830 !important;
+  --auraf-focus: #8e3d36 !important;
+  --auraf-r-card: 3px !important;
+  --auraf-r-control: 2px !important;
+  --auraf-r-pill: 2px !important;
+  --auraf-shadow-card: inset 0 1px 0 rgba(255,255,255,0.50), 0 1px 2px rgba(31,42,38,0.10), 0 12px 22px -18px rgba(31,42,38,0.38) !important;
+  --auraf-shadow-pop: 0 14px 32px -14px rgba(31,42,38,0.34), 0 2px 6px rgba(31,42,38,0.08) !important;
+  --auraf-layer-hover: rgba(36,47,45,0.06) !important;
+  --auraf-layer-press: rgba(36,47,45,0.11) !important;
+  --auraf-surface-2: #e8e2d5 !important;
+  --auraf-surface-3: #dad3c4 !important;
+  --auraf-label-caption: #4d5955 !important;
+  --auraf-lamp-ring: rgba(36,47,45,0.26) !important;
+  --auraf-lamp-glow: rgba(40,99,77,0.22) !important;
+}
 body[data-ds-dark-theme] {
-  --st-bg: #151819;
-  --st-hi: #202526;
-  --st-lo: #2c3334;
-  --st-ink: #e8e1d1;
-  --st-soft: #b4b0a3;
-  --st-rule: rgba(232, 225, 209, 0.25);
-  --st-field: #0e1112;
-  --st-field-2: #202728;
-  --st-field-ink: #e8e1d1;
-  --st-field-line: rgba(232, 225, 209, 0.065);
-  --st-field-rule: rgba(232, 225, 209, 0.16);
-  --st-field-hover: rgba(232, 225, 209, 0.07);
-  --st-accent: #a43d38;
-  --st-accent-deep: #89302d;
-  --st-on-accent: #f8f0df;
-  --st-rib: rgba(232, 225, 209, 0.042);
-  --dsw-alias-bg-base: var(--st-bg) !important;
-  --dsw-alias-bg-layer-1: var(--st-hi) !important;
-  --dsw-alias-bg-layer-2: var(--st-lo) !important;
-  --dsw-alias-bg-layer-3: var(--st-hi) !important;
-  --dsw-alias-bg-overlay: var(--st-hi) !important;
-  --dsw-alias-border-l1: rgba(232, 225, 209, 0.22) !important;
-  --dsw-alias-border-l2: rgba(232, 225, 209, 0.34) !important;
-  --dsw-alias-border-l3: rgba(232, 225, 209, 0.15) !important;
-  --dsw-alias-border-l4: rgba(232, 225, 209, 0.43) !important;
-  --dsw-alias-border-selected: var(--st-accent) !important;
-  --dsw-alias-brand-primary: var(--st-accent) !important;
-  --dsw-alias-label-primary: var(--st-ink) !important;
-  --dsw-alias-label-secondary: var(--st-soft) !important;
-  --dsw-alias-label-tertiary: #9e9b91 !important;
-  --dsw-alias-label-caption: var(--st-soft) !important;
-  --dsw-alias-label-primary-inverted: var(--st-on-accent) !important;
-  --dsw-alias-state-error-primary: #e58b83 !important;
-  --dsw-alias-state-success-primary: #8ab79e !important;
-  --dsw-alias-state-warn-primary: #d6b470 !important;
-  --dsw-alias-state-idle-primary: #aaa896 !important;
-  --dsw-specific-sidebar-fill: var(--st-field) !important;
-  --dsw-alias-appearance-selected-border: var(--st-accent) !important;
-  --dsw-alias-button-primary-fill: var(--st-accent) !important;
-  --dsw-alias-button-primary-hover: var(--st-accent-deep) !important;
-  --dsw-alias-button-primary-dimmed: var(--st-lo) !important;
-  --dsw-alias-button-info-fill: var(--st-accent) !important;
-  --dsw-alias-button-info-hover: var(--st-accent-deep) !important;
-  --dsw-alias-button-ghost-active-fill: rgba(164, 61, 56, 0.19) !important;
-  --dsw-alias-button-ghost-active-border: #bf6e64 !important;
-  --dsw-alias-button-floating-fill: var(--st-hi) !important;
-  --dsw-alias-button-floating-hover: var(--st-lo) !important;
-  --dsw-alias-button-elevated-fill: var(--st-hi) !important;
-  --dsw-alias-button-contrast-fill: var(--st-ink) !important;
-  --dsw-alias-card-fill: var(--st-hi) !important;
-  --dsw-alias-card-fill-hover: var(--st-lo) !important;
-  --dsw-alias-card-tile-fill: rgba(232, 225, 209, 0.055) !important;
-  --dsw-alias-bg-mask-1: rgba(0, 0, 0, 0.7) !important;
-  --dsw-alias-markdown-code-block: #1b2021 !important;
-  --dsw-alias-markdown-code-block-banner: #293031 !important;
-  --dsw-alias-markdown-inline-code: #293031 !important;
-  --dsw-alias-markdown-tag: #2c3334 !important;
-  --dsw-alias-markdown-citation: #d4978e !important;
-  --dsw-alias-bg-document-selection: rgba(164, 61, 56, 0.38) !important;
-  --auraf-paper: var(--st-hi) !important;
-  --auraf-paper-face: var(--st-hi) !important;
-  --auraf-paper-face-lo: var(--st-lo) !important;
-  --auraf-ink: var(--st-ink) !important;
-  --auraf-ink-soft: var(--st-soft) !important;
-  --auraf-accent: var(--st-accent) !important;
-  --auraf-accent-soft: rgba(164, 61, 56, 0.19) !important;
-  --auraf-paper-edge: rgba(232, 225, 209, 0.25) !important;
-  --auraf-drawer: #2c3334 !important;
-  --auraf-drawer-edge: rgba(232, 225, 209, 0.22) !important;
-  --auraf-drawer-shadow: rgba(0, 0, 0, 0.50) !important;
-  --auraf-surface-2: var(--st-lo) !important;
-  --auraf-surface-3: #343c3e !important;
-  --auraf-shadow-card: 4px 4px 0 var(--st-ink) !important;
-  --auraf-shadow-pop: 6px 6px 0 var(--st-accent) !important;
+  --dsw-alias-bg-base: #141a1a !important;
+  --dsw-alias-bg-layer-1: #1e2726 !important;
+  --dsw-alias-bg-layer-2: #293331 !important;
+  --dsw-alias-bg-layer-3: #25302f !important;
+  --dsw-alias-bg-overlay: #222c2a !important;
+  --dsw-alias-border-l1: rgba(237,232,219,0.18) !important;
+  --dsw-alias-border-l2: rgba(237,232,219,0.28) !important;
+  --dsw-alias-border-l3: rgba(237,232,219,0.11) !important;
+  --dsw-alias-border-l4: rgba(237,232,219,0.40) !important;
+  --dsw-alias-border-selected: #d98778 !important;
+  --dsw-alias-brand-primary: #f0a59a !important;
+  --dsw-alias-label-primary: #ede8db !important;
+  --dsw-alias-label-secondary: #b8c0b4 !important;
+  --dsw-alias-label-tertiary: #99a9a2 !important;
+  --dsw-alias-label-caption: #b8c0b4 !important;
+  --dsw-alias-label-primary-inverted: #1d1615 !important;
+  --dsw-specific-sidebar-fill: #202b2a !important;
+  --dsw-alias-appearance-selected-border: #d98778 !important;
+  --dsw-alias-button-primary-fill: #d98778 !important;
+  --dsw-alias-button-primary-hover: #e79a8c !important;
+  --dsw-alias-button-primary-dimmed: #2c3836 !important;
+  --dsw-alias-button-info-fill: #d98778 !important;
+  --dsw-alias-button-info-hover: #e79a8c !important;
+  --dsw-alias-button-ghost-active-fill: rgba(217,135,120,0.14) !important;
+  --dsw-alias-button-ghost-active-border: #f0a59a !important;
+  --dsw-alias-button-floating-fill: #293331 !important;
+  --dsw-alias-button-floating-hover: #33403e !important;
+  --dsw-alias-button-elevated-fill: #293331 !important;
+  --dsw-alias-button-contrast-fill: #ede8db !important;
+  --dsw-alias-card-fill: #1e2726 !important;
+  --dsw-alias-card-fill-hover: #293331 !important;
+  --dsw-alias-card-tile-fill: rgba(219,237,232,0.055) !important;
+  --dsw-alias-bg-mask-1: rgba(0,0,0,0.64) !important;
+  --dsw-alias-markdown-code-block: #111716 !important;
+  --dsw-alias-markdown-code-block-banner: #273231 !important;
+  --dsw-alias-markdown-inline-code: #273231 !important;
+  --dsw-alias-markdown-tag: #2a3634 !important;
+  --dsw-alias-markdown-citation: #f0a59a !important;
+  --dsw-alias-bg-document-selection: rgba(217,135,120,0.30) !important;
+  --auraf-drawer: #263030 !important;
+  --auraf-drawer-edge: rgba(237,232,219,0.18) !important;
+  --auraf-drawer-shadow: rgba(0,0,0,0.50) !important;
+  --auraf-paper: #1e2726 !important;
+  --auraf-paper-edge: rgba(237,232,219,0.18) !important;
+  --auraf-paper-shadow: rgba(0,0,0,0.38) !important;
+  --auraf-paper-hi: rgba(219,237,232,0.055) !important;
+  --auraf-paper-lo: rgba(0,0,0,0.20) !important;
+  --auraf-paper-face: #1e2726 !important;
+  --auraf-paper-face-lo: #293331 !important;
+  --auraf-ink: #ede8db !important;
+  --auraf-ink-soft: #b8c0b4 !important;
+  --auraf-accent: #d98778 !important;
+  --auraf-accent-soft: rgba(217,135,120,0.13) !important;
+  --auraf-accent-text: #f0a59a !important;
+  --auraf-on-accent: #1d1615 !important;
+  --auraf-action-hover: #e79a8c !important;
+  --auraf-focus: #f0a59a !important;
+  --auraf-shadow-card: inset 0 1px 0 rgba(230,240,236,0.06), 0 1px 2px rgba(0,0,0,0.38), 0 14px 28px -20px rgba(0,0,0,0.68) !important;
+  --auraf-shadow-pop: 0 16px 38px -14px rgba(0,0,0,0.72), 0 2px 6px rgba(0,0,0,0.38) !important;
+  --auraf-layer-hover: rgba(237,232,219,0.07) !important;
+  --auraf-layer-press: rgba(237,232,219,0.12) !important;
+  --auraf-surface-2: #293331 !important;
+  --auraf-surface-3: #333f3d !important;
+  --auraf-label-caption: #b8c0b4 !important;
+  --auraf-lamp-ring: rgba(0,0,0,0.50) !important;
+  --auraf-lamp-glow: rgba(130,201,177,0.36) !important;
 }
-
+body:not([data-ds-dark-theme]) {
+  --auraf-state-run: #236175 !important;
+  --auraf-state-new: #28634f !important;
+  --auraf-state-ask: #715016 !important;
+}
 body {
-  background-color: var(--st-bg) !important;
-  color: var(--st-ink);
-  caret-color: var(--st-accent);
-  accent-color: var(--st-accent);
+  --st-side-light: rgba(236, 242, 236, 0.075);
+  --st-side-strata: rgba(237, 232, 219, 0.028);
+  --st-lightfall: rgba(255, 253, 245, 0.36);
+  --st-strata: rgba(36, 47, 45, 0.038);
+  background-color: var(--dsw-alias-bg-base) !important;
+  color: var(--dsw-alias-label-primary);
+  caret-color: var(--auraf-accent-text);
+  accent-color: var(--auraf-accent);
 }
-
-::selection {
-  background: var(--st-accent);
-  color: var(--st-on-accent);
+body[data-ds-dark-theme] {
+  --st-side-light: rgba(205, 235, 228, 0.045);
+  --st-side-strata: rgba(219, 237, 232, 0.028);
+  --st-lightfall: rgba(178, 208, 200, 0.065);
+  --st-strata: rgba(225, 240, 235, 0.032);
 }
+::selection { background: var(--dsw-alias-bg-document-selection); color: inherit; }
 
-:where(button, a, input, textarea, select, [role='button'], [contenteditable='true']):focus-visible {
-  outline: 2px solid var(--st-accent) !important;
+:where(button, a, input, textarea, select, [role='button'], [role='tab'], [contenteditable='true']):focus-visible {
+  outline: 2px solid var(--auraf-focus) !important;
   outline-offset: 2px !important;
 }
 
-/* The side column: deep graphite with a quiet, repeating architectural rib. */
+/* Pale limestone in daylight and blue-grey slate in shade share the same calm column. */
 [class*='_sidebarCol'] {
-  background-color: var(--st-field) !important;
-  background-image: repeating-linear-gradient(90deg, transparent 0 43px, var(--st-field-line) 43px 44px);
-  box-shadow: inset -4px 0 0 var(--st-accent);
+  background-color: var(--dsw-specific-sidebar-fill) !important;
+  background-image:
+    linear-gradient(180deg, var(--st-side-light), transparent 180px),
+    repeating-linear-gradient(180deg, transparent 0 58px, var(--st-side-strata) 58px 59px) !important;
+  box-shadow: inset -1px 0 0 var(--auraf-drawer-edge) !important;
 }
-
-[data-slot='sidebar'] > div {
-  background: transparent !important;
-  color: var(--st-field-ink);
+/* Daylight has a graphite column against chalk paper. Local tokens keep hosted
+   sidebar controls, including the rail, legible on that darker material. */
+body:not([data-ds-dark-theme]) [class*='_sidebarCol'] {
+  --dsw-alias-label-primary: #ece7da;
+  --dsw-alias-label-secondary: #bcc6bc;
+  --dsw-alias-label-tertiary: #9db0a6;
+  --dsw-alias-label-caption: #bcc6bc;
+  --dsw-alias-bg-layer-1: #34413e;
+  --dsw-alias-bg-layer-2: #40504b;
+  --dsw-alias-bg-layer-3: #34413e;
+  --dsw-alias-bg-overlay: #303d3a;
+  --dsw-alias-border-l1: rgba(237, 232, 219, 0.16);
+  --dsw-alias-border-l2: rgba(237, 232, 219, 0.24);
+  --dsw-alias-border-l3: rgba(237, 232, 219, 0.11);
+  --dsw-alias-button-floating-fill: #34413e;
+  --dsw-alias-button-floating-hover: #40504b;
+  --dsw-alias-button-ghost-active-fill: rgba(217, 135, 120, 0.15);
+  --dsw-alias-button-ghost-active-border: #f0a59a;
+  --auraf-layer-hover: rgba(237, 232, 219, 0.075);
+  --auraf-layer-press: rgba(237, 232, 219, 0.12);
+  --auraf-accent-soft: rgba(217, 135, 120, 0.15);
+  --auraf-accent-text: #f0b4a8;
+  --auraf-drawer-edge: rgba(237, 232, 219, 0.16);
+  --auraf-drawer: #273230;
+  --auraf-paper: #34413e;
+  --auraf-paper-face: #34413e;
+  --auraf-paper-face-lo: #40504b;
+  --auraf-paper-hi: rgba(237, 232, 219, 0.055);
+  --auraf-paper-lo: rgba(0, 0, 0, 0.20);
+  --auraf-ink: #ede8db;
+  --auraf-ink-soft: #bac4bc;
+  --auraf-shadow-card: inset 0 1px 0 rgba(230, 240, 236, 0.06), 0 1px 2px rgba(0, 0, 0, 0.28);
+  --auraf-shadow-pop: 0 12px 26px -12px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.30);
+  color: var(--dsw-alias-label-primary) !important;
 }
-
-[data-slot='sidebar'] button,
-[data-slot='sidebar'] [class*='_sectionLabel'],
-[data-slot='sidebar'] [class*='_emptyState'],
-[data-slot='sidebar'] [class*='_emptyState'] > div {
-  color: var(--st-field-ink) !important;
+body:not([data-ds-dark-theme]) [class*='_sidebarCol'] [class*='_brandName'] svg rect {
+  fill: #40504b !important;
 }
-
-[data-slot='sidebar'] svg,
-[data-slot='sidebar'] [class*='_folder'] {
-  color: inherit !important;
+[data-slot='sidebar'] { color: var(--dsw-alias-label-primary); }
+[data-slot='sidebar'] button[class*='_panelRow'] {
+  border-radius: var(--auraf-r-control) !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.015em !important;
 }
-
-[class*='_logoRow'] button[class*='_brand'] {
-  height: 34px !important;
-  padding: 4px 7px !important;
-  background: var(--st-plaque) !important;
-  color: var(--st-plaque-ink) !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
+[data-slot='sidebar'] button[class*='_panelRow']:hover,
+[data-slot='sidebar'] button[class*='_searchButton']:hover {
+  background-color: var(--auraf-layer-hover) !important;
 }
-
-[class*='_logoRow'] button[class*='_toggle'] {
-  color: var(--st-field-ink) !important;
-  opacity: 0.8;
+[data-slot='sidebar'] [class*='_sessionRow'] { border-radius: var(--auraf-r-control) !important; }
+[data-slot='sidebar'] [class*='_sessionRow']:not([class*='_selected']):hover {
+  background-color: var(--auraf-layer-hover) !important;
 }
-
+[data-slot='sidebar'] [class*='_sessionRow'][class*='_selected'] {
+  background-color: var(--auraf-accent-soft) !important;
+  color: var(--dsw-alias-label-primary) !important;
+  box-shadow: inset 2px 0 0 var(--auraf-accent) !important;
+}
 button[class*='_newSession'] {
-  background: var(--st-accent) !important;
-  color: var(--st-on-accent) !important;
-  border: 1px solid var(--st-accent) !important;
-  border-radius: 0 !important;
-  box-shadow: 0 3px 0 var(--st-field-2) !important;
-  font-weight: 700 !important;
-  letter-spacing: 0.18em !important;
-  transition: background-color 160ms ease !important;
+  background-color: var(--dsw-alias-bg-layer-1) !important;
+  color: var(--dsw-alias-label-primary) !important;
+  border: 1px solid var(--auraf-drawer-edge) !important;
+  border-radius: var(--auraf-r-control) !important;
+  box-shadow: var(--auraf-shadow-card) !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.025em !important;
+  transition: background-color var(--auraf-dur-1) ease, box-shadow var(--auraf-dur-1) ease !important;
 }
-
 button[class*='_newSession']:hover {
-  background: var(--st-accent-deep) !important;
-  box-shadow: 0 3px 0 var(--st-field-2) !important;
+  background-color: var(--dsw-alias-bg-layer-2) !important;
+  color: var(--dsw-alias-label-primary) !important;
 }
-
-button[class*='_newSession']:active {
-  box-shadow: 0 1px 0 var(--st-field-2) !important;
-}
-
+button[class*='_newSession']:active { transform: translateY(1px); box-shadow: none !important; }
+button[class*='_newSession']:disabled { opacity: 0.48 !important; cursor: not-allowed; box-shadow: none !important; }
 button[class*='_newSession'] kbd {
   color: inherit !important;
   background: transparent !important;
   border-color: currentColor !important;
+  opacity: 0.72;
 }
 
-[data-slot='sidebar'] button[class*='_panelRow'] {
-  border-radius: 0 !important;
-  font-weight: 600 !important;
-  letter-spacing: 0.12em !important;
+/* The field: a softly top-lit mineral sheet with barely-there sedimentary beds.
+   The strata are 3% opacity, far below text contrast; no busy rib grid. */
+[class*='_centerCol'], [class*='_mainPanel'] {
+  background-color: var(--dsw-alias-bg-base) !important;
+  color: var(--dsw-alias-label-primary);
 }
-
-[data-slot='sidebar'] button[class*='_panelRow']:hover,
-[data-slot='sidebar'] button[class*='_iconButton']:hover,
-[data-slot='sidebar'] button[class*='_searchButton']:hover {
-  background-color: var(--st-field-hover) !important;
+[data-slot='main.conversation'], [data-slot='main.conversation'] > div {
+  background-color: var(--dsw-alias-bg-base) !important;
+  color: var(--dsw-alias-label-primary) !important;
 }
-
-[data-slot='sidebar'] [class*='_sessionRow'] {
-  border-radius: 0 !important;
-}
-
-[data-slot='sidebar'] [class*='_sessionRow'][class*='_selected'] {
-  background: var(--st-field-hover) !important;
-  box-shadow: inset 2px 0 0 var(--st-field-ink);
-  color: var(--st-field-ink) !important;
-}
-
-[data-slot='sidebar'] [class*='_sectionHeader'] {
-  border-bottom: 1px solid var(--st-field-rule);
-  color: var(--st-field-ink) !important;
-  border-radius: 0 !important;
-}
-
-[data-slot='sidebar'] [class*='_sectionLabel'] {
-  font-weight: 700 !important;
-  letter-spacing: 0.2em !important;
-}
-
-[data-slot='sidebar'] [class*='_emptyState'] {
-  color: var(--st-field-ink) !important;
-  opacity: 0.67;
-  letter-spacing: 0.12em;
-}
-
-[data-slot='sidebar'] input {
-  color: var(--st-field-ink) !important;
-}
-
-[data-slot='sidebar'] :focus-visible {
-  outline-color: var(--st-field-ink) !important;
-}
-
-/* The field: limestone, graphite, one oxide-red marker. No diagonal, no icon. */
-[class*='_centerCol'],
-[class*='_mainPanel'],
-[data-slot='main'] {
-  background-color: var(--st-bg) !important;
-  color: var(--st-ink);
-}
-
-[data-slot='main.conversation'],
 [data-slot='main.conversation'] > div {
-  background-color: var(--st-bg) !important;
-  color: var(--st-ink) !important;
+  background-image:
+    radial-gradient(90% 38% at 10% 0%, var(--st-lightfall) 0%, transparent 68%),
+    repeating-linear-gradient(180deg, transparent 0 71px, var(--st-strata) 71px 72px) !important;
+  background-repeat: no-repeat, repeat !important;
 }
-
-[data-slot='main.conversation'] > div {
-  background-image: repeating-linear-gradient(90deg, transparent 0 119px, var(--st-rib) 119px 120px) !important;
+[data-slot='main.conversation'] [class*='_userStack'] [class*='_bubble'] {
+  background-color: var(--dsw-alias-bg-layer-2) !important;
+  color: var(--dsw-alias-label-primary) !important;
+  border: 1px solid var(--auraf-drawer-edge) !important;
+  border-radius: var(--auraf-r-card) !important;
+  box-shadow: none !important;
 }
-
 [data-slot='conversation.header'] > header {
   background: transparent !important;
-  color: var(--st-ink) !important;
-  box-shadow: inset 0 -1px 0 var(--st-rule);
+  color: var(--dsw-alias-label-primary) !important;
+  box-shadow: inset 0 -1px 0 var(--dsw-alias-border-l1);
 }
-
-[data-slot='conversation.header'] > header::before,
-[data-slot='conversation.header'] > header::after {
-  content: none !important;
-  display: none !important;
+button[class*='_tab']:hover { color: var(--dsw-alias-label-primary) !important; }
+[class*='_tabActive'], [class*='_tabActive']:hover {
+  color: var(--auraf-accent-text) !important;
+  box-shadow: inset 0 -2px 0 var(--auraf-accent-text) !important;
 }
+[data-conversation-content] a { color: var(--auraf-accent-text) !important; text-underline-offset: 2px; }
+button[class*='_fileLink'], button[class*='_fileMention'] { color: var(--auraf-accent-text) !important; }
+button[class*='_fileLink']:hover, button[class*='_fileMention']:hover { background-color: var(--auraf-accent-soft) !important; }
 
-[data-slot='main.conversation'] [class*='_headline'] {
-  justify-content: center !important;
-  align-items: center;
-  gap: 0 !important;
-  min-height: 72px;
-}
-
-[data-slot='main.conversation'] [class*='_headline'] [class*='_fishHitbox'] {
-  display: none !important;
-}
-
+/* The welcome is a carved inscription: one oxide seal, generous tracking, no echo. */
 [data-slot='main.conversation'] [class*='_titleGroup'] {
-  flex-direction: column !important;
-  align-items: center !important;
-  justify-content: center !important;
-  gap: 11px !important;
-  color: var(--st-ink) !important;
-  font-family: 'Bahnschrift', 'Microsoft YaHei UI', 'Microsoft YaHei', 'SimHei', 'Sarasa Gothic SC', sans-serif !important;
-  font-size: 42px !important;
-  font-weight: 700 !important;
+  color: var(--dsw-alias-label-primary) !important;
+  font-family: 'Bahnschrift', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif !important;
+  font-size: clamp(30px, 3.1vw, 44px) !important;
+  font-weight: 600 !important;
   line-height: 1.2 !important;
-  letter-spacing: 0.2em !important;
-  text-indent: 0.2em !important;
-  white-space: nowrap;
+  letter-spacing: 0.11em !important;
+  padding-left: 18px !important;
+  border-left: 3px solid var(--auraf-accent) !important;
+  text-shadow: none !important;
+  white-space: normal !important;
+}
+[data-slot='main.conversation'] [class*='_previewBadge'] {
+  align-self: center;
+  background: var(--auraf-accent-soft) !important;
+  color: var(--auraf-accent-text) !important;
+  border: 1px solid var(--auraf-accent-text) !important;
+  border-radius: var(--auraf-r-pill) !important;
+  box-shadow: none !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.08em !important;
+  line-height: 16px !important;
+  padding: 2px 6px !important;
   text-shadow: none !important;
 }
-
-[data-slot='main.conversation'] [class*='_previewBadge'] {
-  align-self: center !important;
-  background: transparent !important;
-  color: var(--st-soft) !important;
-  border: 1px solid var(--st-rule) !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  font-size: 10px !important;
-  font-weight: 600 !important;
-  letter-spacing: 0.2em !important;
-  text-indent: 0.2em !important;
-  line-height: 17px !important;
-  padding: 1px 8px 1px 10px !important;
-}
-
 [data-slot='main.conversation'] [class*='_composerHero'] [class*='_workspace'][aria-label] {
-  background: transparent !important;
-  color: var(--st-ink) !important;
-  border: 1px solid var(--st-rule) !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  font-weight: 600 !important;
-  letter-spacing: 0.07em !important;
+  background: var(--dsw-alias-bg-layer-1) !important;
+  color: var(--dsw-alias-label-primary) !important;
+  border: 1px solid var(--auraf-drawer-edge) !important;
+  border-radius: var(--auraf-r-control) !important;
+  box-shadow: var(--auraf-shadow-card) !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.015em !important;
 }
-
 [data-slot='main.conversation'] [class*='_composerHero'] [class*='_workspace'][aria-label]:hover {
-  border-color: var(--st-accent) !important;
-  color: var(--st-accent) !important;
+  background: var(--dsw-alias-bg-layer-2) !important;
+  color: var(--auraf-accent-text) !important;
+  border-color: var(--auraf-focus) !important;
 }
 
-/* The composer: a pale slab sitting on two hard plinth lines. */
-[data-slot='main.conversation'] [class*='_composerStack'] [class*='_card'] {
-  background: var(--st-hi) !important;
-  color: var(--st-ink) !important;
-  border: 1px solid var(--st-ink) !important;
-  border-radius: 0 !important;
-  box-shadow: 0 5px 0 var(--st-ink), 0 9px 0 var(--st-accent) !important;
-  caret-color: var(--st-accent);
+/* Composer: a pale stone slab with a top highlight and one recessed shadow. */
+[data-composer-card] {
+  background: var(--dsw-alias-bg-layer-1) !important;
+  color: var(--dsw-alias-label-primary) !important;
+  border: 1px solid var(--auraf-drawer-edge) !important;
+  border-radius: var(--auraf-r-card) !important;
+  box-shadow: var(--auraf-shadow-card) !important;
+  caret-color: var(--auraf-accent-text) !important;
+  transition: border-color var(--auraf-dur-1) ease, box-shadow var(--auraf-dur-1) ease !important;
 }
-
-[data-slot='main.conversation'] [class*='_composerStack'] [class*='_card']:focus-within {
-  border-color: var(--st-accent) !important;
-  box-shadow: 0 5px 0 var(--st-ink), 0 9px 0 var(--st-accent) !important;
+[data-composer-card]:focus-within {
+  border-color: var(--auraf-focus) !important;
+  box-shadow: var(--auraf-shadow-card) !important;
 }
-
-[data-slot='conversation.composer'] [class*='_input'] {
-  color: var(--st-ink) !important;
-  font-weight: 450;
+[data-composer-input], [data-slot='conversation.composer'] [class*='_input'] {
+  color: var(--dsw-alias-label-primary) !important;
+  font-weight: 400 !important;
 }
-
-[data-slot='conversation.composer'] [class*='_placeholder'] {
-  color: var(--st-soft) !important;
+[data-composer-placeholder], [data-slot='conversation.composer'] [class*='_placeholder'] {
+  color: var(--dsw-alias-label-secondary) !important;
   opacity: 1 !important;
-  letter-spacing: 0.035em;
+  letter-spacing: 0 !important;
 }
-
 [data-slot='conversation.composer'] button[class*='_add'] {
   background: transparent !important;
-  color: var(--st-ink) !important;
-  border: 1px solid var(--st-rule) !important;
-  border-radius: 0 !important;
+  color: var(--dsw-alias-label-secondary) !important;
+  border: 1px solid transparent !important;
+  border-radius: var(--auraf-r-control) !important;
   box-shadow: none !important;
 }
-
 [data-slot='conversation.composer'] button[class*='_add']:hover {
-  background: var(--st-ink) !important;
-  color: var(--st-bg) !important;
-  border-color: var(--st-ink) !important;
+  background: var(--auraf-layer-hover) !important;
+  color: var(--dsw-alias-label-primary) !important;
+  border-color: var(--auraf-drawer-edge) !important;
 }
-
 [data-slot='conversation.composer'] button[class*='_primary'] {
-  border: 1px solid var(--st-ink) !important;
-  border-radius: 0 !important;
-  background: var(--st-ink) !important;
-  color: var(--st-bg) !important;
+  background: var(--auraf-accent) !important;
+  color: var(--dsw-alias-label-primary-inverted) !important;
+  border: 0 !important;
+  border-radius: var(--auraf-r-control) !important;
   box-shadow: none !important;
   opacity: 1 !important;
+  transition: background-color var(--auraf-dur-1) ease !important;
 }
-
-[data-slot='conversation.composer'] button[class*='_primary']:hover {
-  background: var(--st-accent) !important;
-  color: var(--st-on-accent) !important;
-  border-color: var(--st-accent) !important;
+[data-slot='conversation.composer'] button[class*='_primary']:hover:not(:disabled) {
+  background: var(--auraf-action-hover) !important;
 }
-
+[data-slot='conversation.composer'] button[class*='_primary']:active:not(:disabled) { transform: translateY(1px); }
 [data-slot='conversation.composer'] button[class*='_primary']:disabled {
-  background: var(--st-lo) !important;
-  color: var(--st-soft) !important;
-  border-color: var(--st-rule) !important;
+  background: var(--dsw-alias-button-primary-dimmed) !important;
+  color: var(--auraf-ink-soft) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  opacity: 1 !important;
+  cursor: not-allowed;
+}
+
+/* Tool records sit in the same layered stone: recessed output, neutral lift, no repeated seal. */
+.auraf-toolcard {
+  border-radius: var(--auraf-r-card) !important;
+  border-color: var(--auraf-drawer-edge) !important;
+  background: var(--dsw-alias-card-fill) !important;
   box-shadow: none !important;
 }
-
-@media (max-width: 960px) {
-  [data-slot='main.conversation'] [class*='_titleGroup'] {
-    font-size: 36px !important;
-  }
+.auraf-toolcard[data-latest='true'] {
+  box-shadow: none !important;
+  border-left: 2px solid var(--auraf-accent) !important;
 }
-
-@media (max-width: 860px) {
-  [data-slot='main.conversation'] [class*='_titleGroup'] {
-    font-size: 30px !important;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  button[class*='_newSession'] {
-    transition: none !important;
-  }
-}
-
-/* The stone counterpart: the same three surfaces share rules, square cut and
-   one oxide-red accent. No new state, labels or collapse control is added. */
-.auraf-toolcard {
-  border-radius: 0 !important;
-  border-color: var(--st-rule) !important;
-  background: var(--st-hi) !important;
-  box-shadow: inset 3px 0 0 var(--st-accent) !important;
-}
-.dcg-proc { border-bottom-color: var(--st-rule) !important; }
-.dcg-proc-mark { color: var(--st-accent) !important; }
-.dcg-items { border-left-color: var(--st-rule) !important; }
-.dcg-item { border-radius: 0 !important; }
-.dcg-item:hover { background: var(--auraf-accent-soft) !important; color: var(--st-ink) !important; }
+.dcg-proc { color: var(--dsw-alias-label-secondary) !important; }
+.dcg-proc[data-turn-status='running'] .dcg-proc-mark { color: var(--auraf-state-run) !important; }
 .dcg-body {
-  border-radius: 0 !important;
-  border-left: 2px solid var(--st-accent);
-  background: var(--st-lo) !important;
-  color: var(--st-ink) !important;
+  border-radius: var(--auraf-r-control) !important;
+  border-left: 1px solid var(--auraf-drawer-edge) !important;
+  background: var(--dsw-alias-bg-layer-2) !important;
+  color: var(--dsw-alias-label-primary) !important;
 }
-.auraf-card[data-latest='true'] { box-shadow: inset 3px 0 0 var(--st-accent), 3px 3px 0 var(--st-ink) !important; }
+.dcg-item:not([data-static]):hover { background: var(--auraf-layer-hover) !important; color: var(--dsw-alias-label-primary) !important; }
+
 @media (prefers-reduced-motion: reduce) {
-  .auraf-card { transition: none !important; }
-}`
+  button[class*='_newSession'], button[class*='_primary'], [data-composer-card],
+  .auraf-card, .auraf-switch, .auraf-switch-knob { transition: none !important; }
+  button[class*='_newSession']:hover, button[class*='_newSession']:active,
+  button[class*='_primary']:hover, button[class*='_primary']:active { transform: none !important; }
+}
+`
 
     function selectedStudy() {
       try {
@@ -1170,8 +850,8 @@ button[class*='_newSession'] kbd {
     }
 
     const STUDIES = [
-      { id: STUDY_REDFIELD, name: '朱砂动势', latin: 'VERMILION DRIVE', note: '红与墨相持。斜切的力场、偏置的字势，适合长时间推演。' },
-      { id: STUDY_STONE, name: '石序', latin: 'STONE ORDER', note: '石灰岩与石墨。正交的台阶、克制的朱印，适合整理与归档。' },
+      { id: STUDY_REDFIELD, name: '朱砂动势', latin: 'VERMILION DRIVE', note: '暖纸与墨色，朱砂只落在关键动作。一记轻微的斜势，让长时间推演仍有呼吸。' },
+      { id: STUDY_STONE, name: '石序', latin: 'STONE ORDER', note: '浅石灰纸与冷石墨。低对比的岩层、柔和的浮雕层次，一枚克制的朱砂印记。' },
     ]
     const isStudy = (value) => value === STUDY_REDFIELD || value === STUDY_STONE
     function writeStudy(study) {

@@ -29,15 +29,14 @@ function get(url, headers) {
 }
 
 async function main() {
-  process.env.AURAFOLIO_TUNNEL_CMD = process.execPath
-  process.env.AURAFOLIO_TUNNEL_ARGS = JSON.stringify(['-e', FAKE_TUNNEL])
-
   const remote = createRemote({
     userData: path.join(os.tmpdir(), 'auraf-lan-test'),
     log: (line) => console.log('[remote] ' + line),
     appDir: path.join(__dirname, '..', 'launcher'),
     resourcesPath: path.join(__dirname, '..', 'launcher'),
     platform: process.platform,
+    tunnelExecutable: process.execPath,
+    tunnelArguments: ['-e', FAKE_TUNNEL],
   })
 
   const state = await remote.start({ port: 1830, token: '', mode: 'auto' })

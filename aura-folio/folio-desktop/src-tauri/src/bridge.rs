@@ -10,11 +10,11 @@
 // Trust: loopback only, and every request must carry the token minted at start.
 // A page that does not have the token cannot spend the user's filesystem.
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 use tauri::{UserAttentionType, WebviewWindow};
 
 use crate::remote::RemoteService;
@@ -24,6 +24,60 @@ use crate::workspace;
 /// room for the JSON envelope and escapes around a maximum-size write.
 const MAX_REQUEST_BYTES: usize = 16 * 1024 * 1024;
 const MAX_WRITE_BYTES: usize = 4 * 1024 * 1024;
+const MAX_HEADER_BYTES: usize = 16 * 1024;
+const MAX_HEADER_COUNT: usize = 64;
+const HEADER_TIMEOUT: Duration = Duration::from_secs(3);
+const BODY_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_CONCURRENT_CONNECTIONS: usize = 8;
+
+/// A permit is acquired before spawning a worker and released by its drop
+/// guard, including when spawning fails or the worker returns. This bounds both
+/// sockets being read and OS threads; it is not an authentication boundary.
+struct ConnectionBudget {
+    active: Arc<AtomicUsize>,
+    limit: usize,
+}
+
+impl ConnectionBudget {
+    fn new(limit: usize) -> Self {
+        Self {
+            active: Arc::new(AtomicUsize::new(0)),
+            limit,
+        }
+    }
+
+    fn try_acquire(&self) -> Option<ConnectionPermit> {
+        let mut active = self.active.load(Ordering::Acquire);
+        loop {
+            if active >= self.limit {
+                return None;
+            }
+            match self.active.compare_exchange_weak(
+                active,
+                active + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => {
+                    return Some(ConnectionPermit {
+                        active: self.active.clone(),
+                    })
+                }
+                Err(changed) => active = changed,
+            }
+        }
+    }
+}
+
+struct ConnectionPermit {
+    active: Arc<AtomicUsize>,
+}
+
+impl Drop for ConnectionPermit {
+    fn drop(&mut self) {
+        self.active.fetch_sub(1, Ordering::Release);
+    }
+}
 
 pub struct Bridge {
     pub port: u16,
@@ -117,14 +171,32 @@ impl Bridge {
             host_origin,
             remote,
         });
-        std::thread::spawn(move || {
-            for stream in listener.incoming().flatten() {
-                let state = shared.clone();
-                std::thread::spawn(move || {
-                    let _ = serve(state, stream);
-                });
-            }
-        });
+        let budget = ConnectionBudget::new(MAX_CONCURRENT_CONNECTIONS);
+        std::thread::Builder::new()
+            .name("auraf-bridge-accept".into())
+            .spawn(move || {
+                for stream in listener.incoming().flatten() {
+                    let Some(permit) = budget.try_acquire() else {
+                        // Shed load without blocking the accept loop on an
+                        // untrusted client or queueing an unbounded backlog.
+                        let _ = stream.shutdown(Shutdown::Both);
+                        continue;
+                    };
+                    let state = shared.clone();
+                    let _ = std::thread::Builder::new()
+                        .name("auraf-bridge-request".into())
+                        .spawn(move || {
+                            let _permit = permit;
+                            let _ = serve(state, stream);
+                        });
+                }
+            })
+            .map_err(|error| {
+                std::io::Error::new(
+                    error.kind(),
+                    format!("could not start bridge accept thread: {error}"),
+                )
+            })?;
         Ok(bridge)
     }
 
@@ -154,55 +226,218 @@ struct BridgeState {
     remote: RemoteService,
 }
 
-fn read_request(
+#[derive(Clone, Copy)]
+struct RequestLimits {
+    max_header_bytes: usize,
+    max_headers: usize,
+    max_body_bytes: usize,
+    header_timeout: Duration,
+    body_timeout: Duration,
+}
+
+impl RequestLimits {
+    fn production() -> Self {
+        Self {
+            max_header_bytes: MAX_HEADER_BYTES,
+            max_headers: MAX_HEADER_COUNT,
+            max_body_bytes: MAX_REQUEST_BYTES,
+            header_timeout: HEADER_TIMEOUT,
+            body_timeout: BODY_TIMEOUT,
+        }
+    }
+}
+
+#[derive(Debug)]
+enum RequestProblem {
+    HeaderTooLarge,
+    TooManyHeaders,
+    BodyTooLarge,
+    Malformed,
+    Incomplete,
+    Timeout,
+    Io,
+}
+
+impl From<std::io::Error> for RequestProblem {
+    fn from(_error: std::io::Error) -> Self {
+        Self::Io
+    }
+}
+
+impl RequestProblem {
+    fn rejection(&self) -> Option<(&'static str, &'static str)> {
+        match self {
+            Self::HeaderTooLarge | Self::TooManyHeaders => {
+                Some(("431 Request Header Fields Too Large", r#"{"results":[]}"#))
+            }
+            Self::BodyTooLarge => Some(("413 Payload Too Large", r#"{"results":[]}"#)),
+            Self::Malformed => Some(("400 Bad Request", r#"{"results":[]}"#)),
+            Self::Incomplete => Some(("400 Bad Request", r#"{"results":[]}"#)),
+            Self::Timeout => Some(("408 Request Timeout", r#"{"results":[]}"#)),
+            Self::Io => None,
+        }
+    }
+}
+
+#[derive(Debug)]
+struct RequestHead {
+    request_line: String,
+    headers: Vec<(String, String)>,
+    body_prefix: Vec<u8>,
+}
+
+fn arm_timeout(stream: &mut TcpStream, deadline: Instant) -> Result<(), RequestProblem> {
+    let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+        return Err(RequestProblem::Timeout);
+    };
+    if remaining.is_zero() {
+        return Err(RequestProblem::Timeout);
+    }
+    stream.set_read_timeout(Some(remaining))?;
+    Ok(())
+}
+
+fn read_head(
     stream: &mut TcpStream,
-) -> std::io::Result<(String, Vec<(String, String)>, Vec<u8>)> {
-    stream.set_read_timeout(Some(std::time::Duration::from_secs(10)))?;
-    let mut raw = Vec::new();
+    limits: RequestLimits,
+    deadline: Instant,
+) -> Result<RequestHead, RequestProblem> {
+    let mut raw = Vec::with_capacity(limits.max_header_bytes.min(4096));
     let mut buf = [0u8; 4096];
     loop {
-        let n = stream.read(&mut buf)?;
+        arm_timeout(stream, deadline)?;
+        let n = match stream.read(&mut buf) {
+            Ok(n) => n,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                return Err(RequestProblem::Timeout)
+            }
+            Err(error) => return Err(error.into()),
+        };
         if n == 0 {
-            break;
+            return Err(RequestProblem::Incomplete);
         }
         raw.extend_from_slice(&buf[..n]);
         if let Some(pos) = find_header_end(&raw) {
-            let head = String::from_utf8_lossy(&raw[..pos]).to_string();
+            let head_end = pos + 4;
+            if head_end > limits.max_header_bytes {
+                return Err(RequestProblem::HeaderTooLarge);
+            }
+            let body_prefix = raw[head_end..].to_vec();
+            let head = std::str::from_utf8(&raw[..pos]).map_err(|_| RequestProblem::Malformed)?;
             let mut lines = head.split("\r\n");
-            let request_line = lines.next().unwrap_or_default().to_string();
+            let request_line = lines.next().ok_or(RequestProblem::Malformed)?;
+            let mut parts = request_line.split_ascii_whitespace();
+            if parts.next().is_none()
+                || parts.next().is_none()
+                || parts.next().is_none()
+                || parts.next().is_some()
+            {
+                return Err(RequestProblem::Malformed);
+            }
+            let version = request_line
+                .split_ascii_whitespace()
+                .nth(2)
+                .unwrap_or_default();
+            if version != "HTTP/1.1" && version != "HTTP/1.0" {
+                return Err(RequestProblem::Malformed);
+            }
             let mut headers = Vec::new();
             for line in lines {
-                if let Some((key, value)) = line.split_once(':') {
-                    headers.push((key.trim().to_ascii_lowercase(), value.trim().to_string()));
+                if headers.len() >= limits.max_headers {
+                    return Err(RequestProblem::TooManyHeaders);
                 }
-            }
-            let length = headers
-                .iter()
-                .find(|(k, _)| k == "content-length")
-                .and_then(|(_, v)| v.parse::<usize>().ok())
-                .unwrap_or(0);
-            if length > MAX_REQUEST_BYTES {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    "request body too large",
-                ));
-            }
-            let body_start = pos + 4;
-            let mut body = raw[body_start..].to_vec();
-            while body.len() < length {
-                let n = stream.read(&mut buf)?;
-                if n == 0 {
-                    break;
+                if line.starts_with([' ', '\t']) {
+                    return Err(RequestProblem::Malformed);
                 }
-                body.extend_from_slice(&buf[..n]);
+                let (name, value) = line.split_once(':').ok_or(RequestProblem::Malformed)?;
+                if name.is_empty() || !name.bytes().all(is_header_name_byte) {
+                    return Err(RequestProblem::Malformed);
+                }
+                if value
+                    .bytes()
+                    .any(|byte| (byte < b' ' && byte != b'\t') || byte == 0x7f)
+                {
+                    return Err(RequestProblem::Malformed);
+                }
+                headers.push((name.to_ascii_lowercase(), value.trim().to_owned()));
             }
-            return Ok((request_line, headers, body));
+            return Ok(RequestHead {
+                request_line: request_line.to_owned(),
+                headers,
+                body_prefix,
+            });
+        }
+        if raw.len() >= limits.max_header_bytes {
+            return Err(RequestProblem::HeaderTooLarge);
         }
     }
-    Err(std::io::Error::new(
-        std::io::ErrorKind::InvalidData,
-        "incomplete request",
-    ))
+}
+
+fn is_header_name_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte)
+}
+
+fn declared_body_length(
+    headers: &[(String, String)],
+    maximum: usize,
+) -> Result<usize, RequestProblem> {
+    let mut length = None;
+    for (name, value) in headers {
+        if name == "transfer-encoding" {
+            // This bridge only accepts a length-delimited, single request.
+            return Err(RequestProblem::Malformed);
+        }
+        if name == "content-length" {
+            if length.is_some() {
+                return Err(RequestProblem::Malformed);
+            }
+            let parsed = value
+                .parse::<usize>()
+                .map_err(|_| RequestProblem::Malformed)?;
+            if parsed > maximum {
+                return Err(RequestProblem::BodyTooLarge);
+            }
+            length = Some(parsed);
+        }
+    }
+    Ok(length.unwrap_or(0))
+}
+
+fn read_body(
+    stream: &mut TcpStream,
+    mut body: Vec<u8>,
+    expected: usize,
+    deadline: Instant,
+) -> Result<Vec<u8>, RequestProblem> {
+    let mut buf = [0u8; 16 * 1024];
+    while body.len() < expected {
+        arm_timeout(stream, deadline)?;
+        let n = match stream.read(&mut buf) {
+            Ok(n) => n,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                return Err(RequestProblem::Timeout)
+            }
+            Err(error) => return Err(error.into()),
+        };
+        if n == 0 {
+            return Err(RequestProblem::Incomplete);
+        }
+        body.extend_from_slice(&buf[..n]);
+    }
+    body.truncate(expected);
+    Ok(body)
 }
 
 fn find_header_end(raw: &[u8]) -> Option<usize> {
@@ -245,7 +480,22 @@ fn token_matches(provided: &str, expected: &str) -> bool {
 }
 
 fn serve(state: Arc<BridgeState>, mut stream: TcpStream) -> std::io::Result<()> {
-    let (request_line, headers, body) = read_request(&mut stream)?;
+    let limits = RequestLimits::production();
+    stream.set_write_timeout(Some(BODY_TIMEOUT))?;
+    let head = match read_head(&mut stream, limits, Instant::now() + limits.header_timeout) {
+        Ok(head) => head,
+        Err(problem) => {
+            if let Some((status, body)) = problem.rejection() {
+                respond(&mut stream, status, body, None);
+            }
+            return Ok(());
+        }
+    };
+    let RequestHead {
+        request_line,
+        headers,
+        body_prefix,
+    } = head;
     let method = request_line.split_whitespace().next().unwrap_or_default();
     let path = request_line
         .split_whitespace()
@@ -297,12 +547,46 @@ fn serve(state: Arc<BridgeState>, mut stream: TcpStream) -> std::io::Result<()> 
         );
         return Ok(());
     }
-    let payload: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+    let expected = match declared_body_length(&headers, limits.max_body_bytes) {
+        Ok(expected) => expected,
+        Err(problem) => {
+            if let Some((status, body)) = problem.rejection() {
+                respond(&mut stream, status, body, cors_origin);
+            }
+            return Ok(());
+        }
+    };
+    let body = match read_body(
+        &mut stream,
+        body_prefix,
+        expected,
+        Instant::now() + limits.body_timeout,
+    ) {
+        Ok(body) => body,
+        Err(problem) => {
+            if let Some((status, body)) = problem.rejection() {
+                respond(&mut stream, status, body, cors_origin);
+            }
+            return Ok(());
+        }
+    };
+    let payload: serde_json::Value = match serde_json::from_slice(&body) {
+        Ok(payload) => payload,
+        Err(_) => {
+            respond(
+                &mut stream,
+                "400 Bad Request",
+                r#"{"results":[]}"#,
+                cors_origin,
+            );
+            return Ok(());
+        }
+    };
     let ops = payload
         .get("ops")
         .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
     let mut results = Vec::with_capacity(ops.len());
     for op in ops {
         let id = op.get("id").cloned().unwrap_or_default();
@@ -335,10 +619,6 @@ fn write_json(path: &Path, value: &serde_json::Value) -> std::io::Result<()> {
 
 fn unread_state(state: &BridgeState) -> serde_json::Value {
     crate::store::unread_snapshot(&state.app_data)
-}
-
-fn unread_apply(state: &BridgeState, op: &serde_json::Value) -> serde_json::Value {
-    crate::store::unread_apply(&state.app_data, op)
 }
 
 fn loop_read(state: &BridgeState) -> serde_json::Value {
@@ -374,7 +654,7 @@ fn file_read(roots: &[PathBuf], op: &serde_json::Value) -> (bool, serde_json::Va
         Ok(path) => path,
         Err(error) => return (false, serde_json::json!(error)),
     };
-    match std::fs::read(target) {
+    match crate::anchored::read_file(&target) {
         // Electron asks for `utf8`, which replaces invalid sequences rather than
         // throwing; keep that shape so an odd file is still readable.
         Ok(bytes) => (
@@ -398,7 +678,7 @@ fn file_stat(roots: &[PathBuf], op: &serde_json::Value) -> (bool, serde_json::Va
         Ok(path) => path,
         Err(error) => return (false, serde_json::json!(error)),
     };
-    match std::fs::metadata(target) {
+    match crate::anchored::file_metadata(&target) {
         Ok(metadata) => {
             let mtime_ms = metadata
                 .modified()
@@ -424,30 +704,6 @@ fn file_stat(roots: &[PathBuf], op: &serde_json::Value) -> (bool, serde_json::Va
     }
 }
 
-fn atomic_write(target: &Path, data: &str) -> std::io::Result<()> {
-    if let Some(parent) = target.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let counter = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_nanos())
-        .unwrap_or(0);
-    let temp = target.with_file_name(format!(
-        ".aurafolio.{}.{nanos}.{counter}.tmp",
-        std::process::id()
-    ));
-    let result = (|| {
-        std::fs::write(&temp, data.as_bytes())?;
-        std::fs::rename(&temp, target)
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&temp);
-    }
-    result
-}
-
 fn file_write(state: &BridgeState, op: &serde_json::Value) -> (bool, serde_json::Value) {
     let Some(target) = op.get("path").and_then(|value| value.as_str()) else {
         return (false, serde_json::json!("missing path"));
@@ -468,7 +724,7 @@ fn file_write(state: &BridgeState, op: &serde_json::Value) -> (bool, serde_json:
     if data.len() > MAX_WRITE_BYTES {
         return (false, serde_json::json!("file too large"));
     }
-    match atomic_write(&allowed, data) {
+    match crate::anchored::replace_file(&allowed, data.as_bytes()) {
         Ok(()) => (true, serde_json::json!(true)),
         Err(error) => (false, serde_json::json!(error.to_string())),
     }
@@ -481,7 +737,7 @@ fn open_op(state: &BridgeState, op: &serde_json::Value) -> (bool, serde_json::Va
         .unwrap_or("");
     let roots = workspace_roots(state);
     match workspace::check_open(&roots, target) {
-        Ok(path) => match open::that(&path) {
+        Ok(path) => match crate::anchored::open_external(&path) {
             Ok(()) => (true, serde_json::json!("opened")),
             Err(error) => (
                 false,
@@ -508,7 +764,10 @@ fn dispatch(state: &BridgeState, op: &serde_json::Value) -> (bool, serde_json::V
             (true, serde_json::json!("cleared"))
         }
         "unread-read" => (true, unread_state(state)),
-        "unread-apply" => (true, unread_apply(state, op)),
+        "unread-apply" => match crate::store::unread_apply(&state.app_data, op) {
+            Ok(applied) => (true, applied),
+            Err(error) => (false, serde_json::json!(error.to_string())),
+        },
         "loop-read" => (true, loop_read(state)),
         "open" => open_op(state, op),
         "read" => file_read(&workspace_roots(state), op),
@@ -541,14 +800,17 @@ fn dispatch(state: &BridgeState, op: &serde_json::Value) -> (bool, serde_json::V
 #[cfg(test)]
 mod tests {
     use super::{
-        dispatch, origin_allowed, random_token, token_matches, BridgeState, MAX_WRITE_BYTES,
+        dispatch, origin_allowed, random_token, read_body, read_head, token_matches, BridgeState,
+        ConnectionBudget, RequestLimits, RequestProblem, MAX_HEADER_BYTES, MAX_HEADER_COUNT,
+        MAX_REQUEST_BYTES, MAX_WRITE_BYTES,
     };
     use crate::remote::RemoteService;
     use std::fs;
     use std::io::{Read, Write};
-    use std::net::TcpStream;
+    use std::net::{TcpListener, TcpStream};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
+    use std::time::Instant;
 
     fn test_state(home: &std::path::Path) -> BridgeState {
         BridgeState {
@@ -564,6 +826,32 @@ mod tests {
                 crate::remote::RemoteOptions::test_defaults(),
             ),
         }
+    }
+
+    #[test]
+    fn unread_bridge_rejects_an_unpersisted_write() {
+        let home = tempfile::tempdir().unwrap();
+        let state = test_state(home.path());
+        let (ok, saved) = dispatch(
+            &state,
+            &serde_json::json!({ "op": "unread-apply", "mark": ["saved"] }),
+        );
+        assert!(ok);
+        assert_eq!(saved["unread"], serde_json::json!(["saved"]));
+
+        fs::create_dir(state.app_data.join(".unread.json.bak")).unwrap();
+        let (ok, error) = dispatch(
+            &state,
+            &serde_json::json!({ "op": "unread-apply", "mark": ["not-persisted"] }),
+        );
+        assert!(!ok, "bridge reported a failed write as applied");
+        assert!(
+            error.as_str().is_some_and(|message| !message.is_empty()),
+            "bridge error payload should be readable: {error}"
+        );
+        let (ok, snapshot) = dispatch(&state, &serde_json::json!({ "op": "unread-read" }));
+        assert!(ok);
+        assert_eq!(snapshot["unread"], serde_json::json!(["saved"]));
     }
 
     fn write_registry(home: &std::path::Path, root: &std::path::Path) {
@@ -596,7 +884,7 @@ mod tests {
             &state,
             &serde_json::json!({ "op": "write", "path": dossier_text.as_str(), "data": "hello" }),
         );
-        assert!(ok);
+        assert!(ok, "first bridge write failed: {data}");
         assert_eq!(data, serde_json::json!(true));
         assert_eq!(fs::read_to_string(&dossier).unwrap(), "hello");
 
@@ -731,6 +1019,209 @@ mod tests {
         let mut response = String::new();
         stream.read_to_string(&mut response).unwrap();
         response
+    }
+
+    fn exchange(port: u16, request: &[u8], close_write: bool) -> String {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect to bridge");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        stream
+            .set_write_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        stream.write_all(request).unwrap();
+        if close_write {
+            stream.shutdown(std::net::Shutdown::Write).unwrap();
+        }
+        let mut response = Vec::new();
+        let _ = stream.read_to_end(&mut response);
+        String::from_utf8_lossy(&response).into_owned()
+    }
+
+    fn authorized_head(port: u16, token: &str, origin: &str, length: usize) -> String {
+        format!(
+            "POST /op HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: {origin}\r\nx-aura-token: {token}\r\nContent-Type: application/json\r\nContent-Length: {length}\r\nConnection: close\r\n"
+        )
+    }
+
+    #[test]
+    fn bridge_rejects_unbounded_or_incomplete_requests_without_waiting_for_a_body() {
+        let home = tempfile::tempdir().unwrap();
+        let remote = RemoteService::new(
+            home.path().to_path_buf(),
+            home.path().join("appdata"),
+            home.path().to_path_buf(),
+        );
+        let bridge = super::Bridge::prepare(
+            home.path().to_path_buf(),
+            home.path().join("appdata"),
+            remote,
+        )
+        .expect("bridge starts");
+        let origin = "http://127.0.0.1:4567";
+        *bridge.origin_handle().lock().unwrap() = Some(origin.to_string());
+
+        // A header block is bounded even when the peer never supplies its end.
+        let mut oversized = b"POST /op HTTP/1.1\r\nHost: local\r\nX-Fill: ".to_vec();
+        assert!(oversized.len() < MAX_HEADER_BYTES);
+        // Exactly the limit: all bytes are consumed before the 431 response, so
+        // Windows cannot turn an unread tail into a reset that truncates it.
+        oversized.resize(MAX_HEADER_BYTES, b'a');
+        let response = exchange(bridge.port, &oversized, false);
+        assert!(response.starts_with("HTTP/1.1 431"), "{response}");
+
+        let mut many = b"POST /op HTTP/1.1\r\nHost: local\r\n".to_vec();
+        for index in 0..=MAX_HEADER_COUNT {
+            many.extend_from_slice(format!("X-{index}: a\r\n").as_bytes());
+        }
+        many.extend_from_slice(b"\r\n");
+        let response = exchange(bridge.port, &many, false);
+        assert!(response.starts_with("HTTP/1.1 431"), "{response}");
+
+        let response = exchange(bridge.port, b"POST /op\r\n\r\n", false);
+        assert!(
+            response.starts_with("HTTP/1.1 400 Bad Request"),
+            "{response}"
+        );
+
+        // Authentication and origin checks happen from the head alone: a valid
+        // Content-Length alone must not cause a 16 MiB allocation or body wait.
+        let unauthenticated = format!(
+            "POST /op HTTP/1.1\r\nHost: local\r\nOrigin: {origin}\r\nContent-Length: {}\r\n\r\n",
+            MAX_REQUEST_BYTES + 1
+        );
+        let response = exchange(bridge.port, unauthenticated.as_bytes(), false);
+        assert!(
+            response.starts_with("HTTP/1.1 401 Unauthorized"),
+            "{response}"
+        );
+
+        let head = authorized_head(bridge.port, &bridge.token, origin, MAX_REQUEST_BYTES + 1);
+        let response = exchange(bridge.port, format!("{head}\r\n").as_bytes(), false);
+        assert!(
+            response.starts_with("HTTP/1.1 413 Payload Too Large"),
+            "{response}"
+        );
+
+        // Unsupported framing, ambiguous lengths and malformed JSON are rejected
+        // rather than silently treated as an empty operation batch.
+        let chunked = format!(
+            "POST /op HTTP/1.1\r\nHost: local\r\nOrigin: {origin}\r\nx-aura-token: {}\r\nTransfer-Encoding: chunked\r\n\r\n",
+            bridge.token
+        );
+        let response = exchange(bridge.port, chunked.as_bytes(), false);
+        assert!(
+            response.starts_with("HTTP/1.1 400 Bad Request"),
+            "{response}"
+        );
+
+        let mut duplicate = authorized_head(bridge.port, &bridge.token, origin, 2);
+        duplicate.push_str("Content-Length: 2\r\n\r\n{}");
+        let response = exchange(bridge.port, duplicate.as_bytes(), false);
+        assert!(
+            response.starts_with("HTTP/1.1 400 Bad Request"),
+            "{response}"
+        );
+
+        let invalid_json = authorized_head(bridge.port, &bridge.token, origin, 3);
+        let response = exchange(
+            bridge.port,
+            format!("{invalid_json}\r\nbad").as_bytes(),
+            false,
+        );
+        assert!(
+            response.starts_with("HTTP/1.1 400 Bad Request"),
+            "{response}"
+        );
+
+        let truncated_head = authorized_head(bridge.port, &bridge.token, origin, 100);
+        let response = exchange(
+            bridge.port,
+            format!("{truncated_head}\r\n{{\"ops\":[]}}").as_bytes(),
+            true,
+        );
+        assert!(
+            response.starts_with("HTTP/1.1 400 Bad Request"),
+            "{response}"
+        );
+    }
+
+    #[test]
+    fn bridge_header_and_body_read_deadlines_expire_on_idle_sockets() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        let header_reader = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let limits = RequestLimits {
+                max_header_bytes: MAX_HEADER_BYTES,
+                max_headers: MAX_HEADER_COUNT,
+                max_body_bytes: MAX_REQUEST_BYTES,
+                header_timeout: Duration::from_millis(60),
+                body_timeout: Duration::from_millis(60),
+            };
+            read_head(&mut stream, limits, Instant::now() + limits.header_timeout)
+        });
+        let mut client = TcpStream::connect(address).unwrap();
+        client
+            .write_all(b"POST /op HTTP/1.1\r\nHost: local")
+            .unwrap();
+        let result = header_reader.join().unwrap();
+        assert!(matches!(result, Err(RequestProblem::Timeout)), "{result:?}");
+        drop(client);
+
+        // Progress cannot extend the deadline indefinitely: one byte per tick
+        // still reaches the overall header deadline rather than resetting it.
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        let trickle_reader = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let limits = RequestLimits {
+                max_header_bytes: MAX_HEADER_BYTES,
+                max_headers: MAX_HEADER_COUNT,
+                max_body_bytes: MAX_REQUEST_BYTES,
+                header_timeout: Duration::from_millis(150),
+                body_timeout: Duration::from_millis(150),
+            };
+            read_head(&mut stream, limits, Instant::now() + limits.header_timeout)
+        });
+        let mut client = TcpStream::connect(address).unwrap();
+        for byte in b"POST /op HTTP/1.1\r\nHost: local\r\nX-Slow: aaaaaaaaaaaaaaa" {
+            if client.write_all(&[*byte]).is_err() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        let result = trickle_reader.join().unwrap();
+        assert!(matches!(result, Err(RequestProblem::Timeout)), "{result:?}");
+        drop(client);
+
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        let body_reader = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            read_body(
+                &mut stream,
+                Vec::new(),
+                64,
+                Instant::now() + Duration::from_millis(60),
+            )
+        });
+        let _client = TcpStream::connect(address).unwrap();
+        let result = body_reader.join().unwrap();
+        assert!(matches!(result, Err(RequestProblem::Timeout)), "{result:?}");
+    }
+
+    #[test]
+    fn connection_budget_is_fixed_and_each_drop_returns_its_slot() {
+        let budget = ConnectionBudget::new(2);
+        let first = budget.try_acquire().expect("first slot");
+        let second = budget.try_acquire().expect("second slot");
+        assert!(budget.try_acquire().is_none());
+        drop(first);
+        let replacement = budget.try_acquire().expect("released slot");
+        assert!(budget.try_acquire().is_none());
+        drop((second, replacement));
+        assert_eq!(budget.active.load(std::sync::atomic::Ordering::Acquire), 0);
     }
 
     #[test]

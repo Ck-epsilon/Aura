@@ -17,6 +17,8 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use crate::owned_process::OwnedChild;
+
 pub(crate) const TEST_TIMEOUT_MS: u64 = 60_000;
 pub(crate) const ROUTE_TIMEOUT_MS: u64 = 15_000;
 pub(crate) const FIREWALL_TIMEOUT_MS: u64 = 180_000;
@@ -574,12 +576,7 @@ pub(crate) fn run_command(spec: &CommandSpec, timeout_ms: u64) -> CommandOutput 
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000);
-    }
-    let mut child = match command.spawn() {
+    let mut child = match OwnedChild::spawn(&mut command, 0x0800_0000) {
         Ok(child) => child,
         Err(error) => {
             return CommandOutput {
@@ -602,15 +599,13 @@ pub(crate) fn run_command(spec: &CommandSpec, timeout_ms: u64) -> CommandOutput 
             Ok(None) => {
                 if Instant::now() >= deadline {
                     timed_out = true;
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    child.terminate_tree();
                     break -1;
                 }
                 thread::sleep(Duration::from_millis(10));
             }
             Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                child.terminate_tree();
                 break -1;
             }
         }

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "AuraFolio",
-    "description": "AuraFolio 的唯一安装单元：纸感主题、共享核心服务、项目栈左栏一次装齐。",
+    "description": "AuraFolio 汇总包：用一个 profile 条目声明主题、核心、项目栈、设置、工具卡、Cardea、Loop 与记忆八个增强包；同一补丁还把 authentication-token 的 cookieMaxAgeDays 设为 365。",
     "detail": "docs/DETAIL.md"
   }
 }

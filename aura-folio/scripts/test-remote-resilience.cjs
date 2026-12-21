@@ -403,16 +403,14 @@ async function writeFakeTunnel(dir, exitAfterMs) {
 checkAsync('a repeatedly dying tunnel exhausts three retries and disconnects', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'auraf-res-guard-'))
   const fakeTunnel = await writeFakeTunnel(dir, 60)
-  const previousCmd = process.env.AURAFOLIO_TUNNEL_CMD
-  const previousArgs = process.env.AURAFOLIO_TUNNEL_ARGS
-  process.env.AURAFOLIO_TUNNEL_CMD = process.execPath
-  process.env.AURAFOLIO_TUNNEL_ARGS = JSON.stringify([fakeTunnel])
   const mock = mockDsh()
   await new Promise((resolve) => mock.listen(0, '127.0.0.1', resolve))
   const remoteAccess = remote.createRemote({
     userData: dir,
     log: () => {},
     retryDelaysMs: [30, 40, 50],
+    tunnelExecutable: process.execPath,
+    tunnelArguments: [fakeTunnel],
   })
   try {
     const info = await remoteAccess.start({ port: mock.address().port, token: 'T' })
@@ -438,10 +436,6 @@ checkAsync('a repeatedly dying tunnel exhausts three retries and disconnects', a
   } finally {
     remoteAccess.stop('test done')
     mock.close()
-    if (previousCmd === undefined) delete process.env.AURAFOLIO_TUNNEL_CMD
-    else process.env.AURAFOLIO_TUNNEL_CMD = previousCmd
-    if (previousArgs === undefined) delete process.env.AURAFOLIO_TUNNEL_ARGS
-    else process.env.AURAFOLIO_TUNNEL_ARGS = previousArgs
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })

@@ -1,7 +1,7 @@
 {
   "name": "@aurafolio/folio-desktop",
   "private": true,
-  "version": "0.3.1",
+  "version": "0.3.2",
   "type": "module",
   "description": "Folio desktop launcher — 启动同一个官方 DSH Web Host，并以官方插件加载 Folio 增强。",
   "scripts": {
@@ -9,8 +9,8 @@
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1 --port 1420 --strictPort",
     "tauri": "tauri",
-    "test": "node --test tests/launcher.test.mjs tests/window-actions.test.mjs",
-    "desktop:build": "tauri build --config src-tauri/tauri.release.conf.json --bundles nsis"
+    "test": "node --test tests/launcher.test.mjs tests/window-actions.test.mjs tests/release.test.mjs",
+    "desktop:build": "node scripts/build-signed-release.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.8.0",
@@ -18,7 +18,7 @@
     "react-dom": "^19.3.0"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.13.1",
+    "@tauri-apps/cli": "2.13.1",
     "@vitejs/plugin-react": "^5.0.0",
     "vite": "^7.0.0"
   }

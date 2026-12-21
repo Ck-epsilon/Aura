@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "AuraFolio settings",
-    "description": "AuraFolio page in Settings: theme preference, project-stack display options, and diagnostics.",
+    "description": "AuraFolio section in Settings: choose Vermilion Drive or Stone Order, adjust motion and project-stack thickness, view phone-access and memory guidance, and inspect version details and diagnostics.",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -6,7 +6,7 @@
   },
   "private": true,
   "type": "module",
-  "description": "AuraFolio tool cards: replaces the shipped per-tool transcript views with paper-style cards.",
+  "description": "AuraFolio tool cards for read, bash, pwsh, edit, write, and apply_patch: status headers and expandable views of recorded text output, commands, patches, and edit excerpts.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

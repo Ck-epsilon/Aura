@@ -15,8 +15,8 @@
 | 主题令牌 + 字体 | `theme.overrideTokens`、`theme.setFontFamily`、`theme.setTheme`（服务，不是槽位） | `@aurafolio/theme` | 低（命名/语义变化只降级外观） | ✅ 冒烟：设置页「实际生效」显示 Sarasa Gothic SC |
 | 帧级浮层 | `shell.overlay`（list，replaceRisk:none） | `@aurafolio/rail` | 低 | ✅ 随面板加载 |
 | 工具卡 | `tool.call.toolview`（keyed；**占座需 `priority:-1`**） | `@aurafolio/tools` | 中（实占 6 个 key） | ✅ 会话内 tool 行正常渲染 |
-| 主面板 | `main`（keyed `auraf` / `auraf-remote`） | `@aurafolio/rail` | 低 | ✅ 项目栈面板出内容（工作区/会话/时间） |
-| 左栏入口 | `sidebar.panellist`（list；**不替换 `sidebar`**） | `@aurafolio/rail` | 中 | ✅ 项目栈 / 手机远程 两个入口 |
+| 主面板 | `main`（keyed `aurafolio` / `auraf-remote`） | `@aurafolio/rail` | 低 | ✅ 项目栈面板出内容（工作区/会话/时间） |
+| 官方侧栏入口 | `sidebar.panellist`（list；**不替换 `sidebar`**） | `@aurafolio/rail` | 中 | ✅ 项目栈 / 手机远程 两个入口 |
 | 设置页 | `settings.section`（list，none） | `@aurafolio/settings` | 低 | ✅ 设置里出现 AuraFolio 页（build 299） |
 | 会话头左侧 | `conversation.header.leading`（**single**，0.3 契约） | `@aurafolio/rail` | 中（单座；与其它占位者冲突会抛错，当前官方无占位） | ✅ 会话头 chip 正常；长期自有座位或与官方协调策略待定 |
 | 会话头动作 | `conversation.session.header.actions`（list；`auraf-prev` order -6、`auraf-chip` order -4） | `@aurafolio/rail` | 中（窄行会被 `.titleCluster` 裁剪） | ✅ 窄屏已改 |
@@ -63,8 +63,8 @@
 ## dsh 基线与支持区间
 
 - **限制**来自随包 `packages/bundle/package.json` 的 `engines.dsh`：当前 `>=0.3.0-rc.1 <0.4.0`，按 npm `includePrerelease` 规则解释（`0.4.0-rc.*` 按 semver 仍小于 `0.4.0`，会放行）。`engines.dsh` 是判断兼容与否的唯一来源。
-- **推荐**来自 `launcher/known-good.json`：`dsh 0.3.0-rc.4`、Node `^24.22.3 || >=26.13.1`、pnpm `11.22.0`。rc.4 已在隔离的全新 home、复制的现有 web profile 与 fresh Host 上复核，并已于 2026-12-19 在本机 live `:3080` 实机生效（见 [`evidence/2026-12-19-dsh-0.3.0-rc.4.md`](evidence/2026-12-19-dsh-0.3.0-rc.4.md)）。推荐基线不是精确锁：启动器探测当前 `dsh --version`，支持区间内的其他版本（包括 rc.1）直接沿用并只写日志，**不弹窗、不强制升级**；Node 引擎要求用于一键安装可行性判断（npm 默认排除预发布）。
-- 区间外或无法读取版本时才阻断。Tauri 可在现有 Node + npm 前缀可执行时一键安装/降级到推荐基线（显式 `--prefix`、备份 shim、验证后失败回滚），并可按需补齐 pnpm；npm 11.19+ 会跳过未批准的依赖安装脚本，启动器会解析 npm 的警告列表并对其批准执行一次 `npm rebuild`，不改用户全局 npm 配置。它不随包 Node 或 DSH，也不改动 DSH home、profile、会话、凭据、pstack 或模型设置。Electron 当前只做同一支持区间的阻断与手动修复提示，尚未移植一键安装。
+- **推荐**来自 `launcher/known-good.json`：`dsh 0.3.0-rc.4`、Node `^24.22.3 || >=26.13.1`、pnpm `11.22.0`。rc.4 已在隔离的全新 home、复制的现有 web profile 与 fresh Host 上复核，并已于 2026-12-19 在本机 live `:3080` 实机生效（见 [`evidence/2026-12-19-dsh-0.3.0-rc.4.md`](evidence/2026-12-19-dsh-0.3.0-rc.4.md)）。推荐基线不是精确锁：启动器探测当前 `dsh --version`，支持区间内的其他版本（包括 rc.1）直接沿用并只写日志，**不弹窗、不强制升级**；Node 引擎要求保留给旧一键安装 helper 的可行性判断（npm 默认排除预发布），当前桌面是否接线见下条。
+- 区间外或无法读取版本时才阻断。当前 `folio-desktop` 使用同一支持区间，通过 `dsh_setup::probe` / `classify` / `support_range` 探测并给出本地说明或手动修复提示；环境缺失或不兼容时不会偷偷安装或升级官方组件。该模块保留了旧一键安装/降级到推荐基线（显式 `--prefix`、备份 shim、验证后失败回滚）、解析 npm 11.19+ 安装脚本警告以执行一次 `npm rebuild`，以及按需补齐 pnpm 的 helper，但模块头已注明 Folio 0.3 不调用它们，当前 Rust 命令和界面也没有接线；这些代码不是当前环境恢复能力或已验收证据。历史实验性 `launcher-tauri` 的 `main.rs` 才实际调用其同目录 `dsh_setup.rs` 副本中的安装函数；原设计边界是只操作现有工具链前缀、不随包 Node 或 DSH，也不改 DSH home、profile、会话、凭据、pstack 或模型设置。本轮仅核对源码，没有重跑这条旧路径，不能把它算作当前候选的验证。Electron 当前也只做同一支持区间的阻断与手动修复提示。
 - 会话落盘格式未变（`session.v4.jsonl.zstd`）。
 
 ## 升级流程（每次升级照做）
@@ -73,7 +73,7 @@
 2. 读新版本安装目录 `docs/upgrade-guide/README.md` 的索引，取 v<当前版本> 到目标之间的
    所有 `v<T>` 段（每段描述「从 T 到下一个版本」），只读命中上表的条目。
 3. 只改命中包；每个命中 = 预期 1 个包内文件 + 本表 1 行更新。
-4. 跑 `docs/acceptance.md` 全表（至少 D1/D3/D4）。
+4. 当前 `folio-desktop` 按[其验证入口](../folio-desktop/README.md#从源码验证)选与改动对应的 Node/Rust 测试及所需隔离验收；[acceptance.md](acceptance.md) 开头的历史范围声明说明它记录的是截至 2026-12-19 的旧外壳，不是当前 0.3.x 的验收清单。只有仍维护旧 Electron 或实验性 Tauri 壳时，才按该历史表独立核对，不能把结果计入当前桌面。
 5. 记录：命中条目数、改动文件数、是否出现「改到 ≥3 个包」的情况（出现即包边界有问题）。
 6. 更新 `known-good.json`（推荐基线、Node、pnpm）与本文档的基线行；若新版本超出 `engines.dsh`，同时更新相关包的 `engines.dsh`（启动器的支持区间取 bundle 的值）并复测。
 

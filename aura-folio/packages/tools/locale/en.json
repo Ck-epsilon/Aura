@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "AuraFolio tool cards",
-    "description": "Replaces the shipped transcript views of selected tools with AuraFolio paper cards: a header with path and outcome, an expandable body with the recorded output.",
+    "description": "AuraFolio cards for read, bash, pwsh, edit, write, and apply_patch: headers show a file path, command, or patch summary with result status; expanded bodies show recorded text output, commands or patches, and available edit excerpts.",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -5,15 +5,19 @@
 //! enhancements are ordinary DSH plugins loaded by that Host, never a second UI
 //! or runtime built into this crate.
 
+mod anchored;
 mod bootstrap;
 mod bridge;
 mod dsh_setup;
 mod host;
 mod ipv6;
 mod launcher;
+mod owned_process;
+mod profile_migration;
 mod remote;
 mod settings;
 mod store;
+mod test_harness;
 mod updater;
 mod window_chrome;
 mod workspace;
@@ -27,7 +31,7 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
 
-#[cfg(windows)]
+// Passed to shared call sites of `OwnedChild::spawn`, which ignores it off Windows.
 pub(crate) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 static LOG_PATH: OnceLock<PathBuf> = OnceLock::new();
@@ -64,21 +68,6 @@ pub(crate) fn log(message: &str) {
             let _ = writeln!(file, "[{stamp}] {clean}");
         }
     }
-}
-
-/// Windows APIs used by the official-CLI compatibility module to stop an npm
-/// install it started. Normal launcher startup never calls that installation
-/// path; it only probes and links plugins through the official CLI.
-#[cfg(windows)]
-pub(crate) fn kill_process_tree(pid: u32) {
-    use std::os::windows::process::CommandExt;
-    let mut command = std::process::Command::new("taskkill");
-    command
-        .args(["/PID", &pid.to_string(), "/T", "/F"])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW);
-    let _ = command.status();
 }
 
 #[tauri::command]
@@ -176,13 +165,18 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
-            let app_data = app
+            let default_app_data = app
                 .path()
                 .app_data_dir()
                 .unwrap_or_else(|_| std::env::temp_dir().join("folio-launcher"));
+            let app_data = test_harness::app_data_root(default_app_data)
+                .map_err(|error| format!("测试数据根无效：{error}"))?;
             let resource_dir = app.path().resource_dir()?;
             let log_dir = init_logging(&app_data);
-            let home = launcher::choose_home(&app_data);
+            let home = test_harness::home_root(&app_data)
+                .map_err(|error| format!("测试会话根无效：{error}"))?;
+            let webview_data = test_harness::webview_data_root()
+                .map_err(|error| format!("测试 WebView 数据根无效：{error}"))?;
             log(&format!(
                 "starting Folio {}; log directory set",
                 env!("CARGO_PKG_VERSION")
@@ -202,7 +196,7 @@ pub fn run() {
                 bridge.initialization_script(),
                 window_chrome::initialization_script()
             );
-            let window = WebviewWindowBuilder::new(
+            let mut window_builder = WebviewWindowBuilder::new(
                 app,
                 launcher::WINDOW,
                 WebviewUrl::App("index.html".into()),
@@ -217,8 +211,11 @@ pub fn run() {
             // areas. Keep native edge resizing and maximized work areas.
             .decorations(false)
             .shadow(false)
-            .initialization_script(&initialization_script)
-            .build()?;
+            .initialization_script(&initialization_script);
+            if let Some(directory) = webview_data {
+                window_builder = window_builder.data_directory(directory);
+            }
+            let window = window_builder.build()?;
             bridge.attach(window);
             let launcher = Arc::new(Launcher::new(
                 app.handle().clone(),

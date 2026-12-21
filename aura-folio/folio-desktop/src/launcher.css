@@ -60,7 +60,7 @@
     min-height: 100vh;
     display: flex;
     flex-direction: column;
-    /* The top 38px is the frameless window's transparent drag rail. Keep the
+    /* The top 40px is the frameless window's transparent drag rail. Keep the
        launcher's own content below it at every supported window size. */
     padding: max(46px, clamp(24px, 4.2vw, 58px)) clamp(24px, 5.4vw, 88px) 24px;
     overflow: hidden;

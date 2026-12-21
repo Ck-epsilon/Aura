@@ -9,93 +9,57 @@
 | 能力 | 你得到什么 |
 |---|---|
 | **项目栈** | 工作区即项目、会话即卡片。每个项目有状态（运行中 / 静默 N 天 / 待写盘）、档案、会话谱系（DAG）；滚轮/方向键翻卡，单击开顶卡，双击摊开。它是加法式面板，不替换官方侧栏。 |
-| **记忆** | 每个工作区可以有一份 `.aurafolio/` 项目副档：`dossier.md`（约定 / 决策 / 未决）、`journal.md`（append-only 进展）等**人类可读的普通文件**，让结论跨会话延续。工作区根的 `AGENTS.md` 只携带「开工读摘要、收尾写两行」的协议，不做会话级注入。 |
-| **手机远程** | 一个面板里选两种走法：Cloudflare 隧道（任意网络）或 IPv6 直连（需稳定的公网 IPv6 与入站放行）。二维码配对，手机浏览器直接操作这台机器；dsh 的启动 token 不进二维码，手机用官方 token 会话登录，设备出现在 DSH 官方的「设置 → 远程连接」设备列表里。可随时断开，退出应用才停止。`cloudflared` 与 Caddy 随包内置，首次开启**不需要下载**。守护会在隧道/代理退出时退避重连，宿主重启后按上次模式自动恢复。 |
-| **主题** | 纸感配色，跟随系统 / 浅色 / 深色；卡片层数、动效等可在「设置 → AuraFolio」调整。 |
+| **记忆** | 随包且默认启用的记忆层按工作区保存采集的用户／助手角色消息文本，提供原文检索、读取与按触发词自动召回，并在「记忆页边注」面板中支持置顶、补充更正和「忘掉」。文本只做机械清洗、不脱敏，可能包含隐藏的 `reasoning` 与不带提醒包装的合成通知。默认存于工作区 `.aurafolio/memory`，也可配置根目录；账本仅追加且本地不加密。「忘掉」会清除该条的置顶和页边注（恢复不会带回），使其从普通概览、检索、原文读取和模型工具中隐藏，并阻止新构建的提示与新召回再带出；底层原文、索引词项、可能存在的备份、恢复列表中的记录仍保留，已写入 DSH 会话历史的快照仍可能随后续请求重发，已发送给模型提供方的副本也不会撤回。采集范围、启发式与卸载保留规则详见[记忆层与长会话](MEMORY.md)和[隐私政策](PRIVACY.md)。 |
+| **手机远程** | 官方侧栏的「手机远程」入口打开 rail 面板，界面列出局域网（同一 Wi-Fi）、IPv6 直连（需稳定的公网 IPv6 与入站放行）与 Cloudflare 隧道三张模式卡；自建中继卡禁用并注明尚未接入，`auto` 仍留在后端与客户端的遗留分支中，但界面没有可选入口。通过二维码配对，登录、会话与设备吊销由官方 DSH Host 负责；随包配置把官方 authentication-token 插件的登录 Cookie 有效期设为 `cookieMaxAgeDays: 365` 天（官方默认 30 天），官方校验与吊销仍然适用；Folio 负责本地配对、helper、反代／隧道和 IPv6 防火墙接线。Caddy 与 cloudflared 随应用作私有资源安装。冻结 0.3.1 对 cloudflared 依次接受达到 20 MiB 下限的随包件或缓存；两者都不可用时，隧道会从 Cloudflare GitHub Release 可变的 `latest` 路径下载新文件，下载件也只检查最小大小便执行，没有固定版本或 SHA-256 校验。Caddy 缺失直接报错。可手动停止，正常退出会停止本进程拥有的手机远程。正常选择之外，冻结版仍无条件接受继承的旧测试环境变量覆盖，可替换 Caddy、隧道命令与参数或改变远程期限，见[隐私政策](PRIVACY.md#L13)。上述正常路径的界面能力不代表真实手机配对、公网／蜂窝链路或防火墙行为已验收。详见 [Folio Desktop 说明](../folio-desktop/README.md#L14-L19)、[手机远程面板详情](../packages/rail/docs/DETAIL.md#L47-L52) 与[隐私政策](PRIVACY.md#L13-L15)。 |
+| **主题** | 朱砂动势（默认）与石序两套原创阅读台皮肤，独立于官方浅色／深色并可自由组合；轻动效与项目栏纸叠厚度（3–8）也可在「设置 → AuraFolio」调整。 |
 
 ## 2 与 DSH 的关系
 
 **AuraFolio 不是另一个 harness。** 它不实现模型调用、工具、权限、会话存储；这些全部由 DSH Host 提供，AuraFolio 只替换"怎么启动、怎么显示"。
 
-- **启动器**（Electron 主进程）：拉起并守护 `dsh`、抓取 Host URL、开 WebView 窗口、托盘与单实例、清理上次残留的 Host、版本门禁、手机远程（Caddy 反代、隧道/IPv6/局域网探测）、文件桥。
-- **Tauri 2 外壳（实验）**：用 Rust/Tauri 实现同一启动器职责；已接入托盘、单实例、手机远程与文件桥，0.1.1 起接入独立更新器；2026-12-18 后又接入 cloudflared 运行期下载回退、开机自启、`aurafolio://` 深链、Electron userData 一次性迁移、IPv6 DDNS hostname、`extra-plugins.json` 与 Windows 上启动时的 WebView2 缓存清理。尚未移植 Electron 的 headless 命令行模式，真实运行期验证仍有缺口；当前功能完整度仍以 Electron 版为准。
-- **客户端插件包**（`@aurafolio/*`）：装进浏览器版与桌面版共用的 DSH `web` profile，通过 DSH 的客户端插槽补充项目栈、卡片、主题等显示形态；不再单独创建 `aurafolio` profile。
-- **安装单元**：共用的 profile 里以 `@aurafolio/bundle` 为入口；子包由启动器在首次启动时显式安装，只增补 AuraFolio 依赖，保留已有的 pstack、模型与界面设置。
-- **兼容策略**：按 `docs/compat.md` 的插槽表面做兼容，dsh 升级时只需处理命中的包；兼容区间取随包 bundle 的 `engines.dsh`，`known-good.json` 是推荐基线。区间内（含兼容预发布）只记日志、不弹窗也不强制升级；区间外或读不出版本才阻断，Tauri 可一键重装推荐基线并回滚，Electron 给出手动命令。
+- **当前桌面应用**：Folio Desktop 0.3.2（`folio-desktop/`）是 Tauri 2 + React + Rust 外壳。正常启动先探测已有官方 Host；发现则停在只读提示页，不接管、修改或重启，也不向它加载本次增强。默认构建不读取并发 Host 测试覆盖；显式 `folio-test-harness` 特性仅用于测试构建。没有已有 Host 时才通过官方 `dsh plugin --profile web add` 核对并链接随包插件，再由 Folio 启动和监管自己的官方 `dsh web` Host。对话、工具、权限、会话、模型与插件加载仍由官方 Host 负责；本地 React 页只呈现检查、准备、启动与恢复状态，探测、准备、启动和监管由 Rust 启动器执行。Folio 另外提供无边框原生窗、托盘、手机远程和手动签名更新；0.2.0 的独立任务／依据／SQLite 账本已归档，不是当前运行层。详见[Folio Desktop 说明](../folio-desktop/README.md)与[设计说明](../folio-desktop/DESIGN.md)。
+- **随包增强**：安装资源包括 `@aurafolio/bundle` 及其声明的八个插件 `rail`、`cardea`、`tools`、`theme`、`settings`、`core`、`loop`、`memory`；由官方 Host 通过官方插件机制加载。试验性的 `@aurafolio/folio` 总体层 mock 不在这些安装资源内。
+- **共用官方环境**：默认沿用当前用户的 `~/.dsh`，显式 `DSH_HOME` 优先；使用共享的 `web` profile，由官方 CLI 增补 Folio 的引用，不改用旧外壳的私有 home，也不把 0.2.0 的旧账本当作当前数据。安装版的日志、手机远程偏好以及启动器读取的 `settings.json` 位于 `%APPDATA%\dev.aurafolio.folio`；官方 Host 的会话与凭据仍由 DSH 数据目录管理，而随包插件的动效、纸叠厚度、皮肤等界面偏好保存在 WebView 的 `localStorage`，不属于上述启动器状态目录。
+- **兼容与历史边界**：兼容范围取随包 bundle 的 `engines.dsh`（当前 `>=0.3.0-rc.1 <0.4.0`），`known-good.json` 只是推荐基线。当前启动器对官方 DSH 只探测、分类和读取支持范围：区间内直接使用，缺失、不兼容或无法读取时明确阻断，不代装或强升；源码里保留但未接入应用命令的旧安装／回滚辅助代码不算当前能力。旧的 Electron 启动器、`launcher-tauri/` 的旧 Tauri 实验与 `preview/` 不再是 0.3.2 的入口、数据所有者或更新通道；但 `launcher/known-good.json` 与 `launcher/assets/` 下的 Caddy、cloudflared 仍是 `folio-desktop` 的随包资源与发布构建输入。当前更新端点在 `folio-desktop` 的配置中，指向 `folio-desktop-feed`，不使用这些旧外壳的 feed。
 
-## 3 目录结构（安装包内）
+## 3 发布配置与随包资源
 
-Windows zip（`AuraFolio-<ver>-win-x64.zip`，无顶层文件夹）：
+当前 Folio Desktop 0.3.2 面向 Windows x64（[说明](../folio-desktop/README.md)）。[Tauri 打包配置](../folio-desktop/src-tauri/tauri.conf.json)只声明 `nsis` 目标，按当前用户安装，语言为简体中文和英文，WebView 运行时配置为静默下载引导（`downloadBootstrapper`）。0.3.2 的 CI 在精确标签上以项目生产 Tauri minisign 密钥签名，独立验签，经不可变上传与公开 readback 发布到 `folio-desktop-feed`；公开资产包括安装器、`.sig`、`latest.json`、`SHA256SUMS.txt` 和 `release-receipt.json`。这是更新签名，不是 Authenticode，也不能替代用户机器上的实际安装验收。0.3.1 是上一版仅本地签名、安装与回退演练的历史产物，没有上传公开 feed 或生成发布收据。旧 Electron/Tauri 实验外壳的包不是当前发布配置或随包资源。
 
-```text
-AuraFolio.exe
-resources/
-  app/          启动器：main.js / bridge.js / remote.js / platform/ / ui/ / assets/ / known-good.json
-  packages/     客户端插件：core、cardea、rail、tools、theme、settings、bundle
-  cloudflared/win32-x64/cloudflared.exe   手机远程隧道客户端（随包，Apache-2.0）
-  caddy/win32-x64/caddy.exe               手机远程本机反向代理（随包，Apache-2.0）
-  docs/         本简介、INSTALL-windows.md、INSTALL-macOS.md、THIRD-PARTY.md
-```
+[Tauri 配置的 `bundle.resources`](../folio-desktop/src-tauri/tauri.conf.json#L49-L62)列出的全部随包资源如下（左侧为源，右侧为映射到的资源名）：
 
-macOS zip（`AuraFolio-<ver>-mac-arm64.zip` / `AuraFolio-<ver>-mac-x64.zip`）：
+- `packages/bundle`、`packages/cardea`、`packages/core`、`packages/loop`、`packages/memory`、`packages/rail`、`packages/settings`、`packages/theme`、`packages/tools` → `packages/bundle`、`packages/cardea`、`packages/core`、`packages/loop`、`packages/memory`、`packages/rail`、`packages/settings`、`packages/theme`、`packages/tools`。共 `@aurafolio/bundle` 与八个声明插件，不含试验性的 `@aurafolio/folio`。
+- `launcher/known-good.json` → `known-good.json`；`launcher/assets/caddy` → `caddy`；`launcher/assets/cloudflared` → `cloudflared`。Caddy 与 cloudflared 仍是当前随包资源；源路径位于旧 `launcher/` 不代表旧 Electron 外壳仍是当前入口。发布装配前缺少这两个 Windows x64 二进制会拒绝继续。
 
-```text
-AuraFolio.app/
-  Contents/MacOS/AuraFolio
-  Contents/Resources/app/
-  Contents/Resources/packages/
-  Contents/Resources/cloudflared/darwin-<arch>/cloudflared   手机远程隧道客户端（随包，ad-hoc 签名）
-  Contents/Resources/caddy/darwin-<arch>/caddy               手机远程本机反向代理（随包，ad-hoc 签名）
-  Contents/Resources/docs/
-```
-
-Tauri 实验版（`AuraFolio-Tauri-Setup-<ver>.exe`，当前仅 Windows x64）：安装根包含 `aurafolio.exe`、`uninstall.exe`、`packages/`、`docs/`、`known-good.json`、`caddy/` 与 `cloudflared/`，以 **AuraFolio Tauri** 独立安装，可与 Electron 版并装。它的更新源是单独的 `aurafolio-tauri-feed`，不是 Electron 的 `aurafolio-feed`；详见 [Tauri 外壳说明](https://github.com/Ck-epsilon/Aura/blob/main/aura-folio/launcher-tauri/README.md)。
-
-### 包内已含 cloudflared + Caddy（正常首次开启无需下载）
-
-手机远程所需的 `cloudflared` 与 Caddy 随发行包提供：Electron 的 Windows x64、macOS arm64、macOS x64 各带对应架构的一份，Tauri 当前 Windows x64 构建也带相同副本。正常首次开启手机访问不访问 GitHub，启动器日志为 `remote: using bundled cloudflared (path)`；包内副本不可用时先尝试 `tools/` 下的缓存，只有两者都不可用（缺失、过小或非 Windows 不可执行）时才回退到下载（日志 `remote: downloading cloudflared`），**Electron 与 Tauri 都已支持这个回退**。两版的 Caddy 都没有运行时下载兜底：包内副本缺失时手机远程会明确报错，打包脚本也会失败。
-
-**包体积代价**：解压后增加约 92–108 MB（cloudflared 2026.11.2：Windows x64 55.5 MB、macOS arm64 约 39.6 MB、macOS x64 约 42.6 MB；Caddy v2.11.9 Windows x64 约 52 MB）；zip 因压缩增量更小（cloudflared Windows 版实测增加约 18 MB，Caddy 另计）。这是「首次开启即可用」换来的体积，许可证与来源见 [THIRD-PARTY.md](THIRD-PARTY.md)。
-
-源码仓库对应关系：`launcher/`（启动器）、`packages/`（插件）、`scripts/package.ps1`（本地便携包）、`scripts/prepare-cloudflared.cjs` 与 `scripts/prepare-caddy.cjs`（随包二进制准备）、`.github/workflows/aura-folio.yml`（CI zip）、`docs/`（文档）。
+Folio 不随包分发官方 DSH、Node、pnpm 或模型凭据，也不把 DSH 或 `@aurafolio/folio` 列为安装资源。手机远程如何使用随包工具、缓存与下载回退，见上文[手机远程能力](PRODUCT.md#L13)及其所链详情；许可证与来源见 [THIRD-PARTY.md](THIRD-PARTY.md)。
 
 ## 4 数据与隐私边界
 
-**本地优先**：会话、凭据、项目副档、日志都写在本机磁盘——DSH home（默认 `%USERPROFILE%\.dsh`）、启动器数据目录、工作区的 `.aurafolio/`。AuraFolio 不建立账号，也不上传项目内容。
+**本地数据。** Folio Desktop 不创建 Folio 账号，不含自营的遥测、广告或崩溃上报，也不自行上传项目与对话。官方 Host 的会话、凭据与模型设置归 DSH 管理：默认沿用 `%USERPROFILE%\.dsh`，非空 `DSH_HOME` 优先；工作区记忆默认存于工作区的 `.aurafolio\memory`，它是未加密的本地存储，可能收录隐藏推理文本与合成通知，召回片段会进入模型输入，范围见[隐私说明](PRIVACY.md)。Folio 自己的数据位于 `%APPDATA%\dev.aurafolio.folio`，包括诊断日志、未读消息 ID、手机远程偏好与临时配置和可选的 cloudflared 缓存；可复用的手机配对值只在进程内保存，不写入 `remote-state.json`。
 
-**网络访问**：AuraFolio 自身不新增账号体系或遥测；经由它发生的网络访问是：
+**迁移与旧版隔离。** 0.3.2 不导入旧 Electron 的 `%APPDATA%\aurafolio-launcher` 或实验 Tauri 的 `%APPDATA%\dev.aurafolio.desktop` 数据，不写 Run 开机自启项，不注册 `aurafolio://` 深链，也不执行旧版的启动清 WebView2 缓存；官方页面仍可能在 WebView2 中留下 Cookie、站点存储和缓存。无已有 Host 的受控启动准备前，0.3.2 的 `profile_migration` 只为已存在的共用 `web` profile 清理被移除的 `@aurafolio/review`：备份 manifest、移除匹配依赖/选择、解除指定目录链接并原子替换，跳过真实文件/目录与非匹配引用，不触碰其他插件或聊天数据。它是定向迁移，不是全盘清理或通用修复器。0.3.1 历史产物的本地记录则确认没有这项维护；不得把当前源码行为倒推成 0.3.1 已交付。
 
-1. 模型服务：DSH Host 按你的配置访问模型 API；
-2. 手机远程：开启时建立 Cloudflare 隧道；`cloudflared` 与 Caddy 随包提供，首次开启不需要下载（cloudflared 包内副本不可用时，Electron 与 Tauri 都回退到从 GitHub 下载）。Caddy 只监听本机与当前模式需要的网络地址，认证由 DSH 官方 token 会话完成，没有额外的 AuraFolio 账号；
-3. 你主动使用的联网工具（例如 `web_search` / `web_fetch`）；
-4. 手动「检查更新…」：仅在托盘点击后访问 GitHub Releases。Electron 版读取 `aurafolio-feed` 的 `latest.yml` 并下载 NSIS 安装包；实验性 Tauri 安装版读取独立的 `aurafolio-tauri-feed` 的 `latest.json` 并下载带 minisign 签名的 Setup EXE。两者启动时都不会后台检查。
+**网络访问。** 运行中的 Folio 外壳不调用模型 API，也没有遥测端点；你配置的官方 DSH Host、工具与插件按各自规则访问模型服务、联网工具和其他集成。官方 CLI 在执行包管理或插件操作时也可能访问其软件源。运行期 Folio 自身直接联网的路径只有两条：手机远程所需的隧道／工具下载，以及你在托盘发起的更新。另外，安装阶段若未检测到 WebView2 且不是更新模式，NSIS 安装器会从 Microsoft 下载并运行 WebView2 引导程序。
 
-**二维码即授权**：任何拿到二维码或链接的人都能操作这台机器。二维码里是 AuraFolio 配对码，不是 dsh 启动 token；手机用官方 token 会话登录后持有 DSH 的 `HttpOnly` 会话 cookie。设备可在 DSH 的「设置 → 远程连接」里查看和退出；不需要时立即「断开手机访问」，退出应用会关闭隧道。
+**手机远程与到达范围。** 远程服务关闭时不启动 Caddy、helper 或 cloudflared；曾经启用且未手动断开的偏好会在 Folio 自己的 Host 就绪后自动恢复。界面可选的 `lan` 与 `direct6` 直接在非回环的本机端口上提供 HTTP 到达路径，分别依赖可信局域网或公网 IPv6 与入站放行，不经 Cloudflare；`direct6` 还可能申请管理员权限写入 Windows 入站防火墙规则。只有 `tunnel`（以及可能遗留的 `auto` 隧道分支）启动 cloudflared，经 Cloudflare Quick Tunnel 将手机流量中转到本机，流量会经过 Cloudflare；随包及缓存都不可用时，冻结版会从 Cloudflare 的 GitHub Release 可变 `latest` 路径下载 Windows x64 文件，只检查达到最小大小（20 MiB）便替换缓存并执行，未固定版本或校验 SHA-256。正常路径之外，冻结版仍无条件接受继承的旧测试环境变量覆盖，可替换 Caddy 或隧道工具／参数、改变远程期限，日常使用不要设置；见[隐私政策](PRIVACY.md#L13)。关闭窗口或托盘「退出 Folio」会结束应用并停止本进程拥有的远程服务；在面板「断开连接」则只停止本次服务并清除启用偏好。
 
-**手机会话的代理细节**：Caddy 把请求的 Host/Origin 改写到 dsh 的 loopback 地址；响应中去掉 `Set-Cookie` 的 Domain、把官方 cookie 的 `SameSite=Strict` 放宽为 `SameSite=Lax`，并把指向 loopback 的绝对 `Location` 改成相对路径。官方 token provider 仍负责签名会话，Device Hub 仍负责设备身份与退出；`Lax` 允许跨 origin 的顶层导航携带 cookie（自动线路切换所需），跨站 API/表单请求仍不携带。
+**二维码与官方会话。** 二维码／配对链接中是 Folio 的入口和随机配对值，不是 DSH 启动 token；helper 验证配对后，才用启动器持有的 DSH 启动 token 向回环 Host 换取官方会话 Cookie，该 Cookie 的 `HttpOnly` 由官方提供。Folio 随包的 bundle 配置把官方 authentication-token 插件的 `cookieMaxAgeDays` 设为 365 天，长于官方默认的 30 天；这延长了登录 Cookie 的绝对有效期，不改变官方对凭据的校验或设备吊销能力。配对不是一次性券：在 Host 可达且配对仍有效时，任何拿到二维码或链接的人都能完成配对并访问该 Host，直到进程重启或本地配对被吊销；同一进程里扫描不会使其失效，界面「断开连接」只停服务，不注销已发给手机的官方会话。在 DSH 的官方设备／远程设置中吊销，只注销已发出的官方会话，不会清除 Folio 进程内的本地配对：在 Folio 重启前，旧二维码或链接仍可再次换取官方会话。当前面板「断开连接」也不清除该配对。要让旧二维码／链接失效，请退出并重新启动 Folio；重启会生成新配对，随后仍需在官方设置中撤销旧手机已持有的会话。二维码、配对码和链接都按凭据保管。
 
-**日志位置**：
+**反代改写了什么。** 对发往官方 Host 的代理请求，Caddy 会把 `Host` 与 `Origin` 覆写为回环上游；响应的 `Set-Cookie` 会去掉 `Domain` 并把 `SameSite=Strict` 改为 `SameSite=Lax`，指向该回环上游的绝对 `Location` 会改为相对路径。`Lax` 放宽了跨站隔离，使顶层跨站导航可能携带该 Cookie；这些改写服务于多入口兼容，不是额外认证。`tunnel` 的公网入口由 Cloudflare 提供 HTTPS，局域网与 IPv6 直连是明文 HTTP，只应在可信网络中使用。[反代规则](../folio-desktop/src-tauri/src/remote.rs#L3009-L3090)
 
-- Electron 启动器：`%APPDATA%\aurafolio-launcher\launcher.log`（超过 5 MB 轮转为 `.1`）；macOS 为 `~/Library/Application Support/aurafolio-launcher/launcher.log`；
-- Tauri 实验版：`%APPDATA%\dev.aurafolio.desktop\launcher.log`（同样按 5 MB 轮转）；
-- DSH Host：`<dsh home>\logs\startup-*.log`（默认 `%USERPROFILE%\.dsh\logs\`；macOS 为 `~/.dsh/logs/`）。
+**日志与诊断。** Folio 启动器日志在 `%APPDATA%\dev.aurafolio.folio\logs\folio-launcher.log`；每次启动时，若已有文件超过 2 MiB，会尝试将其轮转为同目录的 `folio-launcher.previous.log`，运行中不轮转。写入 `folio-launcher.log` 时，每条日志的消息正文最多保留前 1,000 个字符（时间戳另计），但它不是脱敏文本，可能含本机路径、端口或地址、CLI 错误等。官方 Host 的 stderr 只在管道关闭时把最后 12 条非空行（每行最多 400 字符）写入同目录的 `host-stderr.log`，且只对 `token=` 查询值及部分凭据请求头做有限替换；它不是全量 Host 日志，也不保证其余错误文本已脱敏。官方 Host 自己的日志路径、轮转与匿名标识规则由 DSH 管理。分享诊断前请先检查，不要把整个日志或应用数据目录当作可公开材料。[日志初始化](../folio-desktop/src-tauri/src/lib.rs#L37-L70)、[stderr 保留与脱敏](../folio-desktop/src-tauri/src/launcher.rs#L442-L463)
 
-日志可能含本机路径、会话标题、端口等，外发前请自行检查。DSH 自身可能在 home 里维护匿名标识（例如 `.anonymous-user-id`），那属于 DSH 的官方行为；AuraFolio 插件不额外收集或上报。
-
-**Tauri 数据目录与迁移**：实验性 Tauri 外壳使用 `%APPDATA%\dev.aurafolio.desktop` 保存窗口状态、设置、远程状态、未读标记、日志和可选下载的 cloudflared。首次启动会从 Electron 的 `%APPDATA%\aurafolio-launcher` 一次性导入启动器偏好、未读标记和 `extra-plugins.json`；Tauri 已有文件优先，之后两边不再同步，Electron 的登录项不导入。`host.json`、日志、WebView 缓存和 cloudflared 缓存不迁移。Tauri 在 Windows 上启动时清除一组 WebView2 缓存（磁盘缓存、Cache Storage、IndexedDB、Service Workers），保留 Cookie、localStorage 等其它数据。托盘开机自启写入当前用户 Run 项，`aurafolio://` 在 HKCU 注册；Tauri NSIS 卸载器会删除自己的 Run 值，并只在深链仍指向本安装时移除注册，用户数据默认保留；便携包没有卸载器，需手动清理。
-
-**更新由你发起**：启动器不做后台静默更新，也不会在启动时检查更新。Windows 的 Electron 安装版可在托盘选择「检查更新…」，确认后才下载并运行 NSIS 安装器；安装前会先退出 dsh 与手机远程。实验性 Tauri 安装版也从托盘手动检查独立 feed，确认后才下载；它只停止本启动器启动的 Host 与手机远程，若安装器无法启动则恢复 Host 并保留当前版本。便携 zip 不会自动更新，仍按安装说明手动覆盖。两者都未获得 Authenticode 签名，首次安装或更新时可能触发 SmartScreen；Tauri 的 minisign 签名只用于应用内更新校验，不是 Authenticode。
+**更新由你发起。** 启动器不在启动时或后台检查更新；只有检测到同目录卸载器的已安装 Windows 版才会启用托盘的「检查更新…」，点击后通过 HTTPS 访问 `folio-desktop-feed` 的 `latest.json`。发现更新先询问是否下载，签名校验通过后再单独确认安装，任一确认拒绝都不会安装；内嵌 minisign 公钥与签名版本要求校验下载物及其版本绑定，签名不是 Windows Authenticode，仍可能出现未知发布者提示。应用交接安装器前，只停止 Folio 启动器拥有的 Host 与手机远程；安装器未能启动时，当前版本继续运行并尝试重新启动自己拥有的 Host，若该 Host 成功就绪且仍保存启用偏好，手机远程也会自动恢复。安装器成功启动后 Folio 退出，NSIS 接手；此后失败、取消或半安装不再由应用回滚，请保留上一版安装器。更新器会把安装器解到系统临时目录，Folio 启动及安装器启动失败时清理自身可识别的更新目录残留。[更新配置](../folio-desktop/src-tauri/tauri.conf.json#L19-L29)、[更新流程](../folio-desktop/src-tauri/src/updater.rs#L175-L374)
 
 ## 5 版本与支持范围
 
-- Electron 产品版本唯一来源：`launcher/package.json` 的 `version`；zip 名、NSIS 安装包名、更新 feed 的 `latest.yml` 与 `build-info.json` 都取这个值。Tauri 实验版的版本来源是 `launcher-tauri/tauri.conf.json`，必须与 `launcher-tauri/Cargo.toml` 一致；`aurafolio-tauri-feed` 的 `latest.json` 与安装器文件名取该版本。
-- dsh 兼容范围：随包 `packages/bundle/package.json` 的 `engines.dsh`；推荐基线为 `launcher/known-good.json`（不等于精确锁）。启动器在启动时读取 `dsh --version`：区间内的其他版本直接沿用并记日志，区间外或读不出版本时才明确提示。
-- 支持：Electron 版为 Windows x64、macOS arm64 / x64；Tauri 实验版当前只构建和发布 Windows x64。产物未获 Authenticode 签名，按平台安装说明绕过 Gatekeeper / SmartScreen。
+- Folio Desktop 当前版本为 0.3.2。`folio-desktop/package.json`、`src-tauri/Cargo.toml` 与 `src-tauri/tauri.conf.json` 的三处版本声明必须一致；发布脚本据此核对发布身份、校验安装器名称并绑定更新签名版本。[版本读取与发布装配](../folio-desktop/scripts/prepare-release.mjs#L27-L33)、[发布身份检查](../folio-desktop/scripts/check-release.mjs#L9-L19)。随包插件包以各自的 `0.1.x` 版本独立标识，不与桌面壳版本混写。
+- 官方 DSH 的兼容范围取自随包 `packages/bundle/package.json` 的 `engines.dsh`，当前为 `>=0.3.0-rc.1 <0.4.0`。需要由 Folio 启动自己的 Host 时，启动器用 `dsh --version` 探测：区间内直接沿用现有官方 DSH；缺失、版本无法读取或不在区间内就阻断并说明原因，不代装或强升官方组件。[兼容判定](../folio-desktop/src-tauri/src/dsh_setup.rs#L459-L483)、[启动门禁](../folio-desktop/src-tauri/src/launcher.rs#L270-L307)。`launcher/known-good.json` 是随包的推荐基线资料，当前 `dsh` 值为 `0.3.0-rc.4`；它不是精确锁，也不是自动安装目标。源码中保留的旧一键安装／回滚辅助代码未接入当前应用，不应当作当前自动安装或恢复能力。
+- 当前发布配置只声明 Windows x64 的按当前用户安装的 NSIS 安装包，没有 macOS 或便携 zip 发布目标。Folio 不随包分发官方 DSH、Node、pnpm 或模型凭据，使用前需另行安装兼容的官方 DSH。[打包配置](../folio-desktop/src-tauri/tauri.conf.json#L31-L47)。更新安装包使用 Tauri minisign 签名并校验版本绑定，这不是 Windows Authenticode；当前没有声明 Authenticode 发布者签名，Windows 仍可能显示未知发布者。本节说明当前配置与支持范围，不是任何候选已通过签名、安装或升级验收的证明。
 
 ## 6 文档
 
-- Windows：[INSTALL-windows.md](INSTALL-windows.md)
-- macOS：[INSTALL-macOS.md](INSTALL-macOS.md)
-- Tauri 实验版：[launcher-tauri/README.md](https://github.com/Ck-epsilon/Aura/blob/main/aura-folio/launcher-tauri/README.md)；更新器验证见 [2026-12-18-tauri-updater.md](evidence/2026-12-18-tauri-updater.md)（生产 feed 的 0.1.0 → 0.1.1 已验证），桌面细节与迁移见 [2026-12-18-tauri-parity.md](evidence/2026-12-18-tauri-parity.md)
-- 仓库内：`docs/compat.md`（兼容映射）、`docs/acceptance.md`（验收表）、`docs/DELIVERY.md`（交付状态）、`docs/dev-loop.md`（开发内层循环）。
-- 第三方组件与许可证：[THIRD-PARTY.md](THIRD-PARTY.md)。
+- 当前桌面：[Folio Desktop 说明](../folio-desktop/README.md)（使用、托盘／手机／更新、数据边界与验证缺口）、[0.3.2 发布说明](../folio-desktop/RELEASE-0.3.2.md)和[设计说明](../folio-desktop/DESIGN.md)。
+- 获取与真实性：[下载说明](DOWNLOAD.md)、[代码签名政策](CODE_SIGNING_POLICY.md)和[隐私政策](PRIVACY.md)。
+- 仓库资料：[兼容映射](compat.md)、[验收表](acceptance.md)（仅旧外壳历史记录，不是 0.3.2 验收）、[第三方组件与许可证](THIRD-PARTY.md)（当前 Folio Desktop 的来源与许可边界，不是法律合规认证）以及 [0.3.0 历史验收记录](evidence/2026-12-20-folio-desktop-0.3.0.md)。
+- [Windows 安装、更新与卸载说明](INSTALL-windows.md)适用于当前 Folio Desktop 0.3.2；旧 Electron／实验性 Tauri 外壳的安装说明、便携 zip 与旧 feed 只作历史，仓库当前没有 macOS 安装文档，也不把旧安装器名当作当前安装或更新入口。

@@ -103,8 +103,10 @@ window.__ModuleLoader__.load({
       const [mode, setMode] = React.useState({ kind: 'overview' })
       const [draft, setDraft] = React.useState('')
       const [scope, setScope] = React.useState('all')
-      const [items, setItems] = React.useState([])
-      const [counts, setCounts] = React.useState(null)
+      // Results are tagged with the exact workspace/query/revision that asked
+      // for them. During a switch or refresh the previous rows must not remain
+      // visible (or actionable) under the new binding.
+      const [result, setResult] = React.useState({ key: null, items: [], counts: null })
       const [loading, setLoading] = React.useState(false)
       const [error, setError] = React.useState('')
       const [revision, setRevision] = React.useState(0)
@@ -115,6 +117,15 @@ window.__ModuleLoader__.load({
       const [confirmForget, setConfirmForget] = React.useState('')
       const [busy, setBusy] = React.useState('')
       const rawRequest = React.useRef('')
+      const binding = JSON.stringify([wsId, mode.kind, mode.kind === 'search' ? mode.query : '', mode.kind === 'search' ? mode.scope : ''])
+      const queryKey = binding + '|' + revision
+      const bindingRef = React.useRef(queryKey)
+      bindingRef.current = queryKey
+      const rawBindingRef = React.useRef(binding)
+      rawBindingRef.current = binding
+      const confirmRef = React.useRef(null)
+      const confirmReturnRef = React.useRef(null)
+      const panelRef = React.useRef(null)
       React.useEffect(() => {
         if (wsId && workspaces.some((w) => w.id === wsId)) return
         if (workspaces.length > 0) setWsId(workspaces[0].id)
@@ -122,6 +133,7 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         if (!wsId) return undefined
         let alive = true
+        const requestKey = queryKey
         setLoading(true); setError('')
         const ws = encodeURIComponent(wsId)
         const url = mode.kind === 'search'
@@ -130,54 +142,120 @@ window.__ModuleLoader__.load({
             ? '/auraf-memory/forgotten?workspace=' + ws
             : '/auraf-memory/overview?workspace=' + ws
         request(url).then((data) => {
-          if (!alive) return
-          setItems(Array.isArray(data.items) ? data.items : [])
-          setCounts(data.counts || null)
-        }).catch((e) => { if (alive) { setItems([]); setCounts(null); setError(String(e.message || e)) } })
-          .finally(() => { if (alive) setLoading(false) })
+          if (!alive || bindingRef.current !== requestKey) return
+          setResult({ key: requestKey, items: Array.isArray(data.items) ? data.items : [], counts: data.counts || null })
+        }).catch((e) => {
+          if (!alive || bindingRef.current !== requestKey) return
+          setResult({ key: requestKey, items: [], counts: null })
+          setError(String(e.message || e))
+        })
+          .finally(() => { if (alive && bindingRef.current === requestKey) setLoading(false) })
         return () => { alive = false }
       }, [wsId, mode, revision])
+      React.useEffect(() => {
+        // A raw response is bound to the workspace and view that requested it.
+        rawRequest.current = ''
+        setRawId(''); setRawRecord(null); setRawLoading('')
+        setEditing(null); setConfirmForget(''); setBusy('')
+      }, [binding])
+      React.useEffect(() => {
+        const dialog = confirmRef.current
+        if (!confirmForget || !dialog) return undefined
+        const buttons = () => Array.from(dialog.querySelectorAll('button:not([disabled])'))
+        if (!dialog.contains(document.activeElement)) {
+          const first = buttons()[0]
+          if (first) first.focus()
+        }
+        const onKeyDown = (event) => {
+          if (event.key === 'Escape') {
+            if (busy) return
+            event.preventDefault(); event.stopPropagation()
+            setConfirmForget('')
+            return
+          }
+          if (event.key !== 'Tab') return
+          const focusable = buttons()
+          if (focusable.length === 0) { event.preventDefault(); return }
+          const first = focusable[0], last = focusable[focusable.length - 1]
+          if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+            event.preventDefault(); last.focus()
+          } else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) {
+            event.preventDefault(); first.focus()
+          }
+        }
+        dialog.addEventListener('keydown', onKeyDown)
+        return () => dialog.removeEventListener('keydown', onKeyDown)
+      }, [confirmForget, busy])
+      React.useEffect(() => {
+        if (!confirmForget) return undefined
+        return () => {
+          const trigger = confirmReturnRef.current
+          confirmReturnRef.current = null
+          if (trigger && trigger.isConnected) trigger.focus()
+          else if (panelRef.current && panelRef.current.isConnected) panelRef.current.focus()
+        }
+      }, [confirmForget])
       const refresh = () => setRevision((n) => n + 1)
       const pickWorkspace = (id) => {
+        rawRequest.current = ''
         setWsId(id); setMode({ kind: 'overview' }); setDraft(''); setRawId(''); setRawRecord(null); setEditing(null); setConfirmForget(''); setError('')
       }
       const submitSearch = (event) => {
         event.preventDefault()
         const query = draft.trim()
+        rawRequest.current = ''
         setRawId(''); setRawRecord(null); setEditing(null); setConfirmForget('')
         if (query === '') setMode({ kind: 'overview' })
         else setMode({ kind: 'search', query, scope })
       }
       const openRaw = (id) => {
-        if (rawId === id) { rawRequest.current = ''; setRawId(''); setRawRecord(null); return }
+        if (rawId === id) { rawRequest.current = ''; setRawId(''); setRawRecord(null); setRawLoading(''); return }
+        const boundKey = binding
+        const boundWs = wsId
         rawRequest.current = id; setRawId(id); setRawRecord(null); setRawLoading(id)
-        request('/auraf-memory/raw?workspace=' + encodeURIComponent(wsId) + '&id=' + encodeURIComponent(id))
-          .then((record) => { if (rawRequest.current !== id) return; setRawRecord(record); setRawLoading('') })
-          .catch((e) => { if (rawRequest.current !== id) return; setError(String(e.message || e)); rawRequest.current = ''; setRawId(''); setRawLoading('') })
+        request('/auraf-memory/raw?workspace=' + encodeURIComponent(boundWs) + '&id=' + encodeURIComponent(id))
+          .then((record) => { if (rawRequest.current !== id || rawBindingRef.current !== boundKey) return; setRawRecord(record); setRawLoading('') })
+          .catch((e) => {
+            if (rawRequest.current !== id || rawBindingRef.current !== boundKey) return
+            setError(String(e.message || e)); rawRequest.current = ''; setRawId(''); setRawLoading('')
+          })
       }
       const act = async (item, action, extra) => {
+        const boundKey = bindingRef.current
+        const boundWs = wsId
+        if (result.key !== boundKey) return false
         setBusy(item.id + ':' + action); setError('')
         try {
           const payload = await request('/auraf-memory/action', {
             method: 'POST', headers: { 'content-type': 'application/json', 'x-auraf-memory': '1' },
-            body: JSON.stringify({ workspace: wsId, id: item.id, action, ...extra }),
+            body: JSON.stringify({ workspace: boundWs, id: item.id, action, ...extra }),
           })
-          if (action === 'forget') { setItems((list) => list.filter((it) => it.id !== item.id)); setRawId(''); setRawRecord(null); setEditing(null); setConfirmForget('') }
-          else setItems((list) => list.map((it) => it.id === item.id ? { ...it, annotations: payload.annotations } : it))
-          if (payload.counts) setCounts(payload.counts)
+          if (bindingRef.current !== boundKey) return true
+          if (action === 'forget') {
+            rawRequest.current = ''
+            setResult((current) => current.key === boundKey ? { ...current, items: current.items.filter((it) => it.id !== item.id) } : current)
+            setRawId(''); setRawRecord(null); setRawLoading(''); setEditing(null); setConfirmForget('')
+          } else {
+            setResult((current) => current.key === boundKey
+              ? { ...current, items: current.items.map((it) => it.id === item.id ? { ...it, annotations: payload.annotations } : it), counts: payload.counts || current.counts }
+              : current)
+          }
           refresh()
           return true
-        } catch (e) { setError(String(e.message || e)); return false }
-        finally { setBusy('') }
+        } catch (e) { if (bindingRef.current === boundKey) setError(String(e.message || e)); return false }
+        finally { if (bindingRef.current === boundKey) setBusy('') }
       }
       const toggleForgotten = () => {
         rawRequest.current = ''
         setRawId(''); setRawRecord(null); setEditing(null); setConfirmForget(''); setError('')
         setMode(mode.kind === 'forgotten' ? { kind: 'overview' } : { kind: 'forgotten' })
       }
+      const items = result.key === queryKey ? result.items : []
+      const counts = result.key === queryKey ? result.counts : null
+      const loadingView = loading || result.key !== queryKey
       const total = counts && Number.isFinite(Number(counts.total)) ? Number(counts.total) : 0
       const visible = counts && Number.isFinite(Number(counts.visible)) ? Number(counts.visible) : 0
-      return h('div', { className: 'auraf-mem', 'data-auraf-panel': 'memory' },
+      return h('div', { ref: panelRef, tabIndex: -1, className: 'auraf-mem', 'data-auraf-panel': 'memory' },
         h('div', { className: 'auraf-mem-inner' },
           h('header', { className: 'auraf-mem-top' },
             h('div', null,
@@ -214,7 +292,7 @@ window.__ModuleLoader__.load({
             h('span', { className: 'auraf-mem-rule' }, total + ' 条原始记录 · ' + (counts ? counts.shards : '—') + ' 个可重建分片')),
           error ? h('div', { className: 'auraf-mem-error', role: 'alert' }, error) : null,
           workspaces.length === 0 ? h('div', { className: 'auraf-mem-empty' }, h('strong', null, '还没有可阅读的项目'), '先在项目栈打开一个工作区，记忆会跟着项目走。')
-            : loading && items.length === 0 ? h('div', { className: 'auraf-mem-loading', role: 'status' }, '正在翻开账本…')
+            : error ? null : loadingView && items.length === 0 ? h('div', { className: 'auraf-mem-loading', role: 'status' }, '正在翻开账本…')
               : items.length === 0 ? h('div', { className: 'auraf-mem-empty' },
                 h('strong', null, mode.kind === 'search' ? '这一页没有相符的原文' : mode.kind === 'forgotten' ? '这里没有已忘掉的记录' : visible === 0 ? '这本账还没有可记起的原文' : '索引里暂时没有可显示的记录'),
                 mode.kind === 'search' ? '换一个词，或扩大为「全部历史」。忘掉的记录不会出现在结果里。' : mode.kind === 'forgotten' ? '可检索的记录都在账本里。' : '在对话中说过的话会被自动保存在当前项目的记忆库；被选择忘掉的内容不会出现在这里。',
@@ -249,7 +327,7 @@ window.__ModuleLoader__.load({
                       h('button', { type: 'button', className: 'auraf-mem-btn', disabled: Boolean(busy), onClick: () => setEditing(null) }, '取消'),
                     ),
                   ) : null,
-                  confirm ? h('div', { className: 'auraf-mem-confirm', role: 'alertdialog', 'aria-label': '确认忘掉这条记忆' },
+                  confirm ? h('div', { ref: confirmRef, className: 'auraf-mem-confirm', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': '确认忘掉这条记忆' },
                     h('strong', null, '不再记起这一条？'),
                     h('div', null, '确认后，它不会出现在索引、检索、读取或自动召回中。为了保持账本只追加，本地磁盘上的原始字节仍会保留；这不是物理删除。'),
                     h('div', { className: 'auraf-mem-confirm-actions' },
@@ -264,7 +342,7 @@ window.__ModuleLoader__.load({
                     h('button', { type: 'button', className: 'auraf-mem-btn', 'aria-expanded': open ? 'true' : 'false', onClick: () => openRaw(item.id) }, open ? '收起原文' : '读原文'),
                     h('button', { type: 'button', className: 'auraf-mem-btn', disabled: Boolean(busy) || confirm, onClick: () => act(item, ann.pinned ? 'unpin' : 'pin') }, ann.pinned ? '取消置顶' : '置顶'),
                     h('button', { type: 'button', className: 'auraf-mem-btn', disabled: Boolean(busy) || confirm, onClick: () => { setConfirmForget(''); setEditing({ id: item.id, text: ann.note || '' }) } }, ann.note ? '改页边注' : '补充 / 更正'),
-                    h('button', { type: 'button', className: 'auraf-mem-btn danger', disabled: Boolean(busy) || confirm, onClick: () => { setEditing(null); setRawId(''); setConfirmForget(item.id) } }, '忘掉…'),
+                    h('button', { type: 'button', className: 'auraf-mem-btn danger', disabled: Boolean(busy) || confirm, onClick: (event) => { confirmReturnRef.current = event.currentTarget; rawRequest.current = ''; setEditing(null); setRawId(''); setRawRecord(null); setConfirmForget(item.id) } }, '忘掉…'),
                   ),
                 )
               })),

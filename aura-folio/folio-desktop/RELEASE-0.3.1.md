@@ -1,6 +1,6 @@
 # Folio Desktop 0.3.1
 
-这一版深化 AuraFolio 的阅读台、项目栈、过程台账与工作记忆，仍由随包的官方 DeepSeek Harness Host 提供对话、工具与会话能力。
+这一版深化 AuraFolio 的阅读台、项目栈、过程台账与工作记忆；对话、工具与会话能力仍由用户已安装、满足随包插件兼容范围的官方 DeepSeek Harness CLI/Host 提供。Folio 不随包分发官方 DSH、Node 或 pnpm，也不会自动安装或升级它们。
 
 - 删除 AuraFolio 独立审查插件、设置入口、后端桥接与旧偏好；过程折叠和结论回到官方工作详情，不再显示 AuraFolio 自有的审查状态。
 - 朱砂动势与石序是两套原创阅读台皮肤，各自支持浅色与深色。可在 AuraFolio 设置中即时预览、切换并保留本机选择。

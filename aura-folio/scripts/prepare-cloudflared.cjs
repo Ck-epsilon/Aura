@@ -23,6 +23,7 @@ const { spawnSync } = require('node:child_process')
 const {
   CLOUDFLARED_MIN_BYTES,
   CLOUDFLARED_URLS,
+  CLOUDFLARED_CHECKSUMS,
   cloudflaredKey,
   downloadCloudflared,
 } = require('../launcher/remote.js')
@@ -63,13 +64,14 @@ function report(state, target, file) {
 
 async function prepare(target) {
   const url = CLOUDFLARED_URLS[target]
-  if (!url) throw new Error('unsupported target ' + target + ' (known: ' + Object.keys(CLOUDFLARED_URLS).join(', ') + ')')
+  const expected = CLOUDFLARED_CHECKSUMS[target]
+  if (!url || !expected) throw new Error('unsupported or unpinned target ' + target + ' (known pinned: ' + Object.keys(CLOUDFLARED_CHECKSUMS).join(', ') + ')')
   const platform = target.split('-')[0]
   const name = binaryName(target)
   const dir = path.join(ROOT, 'launcher', 'assets', 'cloudflared', target)
   const dest = path.join(dir, name)
 
-  if (!force && fs.existsSync(dest) && fs.statSync(dest).size >= CLOUDFLARED_MIN_BYTES) {
+  if (!force && fs.existsSync(dest) && fs.statSync(dest).size >= CLOUDFLARED_MIN_BYTES && sha256(dest) === expected) {
     report('already prepared', target, dest)
     return
   }
@@ -82,6 +84,7 @@ async function prepare(target) {
   console.log('downloading ' + target + ' <- ' + url)
   try {
     await downloadCloudflared(url, tmp)
+    if (sha256(tmp) !== expected) throw new Error('downloaded cloudflared SHA-256 does not match the pinned official artifact')
     if (url.endsWith('.tgz')) {
       const tar = spawnSync('tar', ['-xzf', tmp, '-C', dir], { stdio: 'inherit' })
       if (tar.error) throw tar.error

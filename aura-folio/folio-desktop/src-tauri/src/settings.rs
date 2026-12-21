@@ -28,18 +28,18 @@ pub(crate) struct Settings {
 impl Settings {
     pub(crate) fn load(app_data: &Path) -> Self {
         let path = settings_path(app_data);
-        let text = match fs::read_to_string(&path) {
-            Ok(text) => text,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Self::default(),
-            Err(err) => {
-                crate::log(&format!("settings unreadable ({err}); using defaults"));
-                return Self::default();
-            }
-        };
-        match serde_json::from_str::<Settings>(&text) {
-            Ok(settings) => settings,
-            Err(err) => {
-                crate::log(&format!("settings malformed ({err}); using defaults"));
+        match crate::store::read_json(&path) {
+            Some(value) => match serde_json::from_value::<Settings>(value) {
+                Ok(settings) => settings,
+                Err(err) => {
+                    crate::log(&format!("settings malformed ({err}); using defaults"));
+                    Self::default()
+                }
+            },
+            None => {
+                if path.exists() {
+                    crate::log("settings and previous copy unreadable; using defaults");
+                }
                 Self::default()
             }
         }
@@ -101,5 +101,22 @@ mod tests {
         let settings = Settings::load(dir.path());
         assert!(settings.auto_start);
         assert_eq!(settings.remote6, Remote6Settings::default());
+    }
+
+    #[test]
+    fn previous_complete_settings_survive_a_damaged_primary() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = Settings {
+            auto_start: true,
+            remote6: Remote6Settings::default(),
+        };
+        first.save(dir.path()).unwrap();
+        let second = Settings {
+            auto_start: false,
+            remote6: Remote6Settings::default(),
+        };
+        second.save(dir.path()).unwrap();
+        fs::write(settings_path(dir.path()), b"{ interrupted").unwrap();
+        assert_eq!(Settings::load(dir.path()), first);
     }
 }

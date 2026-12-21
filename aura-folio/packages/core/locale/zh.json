@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "AuraFolio 核心",
-    "description": "提供共享的 AuraFolio 客户端服务（版本、相对时间、路径缩短），供其它 AuraFolio 包注入使用。",
+    "description": "提供共享的 AuraFolio 客户端服务（版本、相对时间、路径缩短与浏览器本地显示偏好）；另安装移动端输入补丁，在符合条件的浏览器与输入状态下把编辑器的普通 Enter 改写为 Shift+Enter 换行。",
     "detail": "docs/DETAIL.md"
   }
 }
