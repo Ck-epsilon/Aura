@@ -45,25 +45,17 @@ function versionOf(file, target) {
   return String(probe.stdout || probe.stderr || '').trim().split(/\r?\n/)[0] || ''
 }
 function extractArchive(archive, destination) {
-  // GitHub's Windows runners put Git's GNU tar first on PATH. GNU tar cannot
-  // extract a zip and reads `C:\...` as a remote `C:` host ("Cannot connect to
-  // C: resolve failed"), so Windows zip extraction must not go through `tar`.
-  if (process.platform === 'win32' && archive.toLowerCase().endsWith('.zip')) {
-    const quote = (value) => "'" + String(value).replace(/'/g, "''") + "'"
-    const powershell = process.env.SystemRoot
-      ? path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-      : 'powershell.exe'
-    const result = spawnSync(
-      powershell,
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
-        'Expand-Archive -LiteralPath ' + quote(archive) + ' -DestinationPath ' + quote(destination) + ' -Force'],
-      { stdio: 'inherit' },
-    )
-    if (result.error) throw result.error
-    if (result.status !== 0) throw new Error('PowerShell Expand-Archive failed with exit code ' + result.status)
-    return
+  // GitHub's Windows runners put Git's GNU tar first on PATH, and GNU tar can
+  // read `C:\...` as a remote host. Windows also ships the zip-capable bsdtar;
+  // invoke that by absolute path. PowerShell Expand-Archive is not equivalent
+  // there: its .NET overloads can fail before extracting any entry.
+  const executable = process.platform === 'win32'
+    ? path.join(process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows', 'System32', 'tar.exe')
+    : 'tar'
+  if (process.platform === 'win32' && !fs.existsSync(executable)) {
+    throw new Error('Windows system tar.exe was not found at ' + executable)
   }
-  const result = spawnSync('tar', ['-xf', archive, '-C', destination], { stdio: 'inherit' })
+  const result = spawnSync(executable, ['-xf', archive, '-C', destination], { stdio: 'inherit' })
   if (result.error) throw result.error
   if (result.status !== 0) throw new Error('tar failed with exit code ' + result.status)
 }

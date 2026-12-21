@@ -86,7 +86,15 @@ async function prepare(target) {
     await downloadCloudflared(url, tmp)
     if (sha256(tmp) !== expected) throw new Error('downloaded cloudflared SHA-256 does not match the pinned official artifact')
     if (url.endsWith('.tgz')) {
-      const tar = spawnSync('tar', ['-xzf', tmp, '-C', dir], { stdio: 'inherit' })
+      // Do not let Git's GNU tar shadow Windows' bsdtar: it can mistake a
+      // drive-letter path for a remote host on the GitHub Windows runner.
+      const executable = process.platform === 'win32'
+        ? path.join(process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows', 'System32', 'tar.exe')
+        : 'tar'
+      if (process.platform === 'win32' && !fs.existsSync(executable)) {
+        throw new Error('Windows system tar.exe was not found at ' + executable)
+      }
+      const tar = spawnSync(executable, ['-xzf', tmp, '-C', dir], { stdio: 'inherit' })
       if (tar.error) throw tar.error
       if (tar.status !== 0) throw new Error('tar failed with exit code ' + tar.status)
     } else {
