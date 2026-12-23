@@ -1,4 +1,4 @@
-# AuraFolio · Folio Desktop 0.3.1
+# AuraFolio · Folio Desktop 0.3.2
 
 > Windows 上官方 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai) Web 的桌面入口与官方插件增强。<br>
 > Tauri 2 + React + Rust launcher; the official Host remains authoritative.
@@ -6,13 +6,13 @@
 **当前产品是 [`folio-desktop/`](folio-desktop/README.md)。** 它启动同一个官方 DSH Web Host，由官方 Host 负责对话、工具、权限、会话、模型与插件加载；Folio 负责无边框原生窗、启动监管、托盘、手机通路和手动签名更新。0.2.0 的独立任务/依据旅程与 SQLite 账本只保留为[历史版本](folio-desktop/RELEASE-0.2.0.md)，0.3.x 不读取、迁移或删除旧资料。
 
 - **当前设计：** [DESIGN.md](folio-desktop/DESIGN.md)（进程/信任边界、无边框窗与窄权限、loopback 桥、手机远程、更新交接）。
-- **发布说明：** [RELEASE-0.3.1.md](folio-desktop/RELEASE-0.3.1.md)。
+- **发布说明：** [RELEASE-0.3.2.md](folio-desktop/RELEASE-0.3.2.md)（[0.3.1 发布说明](folio-desktop/RELEASE-0.3.1.md) 保留为历史）。
 - **历史验收：** [Folio 0.3.0 验收记录](docs/evidence/2026-12-20-folio-desktop-0.3.0.md)；0.3.1 的构建、签名、安装、实启与回滚证据记录在工作区本地。
 - **下载与隐私：** [DOWNLOAD.md](docs/DOWNLOAD.md) · [PRIVACY.md](docs/PRIVACY.md) · [CODE_SIGNING_POLICY.md](docs/CODE_SIGNING_POLICY.md)。
 
 ## 保留的官方增强
 
-`folio-desktop` 的安装资源包含九个 `@aurafolio/*` 包，由官方 Host 通过 `@aurafolio/bundle` 加载。版本号 0.1.x 是这些包自己的版本，桌面壳是 0.3.1，两者不混写。
+`folio-desktop` 的安装资源包含九个 `@aurafolio/*` 包，由官方 Host 通过 `@aurafolio/bundle` 加载。版本号 0.1.x 是这些包自己的版本，桌面壳是 0.3.2，两者不混写。
 
 | 包 | 作用 |
 |---|---|
@@ -24,9 +24,9 @@
 | `settings` | 官方设置里的 AuraFolio 分节：形态、轻动效、纸叠厚度与诊断 |
 | `core` | 输入框行为与共享小工具 |
 | `loop` | 会话内循环的 Host 侧提示词投递 |
-| `memory` | 工作区记忆：追加式原文日志与可重建索引，可检索、置顶、补注、忘掉与恢复 |
+| `handoff` | 交接与规则：在 Folio 的「交接」面板读取、编辑并显式保存工作区根的 `HANDOFF.md` 与 `AGENTS.md`；由官方指令加载器读取，不采集会话、不建索引、不注册记忆工具 |
 
-`packages/folio` 是另一个试验性的总体层 mock，不属于上面九个包，也不随 0.3.1 应用打包。增强的源码和官方兼容范围仍是真实接口：bundle 的 `engines.dsh = ">=0.3.0-rc.1 <0.4.0"`，推荐基线见 [launcher/known-good.json](launcher/known-good.json)，维护映射见 [docs/compat.md](docs/compat.md)。兼容范围外的官方 DSH 不会被启动器暗装或强升。
+`packages/folio` 是另一个试验性的总体层 mock，不属于上面九个包，也不随 0.3.2 应用打包。增强的源码和官方兼容范围仍是真实接口：bundle 的 `engines.dsh = ">=0.3.0-rc.1 <0.4.0"`，推荐基线见 [launcher/known-good.json](launcher/known-good.json)，维护映射见 [docs/compat.md](docs/compat.md)。兼容范围外的官方 DSH 不会被启动器暗装或强升。
 
 ## 目录与历史
 

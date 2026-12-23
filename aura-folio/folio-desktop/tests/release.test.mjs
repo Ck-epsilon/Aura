@@ -68,10 +68,13 @@ function fixtureProject(fixture) {
   writeFileSync(path.join(projectRoot, 'src-tauri', 'tauri.release.conf.json'), '{"bundle":{"createUpdaterArtifacts":true}}\n');
   writeFileSync(path.join(projectRoot, 'src-tauri', 'tauri.conf.json'), JSON.stringify({ version: fixture.version, plugins: { updater: { pubkey: fixture.publicKeyBase64 } } }));
   writeFileSync(path.join(projectRoot, `RELEASE-${fixture.version}.md`), '# Fixture notes\n\nSigned fixture only; not a release.\n');
-  for (const name of ['bundle', 'cardea', 'core', 'loop', 'memory', 'rail', 'settings', 'theme', 'tools']) {
+  fsMkdir(path.join(projectRoot, 'src'));
+  writeFileSync(path.join(projectRoot, 'src', 'launcher.js'), `export const INITIAL_STATUS = { shellVersion: '${fixture.version}' };\n`);
+for (const name of ['bundle', 'cardea', 'core', 'handoff', 'loop', 'rail', 'settings', 'theme', 'tools']) {
     fsMkdir(path.join(temp, 'aura-folio', 'packages', name));
     writeFileSync(path.join(temp, 'aura-folio', 'packages', name, 'package.json'), `{"name":"@aurafolio/${name}"}\n`);
   }
+  writeFileSync(path.join(temp, 'aura-folio', 'packages', 'core', 'client.js'), `const VERSION = '${fixture.version}';\n`);
   for (const name of ['caddy', 'cloudflared']) {
     fsMkdir(path.join(temp, 'aura-folio', 'launcher', 'assets', name, 'win32-x64'));
     writeFileSync(path.join(temp, 'aura-folio', 'launcher', 'assets', name, 'win32-x64', `${name}.exe`), 'fixture');
@@ -209,7 +212,27 @@ test('assembly is deterministic, validates copies, and emits self-consistent has
     original[99] ^= 1;
     writeFileSync(copiedInstaller, original);
     assert.throws(() => verifyAssembledRelease({ directory: outA, version: fixture.version, publicKeyBase64: fixture.publicKeyBase64 }), /do not match receipt/);
-    assert.deepEqual(readDeclaredVersions(projectRoot), { 'package.json': fixture.version, 'Cargo.toml': fixture.version, 'tauri.conf.json': fixture.version });
+    assert.deepEqual(readDeclaredVersions(projectRoot), {
+      'package.json': fixture.version,
+      'Cargo.toml': fixture.version,
+      'tauri.conf.json': fixture.version,
+      'packages/core/client.js': fixture.version,
+      'src/launcher.js': fixture.version,
+    });
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test('assembly refuses a UI version mirror that disagrees with the desktop version', () => {
+  const fixture = signedFixture();
+  const { temp, projectRoot, bundle } = fixtureProject(fixture);
+  try {
+    writeFileSync(path.join(projectRoot, 'src', 'launcher.js'), "export const INITIAL_STATUS = { shellVersion: '0.3.0' };\n");
+    assert.throws(
+      () => assembleRelease({ root: projectRoot, bundle, out: path.join(temp, 'assets'), pubDate: '2026-12-20T00:00:00.000Z' }),
+      /src\/launcher\.js declares 0\.3\.0, expected 0\.9\.0/,
+    );
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }

@@ -4,9 +4,9 @@
 
 ## 注入的服务
 
-客户端 `apply(ctx)` 调用 `ctx.provide('aurafolio', { version, formatRelative, shortPath, prefs })`。这是共享的显示事实与偏好入口，不是主题、记忆或 Host 设置服务。
+客户端 `apply(ctx)` 调用 `ctx.provide('aurafolio', { version, formatRelative, shortPath, prefs })`。这是共享的显示事实与偏好入口，不是主题、工作区文档或 Host 设置服务。
 
-- `version`：当前 `client.js` 的字面量是 `'0.3.1'`。它不同于 core 包自己的 `package.json` 版本 `0.1.4`；设置页显示的是注入的服务版本，这个值本身不是安装包、签名或运行版本的独立证明。
+- `version`：当前 `client.js` 的字面量是 `'0.3.2'`，与 Folio Desktop 发布版本一致，并由发布前检查守卫。它不同于 core 包自己的 `package.json` 版本 `0.1.4`；设置页显示的是注入的服务版本，这个值本身不是安装包、签名或运行版本的独立证明。
 - `formatRelative(ts, now = Date.now())`：中文字面时间。`ts` 或 `now` 不是有限数字或超出 Date 毫秒范围时返回空串；差值小于一分钟（包括未来时间）返回「刚刚」。同一本地日历日内按已过时间返回「N 分钟前」或「N 小时前」；日历日差一为「昨天」，二至六为「N 天前」，更早为两位月两位日的 `MM-DD`，不带年份。`now` 可显式传入以比较指定时刻。
 - `shortPath(path, max = 32)`：非字符串返回空串；默认 `max = 32`。只有 `max` 为不小于2的整数时，超长字符串才只留末尾 `max - 1` 个 UTF-16 单元并加前缀省略号 `…`。函数不校验 `max`：例如长度超过1的字符串传1时仍保留全文，只在前面加省略号；非空字符串传0会从 `slice(1)` 起取余下字符再加前缀；其他越界值也按 JavaScript `slice` 的转换规则处理。它是显示截短，不解析、规范化或脱敏路径。
 - `prefs`：一个由 `createPrefs()` 创建的浏览器本地显示偏好实例，接口见下节。
@@ -19,7 +19,7 @@ ctx.aurafolio.prefs.set(patch)            // 返回更新后的快照；非对�
 ctx.aurafolio.prefs.subscribe(listener)   // 返回取消订阅函数；非函数被忽略，返回空操作
 ```
 
-- 默认 `motion: true`、`railLayers: 6`。只读取和保存这两个键；`motion` 必须是布尔值，`railLayers` 经数字转换后必须是 3–8 的整数，未知或无效值忽略。只有这两个是 core 的显示偏好；朱砂／石序归独立的 `aurafolioTheme` 服务，记忆操作也不经过这里。
+- 默认 `motion: true`、`railLayers: 6`。只读取和保存这两个键；`motion` 必须是布尔值，`railLayers` 经数字转换后必须是 3–8 的整数，未知或无效值忽略。只有这两个是 core 的显示偏好；朱砂／石序归独立的 `aurafolioTheme` 服务，工作区文件也不经过这里。
 - `set` 接受对象后先更新有效字段，尝试写入，再同步调用已注册回调 `listener(next)`；`get()` 不触发回调。对象 patch 即使没有任何有效字段也会写回当前快照并通知。监听器抛出的异常被吞掉，不阻止其他监听器。保存在 `window.localStorage` 的 `aurafolio.prefs` 键下；读取不到、JSON 损坏或存储抛错时采用可用的默认／内建值，写入抛错也被吞掉，但内存快照已经改变，监听器仍会收到通知。
 - 这里没有跨标签页的 `storage` 事件同步，也没有 Host 写入或账本持久化；不能把它当成跨设备同步、原子存储或已写入磁盘的保证。core 只持久化并广播 `motion`，不读 `matchMedia`、不实施动画；Rail、Cardea、Settings 等消费者各自读取或订阅并决定其效果。消费者侧的 reduced-motion 规则仍会限制动画，保存 `true` 不能覆盖系统 `prefers-reduced-motion: reduce`；诊断读到保存偏好也不等于实际渲染已逐帧测量。
 

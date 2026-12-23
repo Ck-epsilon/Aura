@@ -32,7 +32,7 @@
 
 ## 5. 数据与卸载
 
-Folio 自己的启动器日志、未读标记、窗口/启动偏好与手机远程偏好位于 `%APPDATA%\dev.aurafolio.folio`；远程启用期间临时写 Caddy/helper 配置，cloudflared 缺失的例外回退可下载并校验官方固定版本到其 `tools\`。配对材料不落盘。官方 DSH 默认仍用当前用户的 `%USERPROFILE%\.dsh`（尊重显式 `DSH_HOME`），不是 Folio 私有副本；工作区记忆默认在工作区 `.aurafolio\memory`。日志不是脱敏附件，不要公开整个数据目录。
+Folio 自己的启动器日志、未读标记、窗口/启动偏好与手机远程偏好位于 `%APPDATA%\dev.aurafolio.folio`；远程启用期间临时写 Caddy/helper 配置，cloudflared 缺失的例外回退可下载并校验官方固定版本到其 `tools\`。配对材料不落盘。官方 DSH 默认仍用当前用户的 `%USERPROFILE%\.dsh`（尊重显式 `DSH_HOME`），不是 Folio 私有副本；当前版本不再提供工作区记忆采集；在 Folio「交接」面板可显式编辑工作区根 `HANDOFF.md` 与 `AGENTS.md`。旧 `.aurafolio\memory` 归档不会被自动删除。日志不是脱敏附件，不要公开整个数据目录。
 
 从 Windows“设置 → 应用”中的 **Folio** 卸载，或运行安装目录的 NSIS 卸载器。默认只移除程序文件，不删除官方 DSH home、会话、凭据、工作区记忆或 0.2.0 旧账本。非更新的交互式卸载若选择删除应用数据，会递归删除 `%APPDATA%\dev.aurafolio.folio` 与 `%LOCALAPPDATA%\dev.aurafolio.folio`，含其中的偏好、日志和自定义数据；不想删除就不要勾选。带 `/UPDATE` 的更新卸载保留这两棵树。完整范围以[隐私政策](PRIVACY.md)为准。
 

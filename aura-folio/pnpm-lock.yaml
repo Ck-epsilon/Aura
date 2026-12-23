@@ -17,9 +17,9 @@ importers:
       '@aurafolio/loop':
         specifier: link:../loop
         version: link:../loop
-      '@aurafolio/memory':
-        specifier: link:../memory
-        version: link:../memory
+      '@aurafolio/handoff':
+        specifier: link:../handoff
+        version: link:../handoff
       '@aurafolio/rail':
         specifier: link:../rail
         version: link:../rail
@@ -41,7 +41,7 @@ importers:
 
   packages/loop: {}
 
-  packages/memory: {}
+  packages/handoff: {}
 
   packages/rail: {}
 

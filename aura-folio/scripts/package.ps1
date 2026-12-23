@@ -17,7 +17,7 @@ $ErrorActionPreference = 'Stop'
 # Derived, never hand-maintained: adding a directory under packages/ used to require
 # editing this list AND the launcher's copy, and forgetting one shipped an app that
 # crashed at load ("Cannot find module './unread-store'" was the launcher-file form
-# of the same bug). `context` stays excluded: it is the retired memory tool package.
+# of the same bug). Only active bundles and enhancement packages are shipped.
 $packages = Get-ChildItem (Join-Path $Root 'packages') -Directory |
   Where-Object { $_.Name -ne 'context' -and $_.Name -notlike '*.bak*' -and (Test-Path (Join-Path $_.FullName 'package.json')) } |
   Select-Object -ExpandProperty Name

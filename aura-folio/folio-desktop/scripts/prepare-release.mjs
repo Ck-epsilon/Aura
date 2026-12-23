@@ -29,7 +29,20 @@ export function readDeclaredVersions(projectRoot) {
   const pkg = JSON.parse(readFileSync(path.join(projectRoot, 'package.json'), 'utf8'));
   const cargo = readFileSync(path.join(projectRoot, 'src-tauri', 'Cargo.toml'), 'utf8');
   const cargoVersion = cargo.match(/^\[package\][\s\S]*?^version\s*=\s*"([^"]+)"/mu)?.[1];
-  return { 'package.json': pkg.version, 'Cargo.toml': cargoVersion, 'tauri.conf.json': config.version };
+  // These two UI-facing facts are not packaging manifests.  They are still
+  // release identity: users see them on the startup card and in Settings, and
+  // both had silently drifted from the app version before 0.3.2.
+  const coreSource = readFileSync(path.join(projectRoot, '..', 'packages', 'core', 'client.js'), 'utf8');
+  const launcherSource = readFileSync(path.join(projectRoot, 'src', 'launcher.js'), 'utf8');
+  const coreVersion = coreSource.match(/\bconst VERSION = '([^']+)'/u)?.[1];
+  const shellVersion = launcherSource.match(/\bshellVersion: '([^']+)'/u)?.[1];
+  return {
+    'package.json': pkg.version,
+    'Cargo.toml': cargoVersion,
+    'tauri.conf.json': config.version,
+    'packages/core/client.js': coreVersion,
+    'src/launcher.js': shellVersion,
+  };
 }
 
 export function resolvePubDate({ pubDate, root: projectRoot, env = process.env, git = execFileSync }) {
@@ -69,7 +82,7 @@ function allDeclaredFiles(projectRoot) {
         : `Missing required release input ${relative}`);
     }
   }
-  for (const plugin of ['bundle', 'cardea', 'core', 'loop', 'memory', 'rail', 'settings', 'theme', 'tools']) {
+  for (const plugin of ['bundle', 'cardea', 'core', 'handoff', 'loop', 'rail', 'settings', 'theme', 'tools']) {
     if (!existsSync(path.join(projectRoot, '..', 'packages', plugin, 'package.json'))) {
       throw new Error(`Missing bundled plugin ${plugin}`);
     }

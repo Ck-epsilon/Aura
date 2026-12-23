@@ -1,22 +1,21 @@
 {
-  "name": "@aurafolio/memory",
+  "name": "@aurafolio/handoff",
   "version": "0.1.4",
   "engines": {
     "dsh": ">=0.3.0-rc.1 <0.4.0"
   },
   "private": true,
   "type": "module",
-  "description": "Workspace-scoped memory: append-only journal of original text plus a rebuildable bilingual index.",
+  "description": "Folio workspace desk: edit this workspace's HANDOFF.md and AGENTS.md as ordinary Markdown files.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js"
   },
   "files": [
     "index.js",
-    "engine.cjs",
-    "query-worker.cjs",
     "api.js",
-    "client.js"
+    "client.js",
+    "docs"
   ],
   "dsh": {
     "client": {

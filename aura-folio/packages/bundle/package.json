@@ -13,7 +13,7 @@
     "aurafolio"
   ],
   "type": "module",
-  "description": "AuraFolio bundle: one profile entry declares the theme, core, rail, settings, tools, Cardea, loop, and memory packages; its patch also sets authentication-token cookieMaxAgeDays to 365.",
+  "description": "AuraFolio bundle: one profile entry declares the theme, core, rail, settings, tools, Cardea, loop, and workspace handoff packages; its patch also sets authentication-token cookieMaxAgeDays to 365 and lets the official instruction loader read HANDOFF.md.",
   "exports": {
     ".": "./index.js",
     "./locale/*.json": "./locale/*.json",
@@ -22,6 +22,7 @@
   "files": [
     "index.js",
     "cordis.patch.yml",
+    "presets/*.patch.yml",
     "locale/*.json",
     "docs",
     "icon.svg"
@@ -30,7 +31,7 @@
     "@aurafolio/cardea": "*",
     "@aurafolio/core": "*",
     "@aurafolio/loop": "*",
-    "@aurafolio/memory": "*",
+    "@aurafolio/handoff": "*",
     "@aurafolio/rail": "*",
     "@aurafolio/settings": "*",
     "@aurafolio/tools": "*",
@@ -40,7 +41,7 @@
     "@aurafolio/cardea": "link:../cardea",
     "@aurafolio/core": "link:../core",
     "@aurafolio/loop": "link:../loop",
-    "@aurafolio/memory": "link:../memory",
+    "@aurafolio/handoff": "link:../handoff",
     "@aurafolio/rail": "link:../rail",
     "@aurafolio/settings": "link:../settings",
     "@aurafolio/tools": "link:../tools",
@@ -48,7 +49,12 @@
   },
   "dsh": {
     "bundle": {
-      "patch": "./cordis.patch.yml"
+      "patch": [
+        "./cordis.patch.yml",
+        "./presets/standard.patch.yml",
+        "./presets/ptc.patch.yml",
+        "./presets/cordis.patch.yml"
+      ]
     }
   }
 }

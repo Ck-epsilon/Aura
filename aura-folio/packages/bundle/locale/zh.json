@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "AuraFolio",
-    "description": "AuraFolio 汇总包：用一个 profile 条目声明主题、核心、项目栈、设置、工具卡、Cardea、Loop 与记忆八个增强包；同一补丁还把 authentication-token 的 cookieMaxAgeDays 设为 365。",
+    "description": "AuraFolio 汇总包：用一个 profile 条目声明主题、核心、项目栈、设置、工具卡、Cardea、Loop 与交接八个增强包；同一补丁还把 authentication-token 的 cookieMaxAgeDays 设为 365，并让官方指令加载器读取 HANDOFF.md。",
     "detail": "docs/DETAIL.md"
   }
 }

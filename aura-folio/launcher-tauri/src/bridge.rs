@@ -12,7 +12,6 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{UserAttentionType, WebviewWindow};
@@ -20,10 +19,9 @@ use tauri::{UserAttentionType, WebviewWindow};
 use crate::remote::RemoteService;
 use crate::workspace;
 
-/// A single write is capped like the Electron bridge; the request cap leaves
-/// room for the JSON envelope and escapes around a maximum-size write.
+/// Request cap for the read-only legacy bridge. Handoff writes go through the
+/// authenticated Host API, not this loopback queue.
 const MAX_REQUEST_BYTES: usize = 16 * 1024 * 1024;
-const MAX_WRITE_BYTES: usize = 4 * 1024 * 1024;
 
 pub struct Bridge {
     pub port: u16,
@@ -412,56 +410,6 @@ fn file_stat(op: &serde_json::Value) -> (bool, serde_json::Value) {
     }
 }
 
-fn atomic_write(target: &Path, data: &str) -> std::io::Result<()> {
-    if let Some(parent) = target.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let counter = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_nanos())
-        .unwrap_or(0);
-    let temp = target.with_file_name(format!(
-        ".aurafolio.{}.{nanos}.{counter}.tmp",
-        std::process::id()
-    ));
-    let result = (|| {
-        std::fs::write(&temp, data.as_bytes())?;
-        std::fs::rename(&temp, target)
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&temp);
-    }
-    result
-}
-
-fn file_write(state: &BridgeState, op: &serde_json::Value) -> (bool, serde_json::Value) {
-    let Some(target) = op.get("path").and_then(|value| value.as_str()) else {
-        return (false, serde_json::json!("missing path"));
-    };
-    if target.is_empty() {
-        return (false, serde_json::json!("missing path"));
-    }
-    let roots = workspace_roots(state);
-    let allowed = match workspace::check_memory_write(&roots, Path::new(target)) {
-        Ok(path) => path,
-        Err(error) => return (false, serde_json::json!(error)),
-    };
-    let data = match op.get("data") {
-        None => "",
-        Some(serde_json::Value::String(text)) => text.as_str(),
-        Some(_) => return (false, serde_json::json!("data must be a string")),
-    };
-    if data.len() > MAX_WRITE_BYTES {
-        return (false, serde_json::json!("file too large"));
-    }
-    match atomic_write(&allowed, data) {
-        Ok(()) => (true, serde_json::json!(true)),
-        Err(error) => (false, serde_json::json!(error.to_string())),
-    }
-}
-
 fn open_op(state: &BridgeState, op: &serde_json::Value) -> (bool, serde_json::Value) {
     let target = op
         .get("path")
@@ -500,7 +448,6 @@ fn dispatch(state: &BridgeState, op: &serde_json::Value) -> (bool, serde_json::V
         "loop-read" => (true, loop_read(state)),
         "open" => open_op(state, op),
         "read" => file_read(op),
-        "write" => file_write(state, op),
         "stat" => file_stat(op),
         "remote-status" => (true, state.remote.status()),
         "remote-start" => {
@@ -528,9 +475,7 @@ fn dispatch(state: &BridgeState, op: &serde_json::Value) -> (bool, serde_json::V
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        dispatch, origin_allowed, random_token, token_matches, BridgeState, MAX_WRITE_BYTES,
-    };
+    use super::{dispatch, origin_allowed, random_token, token_matches, BridgeState};
     use crate::remote::RemoteService;
     use std::fs;
     use std::io::{Read, Write};
@@ -571,45 +516,32 @@ mod tests {
     }
 
     #[test]
-    fn file_bridge_roundtrip_and_scope() {
+    fn legacy_file_bridge_is_read_only() {
         let home = tempfile::tempdir().unwrap();
         let root = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
         write_registry(home.path(), root.path());
         let state = test_state(home.path());
-        let dossier = root.path().join(".aurafolio").join("dossier.md");
-        let dossier_text = dossier.to_string_lossy().to_string();
+        let existing = root.path().join("notes").join("existing.md");
+        let existing_text = existing.to_string_lossy().to_string();
+        fs::create_dir_all(existing.parent().unwrap()).unwrap();
+        fs::write(&existing, "existing document").unwrap();
+        let before = fs::metadata(&existing).unwrap().modified().unwrap();
 
         let (ok, data) = dispatch(
             &state,
-            &serde_json::json!({ "op": "write", "path": dossier_text.as_str(), "data": "hello" }),
+            &serde_json::json!({ "op": "read", "path": existing_text.as_str() }),
         );
         assert!(ok);
-        assert_eq!(data, serde_json::json!(true));
-        assert_eq!(fs::read_to_string(&dossier).unwrap(), "hello");
-
-        // A second write replaces the file through the temp-file rename.
-        let (ok, _) = dispatch(
-            &state,
-            &serde_json::json!({ "op": "write", "path": dossier_text.as_str(), "data": "next" }),
-        );
-        assert!(ok);
-        assert_eq!(fs::read_to_string(&dossier).unwrap(), "next");
+        assert_eq!(data, serde_json::json!("existing document"));
 
         let (ok, data) = dispatch(
             &state,
-            &serde_json::json!({ "op": "read", "path": dossier_text.as_str() }),
-        );
-        assert!(ok);
-        assert_eq!(data, serde_json::json!("next"));
-
-        let (ok, data) = dispatch(
-            &state,
-            &serde_json::json!({ "op": "stat", "path": dossier_text.as_str() }),
+            &serde_json::json!({ "op": "stat", "path": existing_text.as_str() }),
         );
         assert!(ok);
         assert_eq!(data["exists"], serde_json::json!(true));
-        assert_eq!(data["bytes"], serde_json::json!(4));
+        assert_eq!(data["bytes"], serde_json::json!("existing document".len()));
         assert!(data["mtimeMs"].as_f64().unwrap() > 0.0);
 
         let missing = root.path().join("nope.md").to_string_lossy().to_string();
@@ -627,28 +559,26 @@ mod tests {
 
         let agents = root.path().join("AGENTS.md");
         let agents_text = agents.to_string_lossy().to_string();
+        let (ok, data) = dispatch(
+            &state,
+            &serde_json::json!({ "op": "write", "path": agents_text, "data": "must not be written" }),
+        );
+        assert!(!ok);
+        assert!(data.as_str().unwrap().contains("write"));
+        assert!(!agents.exists());
+
+        // Refusal does not depend on the path: an ordinary existing file is
+        // unchanged as well.
         let (ok, _) = dispatch(
             &state,
-            &serde_json::json!({ "op": "write", "path": agents_text, "data": "protocol" }),
+            &serde_json::json!({ "op": "write", "path": existing_text.as_str(), "data": "changed" }),
         );
-        assert!(ok);
-        assert_eq!(fs::read_to_string(&agents).unwrap(), "protocol");
+        assert!(!ok);
+        assert_eq!(fs::read_to_string(&existing).unwrap(), "existing document");
+        assert_eq!(fs::metadata(&existing).unwrap().modified().unwrap(), before);
 
-        let outside_dossier = outside.path().join(".aurafolio").join("evil.md");
-        fs::create_dir_all(outside.path().join(".aurafolio")).unwrap();
-        let outside_text = outside_dossier.to_string_lossy().to_string();
-        let (ok, _) = dispatch(
-            &state,
-            &serde_json::json!({ "op": "write", "path": outside_text, "data": "x" }),
-        );
-        assert!(
-            !ok,
-            "a .aurafolio tree outside the registered root must be refused"
-        );
-        assert!(!outside_dossier.exists());
-
-        // `/read` and `/stat` stay unscoped like the Electron bridge; only writes
-        // and opens are checked against the workspace registry.
+        // `/read` and `/stat` stay unscoped like the Electron bridge; opens are
+        // still checked against the workspace registry.
         let outside_file = outside.path().join("outside.txt");
         fs::write(&outside_file, "outside").unwrap();
         let outside_file_text = outside_file.to_string_lossy().to_string();
@@ -659,18 +589,18 @@ mod tests {
         assert!(ok);
         assert_eq!(data, serde_json::json!("outside"));
 
-        let big = "x".repeat(MAX_WRITE_BYTES + 1);
+        // A write-shaped request from an old page gets a refusal, not a silent
+        // success or a compatibility file.
         let (ok, data) = dispatch(
             &state,
-            &serde_json::json!({ "op": "write", "path": dossier_text.as_str(), "data": big }),
+            &serde_json::json!({ "op": "write", "path": existing_text.as_str(), "data": "x" }),
         );
         assert!(!ok);
-        assert_eq!(data, serde_json::json!("file too large"));
-        assert_eq!(fs::read_to_string(&dossier).unwrap(), "next");
+        assert!(data.to_string().contains("write"));
 
         let (ok, data) = dispatch(
             &state,
-            &serde_json::json!({ "op": "exec", "path": dossier_text.as_str() }),
+            &serde_json::json!({ "op": "exec", "path": existing_text.as_str() }),
         );
         assert!(!ok);
         assert!(data.as_str().unwrap().contains("exec"));
@@ -730,13 +660,14 @@ mod tests {
         let origin = "http://127.0.0.1:4567";
         *bridge.origin_handle().lock().unwrap() = Some(origin.to_string());
 
-        let dossier = root.path().join(".aurafolio").join("dossier.md");
-        let dossier_text = dossier.to_string_lossy().to_string();
+        let handoff = root.path().join("existing-handoff.md");
+        let handoff_text = handoff.to_string_lossy().to_string();
+        fs::write(&handoff, "via http").unwrap();
         let body = serde_json::json!({
             "ops": [
-                { "id": "w1", "op": "write", "path": dossier_text, "data": "via http" },
-                { "id": "r1", "op": "read", "path": dossier_text },
-                { "id": "s1", "op": "stat", "path": dossier_text }
+                { "id": "w1", "op": "write", "path": handoff_text, "data": "via http" },
+                { "id": "r1", "op": "read", "path": handoff_text },
+                { "id": "s1", "op": "stat", "path": handoff_text }
             ]
         })
         .to_string();
@@ -747,11 +678,12 @@ mod tests {
         let payload: serde_json::Value = serde_json::from_str(payload).expect("JSON response");
         let results = payload["results"].as_array().expect("results array");
         assert_eq!(results.len(), 3);
-        assert_eq!(results[0]["ok"], serde_json::json!(true));
+        assert_eq!(results[0]["ok"], serde_json::json!(false));
+        assert!(results[0]["data"].as_str().unwrap().contains("write"));
         assert_eq!(results[1]["ok"], serde_json::json!(true));
         assert_eq!(results[1]["data"], serde_json::json!("via http"));
         assert_eq!(results[2]["data"]["exists"], serde_json::json!(true));
-        assert_eq!(fs::read_to_string(&dossier).unwrap(), "via http");
+        assert_eq!(fs::read_to_string(&handoff).unwrap(), "via http");
 
         let wrong_origin = post(
             bridge.port,

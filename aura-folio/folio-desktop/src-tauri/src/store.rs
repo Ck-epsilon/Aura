@@ -175,33 +175,6 @@ pub(crate) fn write_json_atomic(path: &Path, value: &Value) -> io::Result<()> {
     result
 }
 
-/// Replace a non-JSON document (for example a workspace note) without exposing
-/// a truncated write. Unlike JSON state there is no implicit backup: callers
-/// that need a backup must create one explicitly with their own semantics.
-pub(crate) fn replace_bytes_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    with_write_lock(|| {
-        let (temp, mut file) = temp_beside(path, "replace")?;
-        let result = (|| {
-            file.write_all(bytes)?;
-            file.sync_all()?;
-            drop(file);
-            fs::rename(&temp, path)
-        })();
-        if result.is_err() {
-            let _ = fs::remove_file(&temp);
-        }
-        result
-    })
-}
-
-/// Serialize the bridge's handle-anchored replacement with the store's other
-/// writes to app data. The anchored implementation needs the same guard even
-/// though it does not use `temp_beside`.
-pub(crate) fn with_write_lock<T>(operation: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
-    let _guard = WRITE_LOCK.lock().unwrap_or_else(|err| err.into_inner());
-    operation()
-}
-
 /// `String(value || '')`: keep ordinary scalars, treat absent and falsy values
 /// as empty. Object/array inputs are not meaningful for these record fields.
 fn js_text(value: Option<&Value>) -> String {
@@ -358,6 +331,8 @@ pub(crate) fn loop_snapshot(home: &Path) -> Value {
                 "nextRunAt": number_or_zero(task.get("nextRunAt")),
                 "runs": number_or_zero(task.get("runs")),
                 "awaitingDelay": task.get("awaitingDelay") == Some(&Value::Bool(true)),
+                "paused": task.get("paused") == Some(&Value::Bool(true)),
+                "pausedAt": number_or_zero(task.get("pausedAt")),
                 "prompt": text("prompt"),
                 "lastDelayReason": text("lastDelayReason"),
             }));
@@ -443,24 +418,6 @@ mod tests {
         assert_eq!(read_json(&path), Some(json!({"generation": 1})));
 
         let leftovers: Vec<_> = fs::read_dir(dir.path())
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-            .filter(|name| name.ends_with(".tmp"))
-            .collect();
-        assert!(
-            leftovers.is_empty(),
-            "temporary files left behind: {leftovers:?}"
-        );
-    }
-
-    #[test]
-    fn bridge_byte_replace_creates_parent_and_leaves_no_truncated_visible_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("nested").join("note.md");
-        replace_bytes_atomic(&path, "第一版\n".as_bytes()).unwrap();
-        replace_bytes_atomic(&path, "第二版\r\n".as_bytes()).unwrap();
-        assert_eq!(fs::read_to_string(&path).unwrap(), "第二版\r\n");
-        let leftovers: Vec<_> = fs::read_dir(path.parent().unwrap())
             .unwrap()
             .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
             .filter(|name| name.ends_with(".tmp"))
@@ -633,6 +590,8 @@ mod tests {
         assert_eq!(items[0]["id"], "0");
         assert_eq!(items[0]["dynamic"], false);
         assert_eq!(items[0]["awaitingDelay"], false);
+        assert_eq!(items[0]["paused"], false);
+        assert_eq!(items[0]["pausedAt"], 0);
         assert_eq!(items[0]["intervalMs"], 0);
         assert_eq!(items[0]["prompt"].as_str().unwrap().len(), LOOP_TEXT_LIMIT);
         assert!(items[0].get("secret").is_none());
@@ -643,7 +602,7 @@ mod tests {
         let dir = temp_dir("numbers");
         fs::create_dir_all(dir.join("aurafolio")).unwrap();
         let tasks = json!([
-            {"id": 7, "sessionId": true, "dynamic": true, "intervalMs": "1200", "nextRunAt": "0", "runs": null, "awaitingDelay": true, "prompt": 5, "lastDelayReason": false}
+            {"id": 7, "sessionId": true, "dynamic": true, "intervalMs": "1200", "nextRunAt": "0", "runs": null, "awaitingDelay": true, "paused": true, "pausedAt": "1766400000000", "prompt": 5, "lastDelayReason": false}
         ]);
         fs::write(
             dir.join("aurafolio").join("loop-tasks.json"),
@@ -659,6 +618,8 @@ mod tests {
         assert_eq!(task["nextRunAt"], 0);
         assert_eq!(task["runs"], 0);
         assert_eq!(task["awaitingDelay"], true);
+        assert_eq!(task["paused"], true);
+        assert_eq!(task["pausedAt"], 1_766_400_000_000_u64);
         assert_eq!(task["prompt"], "5");
         assert_eq!(task["lastDelayReason"], "");
     }

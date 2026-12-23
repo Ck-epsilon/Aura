@@ -1,25 +1,18 @@
-// Workspace write scopes, mirrored from `launcher/workspace-scope.js`.
+// Registered-workspace read/open scopes for the legacy desktop bridge.
 //
 // The page never names a trusted root: roots come only from dsh's persisted
-// workspace registry (`<DSH_HOME>/storages/workspace.json`). Writes are limited
-// to a registered workspace's `.aurafolio/` sidecar and its root `AGENTS.md`;
-// opening or reading a transcript path is limited to a registered workspace.
+// workspace registry (`<DSH_HOME>/storages/workspace.json`). Opening or
+// reading a transcript path is limited to a registered workspace. There is
+// no memory write scope: handoff files use the authenticated Host API.
 // Existing links and junctions are resolved before that check, so a link inside
 // a workspace cannot redirect a file operation outside it. Everything is
 // fail-closed: an unreadable registry or unresolvable link refuses the request.
-use std::ffi::OsStr;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 const WORKSPACE_UNIT: &str = "workspace";
 const WORKSPACE_VERSION: u64 = 2;
-const MEMORY_DIR: &str = ".aurafolio";
-const MEMORY_ASSETS: &str = "assets";
-const MEMORY_EXTENSIONS: &[&str] = &["md", "json", "jsonl", "txt"];
-const PROTOCOL_FILE: &str = "AGENTS.md";
 const NO_ROOTS: &str = "no registered workspace roots (fail-closed)";
-const MEMORY_HINT: &str =
-    "path is outside the memory scope: only <registered workspace>/.aurafolio/** (md, json, jsonl, txt or assets) and <workspace>/AGENTS.md are writable";
 
 /// `open` is an explicit allowlist of display/data/source types, not a
 /// blacklist of known script extensions. The OS default app may open these in
@@ -233,10 +226,6 @@ pub fn within_root(roots: &[PathBuf], target: &Path) -> bool {
     })
 }
 
-fn is_directory(path: &Path) -> bool {
-    fs::metadata(path).is_ok_and(|metadata| metadata.is_dir())
-}
-
 /// Resolve a path for a file operation. Existing links are followed to their
 /// real target. A not-yet-created leaf is appended to its canonical existing
 /// ancestor, which catches a junction in any parent. An existing but dangling
@@ -281,8 +270,8 @@ fn canonical_location(roots: &[PathBuf], target: &Path) -> Option<(PathBuf, Path
 }
 
 /// Refuse every symbolic-link/junction component below the registered root for
-/// write and open. The root itself may be a registered link, but an alias inside
-/// it must not redirect a sidecar write or executable open to another target.
+/// open. The root itself may be a registered link, but an alias inside it must
+/// not redirect an opened file or change the type checked by the allowlist.
 fn refuse_links_below_root(roots: &[PathBuf], lexical: &Path) -> Result<(), String> {
     let target_keys = component_keys(lexical);
     let (root, root_len) = roots
@@ -335,112 +324,6 @@ pub fn check_read(roots: &[PathBuf], target: &Path) -> Result<PathBuf, String> {
         .ok_or_else(|| "path does not resolve inside the registered workspaces".into())
 }
 
-/// Validate one file-bridge write. The only writable tree is a registered
-/// workspace's `.aurafolio/` sidecar (sidecars may sit in a subdirectory of the
-/// root) plus that root's single `AGENTS.md`.
-pub fn check_memory_write(roots: &[PathBuf], target: &Path) -> Result<PathBuf, String> {
-    if roots.is_empty() {
-        return Err(NO_ROOTS.into());
-    }
-    let resolved = resolve_absolute(target).ok_or_else(|| MEMORY_HINT.to_string())?;
-    if !within_root(roots, &resolved) {
-        return Err(MEMORY_HINT.into());
-    }
-    refuse_links_below_root(roots, &resolved)?;
-    let components: Vec<Component<'_>> = resolved.components().collect();
-    if let Some(index) = components.iter().rposition(|component| {
-        matches!(
-            component,
-            Component::Normal(segment) if *segment == OsStr::new(MEMORY_DIR)
-        )
-    }) {
-        let mut base = PathBuf::new();
-        for component in &components[..index] {
-            base.push(component.as_os_str());
-        }
-        let rest = &components[index + 1..];
-        if base.is_absolute()
-            && !rest.is_empty()
-            && is_directory(&base)
-            && within_root(roots, &base)
-        {
-            let is_asset = matches!(rest.first(), Some(Component::Normal(segment)) if *segment == OsStr::new(MEMORY_ASSETS))
-                && rest.len() > 1;
-            let extension = resolved
-                .extension()
-                .and_then(OsStr::to_str)
-                .map(str::to_lowercase);
-            let allowed_extension = extension
-                .as_deref()
-                .is_some_and(|ext| MEMORY_EXTENSIONS.contains(&ext));
-            if is_asset || allowed_extension {
-                return canonical_memory_write(roots, &resolved);
-            }
-        }
-    }
-
-    let parent = resolved.parent();
-    let protocol_name = resolved.file_name().and_then(OsStr::to_str);
-    if let (Some(parent), Some(name)) = (parent, protocol_name) {
-        let is_protocol = if cfg!(windows) {
-            name.to_lowercase() == PROTOCOL_FILE.to_lowercase()
-        } else {
-            name == PROTOCOL_FILE
-        };
-        if is_protocol && roots.iter().any(|root| same_path(root, parent)) && is_directory(parent) {
-            return canonical_memory_write(roots, &resolved);
-        }
-    }
-    Err(MEMORY_HINT.into())
-}
-
-/// Re-apply the whole write policy to the real location. Merely being inside a
-/// registered root is insufficient: an alias under `.aurafolio` must not point
-/// at unrelated files in that workspace.
-fn canonical_memory_write(roots: &[PathBuf], resolved: &Path) -> Result<PathBuf, String> {
-    let (real_root, relative) = canonical_location(roots, resolved)
-        .ok_or_else(|| "path does not resolve inside the registered workspaces".to_string())?;
-    let real = real_root.join(&relative);
-    let components: Vec<Component<'_>> = relative.components().collect();
-    let name = components.first().and_then(|component| match component {
-        Component::Normal(name) => Some(*name),
-        _ => None,
-    });
-    let is_protocol =
-        components.len() == 1 && name.is_some_and(|name| path_name_eq(name, PROTOCOL_FILE));
-    let sidecar = components
-        .iter()
-        .rposition(|component| matches!(component, Component::Normal(name) if *name == OsStr::new(MEMORY_DIR)))
-        .and_then(|index| {
-            let rest = &components[index + 1..];
-            if rest.is_empty() {
-                return None;
-            }
-            let asset = matches!(rest.first(), Some(Component::Normal(name)) if *name == OsStr::new(MEMORY_ASSETS))
-                && rest.len() > 1;
-            let extension_allowed = real
-                .extension()
-                .and_then(OsStr::to_str)
-                .map(str::to_lowercase)
-                .is_some_and(|extension| MEMORY_EXTENSIONS.contains(&extension.as_str()));
-            (asset || extension_allowed).then_some(())
-        })
-        .is_some();
-    if is_protocol || sidecar {
-        Ok(real)
-    } else {
-        Err(MEMORY_HINT.into())
-    }
-}
-
-fn path_name_eq(first: &OsStr, second: &str) -> bool {
-    if cfg!(windows) {
-        first.to_string_lossy().to_lowercase() == second.to_lowercase()
-    } else {
-        first == OsStr::new(second)
-    }
-}
-
 fn openable_extension(path: &Path) -> Option<String> {
     let extension = path.extension()?.to_str()?.to_ascii_lowercase();
     // Exact extension only: Windows trims trailing dots/spaces and treats a
@@ -482,7 +365,7 @@ pub fn check_open(roots: &[PathBuf], target: &str) -> Result<PathBuf, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_memory_write, check_open, check_read, load_roots, within_root};
+    use super::{check_open, check_read, load_roots, within_root};
     use serde_json::json;
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -548,38 +431,6 @@ mod tests {
     }
 
     #[test]
-    fn memory_scope_allows_only_sidecars_and_protocol_file() {
-        let root = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
-        let roots = vec![root.path().to_path_buf()];
-        fs::create_dir_all(root.path().join(".aurafolio")).unwrap();
-        fs::create_dir_all(root.path().join("sub")).unwrap();
-        fs::create_dir_all(outside.path().join(".aurafolio")).unwrap();
-
-        assert!(check_memory_write(&roots, &root.path().join(".aurafolio/dossier.md")).is_ok());
-        assert!(check_memory_write(&roots, &root.path().join(".aurafolio/assets/pic.png")).is_ok());
-        assert!(check_memory_write(&roots, &root.path().join("sub/.aurafolio/x.json")).is_ok());
-        assert!(check_memory_write(&roots, &root.path().join("AGENTS.md")).is_ok());
-
-        assert!(check_memory_write(&roots, &root.path().join("README.md")).is_err());
-        assert!(check_memory_write(&roots, &root.path().join("sub/AGENTS.md")).is_err());
-        assert!(check_memory_write(&roots, &root.path().join(".aurafolio/tool.exe")).is_err());
-        assert!(check_memory_write(&roots, &root.path().join(".aurafolio/assets")).is_err());
-        assert!(check_memory_write(&roots, &outside.path().join(".aurafolio/evil.md")).is_err());
-        assert!(check_memory_write(&[], &root.path().join(".aurafolio/dossier.md")).is_err());
-
-        let escaped = root
-            .path()
-            .join(".aurafolio")
-            .join("..")
-            .join("..")
-            .join(outside.path().file_name().unwrap())
-            .join(".aurafolio")
-            .join("evil.md");
-        assert!(check_memory_write(&roots, &escaped).is_err());
-    }
-
-    #[test]
     fn open_scope_refuses_outside_and_executables() {
         let root = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
@@ -595,7 +446,6 @@ mod tests {
             .join("report.hta");
         fs::create_dir_all(hta.parent().unwrap()).unwrap();
         fs::write(&hta, "fixture-not-executed").unwrap();
-        assert!(check_memory_write(&roots, &hta).is_ok());
         assert!(check_open(&roots, hta.to_str().unwrap())
             .unwrap_err()
             .contains("file type is not allowed"));
@@ -628,7 +478,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn directory_junction_cannot_escape_read_write_or_stat_scope() {
+    fn directory_junction_cannot_escape_read_or_open_scope() {
         let root = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
         fs::write(outside.path().join("secret.txt"), "not workspace data").unwrap();
@@ -654,22 +504,15 @@ mod tests {
             "read/stat must resolve the junction"
         );
         assert!(check_open(&roots, escaped.to_str().unwrap()).is_err());
-        assert!(check_memory_write(&roots, &escaped).is_err());
-        let source = outside.path().join(".aurafolio").join("evil.md");
-        fs::create_dir_all(source.parent().unwrap()).unwrap();
-        assert!(check_memory_write(&roots, &link.join(".aurafolio").join("evil.md")).is_err());
-        assert!(!source.exists());
 
         let missing = link.join("missing.txt");
         assert!(check_read(&roots, &missing).is_err());
         let _ = fs::remove_dir(&link);
 
-        // An alias that stays inside the same workspace must not widen the
-        // sidecar-only write policy or launder an executable's extension.
+        // An internal alias must not launder a disallowed target through open.
         let original = root.path().join("package.json");
         fs::write(&original, "original").unwrap();
-        fs::create_dir_all(root.path().join(".aurafolio")).unwrap();
-        let internal = root.path().join(".aurafolio").join("alias");
+        let internal = root.path().join("alias");
         let status = std::process::Command::new("cmd")
             .args(["/C", "mklink", "/J"])
             .arg(&internal)
@@ -679,7 +522,8 @@ mod tests {
             .status()
             .expect("invoke mklink for internal alias");
         assert!(status.success(), "test setup needs an internal junction");
-        let alias_error = check_memory_write(&roots, &internal.join("package.json")).unwrap_err();
+        let alias_error =
+            check_open(&roots, internal.join("package.json").to_str().unwrap()).unwrap_err();
         assert!(alias_error.contains("traverses a link"), "{alias_error}");
         assert_eq!(fs::read_to_string(&original).unwrap(), "original");
         let payload = root.path().join("payload.exe");

@@ -9,7 +9,7 @@
 window.__ModuleLoader__.load({
   id: '@aurafolio/core',
   factory() {
-    const VERSION = '0.3.1'
+    const VERSION = '0.3.2'
     const MINUTE = 60000
     const HOUR = 3600000
     const DAY = 86400000
@@ -17,7 +17,7 @@ window.__ModuleLoader__.load({
     const PREFS_KEY = 'aurafolio.prefs'
 // railLayers caps the deck's physical thickness (3..8); six is the default.
 // Only two browser-local presentation choices remain: paper thickness and motion.
-// Theme lives in the theme service; memory actions live in the memory ledger API.
+// Theme lives in the theme service; workspace documents live in @aurafolio/handoff.
 // Unknown keys in an older localStorage snapshot are deliberately ignored.
 const DEFAULTS = {
   railLayers: 6,

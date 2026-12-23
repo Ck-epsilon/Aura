@@ -20,7 +20,7 @@
 | 设置页 | `settings.section`（list，none） | `@aurafolio/settings` | 低 | ✅ 设置里出现 AuraFolio 页（build 299） |
 | 会话头左侧 | `conversation.header.leading`（**single**，0.3 契约） | `@aurafolio/rail` | 中（单座；与其它占位者冲突会抛错，当前官方无占位） | ✅ 会话头 chip 正常；长期自有座位或与官方协调策略待定 |
 | 会话头动作 | `conversation.session.header.actions`（list；`auraf-prev` order -6、`auraf-chip` order -4） | `@aurafolio/rail` | 中（窄行会被 `.titleCluster` 裁剪） | ✅ 窄屏已改 |
-| Chat 节点 | `conversation.chat.node`（keyed `turn-process`，`priority:-1`；读 `usePresentation`） | `@aurafolio/cardea` | 高（占位即替换） | ✅ 0.3.0-rc.1：四模式折叠语义接入；完全展开无隐藏规则、官方过程行与程序调用可见；台账用 `turnProcess.open`；`cardeaFold` 关闭不丢头。程序子调用纯逻辑通过，真实 `run_code` 浏览器回归待补；空闲 rAF 151→0（见 `evidence/2026-12-15-cardea-v2.md`） |
+| Chat 节点 | `conversation.chat.node`（keyed `turn-process`，`priority:-1`；读 `usePresentation`） | `@aurafolio/cardea` | 高（占位即替换） | ✅ 0.3.0-rc.1：四模式折叠语义接入；完全展开无隐藏规则、官方过程行与程序调用可见；台账用 `turnProcess.open`；Cardea 无独立折叠开关，官方策略让位时仍保留只读台账头。程序子调用纯逻辑通过，真实 `run_code` 浏览器回归待补；空闲 rAF 151→0（见 `evidence/2026-12-15-cardea-v2.md`） |
 
 ## 标准 prop 依赖（不是槽位，但同样会变）
 
@@ -56,15 +56,15 @@
   package '@aurafolio/theme'`。
 - 因此 `@aurafolio/bundle` 的子包声明必须放在 `peerDependencies`（+ 本地 `devDependencies`
   用 `link:`），让行从 profile 解析。正确配方（一条命令）：
-  `dsh plugin --profile web add <core> <rail> <tools> <theme> <settings> <cardea> <loop> <memory> <bundle>`
+  `dsh plugin --profile web add <core> <rail> <tools> <theme> <settings> <cardea> <loop> <handoff> <bundle>`
 - bundle 的 `link:` 依赖**不会**被自动装进 profile 根 → 必须显式 add 每个子包；
   子包不声明 `dsh.bundle` 时 CLI 会提示按普通依赖安装，不会被当作 profile 层。
 
 ## dsh 基线与支持区间
 
 - **限制**来自随包 `packages/bundle/package.json` 的 `engines.dsh`：当前 `>=0.3.0-rc.1 <0.4.0`，按 npm `includePrerelease` 规则解释（`0.4.0-rc.*` 按 semver 仍小于 `0.4.0`，会放行）。`engines.dsh` 是判断兼容与否的唯一来源。
-- **推荐**来自 `launcher/known-good.json`：`dsh 0.3.0-rc.4`、Node `^24.22.3 || >=26.13.1`、pnpm `11.22.0`。rc.4 已在隔离的全新 home、复制的现有 web profile 与 fresh Host 上复核，并已于 2026-12-19 在本机 live `:3080` 实机生效（见 [`evidence/2026-12-19-dsh-0.3.0-rc.4.md`](evidence/2026-12-19-dsh-0.3.0-rc.4.md)）。推荐基线不是精确锁：启动器探测当前 `dsh --version`，支持区间内的其他版本（包括 rc.1）直接沿用并只写日志，**不弹窗、不强制升级**；Node 引擎要求保留给旧一键安装 helper 的可行性判断（npm 默认排除预发布），当前桌面是否接线见下条。
-- 区间外或无法读取版本时才阻断。当前 `folio-desktop` 使用同一支持区间，通过 `dsh_setup::probe` / `classify` / `support_range` 探测并给出本地说明或手动修复提示；环境缺失或不兼容时不会偷偷安装或升级官方组件。该模块保留了旧一键安装/降级到推荐基线（显式 `--prefix`、备份 shim、验证后失败回滚）、解析 npm 11.19+ 安装脚本警告以执行一次 `npm rebuild`，以及按需补齐 pnpm 的 helper，但模块头已注明 Folio 0.3 不调用它们，当前 Rust 命令和界面也没有接线；这些代码不是当前环境恢复能力或已验收证据。历史实验性 `launcher-tauri` 的 `main.rs` 才实际调用其同目录 `dsh_setup.rs` 副本中的安装函数；原设计边界是只操作现有工具链前缀、不随包 Node 或 DSH，也不改 DSH home、profile、会话、凭据、pstack 或模型设置。本轮仅核对源码，没有重跑这条旧路径，不能把它算作当前候选的验证。Electron 当前也只做同一支持区间的阻断与手动修复提示。
+- **推荐**来自 `launcher/known-good.json`：`dsh 0.3.0-rc.4`、Node `^24.22.3 || >=26.13.1`、pnpm `11.22.0`。rc.4 已在隔离的全新 home、复制的现有 web profile 与 fresh Host 上复核，并已于 2026-12-19 在本机 live `:3080` 实机生效（见 [`evidence/2026-12-19-dsh-0.3.0-rc.4.md`](evidence/2026-12-19-dsh-0.3.0-rc.4.md)）。推荐基线不是精确锁：启动器探测当前 `dsh --version`，支持区间内的其他版本（包括 rc.1）直接沿用并只写日志，**不弹窗、不强制升级**；Node/pnpm 字段只为历史实验外壳的旧 helper 保留建议值，当前 `folio-desktop` 不读取该文件（也不校验或安装 Node/pnpm），见下条。
+- 区间外或无法读取版本时才阻断。当前 `folio-desktop` 使用同一支持区间，通过 `dsh_setup::probe` / `classify` / `support_range` 只读探测并给出本地说明或手动修复提示；环境缺失或不兼容时不会安装或升级官方组件。该模块的一键安装/降级、备份 shim 与失败回滚、`npm rebuild` 和 pnpm 安装 helper 已移除；`known-good.json` 未被这份启动器读取，只是仓库推荐基线资料。历史实验性 `launcher-tauri` 的 `main.rs` 仍调用其同目录旧 `dsh_setup.rs` 副本中的安装函数；原设计边界是只操作现有工具链前缀、不随包 Node 或 DSH，也不改 DSH home、profile、会话、凭据、pstack 或模型设置。本轮只清理了当前 `folio-desktop`，没有重跑或改动旧实验路径，不能把它算作当前候选的验证。Electron 当前也只做同一支持区间的阻断与手动修复提示。
 - 会话落盘格式未变（`session.v4.jsonl.zstd`）。
 
 ## 升级流程（每次升级照做）
@@ -75,7 +75,7 @@
 3. 只改命中包；每个命中 = 预期 1 个包内文件 + 本表 1 行更新。
 4. 当前 `folio-desktop` 按[其验证入口](../folio-desktop/README.md#从源码验证)选与改动对应的 Node/Rust 测试及所需隔离验收；[acceptance.md](acceptance.md) 开头的历史范围声明说明它记录的是截至 2026-12-19 的旧外壳，不是当前 0.3.x 的验收清单。只有仍维护旧 Electron 或实验性 Tauri 壳时，才按该历史表独立核对，不能把结果计入当前桌面。
 5. 记录：命中条目数、改动文件数、是否出现「改到 ≥3 个包」的情况（出现即包边界有问题）。
-6. 更新 `known-good.json`（推荐基线、Node、pnpm）与本文档的基线行；若新版本超出 `engines.dsh`，同时更新相关包的 `engines.dsh`（启动器的支持区间取 bundle 的值）并复测。
+6. 更新 `known-good.json`（推荐 DSH 基线；Node/pnpm 仅按需维护给历史实验外壳）与本文档的基线行；若新版本超出 `engines.dsh`，同时更新相关包的 `engines.dsh`（启动器的支持区间取 bundle 的值）并复测。
 
 ## 升级时必查的 profile 配置（0.3.0 起，漏了会开不出窗口）
 

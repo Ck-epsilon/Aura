@@ -1,7 +1,7 @@
 /**
  * AuraFolio settings — organised by what the reader wants to do.
  *
- * 外观 / 阅读与过程 / 设备与连接 / 工作记忆 / 诊断. The two form studies change
+ * 外观 / 阅读与过程 / 设备与连接 / 交接与规则 / 诊断. The two form studies change
  * live through @aurafolio/theme's `aurafolioTheme` service and persist
  * independently of the official light/dark appearance. Nothing here calls the
  * official font setters; the scoped study typography lives in the theme plugin.
@@ -66,9 +66,9 @@ window.__ModuleLoader__.load({
 .auraf-set-steps { display:flex; align-items:center; gap:6px; }
 .auraf-set-steps button { width:32px; padding:0; text-align:center; }
 .auraf-set-position { width:26px; text-align:center; font:12px ui-monospace,Consolas,monospace; color:var(--dsw-alias-label-secondary); }
-.auraf-set-mem { display:flex; align-items:center; gap:14px; padding:12px 14px; border:1px dashed var(--dsw-alias-border-l2); border-radius:var(--auraf-r-control,8px); background:var(--dsw-alias-bg-base); }
-.auraf-set-mem-copy { flex:1; min-width:0; font-size:12px; line-height:1.65; color:var(--dsw-alias-label-secondary); }
-.auraf-set-mem-copy strong { color:var(--dsw-alias-label-primary); font-weight:600; }
+.auraf-set-doc { display:flex; align-items:center; gap:14px; padding:12px 14px; border:1px dashed var(--dsw-alias-border-l2); border-radius:var(--auraf-r-control,8px); background:var(--dsw-alias-bg-base); }
+.auraf-set-doc-copy { flex:1; min-width:0; font-size:12px; line-height:1.65; color:var(--dsw-alias-label-secondary); }
+.auraf-set-doc-copy strong { color:var(--dsw-alias-label-primary); font-weight:600; }
 .auraf-set details { padding:0; }
 .auraf-set summary { cursor:pointer; list-style:none; display:flex; align-items:center; gap:8px; font-size:13px; font-weight:650; }
 .auraf-set summary::-webkit-details-marker { display:none; }
@@ -78,7 +78,7 @@ window.__ModuleLoader__.load({
 .auraf-set-diagnostics div { display:flex; gap:12px; border-top:1px solid var(--dsw-alias-border-l1); padding:4px 0; }
 .auraf-set-diagnostics span:first-child { flex:0 0 88px; color:var(--dsw-alias-label-primary); }
 .auraf-set-foot { padding:5px 2px 0; font-size:11px; color:var(--dsw-alias-label-secondary); }
-@media (max-width:580px) { .auraf-set-studies { grid-template-columns:1fr; } .auraf-set { padding-bottom:20px; } .auraf-set-mem { align-items:flex-start; flex-direction:column; } }
+@media (max-width:580px) { .auraf-set-studies { grid-template-columns:1fr; } .auraf-set { padding-bottom:20px; } .auraf-set-doc { align-items:flex-start; flex-direction:column; } }
 @media (prefers-reduced-motion:reduce) { .auraf-set * { transition:none !important; animation:none !important; } }
 `
 
@@ -116,9 +116,9 @@ window.__ModuleLoader__.load({
       const studyList = studio.studies
       const current = studyList.find((item) => item.id === study) || studyList[0]
       const layers = Number(prefsState.railLayers) || 6
-      const openMemory = () => {
-        document.dispatchEvent(new CustomEvent('auraf:open-memory'))
-        // The memory panel is a sibling main panel, so leave the settings sheet
+      const openHandoff = () => {
+        document.dispatchEvent(new CustomEvent('auraf:open-handoff'))
+        // The handoff panel is a sibling main panel, so leave the settings sheet
         // after selecting it; otherwise its backdrop hides the destination.
         const close = [...document.querySelectorAll('button')].find((node) => node.getBoundingClientRect().width > 0 && (node.getAttribute('aria-label') === '关闭' || node.innerText.trim() === '关闭'))
         if (close) close.click()
@@ -182,15 +182,15 @@ window.__ModuleLoader__.load({
           h('h2', { id: 'auraf-devices-title' }, '设备与连接'),
           h('p', { className: 'auraf-set-lede', style: { marginBottom: '2px' } }, '手机入口常驻项目栈，不再藏在显示开关后面。实际连接与二维码由手机远程面板管理，设备吊销归官方 Host；这里不复制第二套连接状态。'),
         ),
-        h('section', { className: 'auraf-set-sec', 'aria-labelledby': 'auraf-memory-title' },
-          h('h2', { id: 'auraf-memory-title' }, '工作记忆'),
-          h('p', { className: 'auraf-set-lede' }, '记忆是当前项目的编年账本：每次保存的原文都在，索引可以重建。打开「记忆」页边注可检索、读原文、置顶、补充更正或选择不再记起。'),
-          h('div', { className: 'auraf-set-mem' },
-            h('div', { className: 'auraf-set-mem-copy' },
-              h('strong', null, '原文不改写，更正另记一笔。'),
-              ' 置顶与补充写在场边；「忘掉」会从搜索、读取和自动召回中排除，但只追加的本地原账本仍保留历史字节。',
+        h('section', { className: 'auraf-set-sec', 'aria-labelledby': 'auraf-handoff-title' },
+          h('h2', { id: 'auraf-handoff-title' }, '交接与规则'),
+          h('p', { className: 'auraf-set-lede' }, '在当前项目的根目录维护 HANDOFF.md 与 AGENTS.md。新会话由官方指令加载器读取；Folio 不采集对话，也不会自动生成或保存。'),
+          h('div', { className: 'auraf-set-doc' },
+            h('div', { className: 'auraf-set-doc-copy' },
+              h('strong', null, '交接是文件，不是回忆库。'),
+              ' HANDOFF.md 写下阶段目标、决定和下一步；AGENTS.md 留给长期规则。两份都是可用任意编辑器打开的普通 Markdown。',
             ),
-            h('button', { type: 'button', className: 'auraf-set-btn', onClick: openMemory }, '打开记忆页边注'),
+            h('button', { type: 'button', className: 'auraf-set-btn', onClick: openHandoff }, '打开交接与规则'),
           ),
         ),
         h('section', { className: 'auraf-set-sec' },

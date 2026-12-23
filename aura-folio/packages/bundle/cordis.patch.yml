@@ -23,10 +23,9 @@
     - id: aurafolio-loop
       name: '@aurafolio/loop'
 
-    # 工作区记忆：append-only 原文日志 + 可重建索引，跨会话检索（memory_search）。
-    # 数据落在 <workspace>/.aurafolio/memory/，不走 DSH_HOME。
-    - id: aurafolio-memory
-      name: '@aurafolio/memory'
+    # 工作区交接与规则：只编辑根目录的 HANDOFF.md / AGENTS.md，不采集会话。
+    - id: aurafolio-handoff
+      name: '@aurafolio/handoff'
 
 
 # 手机扫码登录用官方 token 会话；默认 30 天，手机远程原先是一年有效。

@@ -24,16 +24,11 @@ const { resolveHome } = require('./dsh-home')
 const fs = require('node:fs')
 const net = require('node:net')
 const path = require('node:path')
-// Loaded per call, not once at startup: bridge.js and workspace-scope.js are the
-// parts that will change most often, and a cached require would make every
-// change need another restart.
+// Loaded per call, not once at startup so a page reload picks up bridge edits.
 const BRIDGE_PATH = require.resolve('./bridge')
 const SCOPE_PATH = require.resolve('./workspace-scope')
 function loadBridge() {
   try {
-    // bridge.js requires workspace-scope.js; drop both so a page reload picks up
-    // scope edits too, not just bridge edits.
-    delete require.cache[SCOPE_PATH]
     delete require.cache[BRIDGE_PATH]
     return require(BRIDGE_PATH)
   } catch (error) {
@@ -69,7 +64,7 @@ let HOME =
 // (session/create answers 403), so the exclusive-host guard below refuses to
 // start while another dsh is running.
 // dsh persists its workspace registry as the `workspace` storage-json unit under
-// this home. It is the file bridge's only trusted source of writable roots.
+// this home. It is the only trusted source of registered roots for file-open checks.
 let WORKSPACE_STORE = path.join(HOME, 'storages', 'workspace.json')
 
 function applyHome(next) {
@@ -87,7 +82,7 @@ const PACKAGES =
     : path.join(process.resourcesPath || __dirname, 'packages'))
 // Derived from the directory, not hand-maintained: this list and package.ps1's used
 // to drift, and a package that exists in source but not here is never linked into the
-// profile (the bundle row then fails to load). `context` is the retired memory tool.
+// profile (the bundle row then fails to load). Only active packages are included.
 const PACKAGE_NAMES = (() => {
   try {
     return fs
@@ -97,7 +92,7 @@ const PACKAGE_NAMES = (() => {
       .map((entry) => entry.name)
       .sort()
   } catch (_unreadablePackages) {
-    return ['bundle', 'cardea', 'core', 'loop', 'memory', 'rail', 'settings', 'theme', 'tools']
+    return ['bundle', 'cardea', 'core', 'handoff', 'loop', 'rail', 'settings', 'theme', 'tools']
   }
 })()
 
@@ -129,7 +124,7 @@ let remote = null
 // it never appears in the QR code.
 let hostUrl = ''
 // Workspace roots cached from dsh's persisted registry; null means no trusted
-// list has been read yet, which refuses every bridge write (fail-closed).
+// list has been read yet, which refuses opening workspace files (fail-closed).
 let workspaceRoots = null
 let workspaceRootsMtime = 0
 let workspaceRootsFailure = ''
@@ -730,11 +725,10 @@ function createWindow() {
 }
 
 /**
- * Workspace roots for the file bridge. dsh persists its registry as the
+ * Registered workspace roots for the file-open guard. dsh persists its registry as the
  * `workspace` storage-json unit at <DSH_HOME>/storages/workspace.json; that is
- * the trusted list of projects whose `.aurafolio/` sidecars may be written. The
- * page never supplies a root: it only names a path, and bridge.js checks it
- * against this list. If the list cannot be read, every write is refused.
+ * the trusted list of projects from which existing artifacts may be opened. If
+ * the list cannot be read, opening is refused.
  * @param {boolean} [force] read even when the cache and store mtime agree
  */
 function ensureWorkspaceRoots(force) {
@@ -771,7 +765,7 @@ function failWorkspaceRoots(error) {
   const message = String((error && error.message) || error)
   if (message === workspaceRootsFailure) return
   workspaceRootsFailure = message
-  log('workspace roots unavailable (' + message + '); bridge writes refused (fail-closed)')
+  log('workspace roots unavailable (' + message + '); opening workspace files refused (fail-closed)')
 }
 
 // Extensions that launch code rather than display content: `shell.openPath` hands
@@ -787,7 +781,7 @@ const EXECUTABLE_EXTENSIONS = new Set([
  *
  * The renderer is untrusted: it may hand over an existing path inside a registered
  * workspace only, and never something the OS would execute. The allowlist itself is
- * workspace-scope.js's `withinRoot`, the same rule the file bridge already uses.
+ * workspace-scope.js's `withinRoot`, the same registered-root rule used here.
  * @param {string} target
  * @returns {string}
  */
@@ -885,6 +879,8 @@ function loopState() {
     nextRunAt: Number(task.nextRunAt) || 0,
     runs: Number(task.runs) || 0,
     awaitingDelay: task.awaitingDelay === true,
+    paused: task.paused === true,
+    pausedAt: Number(task.pausedAt) || 0,
     prompt: String(task.prompt || '').slice(0, 120),
     lastDelayReason: String(task.lastDelayReason || '').slice(0, 120),
   }))
@@ -1444,12 +1440,7 @@ async function drainBridgeQueue() {
             fsOps.push(item)
           }
         }
-        // Refreshing on a write is what lets a workspace created after launch
-        // become writable without a restart; a read-only batch needs none.
-        if (fsOps.some((item) => item && item.op === 'write')) {
-          ensureWorkspaceRoots(false)
-        }
-        for (const result of loadBridge().drain(fsOps, { roots: workspaceRoots || [] })) {
+        for (const result of loadBridge().drain(fsOps)) {
           await win.webContents.executeJavaScript(
             'window.__aurafBridge.settle(' + JSON.stringify(result.id) + ', ' + (result.ok ? 'true' : 'false') + ', ' + JSON.stringify(result.ok ? result.data : result.error) + ')',
             true,
