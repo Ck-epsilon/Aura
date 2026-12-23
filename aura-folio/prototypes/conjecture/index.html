@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="description"
+      content="Folio 原型：把决策中的竞争猜想、证据与下一步检验放在同一页。"
+    />
+    <title>Folio · 现在值得问的问题（原型）</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">跳到正文</a>
+
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="#now" aria-label="Folio 原型首页">
+          <span class="brand-mark" aria-hidden="true">f</span>
+          <span class="brand-word">folio</span>
+        </a>
+
+        <nav class="topnav" aria-label="本页内容">
+          <a class="nav-current" href="#now" aria-current="location">现在</a>
+          <a href="#conjectures">猜想 <span class="nav-count">3</span></a>
+          <a href="#action">下一步</a>
+        </nav>
+
+        <div class="top-tools">
+          <span class="prototype-badge">
+            <span class="badge-dot" aria-hidden="true"></span>
+            原型 · 示例数据
+          </span>
+          <button
+            class="theme-toggle"
+            id="themeToggle"
+            type="button"
+            aria-label="切换到深色主题"
+            aria-pressed="false"
+          >
+            <span class="theme-icon" aria-hidden="true">◐</span>
+            <span id="themeLabel">深色</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="page" id="main">
+      <section class="hero" id="now" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <p class="kicker">
+            <span class="kicker-tag">现在</span>
+            <span>新用户回访</span>
+            <span class="kicker-sep" aria-hidden="true">/</span>
+            <span>7 天窗口</span>
+          </p>
+
+          <p class="decision-line">
+            你要决定
+            <span class="decision-arrow" aria-hidden="true">→</span>
+            <strong>下一轮迭代，先改哪一处</strong>
+          </p>
+
+          <h1 id="hero-title">
+            用户第二周没回来，<br />
+            是<span class="question-part">没看懂</span>，还是<span class="question-part"
+              >没拿到能用的东西</span
+            >？
+          </h1>
+
+          <p class="lede">
+            Folio 没有替这件事选一个答案。它把三种还说得通的解释摆出来，让事实来分开它们。
+          </p>
+        </div>
+
+        <aside class="context-panel" aria-labelledby="context-title">
+          <p class="panel-title" id="context-title">先看三件事</p>
+          <dl class="fact-list">
+            <div class="fact-row">
+              <dt>试用者</dt>
+              <dd>9 位</dd>
+            </div>
+            <div class="fact-row">
+              <dt>7 天内再次发起</dt>
+              <dd>2 位</dd>
+            </div>
+            <div class="fact-row fact-row-wide">
+              <dt>原本准备做</dt>
+              <dd>再加一轮新手引导</dd>
+            </div>
+          </dl>
+          <p class="context-note">先等等。它背后的判断，还没有被检验。</p>
+        </aside>
+      </section>
+
+      <section class="conjectures" id="conjectures" aria-labelledby="conjectures-title">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">三个猜想</p>
+            <h2 id="conjectures-title">先别选。看哪一个敢说出会被事实改变的预测。</h2>
+          </div>
+          <p class="section-note">
+            没有“得票最高”的解释。看的是：如果它成立，下一步会怎样；现在的证据是支持它，还是在削弱它。
+          </p>
+        </div>
+
+        <div class="conjecture-grid">
+          <article class="conjecture" data-conjecture="understand">
+            <header class="conj-head">
+              <span class="conj-letter" aria-hidden="true">A</span>
+              <span class="conj-state is-open">仍有可能</span>
+            </header>
+
+            <h3>没看懂<br />Folio 什么时候能帮上忙</h3>
+            <p class="conj-claim">
+              “他们知道这是个 AI 工具，但没把它和手边正在烦的事连起来。”
+            </p>
+
+            <div class="conj-if">
+              <span class="label">如果成立</span>
+              <p>再做一轮用途说明，可能就有用。</p>
+            </div>
+
+            <p class="ev-peek">
+              <span class="ev-mark" aria-hidden="true">＋</span>
+              <span><b>已见</b>　3 位在结束留言里说，还没搞清它适合什么。</span>
+            </p>
+
+            <details class="conj-evidence">
+              <summary>
+                <span>看证据与反证条件</span>
+                <span class="details-marker" aria-hidden="true">＋</span>
+              </summary>
+              <div class="evidence-body">
+                <ul class="evidence-list">
+                  <li>
+                    <span class="ev-tag ev-support">支持</span>
+                    <p>3 位试用者在结束留言里说，还没搞清 Folio 适合处理什么。</p>
+                  </li>
+                  <li>
+                    <span class="ev-tag ev-against">不利</span>
+                    <p>7 位已经完成首轮引导，其中 5 位仍然没回来。</p>
+                  </li>
+                </ul>
+                <p class="falsifier">
+                  <b>什么会推翻它：</b>如果一个人能准确说出 Folio 适合做什么，还是不再回来，“没看懂”就解释不了。
+                </p>
+              </div>
+            </details>
+          </article>
+
+          <article class="conjecture is-leading" data-conjecture="usable-result">
+            <header class="conj-head">
+              <span class="conj-letter" aria-hidden="true">B</span>
+              <span class="conj-state is-strong">目前最强</span>
+            </header>
+
+            <h3>第一次没拿到<br />能直接用的东西</h3>
+            <p class="conj-claim">
+              “他们不是不肯回来。第一轮只拿到分析与建议，没有一个能马上拿去用的结果。”
+            </p>
+
+            <div class="conj-if">
+              <span class="label">如果成立</span>
+              <p>下一轮先改交付，不急着加新手引导。</p>
+            </div>
+
+            <p class="ev-peek">
+              <span class="ev-mark" aria-hidden="true">＋</span>
+              <span><b>已见</b>　两位回来过的人，首轮都拿到了可直接打开的文件。</span>
+            </p>
+
+            <details class="conj-evidence">
+              <summary>
+                <span>看证据与反证条件</span>
+                <span class="details-marker" aria-hidden="true">＋</span>
+              </summary>
+              <div class="evidence-body">
+                <ul class="evidence-list">
+                  <li>
+                    <span class="ev-tag ev-support">支持</span>
+                    <p>两位第二周回来的人，首轮都拿到了可直接打开的文件。</p>
+                  </li>
+                  <li>
+                    <span class="ev-tag ev-against">反证</span>
+                    <p>只有两位。也可能只是他们本来更有空，或事情更急。</p>
+                  </li>
+                  <li>
+                    <span class="ev-tag ev-unknown">还缺</span>
+                    <p>剩下 7 份首轮交付里，有多少份真的留下了一个能直接用的结果？还没有打开看过。</p>
+                  </li>
+                </ul>
+                <p class="falsifier">
+                  <b>什么会推翻它：</b>如果下一位拿到能用结果的人也不回来，B 就得让位。
+                </p>
+              </div>
+            </details>
+          </article>
+
+          <article class="conjecture" data-conjecture="not-real">
+            <header class="conj-head">
+              <span class="conj-letter" aria-hidden="true">C</span>
+              <span class="conj-state is-weak">证据不利</span>
+            </header>
+
+            <h3>本来就没有<br />一件真要用它的事</h3>
+            <p class="conj-claim">
+              “他们只是来看看，手边并没有一件真要用上它的事。”
+            </p>
+
+            <div class="conj-if">
+              <span class="label">如果成立</span>
+              <p>先别改产品。该先找带着真事来的人。</p>
+            </div>
+
+            <p class="ev-peek">
+              <span class="ev-mark" aria-hidden="true">＋</span>
+              <span><b>已见</b>　9 位开始前都写下了正在推进的事项。</span>
+            </p>
+
+            <details class="conj-evidence">
+              <summary>
+                <span>看证据与反证条件</span>
+                <span class="details-marker" aria-hidden="true">＋</span>
+              </summary>
+              <div class="evidence-body">
+                <ul class="evidence-list">
+                  <li>
+                    <span class="ev-tag ev-against">对不上</span>
+                    <p>9 位都在开始前写下了正在推进的事项。</p>
+                  </li>
+                  <li>
+                    <span class="ev-tag ev-unknown">可是</span>
+                    <p>有事项，不代表它足够重要，值得为它回来一次。</p>
+                  </li>
+                </ul>
+                <p class="falsifier">
+                  <b>什么会把 C 拿回来：</b>如果一些试用者说当初只是随便看看，手头没有真要处理的事。
+                </p>
+              </div>
+            </details>
+          </article>
+        </div>
+      </section>
+
+      <section class="action-area" id="action" aria-label="下一步">
+        <div class="next-test" id="next-test">
+          <div class="next-rail" aria-hidden="true">
+            <span>下一步</span>
+            <span class="next-rail-line"></span>
+          </div>
+
+          <div class="next-copy">
+            <p class="eyebrow eyebrow-on-dark">不是投票，是一次能改变判断的检验</p>
+            <h2>打开 9 份首轮交付，<br />看看有没有能直接用的结果。</h2>
+            <p class="next-body">
+              逐份看最后有没有一个能直接打开、继续加工或拿去用的文件。只是查看，不改任何东西。
+            </p>
+
+            <div class="test-meta" aria-label="检验条件">
+              <span>约 15 分钟</span>
+              <span>只读</span>
+              <span>不改交付</span>
+            </div>
+
+            <div class="test-predictions" aria-label="事先定下的判断标准">
+              <p class="pred-title">先定下怎么算</p>
+              <div class="pred-list">
+                <span><b>更支持 B</b>　6 份或更多没有可用结果</span>
+                <span><b>B 被削弱</b>　5 份或更多已有可用结果</span>
+                <span><b>还分不开</b>　其余情形，先不急着改</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="next-actions">
+            <button class="btn btn-primary" id="runTest" type="button">
+              <span id="runLabel">开始这项检验</span>
+              <span aria-hidden="true">→</span>
+            </button>
+            <button class="btn btn-ghost-dark" id="deferTest" type="button">先放一放</button>
+            <p class="action-note" id="actionNote" role="status" aria-live="polite">
+              不需要写一句话。看过结果再定。
+            </p>
+          </div>
+        </div>
+
+        <section
+          class="test-result"
+          id="testResult"
+          tabindex="-1"
+          aria-labelledby="result-title"
+          hidden
+        >
+          <div class="result-header">
+            <p class="eyebrow"><span class="result-seal">已完成</span>　检验结果 · 刚刚</p>
+            <button class="text-button" id="resetTest" type="button">回到检验前</button>
+          </div>
+
+          <div class="result-core">
+            <p class="result-number" aria-label="9 份中有 7 份没有可用结果">
+              7<span>/9</span>
+            </p>
+            <div class="result-copy">
+              <h2 id="result-title">首轮交付没有留下<br />能直接用的结果。</h2>
+              <p>
+                2 份有一个能直接打开的文件，另外 7 份没有。第二周回来的 2 位，首轮都在那 2 份之中。
+              </p>
+            </div>
+          </div>
+
+          <div class="result-reading">
+            <span class="reading-tag">这对猜想 B 是支持</span>
+            <p>
+              它比检验前站得更稳了。但这 9 份记录不是对照实验，还不能说 B 就是真的。
+            </p>
+          </div>
+
+          <div class="decision-after">
+            <div class="decision-copy">
+              <p class="eyebrow">接下来要由你定</p>
+              <h3>下一轮，先用这个猜想做一次真事？</h3>
+              <p>
+                把“首轮交出一个能直接用的结果”作为下一轮唯一改动，先不增加新手引导。
+              </p>
+            </div>
+            <div class="decision-actions">
+              <button class="btn btn-primary" id="tryDirection" type="button">
+                按这个方向试一轮 <span aria-hidden="true">→</span>
+              </button>
+              <button class="btn btn-quiet" id="deferDecision" type="button">先不定</button>
+            </div>
+            <p
+              class="decision-message"
+              id="decisionMessage"
+              role="status"
+              aria-live="polite"
+              hidden
+            ></p>
+          </div>
+        </section>
+      </section>
+
+      <footer class="page-footer">
+        <p>
+          <strong>原型说明</strong>
+          页面里的试用者、交付与数字都是示例。按钮不会连接真实数据，也不会启动 DSH。
+        </p>
+        <p class="footer-mark">Folio · 先看清要问什么</p>
+      </footer>
+    </main>
+
+    <noscript>
+      <p class="noscript-note">这个原型需要 JavaScript 才能切换“检验结果”；正文仍然可以直接阅读。</p>
+    </noscript>
+    <script src="app.js"></script>
+  </body>
+</html>
