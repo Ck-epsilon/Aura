@@ -1,6 +1,6 @@
 # AuraFolio 交付验收（D1–D10）
 
-> **Historical record — not the current Folio Desktop 0.3.1 acceptance gate.** This table records earlier packaged-shell checks through 2026-12-19 (primarily the old Electron shell and an experimental Tauri shell). Its ✅/🟡 states and commands do not establish acceptance of the current `folio-desktop` 0.3.1 app, its production-key-signed baseline, or any later candidate. Old feeds and entry-point names below are history; use the [current desktop README](../folio-desktop/README.md), its release notes, and the dated records actually cited for a specific build. Current worktree acceptance gaps are tracked in local working evidence, not promoted into this historical table.
+> **Historical record — not the current Folio Desktop 0.3.3 acceptance gate.** This table records earlier packaged-shell checks through 2026-12-19 (primarily the old Electron shell and an experimental Tauri shell). Its ✅/🟡 states and commands do not establish acceptance of the current `folio-desktop` 0.3.3 app, its signed release, or any later candidate. Old feeds and entry-point names below are history; use the [current desktop README](../folio-desktop/README.md), its release notes, and the dated records actually cited for a specific build. Current worktree acceptance gaps are tracked in local working evidence, not promoted into this historical table.
 
 > 状态：✅ 通过（有证据）· 🟡 部分通过（说明缺口）· 未做
 > 证据目录：`evidence/`；逐条复验命令见各行的「复验」列。

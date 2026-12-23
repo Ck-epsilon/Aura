@@ -2,16 +2,19 @@
  * AuraFolio loop — session-scoped `/loop`, ported from Claude Code's semantics.
  *
  * One task = "re-run this prompt in this session, at this interval, while the
- * session is open". The prompt is delivered as an ordinary user message between
- * turns (never mid-response), so permissions, approvals, receipts and the green
- * dot all behave exactly as if the person had typed it.
+ * session is open". The prompt is delivered as a user-role message between turns
+ * (never mid-response), so permissions and approvals follow the session's normal
+ * rules — but its source is `schedule`, the same MessageSource kind the official
+ * dsh-schedule uses, never the direct-human `user` source.
  *
  * Host-contract rules this file obeys (learned from dsh-long-crusade and
  * dsh-goal-round-driver):
  *   - a profile-linked bundle has no node_modules of its own, so ONLY Node
  *     built-ins are imported; Host contracts arrive through `ctx` services;
- *   - `Agent.followup()` takes a user message, which is `{id, role, content, source}`
- *     frozen (dsh-llm's `createUserMessage` is literally that plus a fresh uuid).
+ *   - `Agent.followup()` takes a user-role message, which is
+ *     `{id, role, content, source}` frozen (dsh-llm's `createUserMessage` is that
+ *     plus a fresh uuid). User-role messages may carry any producer's source kind;
+ *     `schedule` is merge-extensible and already handled by official clients.
  *
  * Spec: docs/LOOP-SPEC.md. There is deliberately NO on/off switch: a loop exists
  * because someone asked for one and stops because someone stopped it. An idle
@@ -128,13 +131,16 @@ export function formatInterval(ms) {
  * What this tick should do for one task, as data. Pure, so the coalescing and
  * expiry rules are testable without a Host.
  *
- * @param {{ nextRunAt: number, expiresAt: number, pending: boolean }} task
+ * @param {{ nextRunAt: number, expiresAt: number, pending: boolean, paused?: boolean }} task
  * @param {number} now
  * @param {'idle'|'busy'|'missing'} agentState
  * @returns {{ action: 'inject'|'wait'|'drop'|'none', reason?: string }}
  */
 export function planTick(task, now, agentState) {
   if (!task) return { action: 'none' }
+  // Paused tasks are inert: not even a missing session may drop them. They are
+  // deliberately checked before every other rule.
+  if (task.paused === true) return { action: 'none' }
   if (agentState === 'missing') return { action: 'drop', reason: '会话已不在' }
   if (now < task.nextRunAt && !task.pending) return { action: 'none' }
   // Busy means the current turn owns the session: wait for its end, then deliver
@@ -143,13 +149,17 @@ export function planTick(task, now, agentState) {
   return { action: 'inject' }
 }
 
-/** One frozen user message, shaped exactly like dsh-llm's createUserMessage. */
+/**
+ * One frozen user-role message, shaped like dsh-llm's createUserMessage.
+ * `schedule` is the official MessageSource kind for scheduled followups; it is
+ * not direct human input (`kind: 'user'`).
+ */
 function userMessage(text) {
   const message = {
     id: randomUUID(),
     role: 'user',
     content: [{ type: 'text', text: String(text) }],
-    source: { kind: 'user' },
+    source: { kind: 'schedule' },
   }
   return Object.freeze(message)
 }
@@ -191,6 +201,7 @@ export function apply(ctx, config = {}) {
       const id = String(item && item.id ? item.id : '')
       const sessionId = String(item && item.sessionId ? item.sessionId : '')
       if (id === '' || sessionId === '') continue
+      const paused = item.paused === true
       tasks.set(id, {
         id,
         sessionId,
@@ -203,8 +214,10 @@ export function apply(ctx, config = {}) {
         createdAt: Number(item.createdAt) || Date.now(),
         expiresAt: Number(item.expiresAt) || Date.now() + EXPIRE_MS,
         runs: Number(item.runs) || 0,
+        paused,
+        pausedAt: paused ? Number(item.pausedAt) || 0 : 0,
         pending: false,
-        awaitingDelay: item.dynamic === true && item.awaitingDelay === true,
+        awaitingDelay: !paused && item.dynamic === true && item.awaitingDelay === true,
         lastWaitReason: '',
         lastDelayReason: String(item.lastDelayReason || ''),
       })
@@ -226,6 +239,8 @@ export function apply(ctx, config = {}) {
         createdAt: task.createdAt,
         expiresAt: task.expiresAt,
         runs: task.runs,
+        paused: task.paused,
+        pausedAt: task.pausedAt,
         awaitingDelay: task.awaitingDelay,
         lastDelayReason: task.lastDelayReason,
       })),
@@ -261,20 +276,52 @@ export function apply(ctx, config = {}) {
   const delayInstruction =
     '\n\n—— 这是动态循环：本轮结束前，调用 loop_delay(seconds, reason) 给下一轮一个延迟（60–3600 秒）与理由。'
 
-  const describe = (task) =>
-    `${task.id} · ` +
-    (task.dynamic ? '动态间隔' : '每 ' + formatInterval(task.intervalMs)) +
-    ` · 已跑 ${task.runs} 轮 · 下次 ${new Date(task.nextRunAt).toLocaleTimeString('zh-CN', { hour12: false })}` +
-    (task.awaitingDelay ? '（等本轮给延迟）' : '') +
-    (task.pending ? '（等待回合结束）' : '') +
-    (task.lastDelayReason ? `\n    上次延迟理由：${task.lastDelayReason}` : '')
+  const describe = (task) => {
+    const timing = task.paused
+      ? `已暂停（/loop resume ${task.id} 恢复）`
+      : `下次 ${new Date(task.nextRunAt).toLocaleTimeString('zh-CN', { hour12: false })}` +
+        (task.awaitingDelay ? '（等本轮给延迟）' : '') +
+        (task.pending ? '（等待回合结束）' : '')
+    return (
+      `${task.id} · ` +
+      (task.dynamic ? '动态间隔' : '每 ' + formatInterval(task.intervalMs)) +
+      ` · 已跑 ${task.runs} 轮 · ${timing}` +
+      (task.lastDelayReason ? `\n    上次延迟理由：${task.lastDelayReason}` : '')
+    )
+  }
+
+  const pauseTask = (task, now) => {
+    task.paused = true
+    task.pausedAt = now
+    task.pending = false
+    task.lastWaitReason = ''
+    task.awaitingDelay = false
+  }
+
+  const resumeTask = (task, now) => {
+    const pausedAt = Number(task.pausedAt) || 0
+    // Paused time does not count against the 30-day lifetime; the expiry clock
+    // resumes where it stopped instead of expiring the task immediately.
+    if (pausedAt > 0 && now > pausedAt) task.expiresAt += now - pausedAt
+    task.paused = false
+    task.pausedAt = 0
+    task.pending = false
+    task.lastWaitReason = ''
+    task.awaitingDelay = false
+    // Re-arm from now. Fixed tasks wait one full interval; dynamic tasks behave
+    // like a fresh dynamic loop (first run after one minute, then the model chooses).
+    task.nextRunAt = now + (task.dynamic ? DYNAMIC_MIN_MS : task.intervalMs)
+  }
 
   const scheduler = setInterval(() => {
     const now = Date.now()
     let changed = false
     for (const task of Array.from(tasks.values())) {
+      // Pause freezes the task: no injection, pending, expiry or missing-session drop.
+      if (task.paused) continue
       if (now > task.expiresAt) {
-        // Expiry is a final run, then the task deletes itself.
+        // Existing expiry rule: a tick past expiresAt deletes the task without
+        // an extra final run. Pausing freezes this clock (see resumeTask).
         tasks.delete(task.id)
         changed = true
         continue
@@ -350,7 +397,7 @@ export function apply(ctx, config = {}) {
       const agent = exec && exec.agent
       const sessionId = String((agent && (agent.id || (agent.session && agent.session.id))) || '')
       const waiting = Array.from(tasks.values()).filter(
-        (task) => task.sessionId === sessionId && task.dynamic && task.awaitingDelay,
+        (task) => task.sessionId === sessionId && task.dynamic && task.awaitingDelay && !task.paused,
       )
       if (waiting.length === 0) return { ok: false, next: '' }
       const ms = clampDelay(args && args.seconds)
@@ -370,7 +417,7 @@ export function apply(ctx, config = {}) {
     definitionId: '@aurafolio/loop',
     name: 'loop',
     description: '会话内按间隔重复执行提示词（AuraFolio）',
-    input: { hint: '[<间隔> <提示词> | stop <id|all> | list]' },
+    input: { hint: '[<间隔> <提示词> | pause <id|all> | resume <id|all> | stop <id|all> | list]' },
     handler: (invocation) => {
       const raw = String((invocation && invocation.rawInput) || '').trim()
       const sessionId = String((invocation && invocation.agent && invocation.agent.id) || '')
@@ -381,12 +428,66 @@ export function apply(ctx, config = {}) {
           kind: 'success',
           text:
             mine.length === 0
-              ? '没有循环任务。用法：/loop 5m 检查部署，或 /loop 检查部署 every 2 hours'
+              ? '没有循环任务。用法：/loop 5m 检查部署（省略提示词则用 loop.md 或内置维护提示词）、/loop 检查部署 every 2 hours、/loop list；暂停用 /loop pause <id>'
               : ['循环任务：', ...mine.map((task) => '  ' + describe(task))].join('\n'),
         }
       }
       if (raw === 'list') {
         return { kind: 'success', text: mine.length === 0 ? '没有循环任务。' : ['循环任务：', ...mine.map((task) => '  ' + describe(task))].join('\n') }
+      }
+      const control = raw.match(/^(pause|resume)(?:\s+([\s\S]*))?$/i)
+      if (control) {
+        const action = control[1].toLowerCase()
+        const target = String(control[2] || '').trim()
+        if (target === '') {
+          return { kind: 'error', text: `缺少任务 ID：/loop ${action} <id> 或 /loop ${action} all（仅本会话）` }
+        }
+        const now = Date.now()
+        if (target === 'all') {
+          if (mine.length === 0) return { kind: 'success', text: '本会话没有循环任务。' }
+          let changedCount = 0
+          for (const task of mine) {
+            if (action === 'pause') {
+              if (task.paused) continue
+              pauseTask(task, now)
+            } else {
+              if (!task.paused) continue
+              resumeTask(task, now)
+            }
+            changedCount += 1
+          }
+          if (changedCount > 0) save()
+          const skipped = mine.length - changedCount
+          return {
+            kind: 'success',
+            text:
+              action === 'pause'
+                ? `已暂停本会话的 ${changedCount} 个循环。` + (skipped > 0 ? `另 ${skipped} 个本来已暂停。` : '')
+                : `已恢复本会话的 ${changedCount} 个循环。` + (skipped > 0 ? `另 ${skipped} 个本来就在运行。` : ''),
+          }
+        }
+        const task = mine.find((item) => item.id === target)
+        if (!task) {
+          return {
+            kind: 'error',
+            text: tasks.has(target)
+              ? `这个循环不属于当前会话（暂停/恢复只作用于本会话）：${target}`
+              : `本会话没有这个循环：${target}`,
+          }
+        }
+        if (action === 'pause') {
+          if (task.paused) return { kind: 'success', text: `${task.id} 已经是暂停状态。` }
+          pauseTask(task, now)
+          save()
+          return {
+            kind: 'success',
+            text: `已暂停 ${task.id}。暂停期间不计时、不过期、不注入；/loop resume ${task.id} 从恢复时刻重新计时。`,
+          }
+        }
+        if (!task.paused) return { kind: 'success', text: `${task.id} 本来就在运行。` }
+        resumeTask(task, now)
+        save()
+        return { kind: 'success', text: `已恢复 ${task.id}。${describe(task)}` }
       }
       if (/^stop\b/i.test(raw)) {
         const target = raw.slice(4).trim()
@@ -416,9 +517,6 @@ export function apply(ctx, config = {}) {
       // names each next delay (Claude Code's "let Claude choose the interval").
       const dynamic = parsed === null
       const promptText = dynamic ? raw : parsed.rest
-      if (promptText === '' && !dynamic) {
-        return { kind: 'error', text: '缺少提示词：/loop <间隔> <提示词>，或 /loop <提示词> 让 Claude 自己定间隔' }
-      }
       const id = randomUUID().replace(/-/g, '').slice(0, 8)
       const sessionCwd = String(
         (invocation && invocation.agent && (invocation.agent.session && invocation.agent.session.header && invocation.agent.session.header.cwd)) || '',
@@ -435,6 +533,8 @@ export function apply(ctx, config = {}) {
         createdAt: Date.now(),
         expiresAt: Date.now() + EXPIRE_MS,
         runs: 0,
+        paused: false,
+        pausedAt: 0,
         pending: false,
         awaitingDelay: false,
         lastWaitReason: '',
@@ -445,7 +545,10 @@ export function apply(ctx, config = {}) {
       return {
         kind: 'success',
         text:
-          `循环已建：${describe(task)}\n提示词：${task.prompt.slice(0, 120)}` +
+          `循环已建：${describe(task)}\n提示词：` +
+          (task.prompt.trim() === ''
+            ? '未指定（每轮读取项目/用户 loop.md，没有则用内置维护提示词）'
+            : task.prompt.slice(0, 120)) +
           (task.note ? `\n注意：${task.note}` : ''),
       }
     },

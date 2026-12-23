@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "folio-updater",
+  "description": "仅 Folio 自有的本地更新窗口：接收本次更新的状态事件并允许拖动无边框窗口。没有文件、进程、对话框或官方 Host 权限。",
+  "windows": ["folio-updater"],
+  "permissions": [
+    "core:event:default",
+    "core:window:allow-start-dragging"
+  ]
+}

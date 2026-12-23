@@ -1,0 +1,347 @@
+'use strict'
+
+// AuraFolio 轻动效 -> theme transition contract.
+//
+// Executes the real core preferences service and the real theme client in a
+// Node VM with a minimal DOM stub, then checks the generated skin stylesheets
+// as text. This is deterministic source/VM verification, NOT a browser render
+// or a claim about computed styles in the installed WebView.
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const vm = require('node:vm')
+
+const root = path.resolve(__dirname, '..')
+const coreCode = fs.readFileSync(path.join(root, 'packages/core/client.js'), 'utf8')
+const themeCode = fs.readFileSync(path.join(root, 'packages/theme/client.js'), 'utf8')
+
+function createSandbox() {
+  const specs = []
+  const headChildren = []
+  const elementsById = new Map()
+  const listeners = new Map()
+  const stored = new Map()
+
+  const addListener = (type, listener) => {
+    if (!listeners.has(type)) listeners.set(type, new Set())
+    listeners.get(type).add(listener)
+  }
+  const removeListener = (type, listener) => {
+    if (listeners.has(type)) listeners.get(type).delete(listener)
+  }
+  const localStorage = {
+    getItem: (key) => (stored.has(key) ? stored.get(key) : null),
+    setItem: (key, value) => stored.set(key, String(value)),
+    removeItem: (key) => stored.delete(key),
+    clear: () => stored.clear(),
+  }
+  const makeStyle = () => {
+    const style = {
+      id: '',
+      dataset: {},
+      textContent: '',
+      remove() {
+        const index = headChildren.indexOf(style)
+        if (index >= 0) headChildren.splice(index, 1)
+        if (style.id && elementsById.get(style.id) === style) elementsById.delete(style.id)
+      },
+    }
+    return style
+  }
+  const head = {
+    appendChild(node) {
+      if (!headChildren.includes(node)) headChildren.push(node)
+      if (node.id) elementsById.set(node.id, node)
+      return node
+    },
+  }
+  const documentElement = { dataset: {} }
+  const document = {
+    head,
+    documentElement,
+    visibilityState: 'visible',
+    createElement(tag) {
+      assert.equal(tag, 'style')
+      return makeStyle()
+    },
+    getElementById: (id) => elementsById.get(id) || null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener: (type, listener) => addListener('document:' + type, listener),
+    removeEventListener: (type, listener) => removeListener('document:' + type, listener),
+  }
+  const window = {
+    localStorage,
+    __ModuleLoader__: { load: (spec) => specs.push(spec) },
+    addEventListener: (type, listener) => addListener('window:' + type, listener),
+    removeEventListener: (type, listener) => removeListener('window:' + type, listener),
+    matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }),
+  }
+  const sandbox = {
+    window,
+    document,
+    console,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    navigator: { userAgent: 'node-vm-test' },
+  }
+  vm.createContext(sandbox)
+  vm.runInContext(coreCode, sandbox, { filename: 'packages/core/client.js' })
+  vm.runInContext(themeCode, sandbox, { filename: 'packages/theme/client.js' })
+
+  const coreSpec = specs.find((spec) => spec.id === '@aurafolio/core')
+  const themeSpec = specs.find((spec) => spec.id === '@aurafolio/theme')
+  assert.ok(coreSpec, 'core client definition was not registered')
+  assert.ok(themeSpec, 'theme client definition was not registered')
+  return { document, documentElement, localStorage, listeners, specs, coreSpec, themeSpec }
+}
+
+const env = createSandbox()
+
+// --- Real core preferences service -----------------------------------------
+const coreServices = {}
+env.coreSpec.factory().apply({
+  provide(name, value) {
+    coreServices[name] = value
+  },
+  effect() {
+    // The mobile composer listeners are unrelated to this test.
+  },
+})
+const prefs = coreServices.aurafolio.prefs
+assert.equal(prefs.get().motion, true, 'core motion must default to on')
+
+// Wrap subscribe so the test can prove the theme owns exactly one live
+// listener and releases it on unload without changing core's semantics.
+const originalSubscribe = prefs.subscribe.bind(prefs)
+let activeSubscriptions = 0
+let listenerCalls = 0
+prefs.subscribe = (listener) => {
+  activeSubscriptions += 1
+  let active = true
+  const off = originalSubscribe((snapshot) => {
+    if (!active) return
+    listenerCalls += 1
+    listener(snapshot)
+  })
+  return () => {
+    if (!active) return
+    active = false
+    activeSubscriptions -= 1
+    off()
+  }
+}
+
+function mountTheme(options = {}) {
+  const { withCore = true, omitInject = false } = options
+  const disposers = []
+  const services = {}
+  let aurafolioInjectCalls = 0
+  const plugin = env.themeSpec.factory()
+  assert.equal(
+    JSON.stringify(plugin.inject),
+    JSON.stringify(['theme', 'timer']),
+    'core must stay an optional injection, not a required one',
+  )
+  const ctx = {
+    theme: {
+      overrideTokens() {
+        return () => {}
+      },
+    },
+    timer: {
+      interval() {
+        return () => {}
+      },
+      timeout() {
+        return () => {}
+      },
+    },
+    effect(fn) {
+      const dispose = fn()
+      if (typeof dispose === 'function') disposers.push(dispose)
+    },
+    provide(name, value) {
+      services[name] = value
+    },
+  }
+  if (!omitInject) {
+    ctx.inject = (keys, callback) => {
+      if (keys.length !== 1 || keys[0] !== 'aurafolio') return // uiSession/layout absent
+      aurafolioInjectCalls += 1
+      if (!withCore) return // real Cordis waits for the optional dependency
+      callback({
+        aurafolio: coreServices.aurafolio,
+        effect(fn) {
+          const dispose = fn()
+          if (typeof dispose === 'function') disposers.push(dispose)
+        },
+      })
+    }
+  }
+  plugin.apply(ctx)
+  return {
+    services,
+    disposers,
+    get aurafolioInjectCalls() {
+      return aurafolioInjectCalls
+    },
+    dispose() {
+      while (disposers.length) disposers.pop()()
+    },
+  }
+}
+
+function assertSkinCss(css, label) {
+  // OS reduced-motion remains an independent media rule; no opt-in media rule
+  // or animation declaration may defeat it.
+  assert.equal(
+    (css.match(/@media\s*\(prefers-reduced-motion:\s*reduce\)/g) || []).length,
+    1,
+    `${label}: expected exactly one OS reduced-motion block`,
+  )
+  assert.doesNotMatch(css, /prefers-reduced-motion:\s*no-preference/, label + ': must not override OS reduction')
+  assert.match(
+    css,
+    /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?transition:\s*none !important;[\s\S]*?\}/,
+    `${label}: OS reduced-motion transition block missing`,
+  )
+  assert.match(
+    css,
+    /\.auraf-card,\s*\.auraf-switch,\s*\.auraf-switch-knob\s*\{\s*transition:\s*none !important;\s*\}/,
+    `${label}: existing reduced-motion selector group changed`,
+  )
+  assert.doesNotMatch(css, /@keyframes/, label + ': theme must not add keyframes')
+  assert.doesNotMatch(css, /(?:^|[;{\s])animation\s*:/, label + ': theme must not add animations')
+
+  // Normal-motion declarations for every theme transition remain intact, so
+  // removing the attribute restores the shipped transition behavior.
+  for (const declaration of [
+    'transition: background-color var(--auraf-dur-1) ease, box-shadow var(--auraf-dur-1) ease !important;',
+    'transition: border-color var(--auraf-dur-1) ease, box-shadow var(--auraf-dur-1) ease !important;',
+    'transition: background-color var(--auraf-dur-1) ease !important;',
+  ]) {
+    assert.ok(css.includes(declaration), `${label}: missing normal transition ${declaration}`)
+  }
+
+  // The opt-out is attribute-scoped and names exactly the three theme-owned
+  // transition selectors (no universal selector, animation or transform rule).
+  const attr = "html[data-auraf-theme-motion='off']"
+  assert.equal(css.split(attr).length - 1, 3, `${label}: opt-out must target exactly three theme selectors`)
+  for (const selector of [
+    "button[class*='_newSession']",
+    '[data-composer-card]',
+    "[data-slot='conversation.composer'] button[class*='_primary']",
+  ]) {
+    assert.ok(css.includes(attr + ' ' + selector), `${label}: missing opt-out for ${selector}`)
+  }
+  const firstOff = css.indexOf(attr)
+  const offBlock = css.slice(firstOff, css.indexOf('}', firstOff) + 1)
+  assert.match(offBlock, /transition:\s*none !important;/, `${label}: opt-out must disable transition`)
+  assert.doesNotMatch(offBlock, /\banimation\b/, `${label}: opt-out must not touch animations`)
+  assert.doesNotMatch(offBlock, /\btransform\b/, `${label}: opt-out must not change static transforms`)
+}
+
+// --- Real theme client + real core preferences in a minimal DOM -------------
+const dom = env.documentElement
+const first = mountTheme()
+try {
+  assert.equal(first.aurafolioInjectCalls, 1, 'theme should request the optional core service once')
+  assert.equal(activeSubscriptions, 1, 'theme should hold one core preference subscription')
+  assert.equal('aurafThemeMotion' in dom.dataset, false, 'default motion leaves the opt-out unset')
+
+  const redfield = env.document.getElementById('auraf-aesthetic')
+  assert.ok(redfield, 'default skin stylesheet was not installed')
+  assert.equal(redfield.dataset.study, 'redfield')
+  assertSkinCss(redfield.textContent, 'vermilion')
+
+  // Live false switches <html> immediately; true restores normal motion.
+  prefs.set({ motion: false })
+  assert.equal(prefs.get().motion, false)
+  assert.equal(dom.dataset.aurafThemeMotion, 'off')
+  assert.equal(JSON.parse(env.localStorage.getItem('aurafolio.prefs')).motion, false)
+  assert.equal(activeSubscriptions, 1, 'live changes must not add subscriptions')
+  assert.equal(listenerCalls, 1)
+
+  prefs.set({ motion: true })
+  assert.equal('aurafThemeMotion' in dom.dataset, false, 'motion=true removes the opt-out')
+  assert.equal(listenerCalls, 2)
+
+  // Both skins carry the same opt-out contract and share the live attribute.
+  first.services.aurafolioTheme.setStudy('stone')
+  const stone = env.document.getElementById('auraf-aesthetic')
+  assert.ok(stone && stone.dataset.study === 'stone', 'stone skin did not replace vermilion')
+  assert.notEqual(stone, redfield)
+  assertSkinCss(stone.textContent, 'stone')
+  prefs.set({ motion: false })
+  assert.equal(dom.dataset.aurafThemeMotion, 'off', 'opt-out applies to the stone skin too')
+  prefs.set({ motion: true })
+  assert.equal('aurafThemeMotion' in dom.dataset, false, 'motion=true restores the stone skin transitions')
+  prefs.set({ motion: false })
+  assert.equal(dom.dataset.aurafThemeMotion, 'off')
+} finally {
+  // --- Unload cleanup ------------------------------------------------------
+  first.dispose()
+}
+assert.equal(activeSubscriptions, 0, 'unload must release the one core subscription')
+assert.equal('aurafThemeMotion' in dom.dataset, false, 'unload must remove the opt-out attribute')
+assert.equal(env.document.getElementById('auraf-aesthetic'), null, 'unload must remove the skin style')
+
+const callsAfterUnload = listenerCalls
+prefs.set({ motion: false })
+assert.equal(listenerCalls, callsAfterUnload, 'unloaded theme must not keep listening')
+assert.equal('aurafThemeMotion' in dom.dataset, false, 'unloaded theme must not reapply the attribute')
+
+// --- HMR-style remount while the preference is off keeps one listener -------
+const second = mountTheme()
+try {
+  assert.equal(activeSubscriptions, 1, 'remount must not duplicate the subscription')
+  assert.equal(dom.dataset.aurafThemeMotion, 'off', 'remount reads the current false preference')
+  prefs.set({ motion: true })
+  assert.equal('aurafThemeMotion' in dom.dataset, false)
+  assert.equal(activeSubscriptions, 1)
+} finally {
+  second.dispose()
+}
+assert.equal(activeSubscriptions, 0)
+assert.equal('aurafThemeMotion' in dom.dataset, false)
+
+// --- Missing core service / missing inject API degrades to default motion ---
+env.localStorage.removeItem('auraf.aesthetic.study')
+const orphan = mountTheme({ withCore: false })
+assert.equal(orphan.aurafolioInjectCalls, 1)
+assert.equal(orphan.services.aurafolioTheme.getStudy(), 'redfield')
+assert.equal(activeSubscriptions, 0)
+assert.equal('aurafThemeMotion' in dom.dataset, false, 'missing core leaves theme transitions as-is')
+orphan.dispose()
+
+const noInject = mountTheme({ withCore: false, omitInject: true })
+assert.equal(noInject.services.aurafolioTheme.getStudy(), 'redfield')
+assert.equal('aurafThemeMotion' in dom.dataset, false)
+noInject.dispose()
+assert.equal(activeSubscriptions, 0)
+
+// --- Source guards for the same contract ------------------------------------
+const theme = fs.readFileSync(path.join(root, 'packages/theme/client.js'), 'utf8')
+assert.match(theme, /ctx\.inject\(\['aurafolio'\]/)
+assert.match(theme, /prefs\.subscribe\(sync\)/)
+assert.match(theme, /delete root\.dataset\.aurafThemeMotion/)
+// Lead's active-tab fixes must survive: no inset underline, owner ::after recoloured.
+assert.equal(
+  (theme.match(/\[class\*='_tabActive'\], \[class\*='_tabActive'\]:hover\s*\{\s*color:\s*var\(--auraf-accent-text\) !important;\s*box-shadow:\s*none !important;\s*\}/g) || []).length,
+  2,
+  'both skins must keep box-shadow:none on the active tab',
+)
+assert.equal(
+  (theme.match(/\[class\*='_tabActive'\]::after\s*\{\s*background:\s*var\(--auraf-accent-text\) !important;\s*\}/g) || []).length,
+  2,
+  'both skins must recolour the owner ::after with accent text',
+)
+assert.doesNotMatch(theme, /\[class\*='_tabActive'\], \[class\*='_tabActive'\]:hover\s*\{[^}]*box-shadow:\s*inset/)
+
+console.log(
+  'PASS theme prefs: real core+theme VM toggles [data-auraf-theme-motion] live for both skins, ' +
+    'OS reduced-motion CSS intact, one subscription with unload/HMR cleanup, missing core degrades to default',
+)

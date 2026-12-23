@@ -5151,6 +5151,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let settings = crate::settings::Settings {
             auto_start: false,
+            close_action: crate::settings::CloseAction::default(),
             remote6: crate::settings::Remote6Settings {
                 hostname: "phone.example.test".to_string(),
             },

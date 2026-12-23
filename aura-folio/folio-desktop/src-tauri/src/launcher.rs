@@ -289,7 +289,7 @@ impl Launcher {
                 return;
             }
             Ok(dsh_setup::Compatibility::Missing) => {
-                self.fail(generation, "没有找到官方 DSH", "请先在当前 Windows 用户下安装官方 DSH 0.3.0-rc.x，并确认终端中的 dsh 可用，然后重试。");
+                self.fail(generation, "没有找到官方 DSH", "请先在当前 Windows 用户下安装兼容的官方 DSH（>=0.3.0-rc.1 <0.4.0），并确认终端中的 dsh 可用，然后重试。");
                 return;
             }
             Ok(dsh_setup::Compatibility::Broken(detail)) => {

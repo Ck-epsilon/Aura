@@ -11,7 +11,7 @@ import {
 
 const client = createLauncherClient(invoke, window.location.href);
 
-function Mark() {
+export function Mark() {
   return (
     <span className="brand-mark" aria-hidden="true">
       <svg viewBox="0 0 48 48" role="presentation">

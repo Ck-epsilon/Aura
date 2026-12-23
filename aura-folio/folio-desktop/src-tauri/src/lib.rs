@@ -1,13 +1,17 @@
 //! Folio desktop: a Tauri 2 launcher for the official DSH Web Host.
 //!
-//! React renders only the local startup/recovery surface. Once the official
-//! Host is ready the same WebView is navigated to its loopback origin; Folio's
-//! enhancements are ordinary DSH plugins loaded by that Host, never a second UI
-//! or runtime built into this crate.
+//! React renders the local startup/recovery surface and Folio's own update
+//! window. Once the official Host is ready the main WebView is navigated to its
+//! loopback origin; Folio's enhancements there are ordinary DSH plugins loaded
+//! by that Host, never a second UI or runtime built into this crate.
 
 mod anchored;
+mod autostart;
 mod bootstrap;
 mod bridge;
+mod close_prompt;
+mod diagnostics;
+mod download_progress;
 mod dsh_setup;
 mod host;
 mod ipv6;
@@ -18,6 +22,7 @@ mod remote;
 mod settings;
 mod store;
 mod test_harness;
+mod update_window;
 mod updater;
 mod window_chrome;
 mod workspace;
@@ -27,9 +32,12 @@ use std::sync::{Arc, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use launcher::{Launcher, LauncherView};
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_dialog::DialogExt;
+
+use settings::Preferences;
 
 // Passed to shared call sites of `OwnedChild::spawn`, which ignores it off Windows.
 pub(crate) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -102,9 +110,34 @@ fn show_main_window(app: &AppHandle) {
 /// the Folio rail inside the official UI; this item only brings that window
 /// forward. Update checks are manual, installed-build only and run a signed
 /// Tauri updater flow with separate download and install confirmations.
-fn setup_tray(app: &tauri::App, launcher: &Arc<Launcher>) -> tauri::Result<()> {
+fn setup_tray(
+    app: &tauri::App,
+    launcher: &Arc<Launcher>,
+    preferences: &Arc<Preferences>,
+    log_dir: &Path,
+) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "显示 Folio", true, None::<&str>)?;
     let remote = MenuItem::with_id(app, "remote", "手机远程…", true, None::<&str>)?;
+    let startup_available = autostart::available();
+    let startup_checked = startup_available
+        && std::env::current_exe()
+            .map(|exe| autostart::is_enabled(&exe))
+            .unwrap_or(false);
+    let auto_start = CheckMenuItem::with_id(
+        app,
+        "auto-start",
+        if startup_available {
+            "开机自动启动"
+        } else {
+            "开机自动启动（仅安装版）"
+        },
+        startup_available,
+        startup_checked,
+        None::<&str>,
+    )?;
+    let reask_close =
+        MenuItem::with_id(app, "reask-close", "关闭窗口时重新询问", true, None::<&str>)?;
+    let diagnostics = MenuItem::with_id(app, "diagnostics", "打开诊断日志…", true, None::<&str>)?;
     let (update_label, update_enabled) = updater::tray_entry(updater::is_installed());
     let check_update = MenuItem::with_id(
         app,
@@ -115,14 +148,57 @@ fn setup_tray(app: &tauri::App, launcher: &Arc<Launcher>) -> tauri::Result<()> {
     )?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", "退出 Folio", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &remote, &check_update, &separator, &quit])?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &show,
+            &remote,
+            &auto_start,
+            &reask_close,
+            &diagnostics,
+            &separator,
+            &check_update,
+            &quit,
+        ],
+    )?;
     let update_launcher = launcher.clone();
+    let tray_preferences = preferences.clone();
+    let tray_log_dir = log_dir.to_path_buf();
     let mut builder = TrayIconBuilder::with_id("folio")
         .tooltip("Folio")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id().as_ref() {
             "show" | "remote" => show_main_window(app),
+            "auto-start" => toggle_auto_start(app, &auto_start, &tray_preferences),
+            "reask-close" => match close_prompt::reset_choice(&tray_preferences) {
+                Ok(()) => {
+                    let _ = app
+                        .dialog()
+                        .message("以后关闭窗口时会重新询问。")
+                        .title("Folio")
+                        .kind(tauri_plugin_dialog::MessageDialogKind::Info)
+                        .buttons(tauri_plugin_dialog::MessageDialogButtons::Ok)
+                        .show(|_| {});
+                }
+                Err(error) => show_tray_error(
+                    app,
+                    "无法恢复关窗询问",
+                    &format!("设置没有改动，请稍后再试。\n\n{error}"),
+                ),
+            },
+            "diagnostics" => {
+                if let Err(error) = open::that(&tray_log_dir) {
+                    show_tray_error(
+                        app,
+                        "无法打开诊断日志",
+                        &format!(
+                            "请手动查看日志目录：\n{}\n\n{error}",
+                            tray_log_dir.display()
+                        ),
+                    );
+                }
+            }
             "check-update" => {
                 if updater::is_installing() {
                     log("tray: update check ignored while an install is active");
@@ -152,8 +228,118 @@ fn setup_tray(app: &tauri::App, launcher: &Arc<Launcher>) -> tauri::Result<()> {
         builder = builder.icon(icon);
     }
     builder.build(app)?;
-    log("tray ready: show, phone remote, manual signed updates, quit");
+    log("tray ready: show, phone remote, startup choice, close-behavior reset, local diagnostics, manual signed updates, quit");
     Ok(())
+}
+
+fn show_tray_error(app: &AppHandle, title: &str, message: &str) {
+    show_tray_message(
+        app,
+        title,
+        message,
+        tauri_plugin_dialog::MessageDialogKind::Error,
+    );
+}
+
+fn show_tray_message(
+    app: &AppHandle,
+    title: &str,
+    message: &str,
+    kind: tauri_plugin_dialog::MessageDialogKind,
+) {
+    let _ = app
+        .dialog()
+        .message(message)
+        .title(format!("Folio · {title}"))
+        .kind(kind)
+        .buttons(tauri_plugin_dialog::MessageDialogButtons::Ok)
+        .show(|_| {});
+}
+
+/// Muda's Windows CheckMenuItem toggles its stored state *before* delivering the
+/// menu event, so `is_checked()` here is already the requested state. Inverting
+/// it again would undo every click. After the call the Run key (and readback)
+/// remains the truth; success updates the auxiliary JSON preference best-effort.
+fn toggle_auto_start(app: &AppHandle, item: &CheckMenuItem<tauri::Wry>, preferences: &Preferences) {
+    let desired = item.is_checked().unwrap_or(false);
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(error) => {
+            let _ = item.set_checked(!desired);
+            show_tray_error(
+                app,
+                "无法更改开机启动",
+                &format!("没有读取到当前安装路径，注册表未改动。\n\n{error}"),
+            );
+            return;
+        }
+    };
+    let operation = autostart::set_enabled(&exe, desired);
+    // The API result alone is not the truth: enabling writes one value before
+    // clearing another. Read back both cases and use what Windows actually has.
+    let effective = autostart::is_enabled(&exe);
+    let reached_requested_state = effective == desired;
+    let outcome = startup_outcome(operation.is_ok(), desired, effective);
+    let _ = item.set_checked(effective);
+    let saved = preferences.set_auto_start(effective);
+    diagnostics::event(
+        "shell.autostart",
+        &diagnostics::operation_id("startup"),
+        outcome,
+        serde_json::json!({
+            "requested": desired,
+            "effective": effective,
+            "operation_reported_error": operation.is_err(),
+            "preference_saved": saved.is_ok()
+        }),
+    );
+    log(&format!(
+        "tray: startup outcome={outcome}, requested={desired}, effective={effective}, preference_saved={}",
+        saved.is_ok()
+    ));
+    if let Err(error) = &operation {
+        log(&format!("tray: startup operation error: {error}"));
+    }
+    if let Err(error) = saved {
+        log(&format!(
+            "tray: startup preference mirror not saved: {error}"
+        ));
+    }
+
+    let state = if effective { "开启" } else { "关闭" };
+    match operation {
+        Ok(()) if reached_requested_state => {}
+        Ok(()) => show_tray_error(
+            app,
+            "开机启动更改未确认",
+            &format!(
+                "Windows 调用返回成功，但回读开机启动仍为{state}，没有确认达到请求状态。\n\n当前状态以回读为准；请稍后重试。"
+            ),
+        ),
+        Err(error) if reached_requested_state => show_tray_message(
+            app,
+            "开机启动已更改，但有警告",
+            &format!(
+                "回读确认开机启动已{state}。\n\n但 Windows 对这次修改返回了错误：\n{error}\n\n当前状态以回读为准；如果之后开机启动不符合这里的显示，请在托盘重新切换。"
+            ),
+            tauri_plugin_dialog::MessageDialogKind::Warning,
+        ),
+        Err(error) => show_tray_error(
+            app,
+            "无法更改开机启动",
+            &format!("Windows 没有接受这次更改，开机启动当前回读为{state}。\n\n{error}"),
+        ),
+    }
+}
+
+fn startup_outcome(operation_ok: bool, desired: bool, effective: bool) -> &'static str {
+    match (operation_ok, effective == desired) {
+        (true, true) if effective => "enabled",
+        (true, true) => "disabled",
+        (true, false) => "ineffective",
+        (false, true) => "completed_with_warning",
+        (false, false) => "failed",
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -165,6 +351,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
+            app.manage(update_window::UpdateUi::new());
             let default_app_data = app
                 .path()
                 .app_data_dir()
@@ -173,6 +360,7 @@ pub fn run() {
                 .map_err(|error| format!("测试数据根无效：{error}"))?;
             let resource_dir = app.path().resource_dir()?;
             let log_dir = init_logging(&app_data);
+            let _events_path = diagnostics::init(&app_data);
             let home = test_harness::home_root(&app_data)
                 .map_err(|error| format!("测试会话根无效：{error}"))?;
             let webview_data = test_harness::webview_data_root()
@@ -217,6 +405,7 @@ pub fn run() {
             }
             let window = window_builder.build()?;
             bridge.attach(window);
+            let preferences = Arc::new(Preferences::load(app_data.clone()));
             let launcher = Arc::new(Launcher::new(
                 app.handle().clone(),
                 &bridge,
@@ -225,10 +414,10 @@ pub fn run() {
                 home,
                 remote,
             ));
+            app.manage(preferences.clone());
             app.manage(launcher.clone());
             updater::cleanup_update_dirs(app.handle(), "startup");
-            setup_tray(app, &launcher)?;
-            let _ = log_dir;
+            setup_tray(app, &launcher, &preferences, &log_dir)?;
             launcher.start();
             Ok(())
         })
@@ -236,8 +425,17 @@ pub fn run() {
             launcher_status,
             launcher_shell_ready,
             launcher_retry,
-            launcher_open_existing
+            launcher_open_existing,
+            update_window::updater_state,
+            update_window::updater_action
         ])
+        .on_window_event(|window, event| {
+            if window.label() == update_window::WINDOW {
+                update_window::on_close_request(window, event);
+            } else {
+                close_prompt::on_close_request(event, window);
+            }
+        })
         .build(tauri::generate_context!())
         .expect("could not build the Folio launcher");
 
@@ -248,4 +446,23 @@ pub fn run() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::startup_outcome;
+
+    #[test]
+    fn startup_outcome_prefers_readback_over_the_api_result() {
+        assert_eq!(startup_outcome(true, true, true), "enabled");
+        assert_eq!(startup_outcome(true, false, false), "disabled");
+        assert_eq!(startup_outcome(true, true, false), "ineffective");
+        assert_eq!(startup_outcome(false, true, true), "completed_with_warning");
+        assert_eq!(
+            startup_outcome(false, false, false),
+            "completed_with_warning"
+        );
+        assert_eq!(startup_outcome(false, true, false), "failed");
+        assert_eq!(startup_outcome(false, false, true), "failed");
+    }
 }

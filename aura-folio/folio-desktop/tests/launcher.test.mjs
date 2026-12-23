@@ -12,8 +12,8 @@ import {
 test('normal startup lights exactly the current official-Host step', () => {
   assert.deepEqual(progressFor({ ...INITIAL_STATUS, phase: 'checking' }), ['active', 'pending', 'pending']);
   assert.deepEqual(progressFor({ ...INITIAL_STATUS, phase: 'preparing', dshVersion: '0.3.0-rc.4' }), ['done', 'active', 'pending']);
-  assert.deepEqual(progressFor({ ...INITIAL_STATUS, phase: 'starting', dshVersion: '0.3.0-rc.4', pluginCount: 10 }), ['done', 'done', 'active']);
-  assert.deepEqual(progressFor({ ...INITIAL_STATUS, phase: 'ready', dshVersion: '0.3.0-rc.4', pluginCount: 10 }), ['done', 'done', 'done']);
+assert.deepEqual(progressFor({ ...INITIAL_STATUS, phase: 'starting', dshVersion: '0.3.0-rc.4', pluginCount: 9 }), ['done', 'done', 'active']);
+assert.deepEqual(progressFor({ ...INITIAL_STATUS, phase: 'ready', dshVersion: '0.3.0-rc.4', pluginCount: 9 }), ['done', 'done', 'done']);
 });
 
 test('an existing unowned Host is shown as paused, never as connected', () => {
@@ -26,13 +26,13 @@ test('an existing unowned Host is shown as paused, never as connected', () => {
 test('failure marks the first genuinely unfinished step', () => {
   assert.deepEqual(progressFor({ ...INITIAL_STATUS, phase: 'error' }), ['error', 'pending', 'pending']);
   assert.deepEqual(progressFor({ ...INITIAL_STATUS, phase: 'error', dshVersion: '0.3.0-rc.4' }), ['done', 'error', 'pending']);
-  assert.deepEqual(progressFor({ ...INITIAL_STATUS, phase: 'error', dshVersion: '0.3.0-rc.4', pluginCount: 10 }), ['done', 'done', 'error']);
+assert.deepEqual(progressFor({ ...INITIAL_STATUS, phase: 'error', dshVersion: '0.3.0-rc.4', pluginCount: 9 }), ['done', 'done', 'error']);
 });
 
 test('a current linked profile still counts as prepared on later starts', () => {
   // pluginCount is the verified payload total, not only the number of links
   // changed during this particular launch.
-  const second = { ...INITIAL_STATUS, phase: 'starting', dshVersion: '0.3.0-rc.4', pluginCount: 10 };
+const second = { ...INITIAL_STATUS, phase: 'starting', dshVersion: '0.3.0-rc.4', pluginCount: 9 };
   assert.deepEqual(progressFor(second), ['done', 'done', 'active']);
 });
 

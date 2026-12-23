@@ -39,7 +39,7 @@ window.__ModuleLoader__.load({
  * registration turns "did my change load?" into a single console line instead of
  * a guess: bump this whenever the bundle changes.
  */
-const BUILD = '2026-12-15T01:30'
+const BUILD = '2026-12-22T22:30'
 
 const BODY_LIMIT = 4000
 const ITEM_LIMIT = 25
@@ -63,8 +63,14 @@ const CSS = [
 	'.dcg-proc-counts{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-caption);font-size:var(--dsh-content-font-size-secondary,13px)}',
 	'.dcg-proc-duration{flex:none;font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:.92em;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary)}',
 	'.dcg-proc-stats{flex:none;display:flex;align-items:center;gap:6px;margin-left:10px;font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:var(--dsh-content-font-size-secondary,13px);font-variant-numeric:tabular-nums}',
+	'.dcg-bulk{display:flex;align-items:center;justify-content:flex-end;gap:2px;margin:4px 0 0;padding:0}',
+	'.dcg-bulk-btn{box-sizing:border-box;height:22px;margin:0;padding:0 7px;border:0;border-radius:var(--dsw-radius-sm,6px);background:none;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:var(--dsh-content-font-size-secondary,13px);line-height:22px;text-align:center;cursor:pointer}',
+	'.dcg-bulk-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}',
+	'.dcg-bulk-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}',
+	'.dcg-bulk-btn:disabled{opacity:.42;cursor:default}',
 	'.dcg-live-dot{display:inline-block;flex:none;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-brand-primary);animation:dcg-breathe 1.8s ease-in-out infinite}',
 	'@keyframes dcg-breathe{0%,100%{opacity:.3}50%{opacity:1}}',
+	'.dcg-order{margin:4px 0 0 22px;color:var(--dsw-alias-label-caption);font-size:var(--dsh-content-font-size-secondary,13px);line-height:18px}',
 	'.dcg-cats{display:flex;flex-direction:column;gap:1px;margin:6px 0 8px;padding:0 0 0 14px;position:relative}',
 	'.dcg-cats::before{content:"";position:absolute;left:4px;top:4px;bottom:4px;width:1px;background:var(--dsw-alias-border-l2)}',
 	'.dcg-cat{box-sizing:border-box;display:flex;align-items:center;gap:5px;width:100%;min-width:0;height:26px;margin:0;padding:0 6px;border:0;border-radius:var(--dsw-radius-sm,6px);background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:var(--dsh-content-font-size-secondary,13px);line-height:26px;text-align:left;cursor:pointer;overflow:hidden}',
@@ -74,6 +80,7 @@ const CSS = [
 	'.dcg-cat .dcg-chevron{width:14px;height:14px;margin:0 1px 0 0}',
 	'.dcg-cat-label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
 	'.dcg-cat-count{flex:none;font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary)}',
+	'.dcg-cat-order{flex:none;font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-caption)}',
 	'.dcg-cat-error{flex:0 1 auto;min-width:0;max-width:30%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-state-error-primary);font-size:var(--dsh-content-font-size-secondary,13px);opacity:.9}',
 	'.dcg-cat-duration{flex:none;margin-left:auto;font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-caption)}',
 	'.dcg-stats{display:inline-flex;align-items:center;gap:4px;flex:none;font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);font-variant-numeric:tabular-nums}',
@@ -229,8 +236,9 @@ function cardeaFolds(policy) {
 /**
  * The four modes' ledger semantics in one testable place.
  *
- * compact hides timings, previews and failure prose; standard restores them;
- * detailed additionally shows absolute clocks, ordinal numbers and category
+ * compact hides timings, previews and failure prose but keeps the time
+ * ordinal on every timed item and category; standard restores the timing and
+ * text metadata; detailed additionally shows absolute clocks and category time
  * ranges (the shipped `stepGrouping: history` behavior). verbose never reaches
  * the row components: Cardea yields all rows and program calls to DSH.
  */
@@ -246,6 +254,8 @@ function cardeaDensityOf(policy) {
 		showRanges: detailed,
 		showReasoningPreview: policy.settledReasoningPreview === true,
 		showLiveDetail: policy.liveProcessDetail === true,
+		showOrdinal: mode !== 'verbose',
+		showClock: detailed,
 	}
 }
 
@@ -498,27 +508,74 @@ function durationMsOf(root) {
 	return isFinite(delta) && delta > 0 ? delta : 0
 }
 
+const timeNumberOf = (value) => typeof value === 'number' && isFinite(value) ? value : undefined
+
 /**
- * Ending wall-clock time of one record, or undefined.
- *
- * Only tool results used to carry a duration (`callTime` → `time`); reasoning and
- * context-injection rows showed no time at all. A reasoning node records `time`
- * when it lands, and the step before it gives the moment thinking began — enough
- * to report a span without the renderer owning a timer.
+ * Timing boundary of an assistant-step's reasoning, according to the DSH
+ * projection. The durable timing is step-wide; it is a boundary, not a claim
+ * that the first reasoning token was generated at exactly this instant.
  */
-function endedTimeOf(node) {
+function reasoningStartOf(node) {
 	const data = dataOf(node)
-	if (data === null) return undefined
-	if (typeof data.time === 'number') return data.time
-	return undefined
+	if (data === null || node.kind !== 'assistant-step') return undefined
+	const finalNode = data.finalNode === undefined || data.finalNode === null ? undefined : data.finalNode
+	const timing = finalNode === undefined ? undefined : finalNode.timing
+	if (timing !== undefined && timing !== null) {
+		// Prefer the step/start boundary. If it fell outside the loaded event window,
+		// the first visible token is the next recorded boundary available.
+		const fromStep = timeNumberOf(timing.stepStartTime)
+		if (fromStep !== undefined) return fromStep
+		const fromToken = timeNumberOf(timing.firstTokenTime)
+		if (fromToken !== undefined) return fromToken
+	}
+	// A running projection's time is its first visible output, not a completion.
+	// A settled projection's time is the landing time and is never a start.
+	return data.status === 'running' ? timeNumberOf(data.time) : undefined
 }
 
-/** Local wall-clock time of one record, or undefined. */
+/** Landing time of a settled or interrupted assistant-step, not its start. */
+function reasoningEndOf(node) {
+	const data = dataOf(node)
+	if (data === null || node.kind !== 'assistant-step' || data.status === 'running') return undefined
+	const finalNode = data.finalNode === undefined || data.finalNode === null ? undefined : data.finalNode
+	const timing = finalNode === undefined ? undefined : finalNode.timing
+	const completed = timing === undefined || timing === null ? undefined : timeNumberOf(timing.completedTime)
+	return completed !== undefined ? completed : timeNumberOf(data.time)
+}
+
+/**
+ * Local wall-clock time carrying one ordinary process record, or undefined.
+ * Each kind is explicit: a payload's `time` is not a start for every kind.
+ */
 function startedAtOf(node) {
 	const data = dataOf(node)
 	if (data === null) return undefined
-	if (typeof data.time === 'number') return data.time
-	if (typeof data.callTime === 'number') return data.callTime
+	if (node.kind === 'context' || node.kind === 'turn-trigger' || node.kind === 'command-input') return timeNumberOf(data.time)
+	if (node.kind === 'model-retry') {
+		const attempts = Array.isArray(data.attempts) ? data.attempts : []
+		for (const attempt of attempts) {
+			const at = attempt === undefined || attempt === null ? undefined : timeNumberOf(attempt.time)
+			if (at !== undefined) return at
+		}
+		return data.current === undefined || data.current === null ? undefined : timeNumberOf(data.current.time)
+	}
+	if (node.kind === 'command' || node.kind === 'manual-compaction') {
+		const command = node.kind === 'manual-compaction' ? data.command : data
+		// Only a run-owned CommandNode has an unambiguous start. A completed command
+		// keeps `time` too, but when its run fell outside the window that is the done
+		// event's time. Likewise compaction's time is the checkpoint landing time.
+		if (command === undefined || command === null || command.outcome !== null) return undefined
+		const at = timeNumberOf(command.time)
+		const checkpoint = node.kind === 'manual-compaction' ? data.compaction : undefined
+		if (at === undefined) return undefined
+		// With neither command/run nor command/done loaded, DSH synthesizes a
+		// fallback command whose seq and time are copied from the compaction
+		// checkpoint and whose outcome is null. That is a landing time, not a start.
+		// A real observed run has its own earlier seq, even if compaction landed
+		// before command/done kept outcome null or both times share a millisecond.
+		if (checkpoint !== undefined && checkpoint !== null && command.seq === checkpoint.seq && at === timeNumberOf(checkpoint.time)) return undefined
+		return at
+	}
 	return undefined
 }
 
@@ -758,8 +815,9 @@ function toolBodyOf(root) {
 }
 
 /** Disclosure chevron; rotates through the parent's data-open attribute. */
-function chevron(open) {
+function chevron(open, key) {
 	return React.createElement('svg', {
+		key,
 		className: 'dcg-chevron',
 		viewBox: '0 0 16 16',
 		width: 16,
@@ -804,14 +862,55 @@ if (typeof globalThis !== 'undefined') {
 		return { ...cardeaDensityOf(policy), fold: cardeaFolds(policy) }
 	}
 }
+/** Test hooks: pure category expansion transitions, toolbar tree and static-render helper. */
+if (typeof globalThis !== 'undefined') {
+	globalThis.__cardeaCategoryExpansion = {
+		toggle: toggleCategoryExpansion,
+		expandAll: expandAllCategoryGroups,
+		collapseAll: collapseAllCategoryGroups,
+		summary: categoryExpansionSummary,
+		forTurn: expansionKeysForTurn,
+	}
+	globalThis.__cardeaCategoryToolbar = (props) => CategoryToolbar(props)
+	globalThis.__cardeaCategoryOrderLabel = categoryOrderLabel
+	globalThis.__cardeaTurnStatusView = (props) => TurnStatusView(props)
+}
+
+/** Whether a row has a finite timestamp that can order it on the timeline. */
+function hasTime(item) {
+	return typeof item.startedAt === 'number' && isFinite(item.startedAt)
+}
+
+/**
+ * Number rows by their timeline timestamp, not by where the tree walk found them.
+ * Equal times share a number (dense ranking); undated rows stay unnumbered
+ * rather than borrowing a neighbouring record's time.
+ */
+function assignTimeOrdinals(categories) {
+	const timed = []
+	for (const category of categories) {
+		for (const item of category.items) if (hasTime(item)) timed.push(item)
+	}
+	timed.sort((left, right) => left.startedAt - right.startedAt || left.arrival - right.arrival)
+	let ordinal = 0
+	let previous
+	for (const item of timed) {
+		if (previous === undefined || item.startedAt !== previous) {
+			ordinal += 1
+			previous = item.startedAt
+		}
+		item.ordinal = ordinal
+	}
+}
 
 function collectProcess(spec, order, store, t, live, streamingReasoning) {
 	const categories = []
 	const index = {}
-	// Position of each collected item in the Turn's own process order. Categories
-	// regroup the rows by kind, so this is what lets a reader see interleaving
-	// (`#12` in one category sits between `#11` and `#13` in another).
-	let ordinal = 0
+	// The order in which the tree walk finds rows. It breaks ties below, but is
+	// not their timeline: an older program parent can reveal a later child after
+	// a newer sibling was already numbered. The visible ordinal is assigned from
+	// startedAt once every row has been collected.
+	let arrival = 0
 	const totals = { calls: 0, toolCalls: 0, subagentCalls: 0, ok: 0, failed: 0, running: 0, runningNames: [] }
 	const inlineThinkKeys = []
 	const partHidden = []
@@ -859,9 +958,14 @@ function collectProcess(spec, order, store, t, live, streamingReasoning) {
 		const exitUnknown = exit !== null && exit.unknown === true
 		const toolFailed = !running && block !== undefined && block !== null && block.isError === true
 		const failed = toolFailed || exitFailed
+		// A settled result's `time` is its completion; only callTime is its start.
+		// A running tool has no callTime yet: for it, `time` is the timestamp of
+		// the preparing/start phase (which becomes callTime when it settles).
 		const startedAt = block === null || block === undefined
 			? undefined
-			: typeof block.callTime === 'number' ? block.callTime : typeof block.time === 'number' ? block.time : undefined
+			: typeof block.callTime === 'number'
+				? block.callTime
+				: running && typeof block.time === 'number' ? block.time : undefined
 		category.count += 1
 		category.durationMs += durationMsOf(block)
 		if (startedAt !== undefined) {
@@ -893,11 +997,11 @@ function collectProcess(spec, order, store, t, live, streamingReasoning) {
 			totals.ok += 1
 		}
 		const content = block !== null && block !== undefined && Array.isArray(block.content) ? block.content : null
-		ordinal += 1
+		arrival += 1
 		const children = block !== null && block !== undefined && Array.isArray(block.subCalls) ? block.subCalls : []
 		category.items.push({
 			type: 'tool',
-			ordinal,
+			arrival,
 			key: path,
 			name,
 			preview: argsSummary(block),
@@ -926,10 +1030,6 @@ function collectProcess(spec, order, store, t, live, streamingReasoning) {
 		return false
 	}
 
-	// Drives the inferred start of kinds that carry no start time of their own
-	// (reasoning, context injection): the previous record's timestamp is the best
-	// available boundary, and it keeps the clock continuous along the turn.
-	let prevAt = undefined
 	// The row with the highest anchor is the one still unfolding, so it is the one
 	// that gets a live clock. Everything above it has settled and shows a fixed span.
 	const lastKey = order.length > 0 ? order[order.length - 1] : undefined
@@ -961,30 +1061,16 @@ function collectProcess(spec, order, store, t, live, streamingReasoning) {
 		if (turn !== undefined && turn !== spec.turn) continue
 		const anchor = node.anchorSeq
 		if (typeof anchor !== 'number') continue
-		// Previous record's end is this record's inferred start (reasoning and
-		// context injection carry no start of their own). Capture it before
-		// advancing the clock, so a record cannot borrow its own end.
-		const inferStart = prevAt
-		const recordEnd = endedTimeOf(node) !== undefined ? endedTimeOf(node) : startedAtOf(node)
-		if (recordEnd !== undefined) prevAt = recordEnd
-
 		const answer = hasAnswerBody(node)
 		const reasoning = node.kind === 'assistant-step' ? reasoningTextOf(node) : ''
 		if (reasoning !== '') {
 			const think = ensure('think', tr(t, 'message.think', undefined, FALLBACK.think), true)
 			think.count += 1
-			ordinal += 1
-			// Thinking starts when the previous record settled and ends when this one
-			// lands; both boundaries come from the flow, no timer needed.
-			const thinkEnd = endedTimeOf(node)
-			// First row of a Turn has no previous record to borrow a start from; its own
-			// timestamp is the closest honest boundary, which keeps the clock live.
-			const thinkStart =
-				startedAtOf(node) !== undefined
-					? startedAtOf(node)
-					: inferStart !== undefined
-						? inferStart
-						: endedTimeOf(node)
+			arrival += 1
+			// The projection's step timing is a real recorded boundary. Never substitute
+			// the landing time, the previous row's narrower end, or a traversal order.
+			const thinkEnd = reasoningEndOf(node)
+			const thinkStart = reasoningStartOf(node)
 			if (thinkStart !== undefined) {
 				if (think.firstAt === undefined || thinkStart < think.firstAt) think.firstAt = thinkStart
 				if (think.lastAt === undefined || thinkStart > think.lastAt) think.lastAt = thinkStart
@@ -1002,7 +1088,7 @@ function collectProcess(spec, order, store, t, live, streamingReasoning) {
 				// of its own — without this the row showed a moving clock but no keys.
 				think.running += 1
 			}
-			think.items.push({ type: 'text', ordinal, key: key + ':think', name: think.label, preview: reasoning.replace(/\s+/g, ' ').slice(0, 200), body: clip(reasoning), images: [], startedAt: thinkStart, endedAt: thinkEnd, live: thinkLive, since: thinkLive ? think.liveSince : undefined })
+			think.items.push({ type: 'text', arrival, key: key + ':think', name: think.label, preview: reasoning.replace(/\s+/g, ' ').slice(0, 200), body: clip(reasoning), images: [], startedAt: thinkStart, endedAt: thinkEnd, live: thinkLive, since: thinkLive ? think.liveSince : undefined })
 			// The Chat flow renders one Node as one row per `groupPart`, and only the
 			// plain (or `response`) part keeps the Node key: a reasoning part is keyed
 			// `JSON.stringify([key, "reasoning"])`. Hide that row by its real key.
@@ -1055,33 +1141,35 @@ function collectProcess(spec, order, store, t, live, streamingReasoning) {
 		category.nodes.push(key)
 		category.count += 1
 		const body = processBodyOf(node)
-		ordinal += 1
-		const textEnd = endedTimeOf(node)
-		const textStart = startedAtOf(node) !== undefined ? startedAtOf(node) : inferStart
+		arrival += 1
+		// Ordinary process records either expose their own applicable timestamp or
+		// stay undated. No inferred time from a neighbouring row is borrowed here.
+		const textStart = startedAtOf(node)
 		if (textStart !== undefined) {
 			if (category.firstAt === undefined || textStart < category.firstAt) category.firstAt = textStart
 			if (category.lastAt === undefined || textStart > category.lastAt) category.lastAt = textStart
 		}
 		const textRowLive = live === true && key === lastKey
 		if (textRowLive) {
-			category.liveSince = textStart !== undefined ? textStart : textEnd
+			category.liveSince = textStart
 			// Same reason as reasoning rows: the keys are gated on `running`.
 			category.running += 1
 		}
 		category.items.push({
 			type: 'text',
-			ordinal,
+			arrival,
 			key,
 			name: node.kind === 'context' && labelOf(node) !== null ? labelOf(node) : label,
 			startedAt: textStart,
-			endedAt: textEnd,
+			endedAt: undefined,
 			live: textRowLive,
-			since: textRowLive ? (textStart !== undefined ? textStart : textEnd) : undefined,
+			since: textRowLive ? textStart : undefined,
 			preview: body.replace(/\s+/g, ' ').slice(0, 200),
 			body: clip(body),
 			images: imagesFromBlocks(blocksOf(node)),
 		})
 	}
+	assignTimeOrdinals(categories)
 
 	const shown = []
 	const hidden = []
@@ -1409,6 +1497,18 @@ function ItemRow(props) {
 	}
 	if (!showMeta) time = ''
 	const clock = props.showClock === true ? formatClock(item.startedAt) : ''
+	const hasOrdinal = typeof item.ordinal === 'number' && isFinite(item.ordinal)
+	const ordinal = props.showOrdinal !== true
+		? null
+		: React.createElement(
+			'span',
+			{
+				className: 'dcg-item-ord',
+				'data-untimed': hasOrdinal ? undefined : '',
+				title: hasOrdinal ? '本轮时间次序：数字越小越早，同号时间相同' : '本轮时间未记录，无法编号',
+			},
+			hasOrdinal ? '#' + item.ordinal : '未记时',
+		)
 	const preview = props.showPreview === false || typeof item.preview !== 'string' ? '' : item.preview
 	const parentTitle = item.depth > 0 && typeof item.parentName === 'string' && item.parentName !== '' ? '来自 ' + item.parentName : undefined
 	const programTitle = typeof item.subCallCount === 'number' && item.subCallCount > 0 ? '包含 ' + item.subCallCount + ' 个子调用' : undefined
@@ -1425,13 +1525,13 @@ function ItemRow(props) {
 	return React.createElement(React.Fragment, null,
 		React.createElement(hasBody ? 'button' : 'div', properties,
 			mark,
-			props.showOrdinal === true && typeof item.ordinal === 'number' ? React.createElement('span', { className: 'dcg-item-ord' }, '#' + item.ordinal) : null,
+			ordinal,
 			item.depth > 0 ? React.createElement('span', { className: 'dcg-item-depth', 'aria-hidden': 'true' }, '↳') : null,
 			React.createElement('span', { className: 'dcg-item-name', title: parentTitle }, item.name),
 			item.subCallCount > 0 ? React.createElement('span', { className: 'dcg-item-program', title: programTitle, 'aria-hidden': 'true' }, '↳' + item.subCallCount) : null,
 			item.exitLabel === undefined || item.exitLabel === '' ? null : React.createElement('span', { className: 'dcg-item-exit', title: '命令退出状态' }, item.exitLabel),
 			preview === '' ? null : React.createElement('span', { className: 'dcg-item-text', title: preview }, preview),
-			clock === '' ? null : React.createElement('span', { className: 'dcg-item-clock', title: '调用时间' }, clock),
+			clock === '' ? null : React.createElement('span', { className: 'dcg-item-clock', title: '台账时间' }, clock),
 			time === '' ? null : React.createElement('span', { className: 'dcg-item-time' }, time),
 			hasBody ? React.createElement('span', { className: 'dcg-item-chevron', 'aria-hidden': 'true' }, expanded ? '⌃' : '⌄') : null,
 		),
@@ -1442,11 +1542,32 @@ function ItemRow(props) {
 
 /** Expanded item list of one category, capped unless the reader asks for all. */
 function visibleCategoryItems(items, showAll) {
-	// Expanded details are newest-first so work arriving after a reader expands
-	// a category appears where they are already looking. Keep the collector's
-	// original order intact: ordinals and interleaving still describe the Turn.
-	if (showAll || items.length <= ITEM_LIMIT) return items.slice().reverse()
-	return items.slice(-ITEM_LIMIT).reverse()
+	// Sort by timeline timestamp, not by the order of the source array or the
+	// tree-walk ordinal. Timed rows are newest-first; untimed rows follow in
+	// arrival order and are never given a misleading #. The cap takes the most
+	// recently timed rows and keeps the visible range consistent.
+	const ordered = items.slice().sort((left, right) => {
+		const leftTimed = hasTime(left)
+		const rightTimed = hasTime(right)
+		if (leftTimed !== rightTimed) return leftTimed ? -1 : 1
+		if (leftTimed && left.startedAt !== right.startedAt) return right.startedAt - left.startedAt
+		return (right.arrival ?? 0) - (left.arrival ?? 0) || (right.ordinal ?? 0) - (left.ordinal ?? 0)
+	})
+	return showAll ? ordered : ordered.slice(0, ITEM_LIMIT)
+}
+
+/** Visible time-ordinal range for a category, e.g. `#3–#7` or `#4`. */
+function categoryOrderLabel(items) {
+	if (!Array.isArray(items) || items.length === 0) return ''
+	let first = Infinity
+	let last = -Infinity
+	for (const item of items) {
+		if (typeof item.ordinal !== 'number' || !isFinite(item.ordinal)) continue
+		if (item.ordinal < first) first = item.ordinal
+		if (item.ordinal > last) last = item.ordinal
+	}
+	if (first === Infinity) return ''
+	return first === last ? '#' + first : '#' + first + '–#' + last
 }
 
 function CategoryBody(props) {
@@ -1475,7 +1596,7 @@ function CategoryBody(props) {
 			type: 'button',
 			className: 'dcg-more',
 			onClick: () => setShowAll(true),
-		}, '展开更早的 ' + hiddenCount + ' 条'))
+		}, '展开其余 ' + hiddenCount + ' 条'))
 	}
 	return React.createElement('div', {
 		className: 'dcg-items',
@@ -1501,6 +1622,7 @@ function CategoryRow(props) {
 	const rangeTitle = props.showRanges === true && typeof group.firstAt === 'number' && typeof group.lastAt === 'number'
 		? formatClock(group.firstAt) + ' → ' + formatClock(group.lastAt)
 		: undefined
+	const orderLabel = categoryOrderLabel(group.items)
 	return React.createElement('button', {
 		type: 'button',
 		className: 'dcg-cat',
@@ -1514,6 +1636,7 @@ function CategoryRow(props) {
 		chevron(open),
 		group.running > 0 ? React.createElement('span', { className: 'dcg-live-dot', 'aria-hidden': 'true' }) : null,
 		React.createElement('span', { className: 'dcg-cat-label' }, group.label),
+		orderLabel === '' ? null : React.createElement('span', { className: 'dcg-cat-order', title: '本轮时间序号范围：数字越小越早，同号时间相同' }, orderLabel),
 		React.createElement('span', { className: 'dcg-cat-count' }, '×' + group.count),
 		group.ok > 0 ? React.createElement('span', { className: 'dcg-stats' }, React.createElement('span', { className: 'dcg-ok' }, '✓' + group.ok)) : null,
 		group.failed > 0 ? React.createElement('span', { className: 'dcg-stats' }, React.createElement('span', { className: 'dcg-fail' }, '✗' + group.failed)) : null,
@@ -1602,7 +1725,7 @@ function TurnHeader(props) {
 			title: '成功 ' + totals.ok + ' · 失败 ' + totals.failed,
 		}, stats))
 	}
-	if (interactive) children.push(chevron(props.open === true))
+	if (interactive) children.push(chevron(props.open === true, 'chevron'))
 	const attributes = {
 		className: 'dcg-proc',
 		'data-turn-status': live ? (totals.running > 0 ? 'running' : 'idle') : 'done',
@@ -1674,6 +1797,98 @@ function useCardeaPrefs(ctx) {
 	return values
 }
 
+const EMPTY_EXPANSION = {}
+
+/**
+ * Category disclosure is local, in-memory state for one Turn's ledger.
+ * These transitions never touch `turnProcess.open`: bulk controls only change
+ * which category rows are shown inside an already-open ledger.
+ */
+function toggleCategoryExpansion(expanded, key) {
+	const next = {}
+	for (const currentKey of Object.keys(expanded)) next[currentKey] = expanded[currentKey]
+	next[key] = expanded[key] !== true
+	return next
+}
+
+/**
+ * Record only the categories present now. Keys not in `groups` stay unrecorded,
+ * so a category that arrives later keeps the default (closed) instead of being
+ * forced open by an earlier "expand all".
+ */
+function expandAllCategoryGroups(groups) {
+	const next = {}
+	for (const group of groups) next[group.key] = true
+	return next
+}
+
+/** "Collapse all" clears every remembered category key. */
+function collapseAllCategoryGroups() {
+	return {}
+}
+
+/** Disable states are derived from current groups only, never stale keys. */
+function categoryExpansionSummary(expanded, groups) {
+	let anyExpanded = false
+	let allExpanded = groups.length > 0
+	for (const group of groups) {
+		if (expanded[group.key] === true) anyExpanded = true
+		else allExpanded = false
+	}
+	return { anyExpanded, allExpanded }
+}
+
+/** Ignore keys remembered for a different Turn until the reset effect runs. */
+function expansionKeysForTurn(expansion, turnId) {
+	if (expansion !== null && expansion !== undefined && expansion.turn === turnId) return expansion.keys
+	return EMPTY_EXPANSION
+}
+
+/**
+ * Bulk controls for one open Turn's category groups. Rendered beside the
+ * ledger rows, never inside the TurnHeader button, so activation cannot toggle
+ * the whole Turn. All state is local: `turnProcess.open` belongs to TurnHeader.
+ */
+function CategoryToolbar(props) {
+	const groups = Array.isArray(props.groups) ? props.groups : []
+	if (groups.length === 0) return null
+	const { anyExpanded, allExpanded } = categoryExpansionSummary(props.expanded, groups)
+	const stop = (event) => {
+		event.stopPropagation()
+	}
+	return React.createElement('div', {
+		className: 'dcg-bulk',
+		role: 'toolbar',
+		'aria-label': '本轮过程类别展开控制',
+		onClick: stop,
+		onKeyDown: stop,
+		onKeyUp: stop,
+	},
+		React.createElement('button', {
+			type: 'button',
+			className: 'dcg-bulk-btn',
+			title: '展开本轮全部分类',
+			'aria-label': '全部展开本轮过程类别',
+			disabled: allExpanded,
+			onClick: (event) => {
+				stop(event)
+				props.onExpandAll()
+			},
+		}, '全部展开'),
+		React.createElement('button', {
+			type: 'button',
+			className: 'dcg-bulk-btn',
+			title: '收起本轮全部分类',
+			'aria-label': '全部收起本轮过程类别',
+			disabled: !anyExpanded,
+			onClick: (event) => {
+				stop(event)
+				props.onCollapseAll()
+			},
+		}, '全部收起'),
+	)
+}
+
 /**
  * Keyed `conversation.chat.node` renderer for `turn-process`.
  *
@@ -1686,11 +1901,12 @@ function useCardeaPrefs(ctx) {
  */
 function TurnStatusView(props) {
 	const spec = dataOf(props.node)
+	const turnId = spec === null ? undefined : spec.turn
 	const turnProcess = props.turnProcess
 	const useChat = props.useChat
 	const order = typeof useChat === 'function' ? useChat((snapshot) => snapshot.order) : undefined
 	const store = typeof useChat === 'function' ? useChat((snapshot) => snapshot.nodes) : undefined
-	const [expanded, setExpanded] = React.useState({})
+	const [expansion, setExpansion] = React.useState(() => ({ turn: turnId, keys: {} }))
 	const [now, setNow] = React.useState(() => Date.now())
 	const closed = turnClosedOf(props.node)
 	// Streaming reasoning is a direct signal, not an inference: `partial` is the
@@ -1717,14 +1933,18 @@ function TurnStatusView(props) {
 		const id = setInterval(() => setNow(Date.now()), 1000)
 		return () => clearInterval(id)
 	}, [live])
+	React.useEffect(() => {
+		setExpansion((current) => (current.turn === turnId ? current : { turn: turnId, keys: {} }))
+	}, [turnId])
 	if (spec === null) return null
 	const policy = props.cardeaPolicy !== undefined && props.cardeaPolicy !== null ? props.cardeaPolicy : FALLBACK_PRESENTATION
-	const { mode, showMeta, showText, detailed, showRanges, showReasoningPreview, showLiveDetail } = cardeaDensityOf(policy)
+	const { mode, showMeta, showText, detailed, showRanges, showReasoningPreview, showLiveDetail, showOrdinal, showClock } = cardeaDensityOf(policy)
 	const fold = props.cardeaFold === true
 	const groups = collected.categories
 	const open = turnProcess !== undefined && turnProcess !== null && turnProcess.open === true
 	const canToggle = turnProcess !== undefined && turnProcess !== null && typeof turnProcess.setOpen === 'function'
 	const interactive = fold && groups.length > 0 && canToggle
+	const expanded = expansionKeysForTurn(expansion, turnId)
 	const toggleLedger = () => {
 		if (!canToggle) return
 		try {
@@ -1733,14 +1953,15 @@ function TurnStatusView(props) {
 			console.warn('aura-cardea: could not toggle Turn process view', error)
 		}
 	}
-	const toggleGroup = (key) => {
-		setExpanded((current) => {
-			const next = {}
-			for (const currentKey of Object.keys(current)) next[currentKey] = current[currentKey]
-			next[key] = current[key] !== true
-			return next
-		})
+	const updateExpansion = (update) => {
+		setExpansion((current) => ({
+			turn: turnId,
+			keys: update(expansionKeysForTurn(current, turnId)),
+		}))
 	}
+	const toggleGroup = (key) => updateExpansion((current) => toggleCategoryExpansion(current, key))
+	const expandAllGroups = () => updateExpansion(() => expandAllCategoryGroups(groups))
+	const collapseAllGroups = () => updateExpansion(() => collapseAllCategoryGroups())
 	const children = [
 		React.createElement(TurnHeader, {
 			key: 'summary',
@@ -1765,6 +1986,14 @@ function TurnStatusView(props) {
 		const rules = rulesFor(collected.hidden, collected.inlineThinkKeys, spec.turn)
 		if (rules !== null) children.push(React.createElement('style', { key: 'rules' }, rules))
 		if (open && groups.length > 0) {
+			children.push(React.createElement(CategoryToolbar, {
+				key: 'bulk',
+				groups,
+				expanded,
+				onExpandAll: expandAllGroups,
+				onCollapseAll: collapseAllGroups,
+			}))
+			children.push(React.createElement('div', { key: 'order', className: 'dcg-order' }, '按类型分组 · 组内从上到下按时间：新 → 旧 · # 越小越早（同号时间相同；未记时的不编号）'))
 			const rows = []
 			for (const group of groups) {
 				const groupOpen = expanded[group.key] === true
@@ -1786,8 +2015,8 @@ function TurnStatusView(props) {
 						now,
 						showMeta,
 						showText,
-						showClock: detailed,
-						showOrdinal: detailed,
+						showClock,
+						showOrdinal,
 						showReasoningPreview,
 						motion: props.cardeaMotion !== false,
 					}))

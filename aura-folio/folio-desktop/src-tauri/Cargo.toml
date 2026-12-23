@@ -1,6 +1,6 @@
 [package]
 name = "folio-desktop"
-version = "0.3.2"
+version = "0.3.3"
 description = "Folio — 启动同一个官方 DSH Web Host，由官方插件机制加载 Folio 增强。"
 authors = ["AuraFolio"]
 edition = "2021"
@@ -42,7 +42,7 @@ if-addrs = "0.16"
 # of its descendants to this launcher process. Only the owned process handle is
 # placed in the job; Folio itself (and updater installers it opens via the
 # Windows shell) stay out of it.
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Threading", "Wdk_Foundation", "Wdk_Storage_FileSystem"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Controls", "Win32_UI_WindowsAndMessaging", "Wdk_Foundation", "Wdk_Storage_FileSystem"] }
 
 [dev-dependencies]
 tempfile = "3"

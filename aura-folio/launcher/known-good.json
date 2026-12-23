@@ -2,5 +2,5 @@
   "dsh": "0.3.0-rc.4",
   "node": "^24.22.3 || >=26.13.1",
   "pnpm": "11.22.0",
-  "note": "Recommended DSH baseline. 2026-12-19: 0.3.0-rc.4 validated on isolated fresh and copied web profiles against the shipped packages (see docs/evidence/2026-12-19-dsh-0.3.0-rc.4.md). Compatibility is the shipped bundle's engines.dsh range; other compatible versions are used without prompting or forced upgrades. node and pnpm are the recommended baselines for one-click setup; AuraFolio bundles neither."
+  "note": "Recommended DSH baseline. 2026-12-19: 0.3.0-rc.4 validated on isolated fresh and copied web profiles against the shipped packages (see docs/evidence/2026-12-19-dsh-0.3.0-rc.4.md). Compatibility is the shipped bundle's engines.dsh range; other compatible versions are used without prompting or forced upgrades. The node and pnpm fields remain advisory for the legacy experimental launcher-tauri helper; current folio-desktop reads neither this file nor those toolchain requirements. AuraFolio bundles neither."
 }

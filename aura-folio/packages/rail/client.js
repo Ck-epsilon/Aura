@@ -37,6 +37,10 @@ window.__ModuleLoader__.load({
     }
     const MAX_LAYERS = 8
     const FLIP_THROTTLE_MS = 140
+    // Archiving is reversible through the official unarchiveSession entry; keep
+    // the undo visible long enough to read the title and act, then let it go.
+    const ARCHIVE_UNDO_MS = 7000
+    const ARCHIVE_UNDONE_MS = 3200
     const TITLE_BLINK_MS = 900
     const BRIDGE_TIMEOUT_MS = 4000
     const SHORT_ID_CHARS = 6
@@ -1326,17 +1330,29 @@ const titleStyle = {
 
     function adoptLoop(payload) {
       if (!payload || !Array.isArray(payload.tasks)) return false
-      const next = payload.tasks.map((task) => ({
-        id: String(task.id || ''),
-        sessionId: String(task.sessionId || ''),
-        dynamic: task.dynamic === true,
-        intervalMs: Number(task.intervalMs) || 0,
-        nextRunAt: Number(task.nextRunAt) || 0,
-        runs: Number(task.runs) || 0,
-        awaitingDelay: task.awaitingDelay === true,
-        lastDelayReason: String(task.lastDelayReason || ''),
-      }))
-      const changed = next.length !== loopTasks.length || next.some((task, index) => task.id !== (loopTasks[index] || {}).id)
+      const next = payload.tasks.map((task) => {
+        const pausedAt = Number(task.pausedAt)
+        return {
+          id: String(task.id || ''),
+          sessionId: String(task.sessionId || ''),
+          dynamic: task.dynamic === true,
+          intervalMs: Number(task.intervalMs) || 0,
+          nextRunAt: Number(task.nextRunAt) || 0,
+          runs: Number(task.runs) || 0,
+          awaitingDelay: task.awaitingDelay === true,
+          lastDelayReason: String(task.lastDelayReason || ''),
+          paused: task.paused === true,
+          pausedAt: Number.isFinite(pausedAt) && pausedAt >= 0 ? pausedAt : 0,
+        }
+      })
+      // Status fields matter as much as the id list: pausing an existing task
+      // must repaint the rail now, not wait for the generic relative-time tick.
+      const changed =
+        next.length !== loopTasks.length ||
+        next.some((task, index) => {
+          const previous = loopTasks[index]
+          return !previous || Object.keys(task).some((key) => task[key] !== previous[key])
+        })
       loopTasks = next
       if (changed) notifyAttentionChanged()
       return changed
@@ -1365,6 +1381,59 @@ const titleStyle = {
       const hours = Math.floor(minutes / 60)
       const rest = minutes % 60
       return rest === 0 ? hours + 'h' : hours + 'h' + rest + 'm'
+    }
+
+    // A paused task's nextRunAt and delay reason are leftovers from before it
+    // stopped, not a promise that it will fire. Only active tasks contribute a
+    // countdown; paused ones are named as paused in tooltips and the visible band.
+    function loopTaskLine(task, formatRelative) {
+      if (!task) return ''
+      const base = String(task.id || '') + ' · ' + (task.dynamic ? '动态' : formatIntervalForUi(task.intervalMs))
+      if (task.paused === true) return base + ' · 已暂停'
+      return (
+        base +
+        ' · 下次 ' +
+        (fmtTime(task.nextRunAt, formatRelative) || '—') +
+        (task.lastDelayReason ? ' · ' + task.lastDelayReason : '')
+      )
+    }
+
+    function loopBadgeInfo(loops, formatRelative) {
+      const all = Array.isArray(loops) ? loops : []
+      if (all.length === 0) return null
+      const active = all.filter((task) => task.paused !== true)
+      const pausedCount = all.length - active.length
+      if (active.length === 0) return { title: '循环 ' + all.length + ' 个 · 已暂停', paused: true }
+      const next = Math.min.apply(null, active.map((task) => Number(task.nextRunAt) || 0))
+      const reason = active.find((task) => task.lastDelayReason)
+      return {
+        title:
+          '循环 ' +
+          all.length +
+          ' 个' +
+          (pausedCount > 0 ? ' · ' + pausedCount + ' 个已暂停' : '') +
+          ' · 下次 ' +
+          (fmtTime(next, formatRelative) || '—') +
+          (reason ? ' · ' + reason.lastDelayReason : ''),
+        paused: false,
+      }
+    }
+
+    function loopBandInfo(tasks, formatRelative) {
+      const all = Array.isArray(tasks) ? tasks : []
+      if (all.length === 0) return null
+      const active = all.filter((task) => task.paused !== true)
+      const pausedCount = all.length - active.length
+      return {
+        title: all.map((task) => loopTaskLine(task, formatRelative)).join('\n'),
+        label:
+          '◔ ' +
+          all.length +
+          ' 个' +
+          (pausedCount > 0 ? ' · ' + (active.length === 0 ? '已暂停' : pausedCount + ' 个已暂停') : '') +
+          (active.some((task) => task.awaitingDelay) ? ' · 等延迟' : ''),
+        paused: active.length === 0,
+      }
     }
 
     // ── Composer paste trim ─────────────────────────────────────────────────────
@@ -1709,6 +1778,21 @@ const titleStyle = {
       window.__aurafRunningSubagentCount = runningSubagentCount
       window.__aurafArchiveRefusal = archiveRefusalActivity
       window.__aurafDescribeArchiveActivity = describeArchiveActivity
+      window.__aurafArchiveUndo = {
+        ArchiveUndoToast,
+        useArchiveFlow,
+        message: archiveUndoMessage,
+        actionLabel: archiveUndoActionLabel,
+        delay: archiveUndoDelay,
+      }
+      window.__aurafLoop = {
+        adopt: adoptLoop,
+        tasks: () => loopTasks.map((task) => ({ ...task })),
+        forSession: loopFor,
+        taskLine: loopTaskLine,
+        badgeInfo: loopBadgeInfo,
+        bandInfo: loopBandInfo,
+      }
     } catch (_noWindow) {
       /* non-browser harness */
     }
@@ -2263,17 +2347,21 @@ const titleStyle = {
             (() => {
               const loops = loopFor(sessionIdOf(session))
               if (loops.length === 0) return null
-              const next = Math.min.apply(null, loops.map((task) => Number(task.nextRunAt) || 0))
-              const reason = loops.find((task) => task.lastDelayReason)
+              const info = loopBadgeInfo(loops, formatRelative)
+              if (!info) return null
               return h(
                 'span',
                 {
                   key: 'loop-badge',
                   'data-auraf-loop': 'true',
-                  title:
-                    '循环 ' + loops.length + ' 个 · 下次 ' + (fmtTime(next, formatRelative) || '—') +
-                    (reason ? ' · ' + reason.lastDelayReason : ''),
-                  style: { flex: '0 0 auto', color: 'var(--auraf-state-run, #7cb8ff)', fontWeight: 600 },
+                  'data-auraf-loop-paused': info.paused ? 'true' : 'false',
+                  title: info.title,
+                  'aria-label': info.title,
+                  style: {
+                    flex: '0 0 auto',
+                    color: info.paused ? 'var(--dsw-alias-label-secondary)' : 'var(--auraf-state-run, #7cb8ff)',
+                    fontWeight: 600,
+                  },
                 },
                 '◔',
               )
@@ -2289,7 +2377,7 @@ const titleStyle = {
                       flex: '0 0 auto',
                       // 运行是蓝的（与胶囊的 running 点同一个色），不是绿：绿已经被
                       // 「有结果没看过」占用了，一张卡上不能有两个绿。
-                      color: 'var(--auraf-state-run, #7cb8ff)',
+                      color: band.paused ? 'var(--dsw-alias-label-secondary)' : 'var(--auraf-state-run, #7cb8ff)',
                       fontWeight: 600,
                       fontVariantNumeric: 'tabular-nums',
                     },
@@ -3904,6 +3992,311 @@ const titleStyle = {
       )
     }
 
+    // One notice for the last successful archive. It carries the archived id
+    // explicitly: a second archive replaces the first notice (and its timer), and
+    // an old click can never unarchive whichever session happens to be newest.
+    function archiveUndoMessage(notice) {
+      if (!notice) return ''
+      const title = notice.title || notice.id
+      if (notice.state === 'archived') return '已归档「' + title + '」'
+      if (notice.state === 'undoing') return '正在恢复「' + title + '」…'
+      if (notice.state === 'undone') return '已恢复「' + title + '」'
+      if (notice.state === 'failed') return '恢复「' + title + '」失败：' + (notice.error || '未知错误')
+      return ''
+    }
+
+    function archiveUndoActionLabel(notice) {
+      if (!notice) return ''
+      if (notice.state === 'archived') return '撤销'
+      if (notice.state === 'failed') return '重试'
+      if (notice.state === 'undoing') return '撤销中…'
+      return ''
+    }
+
+    function archiveUndoDelay(notice) {
+      if (!notice) return 0
+      if (notice.state === 'archived' || notice.state === 'failed') return ARCHIVE_UNDO_MS
+      if (notice.state === 'undone') return ARCHIVE_UNDONE_MS
+      return 0
+    }
+
+    // Non-modal, fixed to the lower-right corner instead of covering the page or
+    // stealing focus. The theme aliases keep it readable in light, dark and skin
+    // themes; hovering or focusing the notice pauses its dismissal timer.
+    function ArchiveUndoToast(props) {
+      const notice = props.notice
+      if (!notice) return null
+      const message = archiveUndoMessage(notice)
+      const label = archiveUndoActionLabel(notice)
+      const undoing = notice.state === 'undoing'
+      return h(
+        'div',
+        {
+          'data-auraf-archive-undo': notice.state,
+          role: 'status',
+          'aria-live': 'polite',
+          'aria-atomic': 'true',
+          style: {
+            position: 'fixed',
+            right: '18px',
+            bottom: '18px',
+            zIndex: 955,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
+            maxWidth: 'min(440px, calc(100vw - 36px))',
+            boxSizing: 'border-box',
+            padding: '8px 10px 8px 14px',
+            borderRadius: 'var(--auraf-r-card, 12px)',
+            border: '1px solid var(--dsw-alias-border-l1)',
+            background: 'var(--dsw-alias-bg-overlay, var(--dsw-alias-bg-layer-1))',
+            color: 'var(--dsw-alias-label-primary)',
+            boxShadow: 'var(--auraf-shadow-pop, 0 18px 40px -20px rgba(0,0,0,.35))',
+            font: '13px/1.45 ui-sans-serif, system-ui, "Segoe UI", sans-serif',
+          },
+          onMouseEnter: props.onHoverChange ? () => props.onHoverChange(true) : undefined,
+          onMouseLeave: props.onHoverChange ? () => props.onHoverChange(false) : undefined,
+          onFocus: props.onFocusChange ? () => props.onFocusChange(true) : undefined,
+          onBlur: props.onFocusChange ? () => props.onFocusChange(false) : undefined,
+        },
+        h(
+          'span',
+          {
+            title: message,
+            style: {
+              flex: '1 1 auto',
+              minWidth: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            },
+          },
+          message,
+        ),
+        label
+          ? h(
+              'button',
+              {
+                type: 'button',
+                className: 'auraf-undo-btn',
+                'data-auraf-archive-undo-action': 'true',
+                disabled: undoing,
+                onClick: props.onUndo ? () => props.onUndo(notice.token) : undefined,
+                style: {
+                  flex: '0 0 auto',
+                  padding: '3px 10px',
+                  borderRadius: 'var(--auraf-r-pill, 999px)',
+                  border: '1px solid var(--dsw-alias-border-l1)',
+                  background: 'transparent',
+                  color: 'var(--dsw-alias-label-primary)',
+                  font: 'inherit',
+                  fontWeight: 600,
+                  cursor: undoing ? 'default' : 'pointer',
+                  opacity: undoing ? 0.6 : 1,
+                },
+              },
+              label,
+            )
+          : null,
+      )
+    }
+
+    function useArchiveFlow(input) {
+      const archive = input.archive
+      const unarchive = typeof input.unarchive === 'function' ? input.unarchive : null
+      const byId = input.byId || {}
+      const notify = typeof input.notify === 'function' ? input.notify : null
+      const [archiveConfirm, setArchiveConfirm] = React.useState(null)
+      const [notice, setNotice] = React.useState(null)
+      const [hovered, setHovered] = React.useState(false)
+      const [focused, setFocused] = React.useState(false)
+      const noticeRef = React.useRef(null)
+      const seqRef = React.useRef(0)
+      const inFlightRef = React.useRef(0)
+      const aliveRef = React.useRef(true)
+      noticeRef.current = notice
+
+      React.useEffect(() => {
+        aliveRef.current = true
+        return () => {
+          aliveRef.current = false
+          inFlightRef.current = 0
+          noticeRef.current = null
+          seqRef.current += 1
+        }
+      }, [])
+
+      const showArchiveUndo = React.useCallback(
+        (id, title) => {
+          if (!unarchive) return
+          if (id === undefined || id === null || String(id) === '') return
+          const token = ++seqRef.current
+          const next = {
+            token,
+            id: String(id),
+            title: String(title === undefined || title === null || title === '' ? id : title),
+            state: 'archived',
+            error: '',
+          }
+          inFlightRef.current = 0
+          noticeRef.current = next
+          setHovered(false)
+          setFocused(false)
+          setNotice(next)
+        },
+        [unarchive],
+      )
+
+      const undoArchive = React.useCallback(
+        (token) => {
+          const current = noticeRef.current
+          if (!current || !unarchive) return
+          if (token !== undefined && current.token !== token) return
+          if (current.state !== 'archived' && current.state !== 'failed') return
+          if (inFlightRef.current !== 0) return
+          const activeToken = current.token
+          inFlightRef.current = activeToken
+          const pendingNotice = { ...current, state: 'undoing', error: '' }
+          noticeRef.current = pendingNotice
+          setNotice(pendingNotice)
+          let request
+          try {
+            request = Promise.resolve(unarchive(current.id))
+          } catch (error) {
+            request = Promise.reject(error)
+          }
+          return request.then(
+            () => {
+              if (inFlightRef.current === activeToken) inFlightRef.current = 0
+              if (!aliveRef.current) return
+              const visible = noticeRef.current
+              if (!visible || visible.token !== activeToken) return
+              // The action (and its focus) is gone once restored: let the short
+              // confirmation dismiss itself even if the browser kept no blur event.
+              setFocused(false)
+              const done = { ...visible, state: 'undone', error: '' }
+              noticeRef.current = done
+              setNotice(done)
+            },
+            (error) => {
+              if (inFlightRef.current === activeToken) inFlightRef.current = 0
+              if (aliveRef.current) {
+                const visible = noticeRef.current
+                if (visible && visible.token === activeToken) {
+                  const message = String((error && error.message) || error || '未知错误').slice(0, 160)
+                  const failed = { ...visible, state: 'failed', error: message }
+                  noticeRef.current = failed
+                  setNotice(failed)
+                }
+              }
+              try {
+                console.error('[aurafolio] unarchive failed:', error)
+              } catch (_noConsole) {}
+            },
+          )
+        },
+        [unarchive],
+      )
+
+      const noticeToken = notice ? notice.token : 0
+      const noticeState = notice ? notice.state : ''
+      const paused = hovered || focused
+      React.useEffect(() => {
+        if (!notice || paused) return undefined
+        const delay = archiveUndoDelay(notice)
+        if (!delay) return undefined
+        const token = notice.token
+        const timer = setTimeout(() => {
+          if (!aliveRef.current) return
+          const current = noticeRef.current
+          if (!current || current.token !== token) return
+          if (current.state === 'undoing') return
+          noticeRef.current = null
+          setNotice(null)
+        }, delay)
+        return () => clearTimeout(timer)
+      }, [noticeToken, noticeState, paused])
+
+      // Archiving a Session with running work is refused by DSH 0.3. Surface the
+      // refusal and ask before stopping that work; never turn the refusal into a
+      // silent no-op by dropping the rejected promise.
+      const requestArchive = React.useCallback(
+        (sessionId) => {
+          if (!sessionId || typeof archive !== 'function') return
+          const id = String(sessionId)
+          const session = byId && byId[id]
+          const title = session ? titleOf(session) : id
+          const report = (error) => {
+            const activity = archiveRefusalActivity(error)
+            if (activity !== null) {
+              setArchiveConfirm({ sessionId: id, title, activity })
+              return
+            }
+            console.error('[aurafolio] archive failed:', error)
+            try {
+              if (notify) notify('归档失败：' + String((error && error.message) || error))
+            } catch (_noToast) {}
+          }
+          const archived = () => {
+            try {
+              showArchiveUndo(id, title)
+            } catch (_noUndo) {}
+          }
+          try {
+            Promise.resolve(archive(id)).then(archived, report)
+          } catch (error) {
+            report(error)
+          }
+        },
+        [archive, byId, notify, showArchiveUndo],
+      )
+
+      const archiveAfterStop = React.useCallback(() => {
+        if (!archiveConfirm) return
+        const target = archiveConfirm
+        setArchiveConfirm(null)
+        const report = (error) => {
+          console.error('[aurafolio] archive after stop failed:', error)
+          try {
+            if (notify) notify('归档失败：' + String((error && error.message) || error))
+          } catch (_noToast) {}
+        }
+        const archived = () => {
+          try {
+            showArchiveUndo(target.sessionId, target.title || target.sessionId)
+          } catch (_noUndo) {}
+        }
+        try {
+          Promise.resolve(archive(target.sessionId, { stopActivity: true })).then(archived, report)
+        } catch (error) {
+          report(error)
+        }
+      }, [archive, archiveConfirm, notify, showArchiveUndo])
+
+      React.useEffect(() => {
+        if (!archiveConfirm) return undefined
+        const onKey = (event) => {
+          if (event.key !== 'Escape') return
+          event.preventDefault()
+          event.stopPropagation()
+          setArchiveConfirm(null)
+        }
+        document.addEventListener('keydown', onKey, true)
+        return () => document.removeEventListener('keydown', onKey, true)
+      }, [archiveConfirm])
+
+      return {
+        archiveConfirm,
+        setArchiveConfirm,
+        requestArchive,
+        archiveAfterStop,
+        undoNotice: unarchive ? notice : null,
+        undoArchive,
+        setUndoHovered: setHovered,
+        setUndoFocused: setFocused,
+      }
+    }
+
     function StackPanel(props) {
       const { useWorkspaces, useSessions, openSession, formatRelative, prefs } = props
       const archive = props.archiveSession
@@ -3973,7 +4366,16 @@ const titleStyle = {
       }, [projections, byId, statusMap])
       const [expandedId, setExpandedId] = React.useState(null)
       const [flips, setFlips] = React.useState({})
-      const [archiveConfirm, setArchiveConfirm] = React.useState(null)
+      const {
+        archiveConfirm,
+        setArchiveConfirm,
+        requestArchive,
+        archiveAfterStop,
+        undoNotice,
+        undoArchive,
+        setUndoHovered,
+        setUndoFocused,
+      } = useArchiveFlow({ archive, unarchive: props.unarchiveSession, byId, notify })
       const layers = prefs && typeof prefs.get === 'function' ? prefs.get().railLayers : MAX_LAYERS
       const [, forceTick] = React.useState(0)
       const lastFlip = React.useRef(0)
@@ -4186,63 +4588,6 @@ const titleStyle = {
         },
         [notify, props.renameWorkspace],
       )
-
-      // Archiving a Session with running work is refused by DSH 0.3. Surface the
-      // refusal and ask before stopping that work; never turn the refusal into a
-      // silent no-op by dropping the rejected promise.
-      const requestArchive = React.useCallback(
-        (sessionId) => {
-          if (!sessionId || typeof archive !== 'function') return
-          const id = String(sessionId)
-          const report = (error) => {
-            const activity = archiveRefusalActivity(error)
-            if (activity !== null) {
-              const session = byId && byId[id]
-              setArchiveConfirm({ sessionId: id, title: session ? titleOf(session) : id, activity })
-              return
-            }
-            console.error('[aurafolio] archive failed:', error)
-            try {
-              if (notify) notify('归档失败：' + String((error && error.message) || error))
-            } catch (_noToast) {}
-          }
-          try {
-            Promise.resolve(archive(id)).catch(report)
-          } catch (error) {
-            report(error)
-          }
-        },
-        [archive, byId, notify],
-      )
-
-      const archiveAfterStop = React.useCallback(() => {
-        if (!archiveConfirm) return
-        const target = archiveConfirm
-        setArchiveConfirm(null)
-        const report = (error) => {
-          console.error('[aurafolio] archive after stop failed:', error)
-          try {
-            if (notify) notify('归档失败：' + String((error && error.message) || error))
-          } catch (_noToast) {}
-        }
-        try {
-          Promise.resolve(archive(target.sessionId, { stopActivity: true })).catch(report)
-        } catch (error) {
-          report(error)
-        }
-      }, [archive, archiveConfirm, notify])
-
-      React.useEffect(() => {
-        if (!archiveConfirm) return undefined
-        const onKey = (event) => {
-          if (event.key !== 'Escape') return
-          event.preventDefault()
-          event.stopPropagation()
-          setArchiveConfirm(null)
-        }
-        document.addEventListener('keydown', onKey, true)
-        return () => document.removeEventListener('keydown', onKey, true)
-      }, [archiveConfirm])
 
       // Read-only probe for clients with no devtools (the phone): `?probe=aur`
       // renders exactly the numbers this panel just computed, so one screenshot can
@@ -4691,49 +5036,41 @@ const titleStyle = {
           : null,
         // 循环条：有任务才出现；读的就是 Host 的任务表，UI 不改调度。
         loopTasks.length > 0
-          ? h(
-              'div',
-              {
-                'data-auraf-loop-band': 'true',
-                style: { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '10px' },
-              },
-              h(
-                'span',
-                { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } },
-                '循环',
-              ),
-              h(
-                'span',
+          ? (() => {
+              const band = loopBandInfo(loopTasks, formatRelative)
+              if (!band) return null
+              return h(
+                'div',
                 {
-                  className: 'auraf-inbox-wrap',
-                  title: loopTasks
-                    .map(
-                      (task) =>
-                        task.id +
-                        ' · ' +
-                        (task.dynamic ? '动态' : formatIntervalForUi(task.intervalMs)) +
-                        ' · 下次 ' +
-                        (fmtTime(task.nextRunAt, formatRelative) || '—') +
-                        (task.lastDelayReason ? ' · ' + task.lastDelayReason : ''),
-                    )
-                    .join('\n'),
-                  style: {
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '4px 10px',
-                    borderRadius: 'var(--auraf-r-pill, 999px)',
-                    border: '1px solid var(--dsw-alias-border-l1)',
-                    color: 'var(--auraf-state-run, #7cb8ff)',
-                    fontSize: '12px',
-                  },
+                  'data-auraf-loop-band': 'true',
+                  style: { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '10px' },
                 },
-                '◔ ' +
-                  loopTasks.length +
-                  ' 个' +
-                  (loopTasks.some((task) => task.awaitingDelay) ? ' · 等延迟' : ''),
-              ),
-            )
+                h(
+                  'span',
+                  { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } },
+                  '循环',
+                ),
+                h(
+                  'span',
+                  {
+                    className: 'auraf-inbox-wrap',
+                    title: band.title,
+                    'data-auraf-loop-paused': band.paused ? 'true' : 'false',
+                    style: {
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '4px 10px',
+                      borderRadius: 'var(--auraf-r-pill, 999px)',
+                      border: '1px solid var(--dsw-alias-border-l1)',
+                      color: 'var(--auraf-state-run, #7cb8ff)',
+                      fontSize: '12px',
+                    },
+                  },
+                  band.label,
+                ),
+              )
+            })()
           : null,
         h('div', { style: { height: '24px' } }),
         // A wall of cabinet drawers: each project block is as wide as its slab, so
@@ -4898,6 +5235,15 @@ const titleStyle = {
                 ),
               ),
             )
+          : null,
+        undoNotice
+          ? h(ArchiveUndoToast, {
+              key: 'archive-undo-' + undoNotice.token,
+              notice: undoNotice,
+              onUndo: undoArchive,
+              onHoverChange: setUndoHovered,
+              onFocusChange: setUndoFocused,
+            })
           : null,
       )
     }
@@ -5274,6 +5620,8 @@ const titleStyle = {
             '.auraf-inbox-more { padding:4px 8px; color: var(--dsw-alias-label-secondary); font-size:11px }',
             '.auraf-ghost { font: inherit; font-size: 13px; line-height: 20px; padding: 2px 8px; border-radius: var(--auraf-r-pill, 999px); border: 1px dashed var(--dsw-alias-border-l2); background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer }',
             '.auraf-ghost:hover { color: var(--dsw-alias-label-primary); background: var(--auraf-layer-hover, rgba(0,0,0,0.04)) }',
+            '.auraf-undo-btn:hover:not(:disabled) { background: var(--auraf-layer-hover, rgba(0,0,0,0.04)) }',
+            '.auraf-undo-btn:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px }',
             '.auraf-chip { font: 10px/1.4 "Sarasa Term SC", ui-monospace, Consolas, monospace; letter-spacing: .6px; color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2); border: 1px solid var(--dsw-alias-border-l1); border-radius: 999px; padding: 2px 8px; cursor: pointer }',
             '.auraf-chip:hover { color: var(--dsw-alias-label-primary) }',
 '.auraf-status { margin-left: 2px; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: 999px; font-size: 10px; line-height: 16px; border: 1px solid transparent; flex: 0 0 auto; white-space: nowrap }',
@@ -5470,6 +5818,10 @@ const titleStyle = {
                   formatRelative,
                   prefs: ctx.aurafolio.prefs,
                   archiveSession: (sessionId, options) => ctx.uiWorkspace.archiveSession(sessionId, options),
+                  unarchiveSession:
+                    typeof ctx.uiWorkspace.unarchiveSession === 'function'
+                      ? (sessionId) => ctx.uiWorkspace.unarchiveSession(sessionId)
+                      : undefined,
                   renameWorkspace: async (workspaceId, title) => {
                     try {
                       await ctx.workspaces.rename(workspaceId, title)

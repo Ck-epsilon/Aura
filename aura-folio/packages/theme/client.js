@@ -11,8 +11,10 @@
  * One registered theme package with official token overrides, one selected
  * form-study stylesheet, and the conversation type class. Every DOM resource
  * this module adds is registered through `ctx.effect` — the token override,
- * the `<style>` elements and the class it puts on the conversation node — so
- * unloading the plugin retracts them. Official font settings are never written.
+ * the `<style>` elements, the `<html data-auraf-theme-motion>` opt-out and the
+ * class it puts on the conversation node — so unloading the plugin retracts
+ * them. Official font settings are never written; the skin choice is written
+ * only to the theme-owned `auraf.aesthetic.study` key.
  */
 window.__ModuleLoader__.load({
   id: '@aurafolio/theme',
@@ -279,8 +281,12 @@ button[class*='_newSession'] kbd {
 button[class*='_tab']:hover { color: var(--dsw-alias-label-primary) !important; }
 [class*='_tabActive'], [class*='_tabActive']:hover {
   color: var(--auraf-accent-text) !important;
-  box-shadow: inset 0 -2px 0 var(--auraf-accent-text) !important;
+  box-shadow: none !important;
 }
+/* The official tab already draws its indicator with ::after.  An inset shadow
+   painted a second, wider rule under it and left the shipped blue peeking out
+   at the centre.  Recolour the owner's rule instead of drawing beside it. */
+[class*='_tabActive']::after { background: var(--auraf-accent-text) !important; }
 [data-conversation-content] a { color: var(--auraf-accent-text) !important; text-underline-offset: 2px; }
 button[class*='_fileLink'], button[class*='_fileMention'] { color: var(--auraf-accent-text) !important; }
 button[class*='_fileLink']:hover, button[class*='_fileMention']:hover { background-color: var(--auraf-accent-soft) !important; }
@@ -405,6 +411,15 @@ button[class*='_fileLink']:hover, button[class*='_fileMention']:hover { backgrou
   color: var(--dsw-alias-label-primary) !important;
 }
 .dcg-item:not([data-static]):hover { background: var(--auraf-layer-hover) !important; color: var(--dsw-alias-label-primary) !important; }
+
+/* AuraFolio's 轻动效 preference (core prefs.motion === false) turns off only the
+   theme-owned transitions above. The OS reduced-motion block below still applies,
+   and nothing here re-enables a transition or overrides an official animation. */
+html[data-auraf-theme-motion='off'] button[class*='_newSession'],
+html[data-auraf-theme-motion='off'] [data-composer-card],
+html[data-auraf-theme-motion='off'] [data-slot='conversation.composer'] button[class*='_primary'] {
+  transition: none !important;
+}
 
 @media (prefers-reduced-motion: reduce) {
   button[class*='_newSession'], button[class*='_primary'], [data-composer-card],
@@ -705,8 +720,10 @@ button[class*='_newSession'] kbd {
 button[class*='_tab']:hover { color: var(--dsw-alias-label-primary) !important; }
 [class*='_tabActive'], [class*='_tabActive']:hover {
   color: var(--auraf-accent-text) !important;
-  box-shadow: inset 0 -2px 0 var(--auraf-accent-text) !important;
+  box-shadow: none !important;
 }
+/* Use the tab owner's own ::after rule; never add a second underline. */
+[class*='_tabActive']::after { background: var(--auraf-accent-text) !important; }
 [data-conversation-content] a { color: var(--auraf-accent-text) !important; text-underline-offset: 2px; }
 button[class*='_fileLink'], button[class*='_fileMention'] { color: var(--auraf-accent-text) !important; }
 button[class*='_fileLink']:hover, button[class*='_fileMention']:hover { background-color: var(--auraf-accent-soft) !important; }
@@ -831,6 +848,15 @@ button[class*='_fileLink']:hover, button[class*='_fileMention']:hover { backgrou
 }
 .dcg-item:not([data-static]):hover { background: var(--auraf-layer-hover) !important; color: var(--dsw-alias-label-primary) !important; }
 
+/* AuraFolio's 轻动效 preference (core prefs.motion === false) turns off only the
+   theme-owned transitions above. The OS reduced-motion block below still applies,
+   and nothing here re-enables a transition or overrides an official animation. */
+html[data-auraf-theme-motion='off'] button[class*='_newSession'],
+html[data-auraf-theme-motion='off'] [data-composer-card],
+html[data-auraf-theme-motion='off'] [data-slot='conversation.composer'] button[class*='_primary'] {
+  transition: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   button[class*='_newSession'], button[class*='_primary'], [data-composer-card],
   .auraf-card, .auraf-switch, .auraf-switch-knob { transition: none !important; }
@@ -914,6 +940,50 @@ button[class*='_fileLink']:hover, button[class*='_fileMention']:hover { backgrou
           if (current) current.remove()
         }
       })
+    }
+
+    /**
+     * AuraFolio's 轻动效 preference is owned by core (`aurafolio.prefs`) and is
+     * optional for this package. While `motion === false`, mark <html> so both
+     * skin stylesheets turn off only the transitions they introduce; removing
+     * the marker restores them. The subscription lives in an injected scope so
+     * unloading or HMR tears it down together with the marker, and a missing
+     * core service simply leaves the theme's default motion untouched.
+     */
+    function installMotionPreference(ctx) {
+      try {
+        ctx.inject(['aurafolio'], (scope) => {
+          scope.effect(() => {
+            const prefs = scope.aurafolio && scope.aurafolio.prefs
+            const root = typeof document !== 'undefined' ? document.documentElement : null
+            const sync = () => {
+              if (!root || !root.dataset) return
+              let motion = true
+              try {
+                const state = prefs && typeof prefs.get === 'function' ? prefs.get() : null
+                motion = !(state && state.motion === false)
+              } catch (_noPrefs) {
+                // An unavailable or malformed store keeps the default transitions.
+              }
+              if (motion) delete root.dataset.aurafThemeMotion
+              else root.dataset.aurafThemeMotion = 'off'
+            }
+            sync()
+            let unsubscribe = null
+            try {
+              if (prefs && typeof prefs.subscribe === 'function') unsubscribe = prefs.subscribe(sync)
+            } catch (_noSubscribe) {
+              // Without a subscribe API the current choice still applies on mount.
+            }
+            return () => {
+              if (typeof unsubscribe === 'function') unsubscribe()
+              if (root && root.dataset) delete root.dataset.aurafThemeMotion
+            }
+          })
+        })
+      } catch (_noInject) {
+        // The core service is optional: without it the theme keeps normal motion.
+      }
     }
 
     /**
@@ -1071,13 +1141,16 @@ button[class*='_fileLink']:hover, button[class*='_fileMention']:hover { backgrou
         installFonts(ctx)
         installTypeRoles(ctx)
         installAesthetic(ctx)
+        installMotionPreference(ctx)
         tagConversationFont(ctx)
 
-        // Theme preference: this module writes nothing. `theme.setTheme` is the
-        // only entry point and it persists through the Host settings scope — the
-        // same field the official Appearance row writes. Replaying a
-        // localStorage copy on load is what reverted that choice on the next
-        // refresh, so no restore loop runs here.
+        // Official color theme preference: this module writes nothing to it.
+        // `theme.setTheme` is the only entry point and it persists through the
+        // Host settings scope — the same field the official Appearance row
+        // writes. Replaying a localStorage copy on load is what reverted that
+        // choice on the next refresh, so no restore loop runs here. The
+        // AuraFolio skin choice is separate and writes `auraf.aesthetic.study`
+        // in installAesthetic; core owns the display prefs in `aurafolio.prefs`.
       },
     }
   },
