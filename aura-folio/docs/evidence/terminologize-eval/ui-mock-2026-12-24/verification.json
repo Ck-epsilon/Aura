@@ -1,0 +1,426 @@
+{
+  "schema": "auraf-terminologize-ui-verification/v1",
+  "generatedAt": "2026-12-23T19:15:52.177Z",
+  "scope": "isolated copied profile without dsh-pstack; real DSH Web UI via CDP and isolated Host; deterministic loopback model; not the real-model quality evaluation",
+  "invocationExitCodesAllZero": true,
+  "invocations": [
+    "test-default",
+    "test-prompt-timeout",
+    "test-toggle-off",
+    "test-confirm",
+    "test-click-confirm",
+    "test-ctrl-enter",
+    "test-meta-enter",
+    "test-esc",
+    "test-working-esc",
+    "test-edit-cancel",
+    "test-working-edit",
+    "test-failure",
+    "test-http",
+    "test-empty-retry"
+  ],
+  "checks": [
+    {
+      "name": "no-pstack bundles",
+      "pass": true,
+      "detail": [
+        "@deepseek-ai/dsh-base",
+        "@deepseek-ai/dsh-web-app",
+        "@aurafolio/bundle"
+      ]
+    },
+    {
+      "name": "no-pstack UI button labels",
+      "pass": true,
+      "detail": []
+    },
+    {
+      "name": "loopback model only",
+      "pass": true,
+      "detail": [
+        "Deterministic Loopback"
+      ]
+    },
+    {
+      "name": "default-off ordinary send",
+      "pass": true,
+      "detail": {
+        "countsBefore": {
+          "ordinary": 1
+        },
+        "countsAfter": {
+          "ordinary": 2
+        }
+      }
+    },
+    {
+      "name": "three-second timeout sends original",
+      "pass": true,
+      "detail": {
+        "promptShownAtMs": 26,
+        "clearedAtMs": 3040,
+        "beforeCounts": {
+          "ordinary": 2
+        },
+        "afterCounts": {
+          "ordinary": 3
+        }
+      }
+    },
+    {
+      "name": "toggle off persists and native send continues",
+      "pass": true,
+      "detail": {
+        "switchedOff": "false",
+        "stored": "0",
+        "offCountsBefore": {
+          "ordinary": 3
+        },
+        "offCountsAfter": {
+          "ordinary": 4
+        }
+      }
+    },
+    {
+      "name": "turning off cancels pending confirmation and keeps draft",
+      "pass": true,
+      "detail": {
+        "notice": "已关闭术语化，未发送；草稿保留。",
+        "final": {
+          "draft": "TOGGLE_OFF_PROMPT_关闭开关时取消待确认发送并保留草稿。",
+          "toggle": "false",
+          "toggleRect": {
+            "x": 647.5,
+            "y": 847
+          },
+          "prompt": null,
+          "notice": null,
+          "stored": "0",
+          "bodyTail": "新会话\nCtrl\n+\nAlt\n+\nN\n插件\n自动化任务\n项目栈\n手机远程\n交接\n更多\n工作区\nHandoff Fixture\n默认工作区\nHandoff Regression A\nMOCK_ASSISTANT_REPLY\n刚刚\nMOCK_ASSISTANT_REPLY\n4小时\nHandoff Regression B\nMOCK_ASSISTANT_REPLY\n标准模式\nHandoff Regression A\nHandoff Fixture\n2e61e8\n会话面板\n对话\n轨迹\n载入历史…\n\nTOGGLE_OFF_PROMPT_关闭开关时取消待确认发送并保留草稿。\n\n工作区内修改\n术语化\n正在加载模型…\n8 轮 8 步·2667 tok/s\n112 tok·缓存命中 0%\n0%"
+        }
+      }
+    },
+    {
+      "name": "keyboard confirm writes final only",
+      "pass": true,
+      "detail": {
+        "countsBefore": {
+          "ordinary": 4
+        },
+        "countsAfter": {
+          "ordinary": 4,
+          "reframe": 1,
+          "sharpen": 1
+        }
+      }
+    },
+    {
+      "name": "reframe and sharpen stages observed",
+      "pass": true,
+      "detail": {
+        "reframe": "正在按 reframe 重写术语…\nreframe → sharpen；完成后只写回输入框，不自动发送。\n原样发送",
+        "sharpen": "正在 sharpen 最终稿…\nreframe → sharpen；完成后只写回输入框，不自动发送。\n原样发送"
+      }
+    },
+    {
+      "name": "click confirm writes final only",
+      "pass": true,
+      "detail": {
+        "countsBefore": {
+          "ordinary": 4,
+          "reframe": 1,
+          "sharpen": 1
+        },
+        "countsAfter": {
+          "ordinary": 4,
+          "reframe": 2,
+          "sharpen": 2
+        }
+      }
+    },
+    {
+      "name": "Ctrl+Enter double confirmation",
+      "pass": true,
+      "detail": {
+        "countsBefore": {
+          "ordinary": 4,
+          "reframe": 2,
+          "sharpen": 2
+        },
+        "countsAfter": {
+          "ordinary": 4,
+          "reframe": 3,
+          "sharpen": 3
+        }
+      }
+    },
+    {
+      "name": "Meta+Enter double confirmation",
+      "pass": true,
+      "detail": {
+        "countsBefore": {
+          "ordinary": 4,
+          "reframe": 3,
+          "sharpen": 3
+        },
+        "countsAfter": {
+          "ordinary": 4,
+          "reframe": 4,
+          "sharpen": 4
+        }
+      }
+    },
+    {
+      "name": "Esc at confirmation sends original immediately",
+      "pass": true,
+      "detail": {
+        "escapedMs": 40,
+        "sentMs": 142,
+        "countsBefore": {
+          "ordinary": 4,
+          "reframe": 4,
+          "sharpen": 4
+        },
+        "countsAfter": {
+          "ordinary": 5,
+          "reframe": 4,
+          "sharpen": 4
+        }
+      }
+    },
+    {
+      "name": "Esc while reframing sends original and skips sharpen",
+      "pass": true,
+      "detail": {
+        "clearedMs": 44,
+        "sentMs": 131,
+        "countsBefore": {
+          "ordinary": 5,
+          "reframe": 4,
+          "sharpen": 4
+        },
+        "countsAfter": {
+          "ordinary": 6,
+          "reframe": 5,
+          "sharpen": 4
+        }
+      }
+    },
+    {
+      "name": "editing during confirmation cancels intercept",
+      "pass": true,
+      "detail": {
+        "draft": "EDIT_PROMPT_DRAFT_等待确认时继续输入应取消拦截。 编辑后的内容仍留在输入框。",
+        "countsBefore": {
+          "ordinary": 6,
+          "reframe": 5,
+          "sharpen": 4
+        },
+        "countsAfter": {
+          "ordinary": 6,
+          "reframe": 5,
+          "sharpen": 4
+        }
+      }
+    },
+    {
+      "name": "editing while reframing keeps edit and skips sharpen",
+      "pass": true,
+      "detail": {
+        "draft": "WORKING_EDIT_DRAFT_生成期间修改草稿应中止术语化并保留当前输入。 当前输入被人工修改。",
+        "countsBefore": {
+          "ordinary": 6,
+          "reframe": 5,
+          "sharpen": 4
+        },
+        "countsAfter": {
+          "ordinary": 6,
+          "reframe": 6,
+          "sharpen": 4
+        }
+      }
+    },
+    {
+      "name": "upstream failure keeps original unsent",
+      "pass": true,
+      "detail": {
+        "notice": "术语化失败，原稿仍保留且未发送：模型没有正常结束：500: {\"message\":\"deterministic upstream failure\"}",
+        "countsBefore": {
+          "ordinary": 6,
+          "reframe": 6,
+          "sharpen": 4
+        },
+        "countsAfter": {
+          "ordinary": 6,
+          "reframe": 7,
+          "sharpen": 5
+        }
+      }
+    },
+    {
+      "name": "HTTP route boundary statuses",
+      "pass": true,
+      "detail": {
+        "get": 405,
+        "bad": 400,
+        "empty": 400,
+        "huge": 413
+      }
+    },
+    {
+      "name": "whitespace response uses same-mark bounded protocol retry",
+      "pass": true,
+      "detail": {
+        "added": [
+          {
+            "stage": "reframe",
+            "hasCorrection": false
+          },
+          {
+            "stage": "reframe",
+            "hasCorrection": true
+          },
+          {
+            "stage": "sharpen",
+            "hasCorrection": false
+          }
+        ],
+        "countsBefore": {
+          "ordinary": 6,
+          "reframe": 13,
+          "sharpen": 7
+        },
+        "countsAfter": {
+          "ordinary": 6,
+          "reframe": 15,
+          "sharpen": 8
+        }
+      }
+    }
+  ],
+  "environment": {
+    "capturedAt": "2026-12-23T19:14:09.103Z",
+    "origin": "http://127.0.0.1:16976",
+    "title": "MOCK_ASSISTANT_REPLY — DeepSeek Harness",
+    "models": [
+      "Deterministic Loopback"
+    ],
+    "bundles": [
+      "@deepseek-ai/dsh-base",
+      "@deepseek-ai/dsh-web-app",
+      "@aurafolio/bundle"
+    ],
+    "pstackButtonLabels": [],
+    "toggle": "true",
+    "stored": "1",
+    "profileHasPstackBundle": false
+  },
+  "files": [
+    {
+      "file": "mock-llm-requests.jsonl",
+      "bytes": 627617,
+      "sha256": "22aeb3307336f1cdcf13c376190912873f7d3c5bf20bb4c36e277c283f81db2b"
+    },
+    {
+      "file": "results/result-click-confirm.json",
+      "bytes": 6908,
+      "sha256": "ccf99a48a4442a366553ac97af1ccd0784bf6e7615d5003ad719939bf641b525"
+    },
+    {
+      "file": "results/result-confirm.json",
+      "bytes": 11371,
+      "sha256": "6eb2554b0e5c5062b9bb406081a6588a3763a80d1bf7d34e296a00c97a142f0d"
+    },
+    {
+      "file": "results/result-ctrl-enter.json",
+      "bytes": 746,
+      "sha256": "92577f245b6748d0c1146d9a34a93c8b37fa7e5364f92308692e25ae327b5a14"
+    },
+    {
+      "file": "results/result-default.json",
+      "bytes": 5534,
+      "sha256": "cb4a3874be000be810c9622730b59eef815cc1924932e2215515d13da43d7066"
+    },
+    {
+      "file": "results/result-edit-cancel.json",
+      "bytes": 908,
+      "sha256": "fe81b27a324dab12c7225f17da424e246109c5dafe17981e8120a2fa9def3201"
+    },
+    {
+      "file": "results/result-esc.json",
+      "bytes": 3547,
+      "sha256": "462bdafbe428e1783c2141b9b355a0fb17e144940f0cc67bc03d88d59412994f"
+    },
+    {
+      "file": "results/result-failure.json",
+      "bytes": 796,
+      "sha256": "5fe3437e30dee1b89abde99cdba825e25aaf525444875a2aff7fe74382c46b3f"
+    },
+    {
+      "file": "results/result-final-ui-environment.json",
+      "bytes": 393,
+      "sha256": "7d3be1310c0ae4b8bfbb527907596c69a0a8930d7ad5e47872bf693532234c7a"
+    },
+    {
+      "file": "results/result-http.json",
+      "bytes": 435,
+      "sha256": "51f043834701314a0f36e2df6e104fc658de21bd7ed3a4650b2357bf83c546ce"
+    },
+    {
+      "file": "results/result-meta-enter.json",
+      "bytes": 739,
+      "sha256": "04790ca64704a692bfd2a352d2bfbc27c0bfc05cf894a5367939f1a6e59f45c4"
+    },
+    {
+      "file": "results/result-prompt-timeout.json",
+      "bytes": 7722,
+      "sha256": "fd07ba73d32e383ad07f194ce3b604d409a64163c47943a13056ca1c3d9add01"
+    },
+    {
+      "file": "results/result-toggle-off.json",
+      "bytes": 9017,
+      "sha256": "b09082ee9923b6867e41d7de9c6c68326cf0487f356d8d1f41f2edc425ab04d4"
+    },
+    {
+      "file": "results/result-v4-empty-retry.json",
+      "bytes": 5067,
+      "sha256": "d5bd3fe7599e6c8c867e98a46f82d31c9861411665ca70559018338532af90dd"
+    },
+    {
+      "file": "results/result-working-edit.json",
+      "bytes": 920,
+      "sha256": "98f6b92c589b08de56337c15a441582cdd1d660d5c4763b59022ff1dac1016fd"
+    },
+    {
+      "file": "results/result-working-esc.json",
+      "bytes": 3117,
+      "sha256": "3afd1815740f3ea6e6a15d7847d147d6f2c392f48eb17a618074726ef58e0d2c"
+    },
+    {
+      "file": "docs/evidence/assets/terminologize/2026-12-24-terminologize-failure.png",
+      "bytes": 99763,
+      "sha256": "2f5b30a1a161a86fdf7dc9b79784cc7a3b3489e29702a8fbf379bfade70b6178"
+    },
+    {
+      "file": "docs/evidence/assets/terminologize/2026-12-24-terminologize-final-draft.png",
+      "bytes": 96931,
+      "sha256": "e62dce582123f65884088ea6dba347a80d40b9721f5832ef6eaaf03e88daa57c"
+    },
+    {
+      "file": "docs/evidence/assets/terminologize/2026-12-24-terminologize-prompt.png",
+      "bytes": 102373,
+      "sha256": "be1658ebef107ca530add66be2b31b14040acc773a4bfee26e535f40286b689f"
+    },
+    {
+      "file": "docs/evidence/assets/terminologize/2026-12-24-terminologize-retry.png",
+      "bytes": 95042,
+      "sha256": "702050d511481a504fa2807515c0d03e0fe8a4d7394529bca7c225b2af765a30"
+    },
+    {
+      "file": "docs/evidence/assets/terminologize/2026-12-24-terminologize-sharpen.png",
+      "bytes": 100833,
+      "sha256": "ac3e19de8e977caa0953f414d776c38bcb3d4a8354a2a6db7f8efc521c7596b3"
+    }
+  ],
+  "boundary": "The deterministic loopback verifies state machines, Host boundaries, prompt assembly and write-back; it does not establish real-model terminology quality. The zero-length completion rejection observed from the deterministic provider in an exploratory probe is provider-level and was not retried; the passing retry probe injects whitespace-only text into the protocol-validation branch. Package unit tests separately cover the empty-text protocol-error path."
+}

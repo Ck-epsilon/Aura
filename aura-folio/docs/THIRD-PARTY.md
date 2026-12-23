@@ -38,7 +38,7 @@
 
 ## 分发前仍需核对的事项
 
-按当前 `bundle.resources` 明细，发行配置显式映射的是九个第一方 `packages/*` 目录、`known-good.json` 以及 Caddy/cloudflared 两组资源；它没有把本文件、`docs/` 或许可证汇总声明列为资源。Caddy 的源目录确实带有 `LICENSE` 和 `README.md`；cloudflared 的源目录没有许可证副本；Rust crate 与 npm 依赖的许可证文本也没有在该映射中汇总。因此：
+按当前 `bundle.resources` 明细，发行配置显式映射的是十个第一方 `packages/*` 目录、`known-good.json` 以及 Caddy/cloudflared 两组资源；它没有把本文件、`docs/` 或许可证汇总声明列为资源。Caddy 的源目录确实带有 `LICENSE` 和 `README.md`；cloudflared 的源目录没有许可证副本；Rust crate 与 npm 依赖的许可证文本也没有在该映射中汇总。因此：
 
 - 本页只说明来源和已知边界，不能用来证明某个安装器已携带完整第三方声明或许可证文本，也不是对 Apache-2.0 或其它许可证义务已经履行完毕的法律结论。
 - `scripts/package.ps1` 和旧安装文档里“把 `THIRD-PARTY.md` 复制到 `resources/docs`”的描述，以及 `scripts/package-tauri.ps1` 把整个 `docs/` 目录复制到旧便携包根目录的做法，都属于旧外壳分发流程，不是当前 `folio-desktop` 的配置。

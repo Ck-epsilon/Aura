@@ -1,0 +1,31 @@
+{
+  "beforeEdit": {
+    "draft": "EDIT_PROMPT_DRAFT_等待确认时继续输入应取消拦截。",
+    "prompt": "confirm",
+    "promptText": "是否术语化？\n3 秒后原样发送\n再次点发送或按当前发送手势确认；Esc 放弃术语化并原样发送。\n原样发送\n术语化",
+    "notice": null
+  },
+  "afterEdit": {
+    "draft": "EDIT_PROMPT_DRAFT_等待确认时继续输入应取消拦截。 编辑后的内容仍留在输入框。",
+    "prompt": null,
+    "promptText": null,
+    "notice": null
+  },
+  "settled": {
+    "draft": "EDIT_PROMPT_DRAFT_等待确认时继续输入应取消拦截。 编辑后的内容仍留在输入框。",
+    "prompt": null,
+    "promptText": null,
+    "notice": null
+  },
+  "countsBefore": {
+    "ordinary": 6,
+    "reframe": 5,
+    "sharpen": 4
+  },
+  "countsAfter": {
+    "ordinary": 6,
+    "reframe": 5,
+    "sharpen": 4
+  },
+  "waitedMs": 3600
+}

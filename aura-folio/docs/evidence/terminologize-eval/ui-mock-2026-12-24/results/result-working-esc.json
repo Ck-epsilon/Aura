@@ -1,0 +1,29 @@
+{
+  "working": {
+    "draft": "ESC_WORKING_DRAFT_生成过程中按 Esc 立即原样发送，不等最终稿。",
+    "prompt": "working",
+    "promptText": "正在按 reframe 重写术语…\nreframe → sharpen；完成后只写回输入框，不自动发送。\n原样发送",
+    "notice": null,
+    "bodyTail": "2:34\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:34\n请解释异步竞态，并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n5s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n默认关闭复验_1798052907184_请解释异步竞态并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nTIMEOUT_DRAFT_请解释信号量以及它的使用边界。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nESC_DRAFT_原样发送这个草稿并立即开始，不要术语化。\n03:09\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:09\n\nESC_WORKING_DRAFT_生成过程中按 Esc 立即原样发送，不等最终稿。\n\n工作区内修改\n术语化\nDeterministic Loopback\n9 轮 9 步·2700 tok/s\n126 tok·缓存命中 0%\n0%\n正在按 reframe 重写术语…\nreframe → sharpen；完成后只写回输入框，不自动发送。\n原样发送"
+  },
+  "after": {
+    "draft": "",
+    "prompt": null,
+    "promptText": null,
+    "notice": null,
+    "bodyTail": "SISTANT_REPLY\n\n用量 14 tok\n12月23日 22:34\n请解释异步竞态，并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n5s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n默认关闭复验_1798052907184_请解释异步竞态并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nTIMEOUT_DRAFT_请解释信号量以及它的使用边界。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nESC_DRAFT_原样发送这个草稿并立即开始，不要术语化。\n03:09\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:09\nESC_WORKING_DRAFT_生成过程中按 Esc 立即原样发送，不等最终稿。\n03:09\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:09\n发消息或创建任务, / 调用指令, @ 文件或对话\n工作区内修改\n术语化\nDeterministic Loopback\n10 轮 10 步·2727 tok/s\n140 tok·缓存命中 0%\n0%"
+  },
+  "clearedMs": 44,
+  "sentMs": 131,
+  "countsBefore": {
+    "ordinary": 5,
+    "reframe": 4,
+    "sharpen": 4
+  },
+  "countsAfter": {
+    "ordinary": 6,
+    "reframe": 5,
+    "sharpen": 4
+  },
+  "waitedMs": 2800
+}

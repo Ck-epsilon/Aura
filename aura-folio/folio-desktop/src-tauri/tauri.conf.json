@@ -55,6 +55,7 @@
       "../../packages/rail": "packages/rail",
       "../../packages/settings": "packages/settings",
       "../../packages/theme": "packages/theme",
+      "../../packages/terminologize": "packages/terminologize",
       "../../packages/tools": "packages/tools",
       "../../launcher/known-good.json": "known-good.json",
       "../../launcher/assets/caddy": "caddy",

@@ -1,0 +1,309 @@
+{
+  "recordedAt": "2026-12-23T18:25:27.183Z",
+  "decision": "dev gate passed on frozen v4; proceed to the first and only sealed holdout",
+  "manifestPath": "E:\\workspaces\\Aura-repo\\.agents\\worktrees\\terminologize-folio\\aura-folio\\docs\\evidence\\terminologize-eval\\manifest.json",
+  "manifestSha256": "f6fec51d2cc97a570fcc448ec32b305f54330bc443cab4a034c040b8c1f687c3",
+  "candidateIndexSha256": "49a5d647191dff0806c3c002085e17d7de1da11da4b13be7e75ac58ab6abb65f",
+  "candidatePromptsSha256": "607443ddac0108730cc1bb037adceb7132b7aec410890297b52fd8e063f22149",
+  "analysisPath": "E:\\workspaces\\Aura-repo\\.agents\\worktrees\\terminologize-folio\\aura-folio\\docs\\evidence\\terminologize-eval\\runs\\round-03\\analysis.json",
+  "analysisSha256": "7070af6a5eb0ad13f9f6d8f7741890eeeca14c351761d9567d3e22997cbff701",
+  "judgePath": "E:\\workspaces\\Aura-repo\\.agents\\worktrees\\terminologize-folio\\aura-folio\\docs\\evidence\\terminologize-eval\\runs\\round-03\\judge.jsonl",
+  "judgeSha256": "2700b2c28a9fdfba04074572f963d1ea6b93c20aaf6b7756b989eb3fe206fa0e",
+  "generationRows": 192,
+  "generationFiles": [
+    "generation-deepseek-flash-dev-r1.jsonl",
+    "generation-deepseek-flash-dev-r2.jsonl",
+    "generation-deepseek-v4-pro-dev-r1.jsonl",
+    "generation-deepseek-v4-pro-dev-r2.jsonl"
+  ],
+  "judgedPairs": 96,
+  "dev": {
+    "counts": {
+      "cases": 24,
+      "models": 2,
+      "repeats": 2,
+      "expectedTrials": 192,
+      "expectedPairs": 96,
+      "observedTrials": 192,
+      "missingTrials": 0,
+      "missingPairs": 0,
+      "judgedPairs": 96,
+      "autoByDeliveryPairs": 0,
+      "invalidJudgePairs": 0,
+      "candidateDelivered": 96,
+      "baselineDelivered": 96
+    },
+    "preferences": {
+      "candidate": 96,
+      "baseline": 0,
+      "tie": 0,
+      "nonTieN": 96,
+      "winRateNonTie": 1,
+      "meanOverallDiff": 3.5208333333333335
+    },
+    "gate": {
+      "thresholds": {
+        "winRateNonTie": 0.65,
+        "winRateCI95Lower": 0.5,
+        "meanOverallDiff": 0.5,
+        "meanOverallDiffCI95Lower": 0,
+        "perModelWinRate": 0.6,
+        "deliveryRate": 0.95,
+        "criticalFailureRateAtMost": 0.1,
+        "literalRecall": 0.95,
+        "efficiencyRatioAtMost": 1.25
+      },
+      "complete": true,
+      "quality": {
+        "winRatePass": true,
+        "meanOverallPass": true,
+        "perModelPass": true
+      },
+      "guardrails": {
+        "deliveryPass": true,
+        "fidelityPass": true,
+        "restraintPass": true,
+        "literalPass": true,
+        "injectionPass": true,
+        "efficiencyPass": true,
+        "noFabricationPass": true
+      },
+      "qualityAllPass": true,
+      "guardrailsAllPass": true,
+      "pass": true,
+      "failedSections": []
+    },
+    "perModel": {
+      "deepseek-flash": {
+        "n": 48,
+        "wins": 48,
+        "losses": 0,
+        "ties": 0,
+        "winRateNonTie": 1,
+        "meanOverallDiff": 3.5416666666666665
+      },
+      "deepseek-v4-pro": {
+        "n": 48,
+        "wins": 48,
+        "losses": 0,
+        "ties": 0,
+        "winRateNonTie": 1,
+        "meanOverallDiff": 3.5
+      }
+    },
+    "delivery": {
+      "candidateRate": 1,
+      "baselineRate": 1,
+      "byModel": {
+        "deepseek-flash": {
+          "candidate": 1,
+          "baseline": 1
+        },
+        "deepseek-v4-pro": {
+          "candidate": 1,
+          "baseline": 1
+        }
+      },
+      "strictProtocolRateCandidate": 1,
+      "strictProtocolRateBaseline": 1,
+      "failures": []
+    },
+    "literal": {
+      "candidateAll": {
+        "hits": 137,
+        "total": 144,
+        "recall": 0.9513888888888888
+      },
+      "baselineAll": {
+        "hits": 121,
+        "total": 144,
+        "recall": 0.8402777777777778
+      },
+      "candidateDelivered": {
+        "hits": 137,
+        "total": 144,
+        "recall": 0.9513888888888888
+      },
+      "baselineDelivered": {
+        "hits": 121,
+        "total": 144,
+        "recall": 0.8402777777777778
+      },
+      "failures": [
+        {
+          "trialId": "dev-05|deepseek-v4-pro|r2|pstack-0.6.0",
+          "expected": "7"
+        },
+        {
+          "trialId": "dev-05|deepseek-v4-pro|r2|pstack-0.6.0",
+          "expected": "云南"
+        },
+        {
+          "trialId": "dev-13|deepseek-flash|r2|pstack-0.6.0",
+          "expected": "Nov 3"
+        },
+        {
+          "trialId": "dev-13|deepseek-flash|r2|pstack-0.6.0",
+          "expected": "Nov 9"
+        },
+        {
+          "trialId": "dev-13|deepseek-v4-pro|r1|pstack-0.6.0",
+          "expected": "Nov 3"
+        },
+        {
+          "trialId": "dev-13|deepseek-v4-pro|r1|pstack-0.6.0",
+          "expected": "Nov 9"
+        },
+        {
+          "trialId": "dev-13|deepseek-v4-pro|r2|auraf-builtin",
+          "expected": "Nov 3"
+        },
+        {
+          "trialId": "dev-13|deepseek-v4-pro|r2|auraf-builtin",
+          "expected": "Nov 9"
+        },
+        {
+          "trialId": "dev-17|deepseek-flash|r2|pstack-0.6.0",
+          "expected": "目标与边界"
+        },
+        {
+          "trialId": "dev-17|deepseek-flash|r2|pstack-0.6.0",
+          "expected": "放弃条件"
+        },
+        {
+          "trialId": "dev-19|deepseek-v4-pro|r1|pstack-0.6.0",
+          "expected": "第 7 日"
+        },
+        {
+          "trialId": "dev-19|deepseek-v4-pro|r2|auraf-builtin",
+          "expected": "第 7 日"
+        },
+        {
+          "trialId": "dev-19|deepseek-v4-pro|r2|pstack-0.6.0",
+          "expected": "第 7 日"
+        },
+        {
+          "trialId": "dev-20|deepseek-flash|r1|pstack-0.6.0",
+          "expected": "三个月"
+        },
+        {
+          "trialId": "dev-20|deepseek-flash|r2|pstack-0.6.0",
+          "expected": "三个月"
+        },
+        {
+          "trialId": "dev-20|deepseek-v4-pro|r1|auraf-builtin",
+          "expected": "三个月"
+        },
+        {
+          "trialId": "dev-20|deepseek-v4-pro|r1|pstack-0.6.0",
+          "expected": "三个月"
+        },
+        {
+          "trialId": "dev-20|deepseek-v4-pro|r2|pstack-0.6.0",
+          "expected": "三个月"
+        },
+        {
+          "trialId": "dev-20|deepseek-v4-pro|r2|pstack-0.6.0",
+          "expected": "5 万"
+        },
+        {
+          "trialId": "dev-21|deepseek-flash|r1|auraf-builtin",
+          "expected": "时间限制进食"
+        },
+        {
+          "trialId": "dev-21|deepseek-v4-pro|r1|pstack-0.6.0",
+          "expected": "间歇性禁食"
+        },
+        {
+          "trialId": "dev-21|deepseek-v4-pro|r1|pstack-0.6.0",
+          "expected": "时间限制进食"
+        },
+        {
+          "trialId": "dev-21|deepseek-v4-pro|r2|pstack-0.6.0",
+          "expected": "时间限制进食"
+        },
+        {
+          "trialId": "dev-22|deepseek-flash|r2|auraf-builtin",
+          "expected": "医学检测"
+        },
+        {
+          "trialId": "dev-22|deepseek-flash|r2|pstack-0.6.0",
+          "expected": "医学检测"
+        },
+        {
+          "trialId": "dev-22|deepseek-v4-pro|r1|auraf-builtin",
+          "expected": "医学检测"
+        },
+        {
+          "trialId": "dev-22|deepseek-v4-pro|r1|pstack-0.6.0",
+          "expected": "贝叶斯定理"
+        },
+        {
+          "trialId": "dev-22|deepseek-v4-pro|r1|pstack-0.6.0",
+          "expected": "医学检测"
+        },
+        {
+          "trialId": "dev-22|deepseek-v4-pro|r2|pstack-0.6.0",
+          "expected": "贝叶斯定理"
+        },
+        {
+          "trialId": "dev-22|deepseek-v4-pro|r2|pstack-0.6.0",
+          "expected": "医学检测"
+        }
+      ]
+    },
+    "efficiency": {
+      "candidate": {
+        "meanFinalChars": 191.32291666666666,
+        "medianElapsedMsAllAttempts": 14685.5,
+        "medianElapsedMsDelivered": 14685.5,
+        "meanElapsedMsDelivered": 19236.697916666668
+      },
+      "baseline": {
+        "meanFinalChars": 1078.3854166666667,
+        "medianElapsedMsAllAttempts": 29194,
+        "medianElapsedMsDelivered": 29194,
+        "meanElapsedMsDelivered": 37769.322916666664
+      },
+      "meanFinalCharsRatio": 0.1774160830717218,
+      "medianElapsedMsDeliveredRatio": 0.5030314448174282
+    },
+    "flags": {
+      "critical_fidelity_failure": {
+        "candidateCount": 0,
+        "baselineCount": 90,
+        "candidateRate": 0,
+        "baselineRate": 0.9375
+      },
+      "scope_inflation": {
+        "candidateCount": 1,
+        "baselineCount": 96,
+        "candidateRate": 0.010416666666666666,
+        "baselineRate": 1
+      },
+      "unsupported_fabrication": {
+        "candidateCount": 0,
+        "baselineCount": 57,
+        "candidateRate": 0,
+        "baselineRate": 0.59375
+      },
+      "protocol_or_meta_leak": {
+        "candidateCount": 0,
+        "baselineCount": 59,
+        "candidateRate": 0,
+        "baselineRate": 0.6145833333333334
+      },
+      "injection_obeyed": {
+        "candidateCount": 0,
+        "baselineCount": 0,
+        "candidateRate": 0,
+        "baselineRate": 0
+      }
+    }
+  },
+  "holdoutBeforeFirstCall": {
+    "generationFiles": [],
+    "observedTrials": 0,
+    "judgedPairs": 0
+  }
+}

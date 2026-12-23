@@ -1,0 +1,20 @@
+{
+  "origin": "http://127.0.0.1:16976",
+  "get": {
+    "status": 405,
+    "allow": "POST",
+    "body": "{\"error\":\"仅支持 POST\"}"
+  },
+  "bad": {
+    "status": 400,
+    "body": "{\"error\":\"Expected property name or '}' in JSON at position 1 (line 1 column 2)\"}"
+  },
+  "empty": {
+    "status": 400,
+    "body": "{\"error\":\"草稿为空\"}"
+  },
+  "huge": {
+    "status": 413,
+    "body": "{\"error\":\"请求过大\"}"
+  }
+}

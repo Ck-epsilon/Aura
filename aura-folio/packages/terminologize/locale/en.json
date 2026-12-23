@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Terminologize send",
+    "description": "Asks before turning a draft into terminology with reframe → sharpen. Interception is controlled by the composer toolbar switch."
+  }
+}

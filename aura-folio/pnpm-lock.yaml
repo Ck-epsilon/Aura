@@ -29,6 +29,9 @@ importers:
       '@aurafolio/theme':
         specifier: link:../theme
         version: link:../theme
+      '@aurafolio/terminologize':
+        specifier: link:../terminologize
+        version: link:../terminologize
       '@aurafolio/tools':
         specifier: link:../tools
         version: link:../tools
@@ -49,5 +52,7 @@ importers:
   packages/settings: {}
 
   packages/theme: {}
+
+  packages/terminologize: {}
 
   packages/tools: {}

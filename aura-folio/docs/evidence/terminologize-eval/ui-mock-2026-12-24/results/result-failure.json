@@ -1,0 +1,25 @@
+{
+  "failed": {
+    "draft": "FAIL_DRAFT_第二阶段失败时必须保留这份原稿并且不能自动发送。",
+    "prompt": null,
+    "promptText": null,
+    "notice": "术语化失败，原稿仍保留且未发送：模型没有正常结束：500: {\"message\":\"deterministic upstream failure\"}"
+  },
+  "settled": {
+    "draft": "FAIL_DRAFT_第二阶段失败时必须保留这份原稿并且不能自动发送。",
+    "prompt": null,
+    "promptText": null,
+    "notice": "术语化失败，原稿仍保留且未发送：模型没有正常结束：500: {\"message\":\"deterministic upstream failure\"}"
+  },
+  "countsBefore": {
+    "ordinary": 6,
+    "reframe": 6,
+    "sharpen": 4
+  },
+  "countsAfter": {
+    "ordinary": 6,
+    "reframe": 7,
+    "sharpen": 5
+  },
+  "waitedMs": 3500
+}

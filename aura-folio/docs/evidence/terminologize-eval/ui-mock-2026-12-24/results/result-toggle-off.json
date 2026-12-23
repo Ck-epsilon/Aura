@@ -1,0 +1,111 @@
+{
+  "switchedOff": {
+    "draft": "",
+    "toggle": "false",
+    "toggleRect": {
+      "x": 647.5,
+      "y": 847
+    },
+    "prompt": null,
+    "notice": null,
+    "stored": "0",
+    "bodyTail": "用量 14 tok\n12月23日 22:33\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n12月23日 22:34\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:34\n请解释异步竞态，并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n5s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n默认关闭复验_1798052907184_请解释异步竞态并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nTIMEOUT_DRAFT_请解释信号量以及它的使用边界。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n发消息或创建任务, / 调用指令, @ 文件或对话\n工作区内修改\n术语化\nDeterministic Loopback\n7 轮 7 步·2625 tok/s\n98 tok·缓存命中 0%\n0%"
+  },
+  "reloadedOff": {
+    "draft": "",
+    "toggle": "false",
+    "toggleRect": {
+      "x": 647.5,
+      "y": 847
+    },
+    "prompt": null,
+    "notice": null,
+    "stored": "0",
+    "bodyTail": "用量 14 tok\n12月23日 22:33\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n12月23日 22:34\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:34\n请解释异步竞态，并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n5s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n默认关闭复验_1798052907184_请解释异步竞态并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nTIMEOUT_DRAFT_请解释信号量以及它的使用边界。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n发消息或创建任务, / 调用指令, @ 文件或对话\n工作区内修改\n术语化\nDeterministic Loopback\n7 轮 7 步·2625 tok/s\n98 tok·缓存命中 0%\n0%"
+  },
+  "afterNativePress": {
+    "draft": "",
+    "toggle": "false",
+    "toggleRect": {
+      "x": 647.5,
+      "y": 847
+    },
+    "prompt": null,
+    "notice": null,
+    "stored": "0",
+    "bodyTail": "TANT_REPLY\n\n用量 14 tok\n12月23日 22:34\n请解释异步竞态，并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n5s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n默认关闭复验_1798052907184_请解释异步竞态并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nTIMEOUT_DRAFT_请解释信号量以及它的使用边界。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n03:08\n正在分析请求\n<1s\n\nMOCK_ASSISTANT_REPLY\n\n深度求索中\n深度求索中，用时 1秒 ···\n发消息或创建任务, / 调用指令, @ 文件或对话\n工作区内修改\n术语化\nDeterministic Loopback\n8 轮 8 步·2667 tok/s\n112 tok·缓存命中 0%\n0%"
+  },
+  "afterOffSend": {
+    "draft": "",
+    "toggle": "false",
+    "toggleRect": {
+      "x": 647.5,
+      "y": 847
+    },
+    "prompt": null,
+    "notice": null,
+    "stored": "0",
+    "bodyTail": "STANT_REPLY\n\n用量 14 tok\n12月23日 22:34\n请解释异步竞态，并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n5s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n默认关闭复验_1798052907184_请解释异步竞态并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nTIMEOUT_DRAFT_请解释信号量以及它的使用边界。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n发消息或创建任务, / 调用指令, @ 文件或对话\n工作区内修改\n术语化\nDeterministic Loopback\n8 轮 8 步·2667 tok/s\n112 tok·缓存命中 0%\n0%"
+  },
+  "promptBeforeOff": {
+    "draft": "TOGGLE_OFF_PROMPT_关闭开关时取消待确认发送并保留草稿。",
+    "toggle": "true",
+    "toggleRect": {
+      "x": 647.5,
+      "y": 847
+    },
+    "prompt": "confirm",
+    "notice": null,
+    "stored": "1",
+    "bodyTail": "\n5s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n默认关闭复验_1798052907184_请解释异步竞态并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nTIMEOUT_DRAFT_请解释信号量以及它的使用边界。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n\nTOGGLE_OFF_PROMPT_关闭开关时取消待确认发送并保留草稿。\n\n工作区内修改\n术语化\nDeterministic Loopback\n8 轮 8 步·2667 tok/s\n112 tok·缓存命中 0%\n0%\n是否术语化？\n3 秒后原样发送\n再次点发送或按当前发送手势确认；Esc 放弃术语化并原样发送。\n原样发送\n术语化"
+  },
+  "afterOffPrompt": {
+    "draft": "TOGGLE_OFF_PROMPT_关闭开关时取消待确认发送并保留草稿。",
+    "toggle": "false",
+    "toggleRect": {
+      "x": 647.5,
+      "y": 847
+    },
+    "prompt": null,
+    "notice": "已关闭术语化，未发送；草稿保留。",
+    "stored": "0",
+    "bodyTail": "22:34\n请解释异步竞态，并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n5s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n默认关闭复验_1798052907184_请解释异步竞态并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nTIMEOUT_DRAFT_请解释信号量以及它的使用边界。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n\nTOGGLE_OFF_PROMPT_关闭开关时取消待确认发送并保留草稿。\n\n工作区内修改\n术语化\nDeterministic Loopback\n8 轮 8 步·2667 tok/s\n112 tok·缓存命中 0%\n0%\n已关闭术语化，未发送；草稿保留。"
+  },
+  "settled": {
+    "draft": "TOGGLE_OFF_PROMPT_关闭开关时取消待确认发送并保留草稿。",
+    "toggle": "false",
+    "toggleRect": {
+      "x": 647.5,
+      "y": 847
+    },
+    "prompt": null,
+    "notice": "已关闭术语化，未发送；草稿保留。",
+    "stored": "0",
+    "bodyTail": "22:34\n请解释异步竞态，并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n5s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n默认关闭复验_1798052907184_请解释异步竞态并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nTIMEOUT_DRAFT_请解释信号量以及它的使用边界。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n\nTOGGLE_OFF_PROMPT_关闭开关时取消待确认发送并保留草稿。\n\n工作区内修改\n术语化\nDeterministic Loopback\n8 轮 8 步·2667 tok/s\n112 tok·缓存命中 0%\n0%\n已关闭术语化，未发送；草稿保留。"
+  },
+  "final": {
+    "draft": "TOGGLE_OFF_PROMPT_关闭开关时取消待确认发送并保留草稿。",
+    "toggle": "false",
+    "toggleRect": {
+      "x": 647.5,
+      "y": 847
+    },
+    "prompt": null,
+    "notice": null,
+    "stored": "0",
+    "bodyTail": "新会话\nCtrl\n+\nAlt\n+\nN\n插件\n自动化任务\n项目栈\n手机远程\n交接\n更多\n工作区\nHandoff Fixture\n默认工作区\nHandoff Regression A\nMOCK_ASSISTANT_REPLY\n刚刚\nMOCK_ASSISTANT_REPLY\n4小时\nHandoff Regression B\nMOCK_ASSISTANT_REPLY\n标准模式\nHandoff Regression A\nHandoff Fixture\n2e61e8\n会话面板\n对话\n轨迹\n载入历史…\n\nTOGGLE_OFF_PROMPT_关闭开关时取消待确认发送并保留草稿。\n\n工作区内修改\n术语化\n正在加载模型…\n8 轮 8 步·2667 tok/s\n112 tok·缓存命中 0%\n0%"
+  },
+  "offCountsBefore": {
+    "ordinary": 3
+  },
+  "offCountsAfter": {
+    "ordinary": 4
+  },
+  "countsBeforeOff": {
+    "ordinary": 4
+  },
+  "countsAfterOff": {
+    "ordinary": 4
+  },
+  "waitedMs": 3600
+}

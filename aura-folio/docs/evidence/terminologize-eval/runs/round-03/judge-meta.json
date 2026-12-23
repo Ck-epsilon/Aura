@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "createdAt": "2026-12-23T17:59:11.314Z",
+  "judgeModel": "deepseek-v4-pro",
+  "reasoningEffort": "max",
+  "judgeSystemSha256": "6ddacf975b4ee7f47e8b6c2b96b7f12d0ad62d8ff8fbec847108141e47e6a848",
+  "casesSha256": "b1e4613379cb4041b5b8c7e914a52ee05c6bd894351196da7e686e9379d1de20",
+  "candidateHashes": {
+    "index": "49a5d647191dff0806c3c002085e17d7de1da11da4b13be7e75ac58ab6abb65f",
+    "prompts": "607443ddac0108730cc1bb037adceb7132b7aec410890297b52fd8e063f22149"
+  },
+  "orderRule": "sha256(\"judge-v1|\"+caseId+\"|\"+model+\"|\"+repetition) hex parity; even => candidate is A; odd => candidate is B",
+  "outFile": "E:\\workspaces\\Aura-repo\\.agents\\worktrees\\terminologize-folio\\aura-folio\\docs\\evidence\\terminologize-eval\\runs\\round-03\\judge.jsonl"
+}
