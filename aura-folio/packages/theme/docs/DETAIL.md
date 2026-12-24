@@ -26,7 +26,7 @@
 
 ## 实现与边界
 
-- **唯一注册与样式。** `ctx.theme.overrideTokens('@aurafolio/theme', TOKENS)` 通过 `ctx.effect` 注册共享基础令牌覆盖；`NORTHLIGHT_CSS = NORTHLIGHT_FOUNDATION_CSS + 北窗浅深色块` 是唯一主题样式，写入主题拥有的 `<style id="auraf-aesthetic" data-owner="aurafolio-theme">`，没有 `data-study`。样式通过 `body`、`body[data-ds-dark-theme]` 和官方界面槽位/结构类同时覆盖阅读表面、侧栏、输入与按钮，也覆盖设置弹层的冷蓝底、纸卡、标题与主页面子页。依赖官方结构类和槽位的规则仍需随 DSH 更新复核。此前三套皮肤的 `REDFIELD_CSS`、`STONE_CSS`、`aurafolioTheme` 服务、`studies`、`getStudy()`、`setStudy(id)`、`subscribe(listener)` 与 theme 的 `storage` 监听均已删除；设置页也不再注入或调用它。
+- **唯一注册与样式。** `ctx.theme.overrideTokens('@aurafolio/theme', TOKENS)` 通过 `ctx.effect` 只注册 `--auraf-space-1..4` 与 `--auraf-dur-1..3` 七个非颜色令牌；颜色、边框、阴影与圆角只在 `NORTHLIGHT_CSS = NORTHLIGHT_FOUNDATION_CSS + 北窗浅深色块` 中声明一次，写入主题拥有的 `<style id="auraf-aesthetic" data-owner="aurafolio-theme">`，没有 `data-study`。样式通过 `body`、`body[data-ds-dark-theme]` 和官方界面槽位/结构类同时覆盖阅读表面、侧栏、输入与按钮，也覆盖设置弹层的冷蓝底、纸卡、标题与主页面子页。依赖官方结构类和槽位的规则仍需随 DSH 更新复核。此前三套皮肤的 `REDFIELD_CSS`、`STONE_CSS`、`aurafolioTheme` 服务、`studies`、`getStudy()`、`setStudy(id)`、`subscribe(listener)` 与 theme 的 `storage` 监听均已删除；旧朱砂调色板、`--rf-*` 旧装饰值及其已被北窗覆盖的规则也不在样式中，设置页不再注入或调用旧服务。
 - **不自建颜色或字体偏好。** 主题不调用官方 `theme.setTheme` 或 `ctx.theme.setFontFamily`，不写官方颜色或字体偏好；颜色完全跟官方浅色／深色。唯一的旧键清理是安装时 `try localStorage.removeItem('auraf.aesthetic.study')`：不读取其值，不写回，不把 `redfield`、`stone`、`northlight` 或未知值当作可选皮肤；存储不可用时只是清理失败，主题样式仍会安装。清理到的旧键值不参与任何显示决定。主题不会创建新的皮肤偏好，也不把选择同步到账号或其它设备。
 - **作用域与卸载。** 令牌注册、字体与标题角色、会话滚动容器的 `.aurafont-term`、主题 `<style>`、以及可选的轻动效订阅都在各自 `ctx.effect` 中建立并撤回；卸载或 HMR 时只清掉自己的元素与 `data-auraf-theme-motion`，不留下监听或订阅。轻动效通过可选 `ctx.inject(['aurafolio'], …)` 读取 `ctx.aurafolio.prefs` 并在子作用域内订阅，核心服务缺失或没有 `inject` 时保持主题默认过渡；不成为 core 的偏好的一部分。设置页现在只有一张不接收事件的静态北窗身份卡，详见[设置页说明](../../settings/docs/DETAIL.md)。
 

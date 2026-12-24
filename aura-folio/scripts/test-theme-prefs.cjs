@@ -138,6 +138,7 @@ function mountTheme(options = {}) {
   const { withCore = true, omitInject = false } = options
   const disposers = []
   const services = {}
+  const tokenRegistrations = []
   let aurafolioInjectCalls = 0
   const plugin = env.themeSpec.factory()
   assert.equal(
@@ -147,7 +148,8 @@ function mountTheme(options = {}) {
   )
   const ctx = {
     theme: {
-      overrideTokens() {
+      overrideTokens(owner, tokens) {
+        tokenRegistrations.push({ owner, tokens: JSON.parse(JSON.stringify(tokens)) })
         return () => {}
       },
     },
@@ -185,6 +187,7 @@ function mountTheme(options = {}) {
   return {
     services,
     disposers,
+    tokenRegistrations,
     get aurafolioInjectCalls() {
       return aurafolioInjectCalls
     },
@@ -280,6 +283,22 @@ try {
   assert.equal(shown.dataset.owner, 'aurafolio-theme')
   assert.equal(shown.dataset.study, undefined, 'North Light is not selected from a list of studies')
   assert.equal('aurafolioTheme' in first.services, false, 'no theme switcher service should be published')
+  assert.equal(first.tokenRegistrations.length, 1, 'the theme should register its token set once')
+  const registration = first.tokenRegistrations[0]
+  assert.equal(registration.owner, '@aurafolio/theme')
+  assert.deepEqual(
+    Object.keys(registration.tokens).sort(),
+    [
+      '--auraf-dur-1', '--auraf-dur-2', '--auraf-dur-3',
+      '--auraf-space-1', '--auraf-space-2', '--auraf-space-3', '--auraf-space-4',
+    ],
+    'only the seven non-colour tokens may sit under the North Light palette',
+  )
+  for (const [name, value] of Object.entries(registration.tokens)) {
+    assert.match(value.light, /^\d+(?:px|ms)$/, `${name} light value must be a size or duration`)
+    assert.equal(value.dark, value.light, `${name} must not carry a scheme-dependent palette value`)
+  }
+  assert.doesNotMatch(JSON.stringify(registration.tokens), /#[\da-f]{3,8}|rgba?\(|hsla?\(/i)
   assertSkinCss(shown.textContent, 'northlight')
   assert.match(shown.textContent, /\[data-chat-flow\]\s*\{\s*max-width:\s*39rem !important;/)
   assert.match(shown.textContent, /--auraf-accent:\s*#2a5b91 !important;/)
@@ -287,6 +306,7 @@ try {
   assert.match(shown.textContent, /--auraf-heading-font:\s*var\(--nl-serif\) !important;/)
   assert.match(shown.textContent, /--dsw-alias-bg-base:\s*#060b13 !important;/, 'deep-night base must ship in the actual stylesheet')
   assert.match(shown.textContent, /--nl-sun:\s*#d2a25e;/, 'the quieter night sun must ship in the actual stylesheet')
+  assert.doesNotMatch(shown.textContent, /--rf-/, 'overridden cinnabar-era decoration variables must not ship')
 
   // Live false switches <html> immediately; true restores normal motion.
   prefs.set({ motion: false })
@@ -393,5 +413,5 @@ assert.doesNotMatch(theme, /\[class\*='_tabActive'\], \[class\*='_tabActive'\]:h
 console.log(
   'PASS theme prefs: single North Light stylesheet + retired study cleanup, deep-night tokens in emitted CSS, ' +
     'real core VM toggles [data-auraf-theme-motion] live, OS reduced-motion CSS intact, ' +
-    'one subscription with unload/HMR cleanup, missing core/storage degrades safely',
+    'non-colour-only token registration, one subscription with unload/HMR cleanup, missing core/storage degrades safely',
 )

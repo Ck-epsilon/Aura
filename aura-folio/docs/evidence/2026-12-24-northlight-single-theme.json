@@ -95,7 +95,18 @@
         "motionToggledThroughRealCoreVm": true,
         "unloadAndHmrCleanup": true,
         "missingCoreOrStorageStillMounts": true,
-        "osReducedMotionCssPreserved": true
+        "osReducedMotionCssPreserved": true,
+        "nonColourTokenRegistrationOnly": true,
+        "registeredTokens": [
+          "--auraf-space-1",
+          "--auraf-space-2",
+          "--auraf-space-3",
+          "--auraf-space-4",
+          "--auraf-dur-1",
+          "--auraf-dur-2",
+          "--auraf-dur-3"
+        ],
+        "noOverriddenCinnabarPaletteOrRfDecorationInStylesheet": true
       },
       {
         "script": "aura-folio/scripts/test-rail-contrast.cjs",
@@ -125,7 +136,7 @@
     "passed": 72,
     "failed": 0,
     "total": 72,
-    "durationSeconds": 48.4,
+    "durationSeconds": 48.3,
     "environment": "fresh disposable DSH_HOME and web profile; worktree bundle linked; Windows Playwright Chromium, headless; isolated Host at 127.0.0.1:18437",
     "entry": "real page load -> dismiss first-run dialog -> account menu -> Settings -> AuraFolio",
     "viewports": [
@@ -196,13 +207,13 @@
         "columns": "488px",
         "rect": [
           35,
-          271.2,
+          269.2,
           490,
           200.8
         ],
         "swatch": [
           36,
-          272.2,
+          270.2,
           488,
           104
         ]
@@ -532,35 +543,44 @@
       }
     ]
   },
+  "postReviewRevision": {
+    "changes": [
+      "Removed the superseded cinnabar TOKENS palette and the overridden --rf-* foundation values/rules; ctx.theme.overrideTokens now registers only --auraf-space-1..4 and --auraf-dur-1..3.",
+      "Added a real-apply capture guard in test-theme-prefs.cjs that permits only those seven non-colour tokens and rejects --rf- decoration in the emitted stylesheet.",
+      "Corrected the settings detail to state that the 72 browser checks only confirm the sound controls are present; they do not click sound controls or assert AudioContext/unlock gestures."
+    ],
+    "revalidation": "After the revision, node --check (7 files), all five Node test suites, and the full fresh-host Chromium run (72/72) passed again."
+  },
   "committedScreenshots": [
     {
       "file": "assets/northlight-single-theme/2026-12-24-northlight-light-welcome.png",
       "description": "light welcome, 1440x1000",
-      "bytes": 285012,
-      "sha256": "1c1e2c485ddb581e96eb64cd98b4b86db4a94db9a65db3a10427aa2f0d179533"
+      "bytes": 284274,
+      "sha256": "7b7fb8692552d77ce43a0d5f612cc4339ff875a55f1d666ced010355376fe740"
     },
     {
       "file": "assets/northlight-single-theme/2026-12-24-northlight-dark-welcome.png",
       "description": "dark welcome, 1440x1000",
-      "bytes": 190834,
-      "sha256": "bbb256f148938bbfc6c18e439282a444975dc97bac9534498333e16e33f515fe"
+      "bytes": 190969,
+      "sha256": "df6fbfd3c99ca558ce98f50de7b6dca6d277d7f762d8a96ff5cef9aaee969f7b"
     },
     {
       "file": "assets/northlight-single-theme/2026-12-24-northlight-light-settings.png",
       "description": "light settings and single card, 1440x1000",
-      "bytes": 223909,
-      "sha256": "6623139b515341d9b64936300b84d9d4e0626f2c799aaff306ee6b73a2beeea9"
+      "bytes": 227135,
+      "sha256": "4d184e908ca74bac9c18e72bbef70401dc8e9b67acaf9a6b48ae9180c81b113b"
     },
     {
       "file": "assets/northlight-single-theme/2026-12-24-northlight-dark-settings.png",
       "description": "dark settings, deeper surfaces and single card, 1440x1000",
-      "bytes": 168949,
-      "sha256": "190eef3084796e0408811fbe8acdbcc68268b94f0bf57f190b949cd69ea57ba7"
+      "bytes": 171357,
+      "sha256": "ee00b2465a23a4558e671321b0b9f2b2fad0aab1cf944f5ee55d7c1bb65c9210"
     }
   ],
   "notVerified": [
     "No system assistive-technology certification, human eyestrain trial, or calibrated display measurement.",
     "Headless Chromium on Windows only; this round did not re-screenshot all DSH subpages or every Windows scale. The 560px run only verifies the settings card stacking, not the entire narrow official interface.",
+    "The 72 browser checks confirm the sound controls remain present only; they did not click sound controls and made no AudioContext or gesture-unlock assertion. Sound gesture scope remains the Node state machine and the historical independent React Chrome run on its own source version.",
     "No build, signing, publish, push, or installation on this machine. Published 0.3.3 and the live GUI/Host were not changed."
   ]
 }

@@ -7,8 +7,8 @@
  * type scale and accent. There is no skin picker: only the official light/dark
  * appearance changes the palette.
  *
- * One registered theme package with official token overrides, one stylesheet,
- * and the conversation type class. Every DOM resource this module adds is
+ * One registered theme package with non-colour official token overrides, one
+ * stylesheet, and the conversation type class. Every DOM resource this module adds is
  * registered through `ctx.effect` — the token override, the `<style>` elements,
  * the `<html data-auraf-theme-motion>` opt-out and the class it puts on the
  * conversation node — so unloading the plugin retracts them. Official colour
@@ -19,77 +19,11 @@ window.__ModuleLoader__.load({
   id: '@aurafolio/theme',
   factory() {
     /**
-     * Shared official-token fallback for both colour schemes. NORTHLIGHT_CSS
-     * below paints the reading room and its night over these base values.
+     * Non-colour tokens registered through the official theme service. Every
+     * palette role lives once in NORTHLIGHT_CSS below; no second palette is
+     * registered underneath it.
      */
     const TOKENS = {
-      '--dsw-alias-bg-base': { light: '#f5eee2', dark: '#181412' },
-      '--dsw-alias-bg-layer-1': { light: '#fffaf1', dark: '#211b19' },
-      '--dsw-alias-bg-layer-2': { light: '#eadfcf', dark: '#2c2420' },
-      '--dsw-alias-bg-layer-3': { light: '#fffaf1', dark: '#2a221f' },
-      '--dsw-alias-bg-overlay': { light: '#fffaf1', dark: '#241d1b' },
-      '--dsw-alias-border-l1': { light: 'rgba(40,29,24,0.17)', dark: 'rgba(243,235,221,0.16)' },
-      '--dsw-alias-border-l2': { light: 'rgba(40,29,24,0.30)', dark: 'rgba(243,235,221,0.27)' },
-      '--dsw-alias-border-l3': { light: 'rgba(40,29,24,0.10)', dark: 'rgba(243,235,221,0.10)' },
-      '--dsw-alias-border-l4': { light: 'rgba(40,29,24,0.42)', dark: 'rgba(243,235,221,0.38)' },
-      '--dsw-alias-border-selected': { light: '#b6392f', dark: '#e16354' },
-      '--dsw-alias-brand-primary': { light: '#a62e26', dark: '#ff9383' },
-      '--dsw-alias-label-primary': { light: '#281d18', dark: '#f3ebdd' },
-      '--dsw-alias-label-secondary': { light: '#5f4c40', dark: '#cfbca8' },
-      '--dsw-alias-label-tertiary': { light: '#6c5749', dark: '#b39f8b' },
-      '--dsw-alias-label-caption': { light: '#5f4c40', dark: '#cfbca8' },
-      '--dsw-alias-label-primary-inverted': { light: '#fff9ee', dark: '#1d1512' },
-      '--dsw-alias-state-error-primary': { light: '#9a1b20', dark: '#ff9383' },
-      '--dsw-alias-state-success-primary': { light: '#28633e', dark: '#82c99a' },
-      '--dsw-alias-state-warn-primary': { light: '#75540f', dark: '#efbf5a' },
-      '--dsw-alias-state-idle-primary': { light: '#756a5d', dark: '#b9ad9c' },
-      '--dsw-specific-sidebar-fill': { light: '#eee4d4', dark: '#1e1917' },
-      '--dsw-alias-appearance-selected-border': { light: '#b6392f', dark: '#e16354' },
-      '--dsw-alias-button-primary-fill': { light: '#b6392f', dark: '#e16354' },
-      '--dsw-alias-button-primary-hover': { light: '#9e2e26', dark: '#ef7868' },
-      '--dsw-alias-button-primary-dimmed': { light: '#e3d4bf', dark: '#3b2c27' },
-      '--dsw-alias-button-info-fill': { light: '#b6392f', dark: '#e16354' },
-      '--dsw-alias-button-info-hover': { light: '#9e2e26', dark: '#ef7868' },
-      '--dsw-alias-button-ghost-active-fill': { light: 'rgba(166,46,38,0.10)', dark: 'rgba(255,147,131,0.13)' },
-      '--dsw-alias-button-ghost-active-border': { light: '#a62e26', dark: '#ff9383' },
-      '--dsw-alias-button-floating-fill': { light: '#fffaf1', dark: '#28211e' },
-      '--dsw-alias-button-floating-hover': { light: '#f1e6d5', dark: '#382e29' },
-      '--dsw-alias-button-elevated-fill': { light: '#fffaf1', dark: '#28211e' },
-      '--dsw-alias-button-contrast-fill': { light: '#281d18', dark: '#f3ebdd' },
-      '--dsw-alias-card-fill': { light: '#fffaf1', dark: '#211b19' },
-      '--dsw-alias-card-fill-hover': { light: '#f2e8d8', dark: '#2c2420' },
-      '--dsw-alias-card-tile-fill': { light: 'rgba(255,250,241,0.72)', dark: 'rgba(255,238,218,0.055)' },
-      '--dsw-alias-bg-mask-1': { light: 'rgba(24,18,15,0.38)', dark: 'rgba(0,0,0,0.64)' },
-      '--dsw-alias-markdown-code-block': { light: '#eee4d5', dark: '#15110f' },
-      '--dsw-alias-markdown-code-block-banner': { light: '#e5d7c3', dark: '#2c2420' },
-      '--dsw-alias-markdown-inline-code': { light: '#ede1d0', dark: '#2c2420' },
-      '--dsw-alias-markdown-tag': { light: '#e8d9c4', dark: '#342a25' },
-      '--dsw-alias-markdown-citation': { light: '#a62e26', dark: '#ff9e8d' },
-      '--dsw-alias-bg-document-selection': { light: 'rgba(183,57,47,0.26)', dark: 'rgba(225,99,84,0.30)' },
-      '--auraf-drawer': { light: '#eee4d4', dark: '#221c19' },
-      '--auraf-drawer-edge': { light: 'rgba(40,29,24,0.22)', dark: 'rgba(243,235,221,0.16)' },
-      '--auraf-drawer-shadow': { light: 'rgba(41,27,18,0.20)', dark: 'rgba(0,0,0,0.50)' },
-      '--auraf-paper': { light: '#fffaf1', dark: '#211b19' },
-      '--auraf-paper-edge': { light: 'rgba(40,29,24,0.22)', dark: 'rgba(243,235,221,0.18)' },
-      '--auraf-paper-shadow': { light: 'rgba(63,42,29,0.16)', dark: 'rgba(0,0,0,0.38)' },
-      '--auraf-paper-hi': { light: 'rgba(255,255,255,0.55)', dark: 'rgba(255,238,218,0.055)' },
-      '--auraf-paper-lo': { light: 'rgba(41,29,24,0.045)', dark: 'rgba(0,0,0,0.20)' },
-      '--auraf-paper-face': { light: '#fffaf1', dark: '#211b19' },
-      '--auraf-paper-face-lo': { light: '#eee4d4', dark: '#2c2420' },
-      '--auraf-ink': { light: '#281d18', dark: '#f3ebdd' },
-      '--auraf-ink-soft': { light: '#5f4c40', dark: '#cfbca8' },
-      '--auraf-accent': { light: '#b6392f', dark: '#e16354' },
-      '--auraf-accent-soft': { light: 'rgba(183,57,47,0.10)', dark: 'rgba(225,99,84,0.12)' },
-      '--auraf-accent-text': { light: '#a62e26', dark: '#ff9383' },
-      '--auraf-on-accent': { light: '#fff9ee', dark: '#1d1512' },
-      '--auraf-on-error': { light: '#fff9ee', dark: '#1d1512' },
-      '--auraf-action-hover': { light: '#9e2e26', dark: '#ef7868' },
-      '--auraf-focus': { light: '#a62e26', dark: '#ff9383' },
-      '--auraf-r-card': { light: '4px', dark: '4px' },
-      '--auraf-r-control': { light: '3px', dark: '3px' },
-      '--auraf-r-pill': { light: '999px', dark: '999px' },
-      '--auraf-shadow-card': { light: '0 1px 2px rgba(41,29,24,0.08), 0 8px 20px -16px rgba(41,29,24,0.30)', dark: '0 1px 2px rgba(0,0,0,0.40), 0 10px 24px -18px rgba(0,0,0,0.65)' },
-      '--auraf-shadow-pop': { light: '0 12px 32px -12px rgba(41,29,24,0.28), 0 2px 6px rgba(41,29,24,0.08)', dark: '0 14px 36px -12px rgba(0,0,0,0.70), 0 2px 6px rgba(0,0,0,0.35)' },
       '--auraf-space-1': { light: '4px', dark: '4px' },
       '--auraf-space-2': { light: '8px', dark: '8px' },
       '--auraf-space-3': { light: '12px', dark: '12px' },
@@ -97,16 +31,6 @@ window.__ModuleLoader__.load({
       '--auraf-dur-1': { light: '120ms', dark: '120ms' },
       '--auraf-dur-2': { light: '180ms', dark: '180ms' },
       '--auraf-dur-3': { light: '240ms', dark: '240ms' },
-      '--auraf-layer-hover': { light: 'rgba(41,29,24,0.055)', dark: 'rgba(255,238,218,0.07)' },
-      '--auraf-layer-press': { light: 'rgba(41,29,24,0.10)', dark: 'rgba(255,238,218,0.12)' },
-      '--auraf-surface-2': { light: '#eee4d4', dark: '#2c2420' },
-      '--auraf-surface-3': { light: '#e4d6c1', dark: '#342a25' },
-      '--auraf-label-caption': { light: '#5f4c40', dark: '#cfbca8' },
-      '--auraf-state-run': { light: '#1e5b78', dark: '#8bc1d8' },
-      '--auraf-state-new': { light: '#28633e', dark: '#82c99a' },
-      '--auraf-state-ask': { light: '#75540f', dark: '#efbf5a' },
-      '--auraf-lamp-ring': { light: 'rgba(40,29,24,0.24)', dark: 'rgba(0,0,0,0.50)' },
-      '--auraf-lamp-glow': { light: 'rgba(40,99,62,0.24)', dark: 'rgba(130,201,154,0.40)' },
     }
 
     // Typography. The shipped app derives every text style from two variables:
@@ -170,18 +94,10 @@ window.__ModuleLoader__.load({
 /* Shared editorial foundation for layout, controls and motion. North Light
    owns the palette, typography and reading-room composition below. */
 body {
-  --rf-veil: rgba(183, 57, 47, 0.055);
-  --rf-seam: rgba(183, 57, 47, 0.22);
-  --rf-title-echo: rgba(183, 57, 47, 0.30);
   background-color: var(--dsw-alias-bg-base) !important;
   color: var(--dsw-alias-label-primary);
   caret-color: var(--auraf-accent);
   accent-color: var(--auraf-accent);
-}
-body[data-ds-dark-theme] {
-  --rf-veil: rgba(225, 99, 84, 0.065);
-  --rf-seam: rgba(225, 99, 84, 0.28);
-  --rf-title-echo: rgba(225, 99, 84, 0.26);
 }
 ::selection { background: var(--dsw-alias-bg-document-selection); color: inherit; }
 
@@ -256,11 +172,6 @@ button[class*='_newSession'] kbd {
   border-radius: 12px !important;
   box-shadow: none !important;
 }
-/* Welcome only: a shallow tinted diagonal and its registration hairline. */
-[data-slot='main.conversation']:has([class*='_composerHero']):has([class*='_headline']) > div {
-  background-image: linear-gradient(116deg, transparent 0 calc(100% - 184px), var(--rf-seam) calc(100% - 184px) calc(100% - 183px), var(--rf-veil) calc(100% - 183px) 100%) !important;
-  background-repeat: no-repeat !important;
-}
 [data-slot='conversation.header'] > header {
   background: transparent !important;
   color: var(--dsw-alias-label-primary) !important;
@@ -279,19 +190,6 @@ button[class*='_tab']:hover { color: var(--dsw-alias-label-primary) !important; 
 button[class*='_fileLink'], button[class*='_fileMention'] { color: var(--auraf-accent-text) !important; }
 button[class*='_fileLink']:hover, button[class*='_fileMention']:hover { background-color: var(--auraf-accent-soft) !important; }
 
-/* The poster is allowed one skewed headline and a slight overprint echo. */
-[data-slot='main.conversation'] [class*='_titleGroup'] {
-  color: var(--dsw-alias-label-primary) !important;
-  font-family: 'Bahnschrift', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif !important;
-  font-size: clamp(32px, 3.7vw, 52px) !important;
-  font-weight: 700 !important;
-  line-height: 1.16 !important;
-  letter-spacing: 0.035em !important;
-  white-space: normal !important;
-  text-shadow: 2px 2px 0 var(--rf-title-echo) !important;
-  transform: skewX(-2deg);
-  transform-origin: left center;
-}
 [data-slot='main.conversation'] [class*='_previewBadge'] {
   align-self: center;
   background: var(--auraf-accent) !important;
