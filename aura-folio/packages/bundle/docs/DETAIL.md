@@ -15,7 +15,7 @@
 
 | id | 包 | 职责 |
 |---|---|---|
-| `aurafolio-theme` | `@aurafolio/theme` | 朱砂动势／石序两套主题及浅深取值、共享视觉令牌。 |
+| `aurafolio-theme` | `@aurafolio/theme` | 朱砂动势／石序主题及浅深取值、共享视觉令牌；本原型分支另有第三轮精修的第三研究北窗（`northlight`：暖瓷纸、冷蓝窗格、暖金日晕、统一衬线标题与长读，覆盖设置弹层及主页面子页），默认与研究选择均不变。 |
 | `aurafolio-core` | `@aurafolio/core` | 版本、相对时间、路径缩短与客户端显示偏好等共享服务。 |
 | `aurafolio-cardea` | `@aurafolio/cardea` | 会话过程台账，聚合工具、推理、上下文与失败。 |
 | `aurafolio-rail` | `@aurafolio/rail` | 项目栈主面板、会话头部入口、手机远程与官方侧栏入口。 |

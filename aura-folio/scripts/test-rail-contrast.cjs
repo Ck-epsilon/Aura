@@ -25,7 +25,12 @@ function pair(name) {
   return { light: match[1].toLowerCase(), dark: match[2].toLowerCase() }
 }
 function stoneOverrides(name) {
-  const found = [...theme.matchAll(new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{6})\\s*!important`, 'g'))]
+  // Scope the Stone regression checks to STONE_CSS. NORTHLIGHT_CSS inherits
+  // REDFIELD_CSS and adds its own palette, so it must not inflate these counts.
+  const stoneStart = theme.indexOf('const STONE_CSS = `')
+  assert.notEqual(stoneStart, -1, 'missing STONE_CSS')
+  const stoneSource = theme.slice(stoneStart, theme.indexOf('\n`', stoneStart))
+  const found = [...stoneSource.matchAll(new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{6})\\s*!important`, 'g'))]
   return found.map((match) => match[1].toLowerCase())
 }
 

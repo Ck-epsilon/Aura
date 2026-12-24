@@ -270,7 +270,14 @@ try {
   assert.equal(listenerCalls, 2)
 
   // Both skins carry the same opt-out contract and share the live attribute.
-  first.services.aurafolioTheme.setStudy('stone')
+  const studio = first.services.aurafolioTheme
+  assert.equal(
+    JSON.stringify(studio.studies.map((item) => item.id)),
+    JSON.stringify(['redfield', 'stone', 'northlight']),
+    'the third study must be offered without reordering the first two',
+  )
+  assert.equal(studio.studies[2].name, '北窗')
+  studio.setStudy('stone')
   const stone = env.document.getElementById('auraf-aesthetic')
   assert.ok(stone && stone.dataset.study === 'stone', 'stone skin did not replace vermilion')
   assert.notEqual(stone, redfield)
@@ -281,6 +288,41 @@ try {
   assert.equal('aurafThemeMotion' in dom.dataset, false, 'motion=true restores the stone skin transitions')
   prefs.set({ motion: false })
   assert.equal(dom.dataset.aurafThemeMotion, 'off')
+
+  // Northlight replaces the stylesheet, persists only its own preference key,
+  // and rejects unknown values without disturbing the chosen study.
+  studio.setStudy('northlight')
+  const northlight = env.document.getElementById('auraf-aesthetic')
+  assert.ok(northlight && northlight.dataset.study === 'northlight', 'northlight study did not replace stone')
+  assert.notEqual(northlight, stone)
+  assert.equal(studio.getStudy(), 'northlight')
+  assert.equal(env.localStorage.getItem('auraf.aesthetic.study'), 'northlight')
+  assertSkinCss(northlight.textContent, 'northlight')
+  assert.match(northlight.textContent, /\[data-chat-flow\]\s*\{\s*max-width:\s*39rem !important;/)
+  assert.match(northlight.textContent, /--auraf-accent:\s*#2a5b91 !important;/)
+  assert.match(northlight.textContent, /--dsw-specific-sidebar-fill:\s*#e3eaf2 !important;/)
+  assert.match(northlight.textContent, /--auraf-heading-font:\s*var\(--nl-serif\) !important;/)
+  assert.throws(() => studio.setStudy('unknown'), /未知的主题/)
+  assert.equal(studio.getStudy(), 'northlight', 'an invalid value must not change the study')
+  assert.equal(env.document.getElementById('auraf-aesthetic'), northlight)
+
+  // Cross-tab storage events: valid third study applies; unknown/deleted
+  // values fall back to the default without writing a new preference.
+  const onStorage = [...env.listeners.get('window:storage')]
+  assert.equal(onStorage.length, 1, 'one storage listener per theme mount')
+  onStorage[0]({ key: 'auraf.aesthetic.study', newValue: 'stone' })
+  assert.equal(studio.getStudy(), 'stone')
+  assert.equal(env.document.getElementById('auraf-aesthetic').dataset.study, 'stone')
+  onStorage[0]({ key: 'auraf.aesthetic.study', newValue: 'unknown' })
+  assert.equal(studio.getStudy(), 'redfield', 'unknown storage value must fall back to redfield')
+  onStorage[0]({ key: 'auraf.aesthetic.study', newValue: 'northlight' })
+  assert.equal(studio.getStudy(), 'northlight')
+  onStorage[0]({ key: 'another-key', newValue: 'stone' })
+  assert.equal(studio.getStudy(), 'northlight', 'unrelated storage keys must be ignored')
+  prefs.set({ motion: false })
+  assert.equal(dom.dataset.aurafThemeMotion, 'off', 'opt-out applies to the northlight skin too')
+  prefs.set({ motion: true })
+  assert.equal('aurafThemeMotion' in dom.dataset, false, 'motion=true restores the northlight transitions')
 } finally {
   // --- Unload cleanup ------------------------------------------------------
   first.dispose()
@@ -299,6 +341,7 @@ const second = mountTheme()
 try {
   assert.equal(activeSubscriptions, 1, 'remount must not duplicate the subscription')
   assert.equal(dom.dataset.aurafThemeMotion, 'off', 'remount reads the current false preference')
+  assert.equal(env.document.getElementById('auraf-aesthetic').dataset.study, 'northlight', 'remount reads the persisted third study')
   prefs.set({ motion: true })
   assert.equal('aurafThemeMotion' in dom.dataset, false)
   assert.equal(activeSubscriptions, 1)
@@ -343,5 +386,6 @@ assert.doesNotMatch(theme, /\[class\*='_tabActive'\], \[class\*='_tabActive'\]:h
 
 console.log(
   'PASS theme prefs: real core+theme VM toggles [data-auraf-theme-motion] live for both skins, ' +
-    'OS reduced-motion CSS intact, one subscription with unload/HMR cleanup, missing core degrades to default',
+    'three-study mapping and storage fallback verified, OS reduced-motion CSS intact, ' +
+    'one subscription with unload/HMR cleanup, missing core degrades to default',
 )

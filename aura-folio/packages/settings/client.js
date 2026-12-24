@@ -1,7 +1,7 @@
 /**
  * AuraFolio settings — organised by what the reader wants to do.
  *
- * 外观 / 阅读与过程 / 设备与连接 / 交接与规则 / 诊断. The two form studies change
+ * 外观 / 阅读与过程 / 设备与连接 / 交接与规则 / 诊断. The form studies change
  * live through @aurafolio/theme's `aurafolioTheme` service and persist
  * independently of the official light/dark appearance. Nothing here calls the
  * official font setters; the scoped study typography lives in the theme plugin.
@@ -44,7 +44,7 @@ window.__ModuleLoader__.load({
 .auraf-switch[aria-checked="true"] { background:var(--auraf-accent, var(--dsw-alias-brand-primary)); border-color:var(--auraf-accent, var(--dsw-alias-brand-primary)); }
 .auraf-switch-knob { position:absolute; top:3px; width:20px; height:20px; border-radius:inherit; background:var(--auraf-on-accent, var(--auraf-paper, #fff)); box-shadow:0 1px 2px rgba(0,0,0,.24); }
 .auraf-switch[aria-checked="false"] .auraf-switch-knob { background:var(--dsw-alias-label-tertiary, #9a9389); }
-.auraf-set-studies { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.auraf-set-studies { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; }
 .auraf-study { text-align:left; cursor:pointer; position:relative; overflow:hidden; padding:0; color:var(--dsw-alias-label-primary); background:var(--dsw-alias-bg-layer-1); border:1px solid var(--dsw-alias-border-l1); border-radius:var(--auraf-r-card,12px); box-shadow:var(--auraf-shadow-card,none); }
 .auraf-study { transition:border-color 120ms ease, box-shadow 120ms ease; }
 .auraf-study:hover:not(:disabled):not([aria-pressed="true"]) { border-color:var(--dsw-alias-border-l2); }
@@ -52,14 +52,19 @@ window.__ModuleLoader__.load({
 .auraf-study:disabled { cursor:not-allowed; }
 .auraf-study-swatch { display:block; height:78px; position:relative; overflow:hidden; border-bottom:1px solid var(--dsw-alias-border-l1); }
 .auraf-study-swatch b { position:absolute; display:block; font-family:"Bahnschrift","Microsoft YaHei UI",sans-serif; font-weight:600; font-size:30px; letter-spacing:.02em; line-height:1; }
+.auraf-study-swatch b:last-child { white-space:nowrap; }
 .auraf-study-red .auraf-study-swatch { background:#f5eee2 linear-gradient(116deg, transparent 0 77%, rgba(183,57,47,.20) 77% 78%, rgba(183,57,47,.07) 78% 100%); }
 .auraf-study-red .auraf-study-swatch b:first-child { color:#281d18; left:18px; top:15px; font-weight:700; text-shadow:2px 2px 0 rgba(183,57,47,.26); transform:skewX(-2deg); }
 .auraf-study-red .auraf-study-swatch b:last-child { color:#5f4c40; right:12px; bottom:12px; font-size:11px; letter-spacing:.12em; }
 .auraf-study-stone .auraf-study-swatch { background:linear-gradient(90deg,#273230 0 36px,#e8e2d5 36px); box-shadow:inset 0 -1px 0 rgba(36,47,45,.18); }
 .auraf-study-stone .auraf-study-swatch b:first-child { color:#222927; left:54px; top:16px; font-size:28px; font-weight:600; letter-spacing:.11em; border-left:3px solid #a4493f; padding-left:11px; }
 .auraf-study-stone .auraf-study-swatch b:last-child { color:#4d5955; right:14px; bottom:13px; font-size:10px; letter-spacing:.15em; }
+.auraf-study-north .auraf-study-swatch { background:radial-gradient(circle at 79% 34%, #e6b56c 0 9px, rgba(230,181,108,.22) 10px 26px, transparent 31px), linear-gradient(90deg, transparent 0 54%, rgba(218,232,249,.26) 54% 55%, transparent 55% 100%), linear-gradient(180deg, transparent 0 64%, rgba(218,232,249,.24) 64% 65%, transparent 65% 100%), linear-gradient(135deg,#101c2e 0%,#274f78 100%); box-shadow:inset 0 -1px 0 rgba(15,31,56,.20); }
+.auraf-study-north .auraf-study-swatch b:first-child { color:#f8f4eb; left:17px; top:14px; font-family:"Noto Serif SC","Songti SC",serif; font-size:31px; font-weight:500; letter-spacing:.02em; text-shadow:0 1px 0 rgba(4,10,20,.35); }
+.auraf-study-north .auraf-study-swatch b:last-child { color:#b7d0f0; right:13px; bottom:12px; font-size:9.5px; letter-spacing:.18em; }
+.auraf-study-north .auraf-study-mark { background:#f1d49a; color:#352a17; }
 .auraf-study-copy { padding:12px 14px 14px; display:block; }
-.auraf-study-name { display:flex; align-items:baseline; gap:8px; font-size:15px; font-weight:650; }
+.auraf-study-name { display:flex; flex-direction:column; align-items:flex-start; gap:2px; font-size:15px; font-weight:650; }
 .auraf-study-latin { font-size:9px; letter-spacing:.13em; font-weight:700; color:var(--auraf-accent-text,var(--auraf-accent,var(--dsw-alias-brand-primary))); }
 .auraf-study-note { display:block; margin-top:5px; font-size:11px; line-height:1.6; color:var(--dsw-alias-label-secondary); }
 .auraf-study-mark { position:absolute; right:10px; top:10px; padding:2px 7px; font-size:10px; font-weight:700; background:var(--auraf-accent,var(--dsw-alias-brand-primary)); color:var(--auraf-on-accent,var(--auraf-paper,#fff)); border-radius:var(--auraf-r-pill,99px); }
@@ -78,7 +83,7 @@ window.__ModuleLoader__.load({
 .auraf-set-diagnostics div { display:flex; gap:12px; border-top:1px solid var(--dsw-alias-border-l1); padding:4px 0; }
 .auraf-set-diagnostics span:first-child { flex:0 0 88px; color:var(--dsw-alias-label-primary); }
 .auraf-set-foot { padding:5px 2px 0; font-size:11px; color:var(--dsw-alias-label-secondary); }
-@media (max-width:580px) { .auraf-set-studies { grid-template-columns:1fr; } .auraf-set { padding-bottom:20px; } .auraf-set-doc { align-items:flex-start; flex-direction:column; } }
+@media (max-width:580px) { .auraf-set { padding-bottom:20px; } .auraf-set-doc { align-items:flex-start; flex-direction:column; } }
 @media (prefers-reduced-motion:reduce) { .auraf-set * { transition:none !important; animation:none !important; } }
 `
 
@@ -104,6 +109,12 @@ window.__ModuleLoader__.load({
       if (!term) return '尚未打开会话，暂无渲染样本'
       const markdown = term.querySelector('[class*="markdown"]')
       return '容器 ' + firstFamily(term) + ' · 正文 ' + (markdown ? firstFamily(markdown) : '未命中')
+    }
+
+    const STUDY_LOOK = {
+      redfield: { className: 'auraf-study-red', glyph: '动' },
+      stone: { className: 'auraf-study-stone', glyph: '序' },
+      northlight: { className: 'auraf-study-north', glyph: '窗' },
     }
 
     function SettingsPage(props) {
@@ -140,13 +151,14 @@ window.__ModuleLoader__.load({
           h('div', { className: 'auraf-set-studies', role: 'group', 'aria-label': 'AuraFolio 主题' },
             studyList.map((item) => {
               const selected = study === item.id
-              const cls = item.id === 'stone' ? 'auraf-study auraf-study-stone' : 'auraf-study auraf-study-red'
+              const look = STUDY_LOOK[item.id] || STUDY_LOOK.redfield
+              const cls = 'auraf-study ' + look.className
               return h('button', {
                 key: item.id, type: 'button', className: cls, 'aria-pressed': selected ? 'true' : 'false',
                 'data-study': item.id, onClick: () => pickStudy(item.id),
               },
                 h('span', { className: 'auraf-study-swatch', 'aria-hidden': 'true' },
-                  h('b', null, item.id === 'stone' ? '序' : '动'), h('b', null, item.latin)),
+                  h('b', null, look.glyph), h('b', null, item.latin)),
                 h('span', { className: 'auraf-study-copy' },
                   h('span', { className: 'auraf-study-name' }, item.name, h('span', { className: 'auraf-study-latin' }, item.latin)),
                   h('span', { className: 'auraf-study-note' }, item.note),

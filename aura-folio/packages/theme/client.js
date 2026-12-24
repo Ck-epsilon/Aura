@@ -118,7 +118,7 @@ window.__ModuleLoader__.load({
     //   --dsw-font-family     (UI text; rc.5 re-declares it on <body> from the
     //                          official --dsh-font-family-text setting)
     //   --ds-font-family-code (code; re-declared on <body> the same way)
-    // Both form studies set the chrome in DIN-like Bahnschrift, with Microsoft YaHei UI
+    // All three form studies set the chrome in DIN-like Bahnschrift, with Microsoft YaHei UI
     // for CJK, and keeps Sarasa Term for the conversation column's code. The
     // fallbacks below cover non-Windows systems without those installed faces.
     const UI_FONT =
@@ -128,12 +128,12 @@ window.__ModuleLoader__.load({
     const FONT_STYLE_ID = 'aurafolio-fonts'
     const TERM_CLASS = 'aurafont-term'
 
-    // Typography never writes the official font settings. The two studies use
+    // Typography never writes the official font settings. The studies use
     // their own heading face and keep the conversation's code face scoped; the
     // reader's official UI and Markdown font choices remain authoritative.
 
     /**
-     * Editorial roles shared by either study: a clear but lighter hierarchy.
+     * Editorial roles shared by every study: a clear but lighter hierarchy.
      * First- and second-level headings use weight 700; h3–h6 use 600. Body copy
      * stays at the official reading weight and is never swept into bold. Headings
      * keep the display face; study-specific welcome titles live in the CSS below.
@@ -164,18 +164,23 @@ window.__ModuleLoader__.load({
     const AESTHETIC_STORAGE_KEY = 'auraf.aesthetic.study'
     const STUDY_REDFIELD = 'redfield'
     const STUDY_STONE = 'stone'
+    const STUDY_NORTHLIGHT = 'northlight'
 
     /**
-     * Two material form studies, never two sets of icons. VERMILION DRIVE is
+     * Three material form studies, never three sets of icons. VERMILION DRIVE is
      * a warm stock sheet with a single printing plate and a welcome-poster
      * gesture. STONE ORDER is top-lit limestone paired with a graphite column,
-     * recessive sedimentary lines and a restrained oxide seal. Both are
-     * text-first; neither puts a colour block or pattern behind active reading.
+     * recessive sedimentary lines and a restrained oxide seal. NORTH LIGHT is
+     * a reading room with a warm porcelain sheet, blue-black ink, a cold blue
+     * window and one low warm sun. Its long read uses Noto Serif SC on a
+     * 39rem measure. All three are text-first; none puts a colour block or
+     * pattern behind active reading.
      *
-     * A small developer switch keeps both studies in the same original product
-     * skin for review: localStorage['auraf.aesthetic.study'] = 'stone', then
-     * reload. Unknown values fall back to redfield. This changes only the
-     * selected stylesheet, nothing about sessions, labels, behaviour or data.
+     * A small switch keeps all studies in the same original product skin for
+     * review: localStorage['auraf.aesthetic.study'] = 'stone' or 'northlight',
+     * then reload. The settings card uses the same aurafolioTheme API. Unknown
+     * values fall back to redfield. This changes only the selected stylesheet,
+     * nothing about sessions, labels, behaviour or data.
      */
     const REDFIELD_CSS = `
 /* VERMILION DRIVE — ink on warm stock, with one vermilion printing plate.
@@ -865,11 +870,438 @@ html[data-auraf-theme-motion='off'] [data-slot='conversation.composer'] button[c
 }
 `
 
+    const NORTHLIGHT_CSS = REDFIELD_CSS + `
+/* NORTH LIGHT, revised after the first study was rejected as a green tint.
+   The room now has a real temperature: warm paper, blue-black ink, a cool
+   north sky in the rail and window, and one small morning-sun accent. The
+   long read is set in Noto Serif SC at 16px/1.92 on a 39rem measure.
+   Low glare is a design hypothesis, not a clinical or blue-light claim. */
+body:not([data-ds-dark-theme]) {
+  --dsw-alias-bg-base: #f3f0e8 !important;
+  --dsw-alias-bg-layer-1: #fcfaf4 !important;
+  --dsw-alias-bg-layer-2: #e6ecf3 !important;
+  --dsw-alias-bg-layer-3: #f6f3ec !important;
+  --dsw-alias-bg-overlay: #fcfbf7 !important;
+  --dsw-alias-border-l1: rgba(23,43,68,0.14) !important;
+  --dsw-alias-border-l2: rgba(23,43,68,0.27) !important;
+  --dsw-alias-border-l3: rgba(23,43,68,0.09) !important;
+  --dsw-alias-border-l4: rgba(23,43,68,0.38) !important;
+  --dsw-alias-border-selected: #2a5b91 !important;
+  --dsw-alias-brand-primary: #22507e !important;
+  --dsw-alias-label-primary: #152337 !important;
+  --dsw-alias-label-secondary: #3f5065 !important;
+  --dsw-alias-label-tertiary: #516175 !important;
+  --dsw-alias-label-caption: #3f5065 !important;
+  --dsw-alias-label-primary-inverted: #fafcff !important;
+  --dsw-alias-state-error-primary: #973d49 !important;
+  --dsw-alias-state-success-primary: #1f6470 !important;
+  --dsw-alias-state-warn-primary: #805511 !important;
+  --dsw-alias-state-idle-primary: #516175 !important;
+  --dsw-specific-sidebar-fill: #e3eaf2 !important;
+  --dsw-alias-appearance-selected-border: #2a5b91 !important;
+  --dsw-alias-button-primary-fill: #2a5b91 !important;
+  --dsw-alias-button-primary-hover: #21466f !important;
+  --dsw-alias-button-primary-dimmed: #d5e1ee !important;
+  --dsw-alias-button-info-fill: #2a5b91 !important;
+  --dsw-alias-button-info-hover: #21466f !important;
+  --dsw-alias-button-ghost-active-fill: rgba(42,91,145,0.10) !important;
+  --dsw-alias-button-ghost-active-border: #2a5b91 !important;
+  --dsw-alias-button-floating-fill: #fcfaf4 !important;
+  --dsw-alias-button-floating-hover: #edf3f9 !important;
+  --dsw-alias-button-elevated-fill: #fcfaf4 !important;
+  --dsw-alias-button-contrast-fill: #152337 !important;
+  --dsw-alias-card-fill: #fcfaf4 !important;
+  --dsw-alias-card-fill-hover: #edf3f9 !important;
+  --dsw-alias-card-tile-fill: rgba(255,252,245,0.55) !important;
+  --dsw-alias-bg-mask-1: rgba(16,30,52,0.40) !important;
+  --dsw-alias-markdown-code-block: #e6ecf3 !important;
+  --dsw-alias-markdown-code-block-banner: #d9e4f0 !important;
+  --dsw-alias-markdown-inline-code: #e9eff5 !important;
+  --dsw-alias-markdown-tag: #d9e5f1 !important;
+  --dsw-alias-markdown-citation: #22507e !important;
+  --dsw-alias-bg-document-selection: rgba(54,101,158,0.22) !important;
+  --auraf-drawer: #e9eff6 !important;
+  --auraf-drawer-edge: rgba(26,44,72,0.22) !important;
+  --auraf-drawer-shadow: rgba(17,34,59,0.16) !important;
+  --auraf-paper: #fcfaf4 !important;
+  --auraf-paper-edge: rgba(26,44,72,0.20) !important;
+  --auraf-paper-shadow: rgba(17,34,59,0.14) !important;
+  --auraf-paper-hi: rgba(255,253,246,0.70) !important;
+  --auraf-paper-lo: rgba(26,44,72,0.045) !important;
+  --auraf-paper-face: #fcfaf4 !important;
+  --auraf-paper-face-lo: #e6ecf3 !important;
+  --auraf-ink: #152337 !important;
+  --auraf-ink-soft: #3f5065 !important;
+  --auraf-accent: #2a5b91 !important;
+  --auraf-accent-soft: rgba(42,91,145,0.10) !important;
+  --auraf-accent-text: #1d446d !important;
+  --auraf-on-accent: #fafcff !important;
+  --auraf-on-error: #fdfaf4 !important;
+  --auraf-action-hover: #21466f !important;
+  --auraf-focus: #1d446d !important;
+  --auraf-r-card: 16px !important;
+  --auraf-r-control: 9px !important;
+  --auraf-r-pill: 999px !important;
+  --auraf-shadow-card: 0 1px 2px rgba(18,37,63,0.05), 0 18px 42px -32px rgba(18,37,63,0.32) !important;
+  --auraf-shadow-pop: 0 20px 56px -24px rgba(16,32,56,0.28), 0 3px 8px rgba(16,32,56,0.06) !important;
+  --auraf-layer-hover: rgba(23,42,66,0.055) !important;
+  --auraf-layer-press: rgba(23,42,66,0.10) !important;
+  --auraf-surface-2: #dce7f3 !important;
+  --auraf-surface-3: #cbdbea !important;
+  --auraf-label-caption: #3f5065 !important;
+  --auraf-state-run: #1e5d82 !important;
+  --auraf-state-new: #1f6470 !important;
+  --auraf-state-ask: #805511 !important;
+  --auraf-lamp-ring: rgba(23,42,66,0.22) !important;
+  --auraf-lamp-glow: rgba(48,96,156,0.22) !important;
+  --nl-sky: rgba(167,196,230,0.56);
+  --nl-paper-warm: rgba(255,243,214,0.48);
+  --nl-sun: #e6b56c;
+  --nl-sun-halo: rgba(230,181,108,0.22);
+  --nl-mullion: rgba(31,64,104,0.19);
+  --nl-read-wash: rgba(167,196,230,0.11);
+  --nl-badge-fill: #f3dfbe;
+  --nl-badge-ink: #654510;
+  --nl-badge-edge: rgba(125,86,27,0.28);
+  --nl-serif: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', SimSun, serif;
+  --auraf-heading-font: var(--nl-serif) !important;
+  /* The settings sheet uses neutral system tokens outside the four core
+     surfaces. Give its paper, fields and selected row the same three roles. */
+  --dsw-alias-settings-card-fill: var(--dsw-alias-bg-layer-1) !important;
+  --dsw-alias-settings-card-stroke: var(--dsw-alias-border-l1) !important;
+  --dsw-alias-bg-module-platform: #eef3f8 !important;
+  --dsw-specific-sidebar-nav-item-active: #dce7f3 !important;
+  --dsw-alias-interactive-bg-hover: rgba(23,42,66,0.065) !important;
+}
+body[data-ds-dark-theme] {
+  --dsw-alias-bg-base: #0d1623 !important;
+  --dsw-alias-bg-layer-1: #142234 !important;
+  --dsw-alias-bg-layer-2: #1d2f46 !important;
+  --dsw-alias-bg-layer-3: #172a3f !important;
+  --dsw-alias-bg-overlay: #17283e !important;
+  --dsw-alias-border-l1: rgba(183,206,236,0.17) !important;
+  --dsw-alias-border-l2: rgba(183,206,236,0.28) !important;
+  --dsw-alias-border-l3: rgba(183,206,236,0.10) !important;
+  --dsw-alias-border-l4: rgba(183,206,236,0.42) !important;
+  --dsw-alias-border-selected: #a4c3ee !important;
+  --dsw-alias-brand-primary: #a8c7f0 !important;
+  --dsw-alias-label-primary: #e8ecf3 !important;
+  --dsw-alias-label-secondary: #b2c0d2 !important;
+  --dsw-alias-label-tertiary: #96a8bd !important;
+  --dsw-alias-label-caption: #b2c0d2 !important;
+  --dsw-alias-label-primary-inverted: #0f1e33 !important;
+  --dsw-alias-state-error-primary: #ff9ca1 !important;
+  --dsw-alias-state-success-primary: #8ad8d2 !important;
+  --dsw-alias-state-warn-primary: #e4bf80 !important;
+  --dsw-alias-state-idle-primary: #96a8bd !important;
+  --dsw-specific-sidebar-fill: #0a121c !important;
+  --dsw-alias-appearance-selected-border: #a4c3ee !important;
+  --dsw-alias-button-primary-fill: #a4c3ee !important;
+  --dsw-alias-button-primary-hover: #c2daff !important;
+  --dsw-alias-button-primary-dimmed: #293d55 !important;
+  --dsw-alias-button-info-fill: #a4c3ee !important;
+  --dsw-alias-button-info-hover: #c2daff !important;
+  --dsw-alias-button-ghost-active-fill: rgba(164,195,238,0.14) !important;
+  --dsw-alias-button-ghost-active-border: #a4c3ee !important;
+  --dsw-alias-button-floating-fill: #142234 !important;
+  --dsw-alias-button-floating-hover: #1e3046 !important;
+  --dsw-alias-button-elevated-fill: #142234 !important;
+  --dsw-alias-button-contrast-fill: #e8ecf3 !important;
+  --dsw-alias-card-fill: #142234 !important;
+  --dsw-alias-card-fill-hover: #1b2c40 !important;
+  --dsw-alias-card-tile-fill: rgba(211,227,251,0.055) !important;
+  --dsw-alias-bg-mask-1: rgba(0,4,12,0.68) !important;
+  --dsw-alias-markdown-code-block: #0a121d !important;
+  --dsw-alias-markdown-code-block-banner: #20344e !important;
+  --dsw-alias-markdown-inline-code: #1a2d45 !important;
+  --dsw-alias-markdown-tag: #223852 !important;
+  --dsw-alias-markdown-citation: #b4d0fb !important;
+  --dsw-alias-bg-document-selection: rgba(126,171,243,0.30) !important;
+  --auraf-drawer: #0f1b2b !important;
+  --auraf-drawer-edge: rgba(191,213,242,0.18) !important;
+  --auraf-drawer-shadow: rgba(0,0,0,0.50) !important;
+  --auraf-paper: #142234 !important;
+  --auraf-paper-edge: rgba(191,213,242,0.20) !important;
+  --auraf-paper-shadow: rgba(0,0,0,0.38) !important;
+  --auraf-paper-hi: rgba(219,233,255,0.055) !important;
+  --auraf-paper-lo: rgba(0,0,0,0.20) !important;
+  --auraf-paper-face: #142234 !important;
+  --auraf-paper-face-lo: #1d2f46 !important;
+  --auraf-ink: #e8ecf3 !important;
+  --auraf-ink-soft: #b2c0d2 !important;
+  --auraf-accent: #a4c3ee !important;
+  --auraf-accent-soft: rgba(164,195,238,0.15) !important;
+  --auraf-accent-text: #bbd4f8 !important;
+  --auraf-on-accent: #102238 !important;
+  --auraf-on-error: #2b1117 !important;
+  --auraf-action-hover: #c2daff !important;
+  --auraf-focus: #b9d3f7 !important;
+  --auraf-r-card: 16px !important;
+  --auraf-r-control: 9px !important;
+  --auraf-r-pill: 999px !important;
+  --auraf-shadow-card: 0 1px 2px rgba(0,0,0,0.36), 0 18px 44px -30px rgba(0,0,0,0.70) !important;
+  --auraf-shadow-pop: 0 20px 58px -22px rgba(0,0,0,0.76), 0 3px 8px rgba(0,0,0,0.36) !important;
+  --auraf-layer-hover: rgba(206,225,250,0.065) !important;
+  --auraf-layer-press: rgba(206,225,250,0.10) !important;
+  --auraf-surface-2: #1f334a !important;
+  --auraf-surface-3: #294560 !important;
+  --auraf-label-caption: #b2c0d2 !important;
+  --auraf-state-run: #9bcde8 !important;
+  --auraf-state-new: #8ad8d2 !important;
+  --auraf-state-ask: #e4bf80 !important;
+  --auraf-lamp-ring: rgba(0,0,0,0.50) !important;
+  --auraf-lamp-glow: rgba(142,181,250,0.28) !important;
+  --nl-sky: rgba(70,110,170,0.27);
+  --nl-paper-warm: rgba(219,164,91,0.12);
+  --nl-sun: #ddb26f;
+  --nl-sun-halo: rgba(221,178,111,0.14);
+  --nl-mullion: rgba(164,195,238,0.18);
+  --nl-read-wash: rgba(79,119,179,0.10);
+  --nl-badge-fill: #3b3324;
+  --nl-badge-ink: #f0d6a1;
+  --nl-badge-edge: rgba(225,187,120,0.36);
+  --nl-serif: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', SimSun, serif;
+  --auraf-heading-font: var(--nl-serif) !important;
+  --dsw-alias-settings-card-fill: var(--dsw-alias-bg-layer-1) !important;
+  --dsw-alias-settings-card-stroke: var(--dsw-alias-border-l1) !important;
+  --dsw-alias-bg-module-platform: #1b2b3f !important;
+  --dsw-specific-sidebar-nav-item-active: #20344b !important;
+  --dsw-alias-interactive-bg-hover: rgba(183,206,236,0.075) !important;
+}
+body { caret-color: var(--auraf-accent-text) !important; }
+
+/* Cool sky on the rail, warm light on the desk. A single hairline divides
+   them; no competing slabs or heavy drop shadows. */
+[class*='_sidebarCol'] {
+  background-color: var(--dsw-specific-sidebar-fill) !important;
+  background-image: linear-gradient(180deg, var(--nl-read-wash) 0, transparent 16rem) !important;
+  box-shadow: inset -1px 0 0 var(--dsw-alias-border-l1) !important;
+}
+button[class*='_newSession'] {
+  background-color: var(--auraf-accent) !important;
+  color: var(--dsw-alias-label-primary-inverted) !important;
+  border: 1px solid transparent !important;
+  border-radius: var(--auraf-r-control) !important;
+  box-shadow: var(--auraf-shadow-card) !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.015em !important;
+}
+button[class*='_newSession']:hover {
+  background-color: var(--auraf-action-hover) !important;
+  color: var(--dsw-alias-label-primary-inverted) !important;
+}
+button[class*='_newSession']:active { transform: translateY(1px); box-shadow: none !important; }
+button[class*='_newSession'] kbd { color: inherit !important; opacity: 0.82; }
+
+/* A cool breath under the header in the reading room. The welcome screen
+   adds four panes of north sky, a low sun and a warm pool around the type. */
+[data-slot='main.conversation'] > div {
+  background-image: linear-gradient(180deg, var(--nl-read-wash) 0, transparent 17rem) !important;
+  background-repeat: no-repeat !important;
+}
+[data-slot='main.conversation']:has([class*='_composerHero']):has([class*='_headline']) > div {
+  background-color: var(--dsw-alias-bg-base) !important;
+  background-image:
+    radial-gradient(ellipse 30rem 18rem at 50% 45%, var(--nl-paper-warm), transparent 100%),
+    radial-gradient(ellipse 30rem 19rem at 100% 0%, var(--nl-sky), transparent 75%),
+    radial-gradient(circle at calc(100% - 12.5rem) 11.5rem, var(--nl-sun) 0 16px, var(--nl-sun-halo) 17px 50px, transparent 78px),
+    linear-gradient(90deg, transparent 0 calc(100% - 32rem), var(--nl-mullion) calc(100% - 32rem) calc(100% - 32rem + 1px), transparent calc(100% - 32rem + 1px) calc(100% - 16rem), var(--nl-mullion) calc(100% - 16rem) calc(100% - 16rem + 1px), transparent calc(100% - 16rem)),
+    linear-gradient(180deg, var(--nl-mullion) 0 1px, transparent 1px calc(50% - 0.5px), var(--nl-mullion) calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px) calc(100% - 1px), var(--nl-mullion) calc(100% - 1px)) !important;
+  background-size: 100% 100%, 100% 100%, 100% 100%, 32rem 17rem, 32rem 17rem !important;
+  background-position: center, center, center, right top, right top !important;
+  background-repeat: no-repeat !important;
+}
+[data-slot='main.conversation'] [class*='_headline'] { position: relative; }
+[data-slot='main.conversation'] [class*='_headline']::before {
+  content: '';
+  position: absolute;
+  top: -19px;
+  left: 50%;
+  width: 2.25rem;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--auraf-accent);
+  transform: translateX(-50%);
+}
+[data-slot='main.conversation'] [class*='_titleGroup'] {
+  color: var(--dsw-alias-label-primary) !important;
+  font-family: var(--nl-serif) !important;
+  font-size: clamp(38px, 4.45vw, 64px) !important;
+  font-weight: 600 !important;
+  line-height: 1.08 !important;
+  letter-spacing: 0.025em !important;
+  white-space: normal !important;
+  text-shadow: none !important;
+  transform: none !important;
+}
+[data-slot='main.conversation'] [class*='_previewBadge'] {
+  align-self: center;
+  background: var(--nl-badge-fill) !important;
+  color: var(--nl-badge-ink) !important;
+  border: 1px solid var(--nl-badge-edge) !important;
+  border-radius: var(--auraf-r-pill) !important;
+  box-shadow: none !important;
+  font-size: 11px !important;
+  font-weight: 650 !important;
+  letter-spacing: 0.08em !important;
+  line-height: 18px !important;
+  padding: 2px 9px !important;
+  text-shadow: none !important;
+  transform: none !important;
+}
+
+/* The long read. 39rem = 624px: 39 Han characters at 16px, inside the usual
+   25–40 character target for continuous Chinese reading. The serif family,
+   generous leading and a 0.8em paragraph block are one typographic system. */
+[data-chat-flow] { max-width: 39rem !important; }
+[data-chat-flow] [class*='_markdown'] {
+  font-family: var(--nl-serif) !important;
+  font-size: 16px !important;
+  font-weight: 450 !important;
+  line-height: 1.92 !important;
+  letter-spacing: 0.012em !important;
+}
+[data-chat-flow] [class*='_markdown'] p {
+  margin-top: 0.8em !important;
+  margin-bottom: 0.8em !important;
+}
+[data-chat-flow] [class*='_markdown'] > :first-child { margin-top: 0 !important; }
+[data-chat-flow] [class*='_markdown'] > :last-child { margin-bottom: 0 !important; }
+[data-chat-flow] [class*='_markdown'] :is(h1,h2,h3,h4,h5,h6) {
+  font-family: var(--nl-serif) !important;
+  font-weight: 600 !important;
+  line-height: 1.4 !important;
+  margin-top: 1.65em !important;
+  margin-bottom: 0.6em !important;
+  letter-spacing: 0.02em !important;
+}
+[data-chat-flow] [class*='_markdown'] :is(h1,h2) { font-weight: 650 !important; }
+[data-chat-flow] [class*='_markdown'] h2 {
+  padding-bottom: 0.34em;
+  border-bottom: 1px solid var(--nl-mullion);
+}
+[data-chat-flow] [class*='_markdown'] :is(ul,ol) {
+  margin-top: 0.9em !important;
+  margin-bottom: 0.9em !important;
+  padding-left: 1.3em !important;
+}
+[data-chat-flow] [class*='_markdown'] li { margin-top: 0.38em !important; margin-bottom: 0.38em !important; }
+[data-chat-flow] [class*='_markdown'] li::marker { color: var(--auraf-accent-text); }
+[data-chat-flow] [class*='_markdown'] blockquote {
+  margin-top: 1.3em !important;
+  margin-bottom: 1.3em !important;
+  padding: 0.15em 0 0.15em 1.15em !important;
+  border-left: 2px solid var(--auraf-accent) !important;
+  background: transparent !important;
+  color: var(--dsw-alias-label-secondary) !important;
+  font-family: var(--nl-serif) !important;
+}
+[data-chat-flow] [class*='_markdown'] :is(code,pre,kbd,samp) {
+  font-family: 'Cascadia Mono', 'Cascadia Code', Consolas, monospace !important;
+}
+[data-chat-flow] [class*='_markdown'] :not(pre) > code {
+  background: var(--dsw-alias-markdown-inline-code) !important;
+  border-radius: 5px !important;
+  padding: 0.12em 0.32em !important;
+  font-size: 0.88em !important;
+}
+[data-chat-flow] [class*='_markdown'] pre {
+  line-height: 1.65 !important;
+  border: 1px solid var(--dsw-alias-border-l3) !important;
+  border-radius: var(--auraf-r-control) !important;
+}
+[data-chat-flow] [class*='_markdown'] table {
+  font-size: 0.94em !important;
+  line-height: 1.65 !important;
+}
+[data-chat-flow] [class*='_markdown'] hr {
+  width: 3.5rem !important;
+  height: 1px !important;
+  margin: 2.5em auto !important;
+  border: 0 !important;
+  background: var(--auraf-accent) !important;
+  opacity: 0.6;
+}
+[data-chat-flow] [class*='_markdown'] a { text-underline-offset: 0.22em; text-decoration-thickness: 1px; }
+
+/* The user's turn is a blue note in the margin, not another grey bubble. */
+[data-slot='main.conversation'] [class*='_userStack'] [class*='_bubble'] {
+  background-color: var(--auraf-surface-2) !important;
+  border-color: var(--dsw-alias-border-l1) !important;
+  border-radius: 16px 16px 4px 16px !important;
+}
+[data-composer-card] {
+  border-color: var(--dsw-alias-border-l1) !important;
+  border-radius: var(--auraf-r-card) !important;
+  box-shadow: var(--auraf-shadow-card) !important;
+}
+[data-composer-card]:focus-within {
+  border-color: var(--auraf-focus) !important;
+  box-shadow: 0 0 0 3px var(--auraf-accent-soft), var(--auraf-shadow-card) !important;
+}
+.auraf-toolcard { background: var(--dsw-alias-card-fill) !important; }
+.auraf-toolcard[data-latest='true'] { border-left-color: var(--auraf-accent) !important; }
+.dcg-body {
+  background: var(--dsw-alias-bg-layer-2) !important;
+  border-left-color: var(--dsw-alias-border-l2) !important;
+}
+
+/* Third pass: titles keep the welcome page's serif voice after leaving the
+   welcome screen. These selectors are deliberately scoped to North Light's
+   main page and dialogs; the shared type-role rules for the other studies
+   stay byte-for-byte intact. Controls, labels and code keep their own roles. */
+body [data-slot^='main'] :is(h1,h2,h3,h4,h5,h6),
+body [role='dialog'] :is(h1,h2,h3,h4,h5,h6) {
+  font-family: var(--nl-serif) !important;
+  letter-spacing: 0.02em !important;
+}
+body [data-slot^='main'] :is(h1,h2),
+body [role='dialog'] :is(h1,h2) { font-weight: 650 !important; }
+body [data-slot^='main'] :is(h3,h4,h5,h6),
+body [role='dialog'] :is(h3,h4,h5,h6) { font-weight: 600 !important; }
+
+/* A short window-latch rule turns page and sheet titles into the same
+   editorial furniture without changing their layout or copy. */
+body [data-slot='main'] h1::before,
+body [data-auraf-panel='stack'] h2::before,
+body [data-auraf-remote] > h2::before,
+body .auraf-handoff h1::before,
+body [role='dialog'] h2[class$='_title']::before,
+body [role='dialog'] h2[class$='_guideTitle']::before,
+body [role='dialog'] h1.auraf-set-title::before,
+body [data-slot='main'] :is([data-plugin-item-detail],[data-plugin-row-detail],[data-plugin-detail]) h3[class$='_detailTitle']::before {
+  content: '';
+  display: inline-block;
+  width: 3px;
+  height: 0.82em;
+  margin-right: 0.5em;
+  border-radius: 2px;
+  background: var(--auraf-accent);
+  vertical-align: -0.05em;
+}
+/* Message Markdown is content, not page chrome: its h1 keeps the serif role
+   and weight above but must not borrow the page title's latch. */
+body [data-slot='main'] [data-chat-flow] h1::before { content: none; }
+
+/* The pages behind the welcome are part of the room. A sky wash continues
+   from the rail into the header margin, while paper cards stay opaque. The
+   settings sheet gets the quieter read wash and paper cards distinct from
+   its cool shell through the tokens above. */
+body [data-slot='main'] {
+  background-image: radial-gradient(ellipse 44rem 21rem at 100% -2rem, var(--nl-sky) 0, transparent 76%) !important;
+  background-repeat: no-repeat !important;
+}
+body [data-slot='main'] [data-testid='task-manager-page'] { background-color: transparent !important; }
+body [role='dialog'] {
+  background-image: radial-gradient(ellipse 32rem 22rem at 100% 0, var(--nl-read-wash), transparent 76%) !important;
+  background-repeat: no-repeat !important;
+}
+`
+
     function selectedStudy() {
       try {
-        return window.localStorage.getItem(AESTHETIC_STORAGE_KEY) === STUDY_STONE
-          ? STUDY_STONE
-          : STUDY_REDFIELD
+        const saved = window.localStorage.getItem(AESTHETIC_STORAGE_KEY)
+        return saved === STUDY_STONE || saved === STUDY_NORTHLIGHT ? saved : STUDY_REDFIELD
       } catch (_noStorage) {
         return STUDY_REDFIELD
       }
@@ -878,8 +1310,14 @@ html[data-auraf-theme-motion='off'] [data-slot='conversation.composer'] button[c
     const STUDIES = [
       { id: STUDY_REDFIELD, name: '朱砂动势', latin: 'VERMILION DRIVE', note: '暖纸与墨色，朱砂只落在关键动作。一记轻微的斜势，让长时间推演仍有呼吸。' },
       { id: STUDY_STONE, name: '石序', latin: 'STONE ORDER', note: '浅石灰纸与冷石墨。低对比的岩层、柔和的浮雕层次，一枚克制的朱砂印记。' },
+      { id: STUDY_NORTHLIGHT, name: '北窗', latin: 'NORTH LIGHT', note: '暖瓷纸、靛蓝墨与冷蓝天光。窗棂后一轮暖日，衬线正文收进 39rem 的窄书页。' },
     ]
-    const isStudy = (value) => value === STUDY_REDFIELD || value === STUDY_STONE
+    const STUDIO_CSS = {
+      [STUDY_REDFIELD]: REDFIELD_CSS,
+      [STUDY_STONE]: STONE_CSS,
+      [STUDY_NORTHLIGHT]: NORTHLIGHT_CSS,
+    }
+    const isStudy = (value) => Object.prototype.hasOwnProperty.call(STUDIO_CSS, value)
     function writeStudy(study) {
       try { window.localStorage.setItem(AESTHETIC_STORAGE_KEY, study) } catch (_noStorage) {}
     }
@@ -901,7 +1339,7 @@ html[data-auraf-theme-motion='off'] [data-slot='conversation.composer'] button[c
         style.id = AESTHETIC_STYLE_ID
         style.dataset.owner = 'aurafolio-theme'
         style.dataset.study = next
-        style.textContent = next === STUDY_STONE ? STONE_CSS : REDFIELD_CSS
+        style.textContent = STUDIO_CSS[next]
         document.head.appendChild(style)
         study = next
         return true

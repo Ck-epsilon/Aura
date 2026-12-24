@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "AuraFolio theme",
-    "description": "Two original reading-desk studies for DSH Web: Vermilion Drive by default and Stone Order. Official token overrides and theme styles alter the interface; the selected study is kept locally, separately from official light/dark appearance.",
+    "description": "Three original reading-desk studies for DSH Web: Vermilion Drive by default, Stone Order, and the North Light prototype. Official token overrides and theme styles alter the interface; the selected study is kept locally, separately from official light/dark appearance.",
     "detail": "docs/DETAIL.md"
   }
 }
