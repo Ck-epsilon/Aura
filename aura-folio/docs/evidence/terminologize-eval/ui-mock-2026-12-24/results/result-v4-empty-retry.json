@@ -1,0 +1,54 @@
+{
+  "draft": "V4_RETRY_DRAFT_第一阶段首次返回仅空白正文，有限重试后成功。",
+  "intermediate": "V4_RETRY_INTERMEDIATE_空白正文重试的中间稿不应写回输入框。",
+  "final": "V4_RETRY_FINAL_仅空白正文命中协议重试后只写回最终稿。",
+  "returned": {
+    "draft": "V4_RETRY_FINAL_仅空白正文命中协议重试后只写回最终稿。",
+    "toggle": "true",
+    "prompt": null,
+    "promptText": null,
+    "notice": "已写回术语化后的最终稿，未发送。请检查后自行发送。",
+    "bodyTail": "语化。\n12月23日 22:31\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:31\nESC_WORKING_DRAFT_生成过程中按 Esc 立即原样发送，不等最终稿。\n12月23日 22:33\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:33\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n12月23日 22:34\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:34\n请解释异步竞态，并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n5s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n默认关闭复验_1798052907184_请解释异步竞态并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nTIMEOUT_DRAFT_请解释信号量以及它的使用边界。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nESC_DRAFT_原样发送这个草稿并立即开始，不要术语化。\n03:09\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:09\nESC_WORKING_DRAFT_生成过程中按 Esc 立即原样发送，不等最终稿。\n03:09\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:09\n\nV4_RETRY_FINAL_仅空白正文命中协议重试后只写回最终稿。\n\n工作区内修改\n术语化\nDeterministic Loopback\n10 轮 10 步·2727 tok/s\n140 tok·缓存命中 0%\n0%\n已写回术语化后的最终稿，未发送。请检查后自行发送。"
+  },
+  "settled": {
+    "draft": "V4_RETRY_FINAL_仅空白正文命中协议重试后只写回最终稿。",
+    "toggle": "true",
+    "prompt": null,
+    "promptText": null,
+    "notice": "已写回术语化后的最终稿，未发送。请检查后自行发送。",
+    "bodyTail": "语化。\n12月23日 22:31\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:31\nESC_WORKING_DRAFT_生成过程中按 Esc 立即原样发送，不等最终稿。\n12月23日 22:33\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:33\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n12月23日 22:34\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:34\n请解释异步竞态，并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n5s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n默认关闭复验_1798052907184_请解释异步竞态并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nTIMEOUT_DRAFT_请解释信号量以及它的使用边界。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nESC_DRAFT_原样发送这个草稿并立即开始，不要术语化。\n03:09\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:09\nESC_WORKING_DRAFT_生成过程中按 Esc 立即原样发送，不等最终稿。\n03:09\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:09\n\nV4_RETRY_FINAL_仅空白正文命中协议重试后只写回最终稿。\n\n工作区内修改\n术语化\nDeterministic Loopback\n10 轮 10 步·2727 tok/s\n140 tok·缓存命中 0%\n0%\n已写回术语化后的最终稿，未发送。请检查后自行发送。"
+  },
+  "countsBefore": {
+    "ordinary": 6,
+    "reframe": 13,
+    "sharpen": 7
+  },
+  "countsAfter": {
+    "ordinary": 6,
+    "reframe": 15,
+    "sharpen": 8
+  },
+  "added": [
+    {
+      "stage": "reframe",
+      "hasCorrection": false
+    },
+    {
+      "stage": "reframe",
+      "hasCorrection": true
+    },
+    {
+      "stage": "sharpen",
+      "hasCorrection": false
+    }
+  ],
+  "mode": {
+    "delayMs": 0,
+    "emptyRun": 1798053240324,
+    "emptyFirst": [
+      "REFRAME"
+    ],
+    "REFRAME": "V4_RETRY_INTERMEDIATE_空白正文重试的中间稿不应写回输入框。",
+    "SHARPEN": "V4_RETRY_FINAL_仅空白正文命中协议重试后只写回最终稿。"
+  }
+}

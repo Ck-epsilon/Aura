@@ -70,7 +70,7 @@ function fixtureProject(fixture) {
   writeFileSync(path.join(projectRoot, `RELEASE-${fixture.version}.md`), '# Fixture notes\n\nSigned fixture only; not a release.\n');
   fsMkdir(path.join(projectRoot, 'src'));
   writeFileSync(path.join(projectRoot, 'src', 'launcher.js'), `export const INITIAL_STATUS = { shellVersion: '${fixture.version}' };\n`);
-for (const name of ['bundle', 'cardea', 'core', 'handoff', 'loop', 'rail', 'settings', 'theme', 'tools']) {
+for (const name of ['bundle', 'cardea', 'core', 'handoff', 'loop', 'rail', 'settings', 'terminologize', 'theme', 'tools']) {
     fsMkdir(path.join(temp, 'aura-folio', 'packages', name));
     writeFileSync(path.join(temp, 'aura-folio', 'packages', name, 'package.json'), `{"name":"@aurafolio/${name}"}\n`);
   }

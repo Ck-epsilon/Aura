@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "frozenAt": "2026-12-23T23:08:27+08:00",
+  "repository": {
+    "head": "38e6aef927aef93c5f74b67cd8123e2d0d53d37b",
+    "branch": "terminologize-folio",
+    "dshVersion": "0.3.0-rc.4",
+    "node": "v24.22.3"
+  },
+  "candidate": {
+    "package": "@aurafolio/terminologize",
+    "version": "0.1.4",
+    "files": {
+      "index.js": {
+        "path": "../../../packages/terminologize/index.js",
+        "sha256": "68c24f99550a725f401aff92c753b9c1dd16ac102b9c37f4c3003227090d389a"
+      },
+      "prompts.js": {
+        "path": "../../../packages/terminologize/prompts.js",
+        "sha256": "607443ddac0108730cc1bb037adceb7132b7aec410890297b52fd8e063f22149"
+      },
+      "test/protocol.test.mjs": {
+        "path": "../../../packages/terminologize/test/protocol.test.mjs",
+        "sha256": "667cc108b2d6d30a13240994df85282a360bd492426b4a693bd7d311546f2028"
+      },
+      "test/pipeline.test.mjs": {
+        "path": "../../../packages/terminologize/test/pipeline.test.mjs",
+        "sha256": "37cd7ab47179028749673fc19416cae93e9a14d82992bc2df517ff19be2d1b24"
+      }
+    }
+  },
+  "baseline": {
+    "package": "dsh-pstack",
+    "version": "0.6.0",
+    "skills": {
+      "reframe/SKILL.md": {
+        "sha256": "1e2e8a11da838c9169dae6fb71257041cf4e91d58862d1629354648b9bd458f3",
+        "bytes": 1330
+      },
+      "sharpen/SKILL.md": {
+        "sha256": "aac4f8e6a1ffd70e3763314db37d3c2eb0cfea08bc63e98907aca6dae0343031",
+        "bytes": 816
+      }
+    },
+    "promptTemplates": {
+      "file": "baseline-prompts.json",
+      "sha256": "143d8edb919ef2f7e3977995fa44e25045615a6291eb7c7dd5fd42bb155da59c"
+    }
+  },
+  "dataset": {
+    "file": "cases.json",
+    "sha256": "8b5321de1222561c1d8c07761fd217f98ad0b0cf528f959cdb9e8cf382322775",
+    "total": 40,
+    "dev": 24,
+    "holdout": 16
+  },
+  "judge": {
+    "systemFile": "judge-system.txt",
+    "systemSha256": "6ddacf975b4ee7f47e8b6c2b96b7f12d0ad62d8ff8fbec847108141e47e6a848",
+    "model": "deepseek-v4-pro",
+    "reasoningEffort": "max"
+  },
+  "generationModels": [
+    {
+      "model": "deepseek-flash",
+      "reasoningEffort": "max",
+      "role": "primary generation model"
+    },
+    {
+      "model": "deepseek-v4-pro",
+      "reasoningEffort": "max",
+      "role": "external-validity generation model"
+    }
+  ],
+  "planned": {
+    "cases": 40,
+    "generationModels": 2,
+    "repetitions": 2,
+    "pairedTrials": 160,
+    "generationCalls": 640,
+    "judgeCalls": 160
+  },
+  "randomisation": {
+    "judgeOrder": "sha256(\"judge-v1|\"+caseId+\"|\"+model+\"|\"+repetition) parity",
+    "bootstrapSeed": 20261223,
+    "bootstrapResamples": 10000
+  },
+  "protocol": {
+    "file": "PREREGISTRATION.md",
+    "sha256": "437aa35c429b7159d67b0d73432cf9d4c3c56aab153e4690c5dcd73fdc9058d5"
+  }
+}

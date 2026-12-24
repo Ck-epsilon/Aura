@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "model": "deepseek-flash",
+  "split": "dev",
+  "repeat": 2,
+  "concurrency": 2,
+  "onlyCase": null,
+  "candidate": {
+    "indexSha256": "49a5d647191dff0806c3c002085e17d7de1da11da4b13be7e75ac58ab6abb65f",
+    "promptsSha256": "607443ddac0108730cc1bb037adceb7132b7aec410890297b52fd8e063f22149"
+  },
+  "casesSha256": "b1e4613379cb4041b5b8c7e914a52ee05c6bd894351196da7e686e9379d1de20",
+  "baselineSha256": "143d8edb919ef2f7e3977995fa44e25045615a6291eb7c7dd5fd42bb155da59c",
+  "judgeSystemSha256": "6ddacf975b4ee7f47e8b6c2b96b7f12d0ad62d8ff8fbec847108141e47e6a848",
+  "note": "Only this run meta records runtime conditions. Do not edit a scored JSONL after the run."
+}

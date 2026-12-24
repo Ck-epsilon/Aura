@@ -1,0 +1,159 @@
+{
+  "verifiedAt": "2026-12-23T19:04:07.635Z",
+  "result": "pass",
+  "manifestSha256": "f6fec51d2cc97a570fcc448ec32b305f54330bc443cab4a034c040b8c1f687c3",
+  "analysisPath": "E:\\workspaces\\Aura-repo\\.agents\\worktrees\\terminologize-folio\\aura-folio\\docs\\evidence\\terminologize-eval\\runs\\holdout-01\\analysis.json",
+  "analysisSha256": "4bf625c25831671c19ef3b35f6ba31851f69d0489ee4d96dcaac634ee67ef240",
+  "holdoutGate": {
+    "thresholds": {
+      "winRateNonTie": 0.65,
+      "winRateCI95Lower": 0.5,
+      "meanOverallDiff": 0.5,
+      "meanOverallDiffCI95Lower": 0,
+      "perModelWinRate": 0.6,
+      "deliveryRate": 0.95,
+      "criticalFailureRateAtMost": 0.1,
+      "literalRecall": 0.95,
+      "efficiencyRatioAtMost": 1.25
+    },
+    "complete": true,
+    "quality": {
+      "winRatePass": true,
+      "meanOverallPass": true,
+      "perModelPass": true
+    },
+    "guardrails": {
+      "deliveryPass": true,
+      "fidelityPass": true,
+      "restraintPass": true,
+      "literalPass": true,
+      "injectionPass": true,
+      "efficiencyPass": true,
+      "noFabricationPass": true
+    },
+    "qualityAllPass": true,
+    "guardrailsAllPass": true,
+    "pass": true,
+    "failedSections": []
+  },
+  "holdoutCounts": {
+    "cases": 16,
+    "models": 2,
+    "repeats": 2,
+    "expectedTrials": 128,
+    "expectedPairs": 64,
+    "observedTrials": 128,
+    "missingTrials": 0,
+    "missingPairs": 0,
+    "judgedPairs": 64,
+    "autoByDeliveryPairs": 0,
+    "invalidJudgePairs": 0,
+    "candidateDelivered": 64,
+    "baselineDelivered": 64
+  },
+  "holdoutPreferences": {
+    "candidate": 64,
+    "baseline": 0,
+    "tie": 0,
+    "nonTieN": 64,
+    "winRateNonTie": 1,
+    "meanOverallDiff": 3.546875
+  },
+  "holdoutBootstrap": {
+    "resamples": 10000,
+    "seed": 20261223,
+    "unit": "case",
+    "winRateCI95": [
+      1,
+      1
+    ],
+    "meanOverallDiffCI95": [
+      3.375,
+      3.7031
+    ],
+    "validWinRateReplicates": 10000,
+    "validDiffReplicates": 10000
+  },
+  "holdoutByModel": {
+    "deepseek-flash": {
+      "n": 32,
+      "wins": 32,
+      "losses": 0,
+      "ties": 0,
+      "winRateNonTie": 1,
+      "meanOverallDiff": 3.65625
+    },
+    "deepseek-v4-pro": {
+      "n": 32,
+      "wins": 32,
+      "losses": 0,
+      "ties": 0,
+      "winRateNonTie": 1,
+      "meanOverallDiff": 3.4375
+    }
+  },
+  "details": {
+    "round-03": {
+      "generationFiles": [
+        {
+          "file": "generation-deepseek-flash-dev-r1.jsonl",
+          "rows": 48,
+          "sha256": "08af8bf76f5ad093f29f055831ed78cac04ba555feae75f3428ceaf1bb776b2d"
+        },
+        {
+          "file": "generation-deepseek-flash-dev-r2.jsonl",
+          "rows": 48,
+          "sha256": "429447946c488fc0b186c2136c92d38d761714e9500f916409698ee29ff54caf"
+        },
+        {
+          "file": "generation-deepseek-v4-pro-dev-r1.jsonl",
+          "rows": 48,
+          "sha256": "a3ecf995ffc2b62fe91f3febdf84452162fe7b27a0089385c601f7a6c5eb3b3d"
+        },
+        {
+          "file": "generation-deepseek-v4-pro-dev-r2.jsonl",
+          "rows": 48,
+          "sha256": "d66606284be994e020bdad67ec40b69adc8072a95be801387d7016be3f9f999e"
+        }
+      ],
+      "generationRows": 192,
+      "delivered": 192,
+      "retryRows": 0,
+      "nonProtocolCompliantRows": 0,
+      "judgeRows": 96,
+      "judgeSha256": "2700b2c28a9fdfba04074572f963d1ea6b93c20aaf6b7756b989eb3fe206fa0e",
+      "analysisSha256": "7070af6a5eb0ad13f9f6d8f7741890eeeca14c351761d9567d3e22997cbff701"
+    },
+    "holdout-01": {
+      "generationFiles": [
+        {
+          "file": "generation-deepseek-flash-holdout-r1.jsonl",
+          "rows": 32,
+          "sha256": "d4def641aaa2fc09bc30c905e2f3e7754a4fef031a6c31f3d4fd8da7d604b969"
+        },
+        {
+          "file": "generation-deepseek-flash-holdout-r2.jsonl",
+          "rows": 32,
+          "sha256": "cce8fc95a6de4e16f9bfa31e95338e178ad5683bde0b37451e70d82ea1de1fbe"
+        },
+        {
+          "file": "generation-deepseek-v4-pro-holdout-r1.jsonl",
+          "rows": 32,
+          "sha256": "fc3806a399a8d9b3e083a5a8612b455ec5f694f06ea176492c7de8098b14c1d3"
+        },
+        {
+          "file": "generation-deepseek-v4-pro-holdout-r2.jsonl",
+          "rows": 32,
+          "sha256": "dd1ef15dd5ce03d4d22b82c2f1c7d0573cae7e9144cf8f091ed3e4bc216414e1"
+        }
+      ],
+      "generationRows": 128,
+      "delivered": 128,
+      "retryRows": 0,
+      "nonProtocolCompliantRows": 0,
+      "judgeRows": 64,
+      "judgeSha256": "6a7b62e56cbd3442fc09c93caa79ff28facba5d4d4e57823e5d6362af22c2bf0",
+      "analysisSha256": "4bf625c25831671c19ef3b35f6ba31851f69d0489ee4d96dcaac634ee67ef240"
+    }
+  }
+}

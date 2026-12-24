@@ -1,0 +1,91 @@
+{
+  "schema": "auraf-terminologize-post-run-integrity/v1",
+  "observedAt": "2026-12-23T19:26:41.722Z",
+  "classification": "post-hoc-read-only-snapshot",
+  "note": "This is a late hash snapshot made during final review, not a preregistered artifact. It does not prove that any file was unchanged during the model runs, and it does not modify or extend the frozen manifest.",
+  "manifest": {
+    "path": "docs/evidence/terminologize-eval/manifest.json",
+    "sha256": "f6fec51d2cc97a570fcc448ec32b305f54330bc443cab4a034c040b8c1f687c3",
+    "evaluationCodeBoundFiles": [
+      "run-generation.mjs",
+      "analyze.mjs"
+    ]
+  },
+  "files": [
+    {
+      "path": "docs/evidence/terminologize-eval/PREREGISTRATION.md",
+      "sha256": "437aa35c429b7159d67b0d73432cf9d4c3c56aab153e4690c5dcd73fdc9058d5",
+      "recordedInManifest": true
+    },
+    {
+      "path": "docs/evidence/terminologize-eval/AMENDMENT-01.md",
+      "sha256": "1ced172080da64eccd6238c1639333ed92d6f36954a08ac43eed34a8dbe4b0bc",
+      "recordedInManifest": true
+    },
+    {
+      "path": "docs/evidence/terminologize-eval/AMENDMENT-02.md",
+      "sha256": "49e4c5ef9cdf56504770104c372c1a318ef5fb9928927695865a2095e1d0a646",
+      "recordedInManifest": true
+    },
+    {
+      "path": "docs/evidence/terminologize-eval/AMENDMENT-03.md",
+      "sha256": "8892160681c3e386c5641bbeabcc47257b7cf9a0566d38568dc6f0518d6c2dad",
+      "recordedInManifest": true
+    },
+    {
+      "path": "docs/evidence/terminologize-eval/cases.json",
+      "sha256": "b1e4613379cb4041b5b8c7e914a52ee05c6bd894351196da7e686e9379d1de20",
+      "recordedInManifest": true
+    },
+    {
+      "path": "docs/evidence/terminologize-eval/judge-system.txt",
+      "sha256": "6ddacf975b4ee7f47e8b6c2b96b7f12d0ad62d8ff8fbec847108141e47e6a848",
+      "recordedInManifest": true
+    },
+    {
+      "path": "docs/evidence/terminologize-eval/baseline-prompts.json",
+      "sha256": "143d8edb919ef2f7e3977995fa44e25045615a6291eb7c7dd5fd42bb155da59c",
+      "recordedInManifest": true
+    },
+    {
+      "path": "docs/evidence/terminologize-eval/run-generation.mjs",
+      "sha256": "5221b8ec9cd302fef16e9d00590221406886112e7914cfb5941602bd1fcc8aac",
+      "recordedInManifest": true
+    },
+    {
+      "path": "docs/evidence/terminologize-eval/analyze.mjs",
+      "sha256": "6285e46023487b1436949185a5263208be4146ec74ef1cbe1224f9961289c5a4",
+      "recordedInManifest": true
+    },
+    {
+      "path": "docs/evidence/terminologize-eval/run-judge.mjs",
+      "sha256": "1097a787b06a310cb7835a5aec5f6368f9c1605f862f2898f8503c63dffce222",
+      "recordedInManifest": false
+    },
+    {
+      "path": "packages/terminologize/index.js",
+      "sha256": "49a5d647191dff0806c3c002085e17d7de1da11da4b13be7e75ac58ab6abb65f",
+      "recordedInManifest": true
+    },
+    {
+      "path": "packages/terminologize/prompts.js",
+      "sha256": "607443ddac0108730cc1bb037adceb7132b7aec410890297b52fd8e063f22149",
+      "recordedInManifest": true
+    },
+    {
+      "path": "packages/terminologize/test/protocol.test.mjs",
+      "sha256": "84ea3356bcc61dc34ce23c4143a690aff0b5df4fb533234e6df19ae18b7b5963",
+      "recordedInManifest": true
+    },
+    {
+      "path": "packages/terminologize/test/pipeline.test.mjs",
+      "sha256": "37cd7ab47179028749673fc19416cae93e9a14d82992bc2df517ff19be2d1b24",
+      "recordedInManifest": true
+    }
+  ],
+  "limitations": [
+    "The frozen manifest has no run-judge.mjs hash entry. This snapshot records only its value when observed; it cannot establish whether that file was unchanged while judging ran.",
+    "Current source and prompt hashes match those recorded in the manifest. That is a present-state comparison, not an independent before/after measurement.",
+    "runs/holdout-01/verification.json rehashes generation, judge and analysis files at its verifiedAt time and has no top-level candidateHashes or before/after source fields. analysis.json candidateHashes is a copy of manifest values."
+  ]
+}

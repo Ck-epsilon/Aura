@@ -53,7 +53,7 @@ Cardea 直接读取 `props.usePresentation`（DSH 0.3.0-rc.1 的节点槽位契�
 Cardea 随 AuraFolio 安装，不再单独发布到 DSH 插件市场。开发环境的挂载属于 `@aurafolio/bundle`；手工命令见仓库根 `README.md`：
 
 ```powershell
-dsh plugin --profile web add <core> <rail> <tools> <theme> <settings> <cardea> <loop> <handoff> <bundle>
+dsh plugin --profile web add <core> <rail> <tools> <theme> <settings> <cardea> <loop> <handoff> <terminologize> <bundle>
 ```
 
 兼容区间为 `engines.dsh: ">=0.3.0-rc.1 <0.4.0"`。

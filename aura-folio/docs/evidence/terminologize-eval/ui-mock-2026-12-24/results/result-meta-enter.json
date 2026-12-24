@@ -1,0 +1,24 @@
+{
+  "prompt": {
+    "draft": "META_ENTER_DRAFT_第一次 Meta+Enter 询问，第二次 Meta+Enter 才开始术语化。",
+    "prompt": "confirm",
+    "promptText": "是否术语化？\n3 秒后原样发送\n再次点发送或按当前发送手势确认；Esc 放弃术语化并原样发送。\n原样发送\n术语化",
+    "notice": null
+  },
+  "settled": {
+    "draft": "META_FINAL_Meta+Enter 确认后只写回最终稿，不发送。",
+    "prompt": null,
+    "promptText": null,
+    "notice": "已写回术语化后的最终稿，未发送。请检查后自行发送。"
+  },
+  "countsBefore": {
+    "ordinary": 4,
+    "reframe": 3,
+    "sharpen": 3
+  },
+  "countsAfter": {
+    "ordinary": 4,
+    "reframe": 4,
+    "sharpen": 4
+  }
+}

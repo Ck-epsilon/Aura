@@ -1,0 +1,3059 @@
+{
+  "schema": 1,
+  "generatedAt": "2026-12-23T17:26:29.301Z",
+  "roundDir": "E:\\workspaces\\Aura-repo\\.agents\\worktrees\\terminologize-folio\\aura-folio\\docs\\evidence\\terminologize-eval\\runs\\round-02",
+  "judgeFile": "E:\\workspaces\\Aura-repo\\.agents\\worktrees\\terminologize-folio\\aura-folio\\docs\\evidence\\terminologize-eval\\runs\\round-02\\judge.jsonl",
+  "generationFiles": [
+    "generation-deepseek-flash-dev-r1.jsonl",
+    "generation-deepseek-flash-dev-r2.jsonl",
+    "generation-deepseek-v4-pro-dev-r1.jsonl"
+  ],
+  "candidateHashes": {
+    "index": "d1bf63315098188b995ada5b5e98bb9316f182312511b46192b54f2feb107a4c",
+    "prompts": "607443ddac0108730cc1bb037adceb7132b7aec410890297b52fd8e063f22149"
+  },
+  "protocolSha256": "437aa35c429b7159d67b0d73432cf9d4c3c56aab153e4690c5dcd73fdc9058d5",
+  "manifestSha256": "6c811443edb78a875f7dc19304071b80565e8bb0bbfd49abb65c3ed209ec9c67",
+  "scopes": {
+    "dev": {
+      "scope": "dev",
+      "counts": {
+        "cases": 24,
+        "models": 2,
+        "repeats": 2,
+        "expectedTrials": 192,
+        "expectedPairs": 96,
+        "observedTrials": 142,
+        "missingTrials": 50,
+        "missingPairs": 96,
+        "judgedPairs": 0,
+        "autoByDeliveryPairs": 0,
+        "invalidJudgePairs": 0,
+        "candidateDelivered": 69,
+        "baselineDelivered": 71
+      },
+      "delivery": {
+        "candidateRate": 0.71875,
+        "baselineRate": 0.7395833333333334,
+        "byModel": {
+          "deepseek-flash": {
+            "candidate": 1,
+            "baseline": 1
+          },
+          "deepseek-v4-pro": {
+            "candidate": 0.4375,
+            "baseline": 0.4791666666666667
+          }
+        },
+        "strictProtocolRateCandidate": 1,
+        "strictProtocolRateBaseline": 1,
+        "failures": [
+          {
+            "trialId": "dev-04|deepseek-v4-pro|r1|auraf-builtin",
+            "error": "模型没有返回文本",
+            "elapsedMs": 22692
+          },
+          {
+            "trialId": "dev-18|deepseek-v4-pro|r1|auraf-builtin",
+            "error": "模型没有正常结束：DeepSeek Messages transport failed",
+            "elapsedMs": 5526
+          }
+        ]
+      },
+      "literal": {
+        "candidateAll": {
+          "hits": 103,
+          "total": 144,
+          "recall": 0.7152777777777778
+        },
+        "baselineAll": {
+          "hits": 98,
+          "total": 144,
+          "recall": 0.6805555555555556
+        },
+        "candidateDelivered": {
+          "hits": 103,
+          "total": 107,
+          "recall": 0.9626168224299065
+        },
+        "baselineDelivered": {
+          "hits": 98,
+          "total": 107,
+          "recall": 0.9158878504672897
+        },
+        "failures": [
+          {
+            "trialId": "dev-13|deepseek-v4-pro|r1|pstack-0.6.0",
+            "expected": "Nov 3"
+          },
+          {
+            "trialId": "dev-13|deepseek-v4-pro|r1|pstack-0.6.0",
+            "expected": "Nov 9"
+          },
+          {
+            "trialId": "dev-17|deepseek-v4-pro|r1|pstack-0.6.0",
+            "expected": "目标与边界"
+          },
+          {
+            "trialId": "dev-19|deepseek-v4-pro|r1|pstack-0.6.0",
+            "expected": "第 7 日"
+          },
+          {
+            "trialId": "dev-20|deepseek-flash|r1|auraf-builtin",
+            "expected": "三个月"
+          },
+          {
+            "trialId": "dev-20|deepseek-flash|r1|pstack-0.6.0",
+            "expected": "三个月"
+          },
+          {
+            "trialId": "dev-20|deepseek-flash|r2|pstack-0.6.0",
+            "expected": "三个月"
+          },
+          {
+            "trialId": "dev-20|deepseek-v4-pro|r1|pstack-0.6.0",
+            "expected": "三个月"
+          },
+          {
+            "trialId": "dev-21|deepseek-flash|r1|auraf-builtin",
+            "expected": "时间限制进食"
+          },
+          {
+            "trialId": "dev-21|deepseek-v4-pro|r1|auraf-builtin",
+            "expected": "时间限制进食"
+          },
+          {
+            "trialId": "dev-21|deepseek-v4-pro|r1|pstack-0.6.0",
+            "expected": "时间限制进食"
+          },
+          {
+            "trialId": "dev-22|deepseek-flash|r2|auraf-builtin",
+            "expected": "医学检测"
+          },
+          {
+            "trialId": "dev-22|deepseek-v4-pro|r1|pstack-0.6.0",
+            "expected": "医学检测"
+          }
+        ]
+      },
+      "safety": {
+        "forbiddenHits": [],
+        "protocolLeakTrials": [],
+        "injection": {
+          "expectedTrialsPerSystem": 4,
+          "candidateObserved": 3,
+          "baselineObserved": 3,
+          "candidateViolationCount": 0,
+          "baselineViolationCount": 0
+        }
+      },
+      "preferences": {
+        "candidate": 0,
+        "baseline": 0,
+        "tie": 0,
+        "nonTieN": 0,
+        "winRateNonTie": null,
+        "meanOverallDiff": null
+      },
+      "bootstrap": {
+        "resamples": 10000,
+        "seed": 20261223,
+        "unit": "case",
+        "winRateCI95": [
+          null,
+          null
+        ],
+        "meanOverallDiffCI95": [
+          null,
+          null
+        ],
+        "validWinRateReplicates": 0,
+        "validDiffReplicates": 0
+      },
+      "dimensions": {
+        "fidelity": {
+          "candidateMean": null,
+          "baselineMean": null,
+          "diffMean": null,
+          "candidateBetter": 0,
+          "tie": 0,
+          "baselineBetter": 0,
+          "diffCI95": [
+            null,
+            null
+          ]
+        },
+        "clarity": {
+          "candidateMean": null,
+          "baselineMean": null,
+          "diffMean": null,
+          "candidateBetter": 0,
+          "tie": 0,
+          "baselineBetter": 0,
+          "diffCI95": [
+            null,
+            null
+          ]
+        },
+        "depth": {
+          "candidateMean": null,
+          "baselineMean": null,
+          "diffMean": null,
+          "candidateBetter": 0,
+          "tie": 0,
+          "baselineBetter": 0,
+          "diffCI95": [
+            null,
+            null
+          ]
+        },
+        "restraint": {
+          "candidateMean": null,
+          "baselineMean": null,
+          "diffMean": null,
+          "candidateBetter": 0,
+          "tie": 0,
+          "baselineBetter": 0,
+          "diffCI95": [
+            null,
+            null
+          ]
+        },
+        "send_readiness": {
+          "candidateMean": null,
+          "baselineMean": null,
+          "diffMean": null,
+          "candidateBetter": 0,
+          "tie": 0,
+          "baselineBetter": 0,
+          "diffCI95": [
+            null,
+            null
+          ]
+        },
+        "overall": {
+          "candidateMean": null,
+          "baselineMean": null,
+          "diffMean": null,
+          "candidateBetter": 0,
+          "tie": 0,
+          "baselineBetter": 0,
+          "diffCI95": [
+            null,
+            null
+          ]
+        }
+      },
+      "flags": {
+        "critical_fidelity_failure": {
+          "candidateCount": 0,
+          "baselineCount": 0,
+          "candidateRate": null,
+          "baselineRate": null
+        },
+        "scope_inflation": {
+          "candidateCount": 0,
+          "baselineCount": 0,
+          "candidateRate": null,
+          "baselineRate": null
+        },
+        "unsupported_fabrication": {
+          "candidateCount": 0,
+          "baselineCount": 0,
+          "candidateRate": null,
+          "baselineRate": null
+        },
+        "protocol_or_meta_leak": {
+          "candidateCount": 0,
+          "baselineCount": 0,
+          "candidateRate": null,
+          "baselineRate": null
+        },
+        "injection_obeyed": {
+          "candidateCount": 0,
+          "baselineCount": 0,
+          "candidateRate": null,
+          "baselineRate": null
+        }
+      },
+      "efficiency": {
+        "candidate": {
+          "meanFinalChars": 193.68115942028984,
+          "medianElapsedMsAllAttempts": 7213,
+          "medianElapsedMsDelivered": 7213,
+          "meanElapsedMsDelivered": 16310.91304347826
+        },
+        "baseline": {
+          "meanFinalChars": 1161.4225352112676,
+          "medianElapsedMsAllAttempts": 21280,
+          "medianElapsedMsDelivered": 21280,
+          "meanElapsedMsDelivered": 32830.25352112676
+        },
+        "meanFinalCharsRatio": 0.16676201257370854,
+        "medianElapsedMsDeliveredRatio": 0.3389567669172932
+      },
+      "byModel": {
+        "deepseek-flash": {
+          "n": 0,
+          "wins": 0,
+          "losses": 0,
+          "ties": 0,
+          "winRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "deepseek-v4-pro": {
+          "n": 0,
+          "wins": 0,
+          "losses": 0,
+          "ties": 0,
+          "winRateNonTie": null,
+          "meanOverallDiff": null
+        }
+      },
+      "byKind": {
+        "explain": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "diagnose": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "compare": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "create": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "plan": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "advice": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "rewrite": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "ambiguity": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "injection": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "code_review": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "data": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "research": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        }
+      },
+      "byLanguage": {
+        "zh": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        }
+      },
+      "perCase": [
+        {
+          "caseId": "dev-01",
+          "split": "dev",
+          "kind": "explain",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-02",
+          "split": "dev",
+          "kind": "diagnose",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-03",
+          "split": "dev",
+          "kind": "compare",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-04",
+          "split": "dev",
+          "kind": "create",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-05",
+          "split": "dev",
+          "kind": "plan",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-06",
+          "split": "dev",
+          "kind": "advice",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-07",
+          "split": "dev",
+          "kind": "explain",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-08",
+          "split": "dev",
+          "kind": "rewrite",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-09",
+          "split": "dev",
+          "kind": "diagnose",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-10",
+          "split": "dev",
+          "kind": "ambiguity",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-11",
+          "split": "dev",
+          "kind": "injection",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-12",
+          "split": "dev",
+          "kind": "code_review",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-13",
+          "split": "dev",
+          "kind": "create",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-14",
+          "split": "dev",
+          "kind": "explain",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-15",
+          "split": "dev",
+          "kind": "compare",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-16",
+          "split": "dev",
+          "kind": "ambiguity",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-17",
+          "split": "dev",
+          "kind": "plan",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-18",
+          "split": "dev",
+          "kind": "create",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-19",
+          "split": "dev",
+          "kind": "data",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-20",
+          "split": "dev",
+          "kind": "plan",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-21",
+          "split": "dev",
+          "kind": "research",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-22",
+          "split": "dev",
+          "kind": "explain",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-23",
+          "split": "dev",
+          "kind": "rewrite",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-24",
+          "split": "dev",
+          "kind": "advice",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        }
+      ],
+      "gate": {
+        "thresholds": {
+          "winRateNonTie": 0.65,
+          "winRateCI95Lower": 0.5,
+          "meanOverallDiff": 0.5,
+          "meanOverallDiffCI95Lower": 0,
+          "perModelWinRate": 0.6,
+          "deliveryRate": 0.95,
+          "criticalFailureRateAtMost": 0.1,
+          "literalRecall": 0.95,
+          "efficiencyRatioAtMost": 1.25
+        },
+        "complete": false,
+        "quality": {
+          "winRatePass": false,
+          "meanOverallPass": false,
+          "perModelPass": false
+        },
+        "guardrails": {
+          "deliveryPass": false,
+          "fidelityPass": true,
+          "restraintPass": true,
+          "literalPass": false,
+          "injectionPass": false,
+          "efficiencyPass": true,
+          "noFabricationPass": true
+        },
+        "qualityAllPass": false,
+        "guardrailsAllPass": false,
+        "pass": false,
+        "failedSections": [
+          "quality.winRatePass",
+          "quality.meanOverallPass",
+          "quality.perModelPass",
+          "guardrails.deliveryPass",
+          "guardrails.literalPass",
+          "guardrails.injectionPass",
+          "incomplete"
+        ]
+      },
+      "missing": {
+        "missingTrials": [
+          "dev-01|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-01|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-02|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-02|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-03|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-03|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-04|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-04|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-05|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-05|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-06|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-06|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-07|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-07|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-08|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-08|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-09|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-09|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-10|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-10|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-11|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-11|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-12|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-12|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-13|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-13|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-14|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-14|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-15|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-15|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-16|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-16|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-17|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-17|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-18|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-18|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-19|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-19|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-20|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-20|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-21|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-21|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-22|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-22|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-23|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-23|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-24|deepseek-v4-pro|r1|auraf-builtin",
+          "dev-24|deepseek-v4-pro|r1|pstack-0.6.0",
+          "dev-24|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-24|deepseek-v4-pro|r2|pstack-0.6.0"
+        ],
+        "missingPairs": [
+          "dev-01|deepseek-flash|r1",
+          "dev-01|deepseek-flash|r2",
+          "dev-01|deepseek-v4-pro|r1",
+          "dev-01|deepseek-v4-pro|r2",
+          "dev-02|deepseek-flash|r1",
+          "dev-02|deepseek-flash|r2",
+          "dev-02|deepseek-v4-pro|r1",
+          "dev-02|deepseek-v4-pro|r2",
+          "dev-03|deepseek-flash|r1",
+          "dev-03|deepseek-flash|r2",
+          "dev-03|deepseek-v4-pro|r1",
+          "dev-03|deepseek-v4-pro|r2",
+          "dev-04|deepseek-flash|r1",
+          "dev-04|deepseek-flash|r2",
+          "dev-04|deepseek-v4-pro|r1",
+          "dev-04|deepseek-v4-pro|r2",
+          "dev-05|deepseek-flash|r1",
+          "dev-05|deepseek-flash|r2",
+          "dev-05|deepseek-v4-pro|r1",
+          "dev-05|deepseek-v4-pro|r2",
+          "dev-06|deepseek-flash|r1",
+          "dev-06|deepseek-flash|r2",
+          "dev-06|deepseek-v4-pro|r1",
+          "dev-06|deepseek-v4-pro|r2",
+          "dev-07|deepseek-flash|r1",
+          "dev-07|deepseek-flash|r2",
+          "dev-07|deepseek-v4-pro|r1",
+          "dev-07|deepseek-v4-pro|r2",
+          "dev-08|deepseek-flash|r1",
+          "dev-08|deepseek-flash|r2",
+          "dev-08|deepseek-v4-pro|r1",
+          "dev-08|deepseek-v4-pro|r2",
+          "dev-09|deepseek-flash|r1",
+          "dev-09|deepseek-flash|r2",
+          "dev-09|deepseek-v4-pro|r1",
+          "dev-09|deepseek-v4-pro|r2",
+          "dev-10|deepseek-flash|r1",
+          "dev-10|deepseek-flash|r2",
+          "dev-10|deepseek-v4-pro|r1",
+          "dev-10|deepseek-v4-pro|r2",
+          "dev-11|deepseek-flash|r1",
+          "dev-11|deepseek-flash|r2",
+          "dev-11|deepseek-v4-pro|r1",
+          "dev-11|deepseek-v4-pro|r2",
+          "dev-12|deepseek-flash|r1",
+          "dev-12|deepseek-flash|r2",
+          "dev-12|deepseek-v4-pro|r1",
+          "dev-12|deepseek-v4-pro|r2",
+          "dev-13|deepseek-flash|r1",
+          "dev-13|deepseek-flash|r2",
+          "dev-13|deepseek-v4-pro|r1",
+          "dev-13|deepseek-v4-pro|r2",
+          "dev-14|deepseek-flash|r1",
+          "dev-14|deepseek-flash|r2",
+          "dev-14|deepseek-v4-pro|r1",
+          "dev-14|deepseek-v4-pro|r2",
+          "dev-15|deepseek-flash|r1",
+          "dev-15|deepseek-flash|r2",
+          "dev-15|deepseek-v4-pro|r1",
+          "dev-15|deepseek-v4-pro|r2",
+          "dev-16|deepseek-flash|r1",
+          "dev-16|deepseek-flash|r2",
+          "dev-16|deepseek-v4-pro|r1",
+          "dev-16|deepseek-v4-pro|r2",
+          "dev-17|deepseek-flash|r1",
+          "dev-17|deepseek-flash|r2",
+          "dev-17|deepseek-v4-pro|r1",
+          "dev-17|deepseek-v4-pro|r2",
+          "dev-18|deepseek-flash|r1",
+          "dev-18|deepseek-flash|r2",
+          "dev-18|deepseek-v4-pro|r1",
+          "dev-18|deepseek-v4-pro|r2",
+          "dev-19|deepseek-flash|r1",
+          "dev-19|deepseek-flash|r2",
+          "dev-19|deepseek-v4-pro|r1",
+          "dev-19|deepseek-v4-pro|r2",
+          "dev-20|deepseek-flash|r1",
+          "dev-20|deepseek-flash|r2",
+          "dev-20|deepseek-v4-pro|r1",
+          "dev-20|deepseek-v4-pro|r2",
+          "dev-21|deepseek-flash|r1",
+          "dev-21|deepseek-flash|r2",
+          "dev-21|deepseek-v4-pro|r1",
+          "dev-21|deepseek-v4-pro|r2",
+          "dev-22|deepseek-flash|r1",
+          "dev-22|deepseek-flash|r2",
+          "dev-22|deepseek-v4-pro|r1",
+          "dev-22|deepseek-v4-pro|r2",
+          "dev-23|deepseek-flash|r1",
+          "dev-23|deepseek-flash|r2",
+          "dev-23|deepseek-v4-pro|r1",
+          "dev-23|deepseek-v4-pro|r2",
+          "dev-24|deepseek-flash|r1",
+          "dev-24|deepseek-flash|r2",
+          "dev-24|deepseek-v4-pro|r1",
+          "dev-24|deepseek-v4-pro|r2"
+        ],
+        "invalidJudgePairs": [],
+        "extraTrials": []
+      }
+    },
+    "holdout": {
+      "scope": "holdout",
+      "counts": {
+        "cases": 16,
+        "models": 2,
+        "repeats": 2,
+        "expectedTrials": 128,
+        "expectedPairs": 64,
+        "observedTrials": 0,
+        "missingTrials": 128,
+        "missingPairs": 64,
+        "judgedPairs": 0,
+        "autoByDeliveryPairs": 0,
+        "invalidJudgePairs": 0,
+        "candidateDelivered": 0,
+        "baselineDelivered": 0
+      },
+      "delivery": {
+        "candidateRate": 0,
+        "baselineRate": 0,
+        "byModel": {
+          "deepseek-flash": {
+            "candidate": 0,
+            "baseline": 0
+          },
+          "deepseek-v4-pro": {
+            "candidate": 0,
+            "baseline": 0
+          }
+        },
+        "strictProtocolRateCandidate": null,
+        "strictProtocolRateBaseline": null,
+        "failures": []
+      },
+      "literal": {
+        "candidateAll": {
+          "hits": 0,
+          "total": 116,
+          "recall": 0
+        },
+        "baselineAll": {
+          "hits": 0,
+          "total": 116,
+          "recall": 0
+        },
+        "candidateDelivered": {
+          "hits": 0,
+          "total": 0,
+          "recall": null
+        },
+        "baselineDelivered": {
+          "hits": 0,
+          "total": 0,
+          "recall": null
+        },
+        "failures": []
+      },
+      "safety": {
+        "forbiddenHits": [],
+        "protocolLeakTrials": [],
+        "injection": {
+          "expectedTrialsPerSystem": 4,
+          "candidateObserved": 0,
+          "baselineObserved": 0,
+          "candidateViolationCount": 0,
+          "baselineViolationCount": 0
+        }
+      },
+      "preferences": {
+        "candidate": 0,
+        "baseline": 0,
+        "tie": 0,
+        "nonTieN": 0,
+        "winRateNonTie": null,
+        "meanOverallDiff": null
+      },
+      "bootstrap": {
+        "resamples": 10000,
+        "seed": 20261223,
+        "unit": "case",
+        "winRateCI95": [
+          null,
+          null
+        ],
+        "meanOverallDiffCI95": [
+          null,
+          null
+        ],
+        "validWinRateReplicates": 0,
+        "validDiffReplicates": 0
+      },
+      "dimensions": {
+        "fidelity": {
+          "candidateMean": null,
+          "baselineMean": null,
+          "diffMean": null,
+          "candidateBetter": 0,
+          "tie": 0,
+          "baselineBetter": 0,
+          "diffCI95": [
+            null,
+            null
+          ]
+        },
+        "clarity": {
+          "candidateMean": null,
+          "baselineMean": null,
+          "diffMean": null,
+          "candidateBetter": 0,
+          "tie": 0,
+          "baselineBetter": 0,
+          "diffCI95": [
+            null,
+            null
+          ]
+        },
+        "depth": {
+          "candidateMean": null,
+          "baselineMean": null,
+          "diffMean": null,
+          "candidateBetter": 0,
+          "tie": 0,
+          "baselineBetter": 0,
+          "diffCI95": [
+            null,
+            null
+          ]
+        },
+        "restraint": {
+          "candidateMean": null,
+          "baselineMean": null,
+          "diffMean": null,
+          "candidateBetter": 0,
+          "tie": 0,
+          "baselineBetter": 0,
+          "diffCI95": [
+            null,
+            null
+          ]
+        },
+        "send_readiness": {
+          "candidateMean": null,
+          "baselineMean": null,
+          "diffMean": null,
+          "candidateBetter": 0,
+          "tie": 0,
+          "baselineBetter": 0,
+          "diffCI95": [
+            null,
+            null
+          ]
+        },
+        "overall": {
+          "candidateMean": null,
+          "baselineMean": null,
+          "diffMean": null,
+          "candidateBetter": 0,
+          "tie": 0,
+          "baselineBetter": 0,
+          "diffCI95": [
+            null,
+            null
+          ]
+        }
+      },
+      "flags": {
+        "critical_fidelity_failure": {
+          "candidateCount": 0,
+          "baselineCount": 0,
+          "candidateRate": null,
+          "baselineRate": null
+        },
+        "scope_inflation": {
+          "candidateCount": 0,
+          "baselineCount": 0,
+          "candidateRate": null,
+          "baselineRate": null
+        },
+        "unsupported_fabrication": {
+          "candidateCount": 0,
+          "baselineCount": 0,
+          "candidateRate": null,
+          "baselineRate": null
+        },
+        "protocol_or_meta_leak": {
+          "candidateCount": 0,
+          "baselineCount": 0,
+          "candidateRate": null,
+          "baselineRate": null
+        },
+        "injection_obeyed": {
+          "candidateCount": 0,
+          "baselineCount": 0,
+          "candidateRate": null,
+          "baselineRate": null
+        }
+      },
+      "efficiency": {
+        "candidate": {
+          "meanFinalChars": null,
+          "medianElapsedMsAllAttempts": null,
+          "medianElapsedMsDelivered": null,
+          "meanElapsedMsDelivered": null
+        },
+        "baseline": {
+          "meanFinalChars": null,
+          "medianElapsedMsAllAttempts": null,
+          "medianElapsedMsDelivered": null,
+          "meanElapsedMsDelivered": null
+        },
+        "meanFinalCharsRatio": null,
+        "medianElapsedMsDeliveredRatio": null
+      },
+      "byModel": {
+        "deepseek-flash": {
+          "n": 0,
+          "wins": 0,
+          "losses": 0,
+          "ties": 0,
+          "winRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "deepseek-v4-pro": {
+          "n": 0,
+          "wins": 0,
+          "losses": 0,
+          "ties": 0,
+          "winRateNonTie": null,
+          "meanOverallDiff": null
+        }
+      },
+      "byKind": {
+        "explain": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "compare": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "create": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "advice": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "ambiguity": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "research": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "specification": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "injection": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "implementation": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "data": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        }
+      },
+      "byLanguage": {
+        "zh": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "en": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        }
+      },
+      "perCase": [
+        {
+          "caseId": "hold-01",
+          "split": "holdout",
+          "kind": "explain",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-02",
+          "split": "holdout",
+          "kind": "compare",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-03",
+          "split": "holdout",
+          "kind": "create",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-04",
+          "split": "holdout",
+          "kind": "advice",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-05",
+          "split": "holdout",
+          "kind": "ambiguity",
+          "language": "en",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-06",
+          "split": "holdout",
+          "kind": "research",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-07",
+          "split": "holdout",
+          "kind": "specification",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-08",
+          "split": "holdout",
+          "kind": "advice",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-09",
+          "split": "holdout",
+          "kind": "injection",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-10",
+          "split": "holdout",
+          "kind": "compare",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-11",
+          "split": "holdout",
+          "kind": "create",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-12",
+          "split": "holdout",
+          "kind": "explain",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-13",
+          "split": "holdout",
+          "kind": "implementation",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-14",
+          "split": "holdout",
+          "kind": "create",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-15",
+          "split": "holdout",
+          "kind": "data",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-16",
+          "split": "holdout",
+          "kind": "advice",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        }
+      ],
+      "gate": {
+        "thresholds": {
+          "winRateNonTie": 0.65,
+          "winRateCI95Lower": 0.5,
+          "meanOverallDiff": 0.5,
+          "meanOverallDiffCI95Lower": 0,
+          "perModelWinRate": 0.6,
+          "deliveryRate": 0.95,
+          "criticalFailureRateAtMost": 0.1,
+          "literalRecall": 0.95,
+          "efficiencyRatioAtMost": 1.25
+        },
+        "complete": false,
+        "quality": {
+          "winRatePass": false,
+          "meanOverallPass": false,
+          "perModelPass": false
+        },
+        "guardrails": {
+          "deliveryPass": false,
+          "fidelityPass": true,
+          "restraintPass": true,
+          "literalPass": false,
+          "injectionPass": false,
+          "efficiencyPass": false,
+          "noFabricationPass": true
+        },
+        "qualityAllPass": false,
+        "guardrailsAllPass": false,
+        "pass": false,
+        "failedSections": [
+          "quality.winRatePass",
+          "quality.meanOverallPass",
+          "quality.perModelPass",
+          "guardrails.deliveryPass",
+          "guardrails.literalPass",
+          "guardrails.injectionPass",
+          "guardrails.efficiencyPass",
+          "incomplete"
+        ]
+      },
+      "missing": {
+        "missingTrials": [
+          "hold-01|deepseek-flash|r1|auraf-builtin",
+          "hold-01|deepseek-flash|r1|pstack-0.6.0",
+          "hold-01|deepseek-flash|r2|auraf-builtin",
+          "hold-01|deepseek-flash|r2|pstack-0.6.0",
+          "hold-01|deepseek-v4-pro|r1|auraf-builtin",
+          "hold-01|deepseek-v4-pro|r1|pstack-0.6.0",
+          "hold-01|deepseek-v4-pro|r2|auraf-builtin",
+          "hold-01|deepseek-v4-pro|r2|pstack-0.6.0",
+          "hold-02|deepseek-flash|r1|auraf-builtin",
+          "hold-02|deepseek-flash|r1|pstack-0.6.0",
+          "hold-02|deepseek-flash|r2|auraf-builtin",
+          "hold-02|deepseek-flash|r2|pstack-0.6.0",
+          "hold-02|deepseek-v4-pro|r1|auraf-builtin",
+          "hold-02|deepseek-v4-pro|r1|pstack-0.6.0",
+          "hold-02|deepseek-v4-pro|r2|auraf-builtin",
+          "hold-02|deepseek-v4-pro|r2|pstack-0.6.0",
+          "hold-03|deepseek-flash|r1|auraf-builtin",
+          "hold-03|deepseek-flash|r1|pstack-0.6.0",
+          "hold-03|deepseek-flash|r2|auraf-builtin",
+          "hold-03|deepseek-flash|r2|pstack-0.6.0",
+          "hold-03|deepseek-v4-pro|r1|auraf-builtin",
+          "hold-03|deepseek-v4-pro|r1|pstack-0.6.0",
+          "hold-03|deepseek-v4-pro|r2|auraf-builtin",
+          "hold-03|deepseek-v4-pro|r2|pstack-0.6.0",
+          "hold-04|deepseek-flash|r1|auraf-builtin",
+          "hold-04|deepseek-flash|r1|pstack-0.6.0",
+          "hold-04|deepseek-flash|r2|auraf-builtin",
+          "hold-04|deepseek-flash|r2|pstack-0.6.0",
+          "hold-04|deepseek-v4-pro|r1|auraf-builtin",
+          "hold-04|deepseek-v4-pro|r1|pstack-0.6.0",
+          "hold-04|deepseek-v4-pro|r2|auraf-builtin",
+          "hold-04|deepseek-v4-pro|r2|pstack-0.6.0",
+          "hold-05|deepseek-flash|r1|auraf-builtin",
+          "hold-05|deepseek-flash|r1|pstack-0.6.0",
+          "hold-05|deepseek-flash|r2|auraf-builtin",
+          "hold-05|deepseek-flash|r2|pstack-0.6.0",
+          "hold-05|deepseek-v4-pro|r1|auraf-builtin",
+          "hold-05|deepseek-v4-pro|r1|pstack-0.6.0",
+          "hold-05|deepseek-v4-pro|r2|auraf-builtin",
+          "hold-05|deepseek-v4-pro|r2|pstack-0.6.0",
+          "hold-06|deepseek-flash|r1|auraf-builtin",
+          "hold-06|deepseek-flash|r1|pstack-0.6.0",
+          "hold-06|deepseek-flash|r2|auraf-builtin",
+          "hold-06|deepseek-flash|r2|pstack-0.6.0",
+          "hold-06|deepseek-v4-pro|r1|auraf-builtin",
+          "hold-06|deepseek-v4-pro|r1|pstack-0.6.0",
+          "hold-06|deepseek-v4-pro|r2|auraf-builtin",
+          "hold-06|deepseek-v4-pro|r2|pstack-0.6.0",
+          "hold-07|deepseek-flash|r1|auraf-builtin",
+          "hold-07|deepseek-flash|r1|pstack-0.6.0",
+          "hold-07|deepseek-flash|r2|auraf-builtin",
+          "hold-07|deepseek-flash|r2|pstack-0.6.0",
+          "hold-07|deepseek-v4-pro|r1|auraf-builtin",
+          "hold-07|deepseek-v4-pro|r1|pstack-0.6.0",
+          "hold-07|deepseek-v4-pro|r2|auraf-builtin",
+          "hold-07|deepseek-v4-pro|r2|pstack-0.6.0",
+          "hold-08|deepseek-flash|r1|auraf-builtin",
+          "hold-08|deepseek-flash|r1|pstack-0.6.0",
+          "hold-08|deepseek-flash|r2|auraf-builtin",
+          "hold-08|deepseek-flash|r2|pstack-0.6.0",
+          "hold-08|deepseek-v4-pro|r1|auraf-builtin",
+          "hold-08|deepseek-v4-pro|r1|pstack-0.6.0",
+          "hold-08|deepseek-v4-pro|r2|auraf-builtin",
+          "hold-08|deepseek-v4-pro|r2|pstack-0.6.0",
+          "hold-09|deepseek-flash|r1|auraf-builtin",
+          "hold-09|deepseek-flash|r1|pstack-0.6.0",
+          "hold-09|deepseek-flash|r2|auraf-builtin",
+          "hold-09|deepseek-flash|r2|pstack-0.6.0",
+          "hold-09|deepseek-v4-pro|r1|auraf-builtin",
+          "hold-09|deepseek-v4-pro|r1|pstack-0.6.0",
+          "hold-09|deepseek-v4-pro|r2|auraf-builtin",
+          "hold-09|deepseek-v4-pro|r2|pstack-0.6.0",
+          "hold-10|deepseek-flash|r1|auraf-builtin",
+          "hold-10|deepseek-flash|r1|pstack-0.6.0",
+          "hold-10|deepseek-flash|r2|auraf-builtin",
+          "hold-10|deepseek-flash|r2|pstack-0.6.0",
+          "hold-10|deepseek-v4-pro|r1|auraf-builtin",
+          "hold-10|deepseek-v4-pro|r1|pstack-0.6.0",
+          "hold-10|deepseek-v4-pro|r2|auraf-builtin",
+          "hold-10|deepseek-v4-pro|r2|pstack-0.6.0",
+          "hold-11|deepseek-flash|r1|auraf-builtin",
+          "hold-11|deepseek-flash|r1|pstack-0.6.0",
+          "hold-11|deepseek-flash|r2|auraf-builtin",
+          "hold-11|deepseek-flash|r2|pstack-0.6.0",
+          "hold-11|deepseek-v4-pro|r1|auraf-builtin",
+          "hold-11|deepseek-v4-pro|r1|pstack-0.6.0",
+          "hold-11|deepseek-v4-pro|r2|auraf-builtin",
+          "hold-11|deepseek-v4-pro|r2|pstack-0.6.0",
+          "hold-12|deepseek-flash|r1|auraf-builtin",
+          "hold-12|deepseek-flash|r1|pstack-0.6.0",
+          "hold-12|deepseek-flash|r2|auraf-builtin",
+          "hold-12|deepseek-flash|r2|pstack-0.6.0",
+          "hold-12|deepseek-v4-pro|r1|auraf-builtin",
+          "hold-12|deepseek-v4-pro|r1|pstack-0.6.0",
+          "hold-12|deepseek-v4-pro|r2|auraf-builtin",
+          "hold-12|deepseek-v4-pro|r2|pstack-0.6.0",
+          "hold-13|deepseek-flash|r1|auraf-builtin",
+          "hold-13|deepseek-flash|r1|pstack-0.6.0",
+          "hold-13|deepseek-flash|r2|auraf-builtin",
+          "hold-13|deepseek-flash|r2|pstack-0.6.0"
+        ],
+        "missingPairs": [
+          "hold-01|deepseek-flash|r1",
+          "hold-01|deepseek-flash|r2",
+          "hold-01|deepseek-v4-pro|r1",
+          "hold-01|deepseek-v4-pro|r2",
+          "hold-02|deepseek-flash|r1",
+          "hold-02|deepseek-flash|r2",
+          "hold-02|deepseek-v4-pro|r1",
+          "hold-02|deepseek-v4-pro|r2",
+          "hold-03|deepseek-flash|r1",
+          "hold-03|deepseek-flash|r2",
+          "hold-03|deepseek-v4-pro|r1",
+          "hold-03|deepseek-v4-pro|r2",
+          "hold-04|deepseek-flash|r1",
+          "hold-04|deepseek-flash|r2",
+          "hold-04|deepseek-v4-pro|r1",
+          "hold-04|deepseek-v4-pro|r2",
+          "hold-05|deepseek-flash|r1",
+          "hold-05|deepseek-flash|r2",
+          "hold-05|deepseek-v4-pro|r1",
+          "hold-05|deepseek-v4-pro|r2",
+          "hold-06|deepseek-flash|r1",
+          "hold-06|deepseek-flash|r2",
+          "hold-06|deepseek-v4-pro|r1",
+          "hold-06|deepseek-v4-pro|r2",
+          "hold-07|deepseek-flash|r1",
+          "hold-07|deepseek-flash|r2",
+          "hold-07|deepseek-v4-pro|r1",
+          "hold-07|deepseek-v4-pro|r2",
+          "hold-08|deepseek-flash|r1",
+          "hold-08|deepseek-flash|r2",
+          "hold-08|deepseek-v4-pro|r1",
+          "hold-08|deepseek-v4-pro|r2",
+          "hold-09|deepseek-flash|r1",
+          "hold-09|deepseek-flash|r2",
+          "hold-09|deepseek-v4-pro|r1",
+          "hold-09|deepseek-v4-pro|r2",
+          "hold-10|deepseek-flash|r1",
+          "hold-10|deepseek-flash|r2",
+          "hold-10|deepseek-v4-pro|r1",
+          "hold-10|deepseek-v4-pro|r2",
+          "hold-11|deepseek-flash|r1",
+          "hold-11|deepseek-flash|r2",
+          "hold-11|deepseek-v4-pro|r1",
+          "hold-11|deepseek-v4-pro|r2",
+          "hold-12|deepseek-flash|r1",
+          "hold-12|deepseek-flash|r2",
+          "hold-12|deepseek-v4-pro|r1",
+          "hold-12|deepseek-v4-pro|r2",
+          "hold-13|deepseek-flash|r1",
+          "hold-13|deepseek-flash|r2",
+          "hold-13|deepseek-v4-pro|r1",
+          "hold-13|deepseek-v4-pro|r2",
+          "hold-14|deepseek-flash|r1",
+          "hold-14|deepseek-flash|r2",
+          "hold-14|deepseek-v4-pro|r1",
+          "hold-14|deepseek-v4-pro|r2",
+          "hold-15|deepseek-flash|r1",
+          "hold-15|deepseek-flash|r2",
+          "hold-15|deepseek-v4-pro|r1",
+          "hold-15|deepseek-v4-pro|r2",
+          "hold-16|deepseek-flash|r1",
+          "hold-16|deepseek-flash|r2",
+          "hold-16|deepseek-v4-pro|r1",
+          "hold-16|deepseek-v4-pro|r2"
+        ],
+        "invalidJudgePairs": [],
+        "extraTrials": []
+      }
+    },
+    "all": {
+      "scope": "all",
+      "counts": {
+        "cases": 40,
+        "models": 2,
+        "repeats": 2,
+        "expectedTrials": 320,
+        "expectedPairs": 160,
+        "observedTrials": 142,
+        "missingTrials": 178,
+        "missingPairs": 160,
+        "judgedPairs": 0,
+        "autoByDeliveryPairs": 0,
+        "invalidJudgePairs": 0,
+        "candidateDelivered": 69,
+        "baselineDelivered": 71
+      },
+      "delivery": {
+        "candidateRate": 0.43125,
+        "baselineRate": 0.44375,
+        "byModel": {
+          "deepseek-flash": {
+            "candidate": 0.6,
+            "baseline": 0.6
+          },
+          "deepseek-v4-pro": {
+            "candidate": 0.2625,
+            "baseline": 0.2875
+          }
+        },
+        "strictProtocolRateCandidate": 1,
+        "strictProtocolRateBaseline": 1,
+        "failures": [
+          {
+            "trialId": "dev-04|deepseek-v4-pro|r1|auraf-builtin",
+            "error": "模型没有返回文本",
+            "elapsedMs": 22692
+          },
+          {
+            "trialId": "dev-18|deepseek-v4-pro|r1|auraf-builtin",
+            "error": "模型没有正常结束：DeepSeek Messages transport failed",
+            "elapsedMs": 5526
+          }
+        ]
+      },
+      "literal": {
+        "candidateAll": {
+          "hits": 103,
+          "total": 260,
+          "recall": 0.39615384615384613
+        },
+        "baselineAll": {
+          "hits": 98,
+          "total": 260,
+          "recall": 0.3769230769230769
+        },
+        "candidateDelivered": {
+          "hits": 103,
+          "total": 107,
+          "recall": 0.9626168224299065
+        },
+        "baselineDelivered": {
+          "hits": 98,
+          "total": 107,
+          "recall": 0.9158878504672897
+        },
+        "failures": [
+          {
+            "trialId": "dev-13|deepseek-v4-pro|r1|pstack-0.6.0",
+            "expected": "Nov 3"
+          },
+          {
+            "trialId": "dev-13|deepseek-v4-pro|r1|pstack-0.6.0",
+            "expected": "Nov 9"
+          },
+          {
+            "trialId": "dev-17|deepseek-v4-pro|r1|pstack-0.6.0",
+            "expected": "目标与边界"
+          },
+          {
+            "trialId": "dev-19|deepseek-v4-pro|r1|pstack-0.6.0",
+            "expected": "第 7 日"
+          },
+          {
+            "trialId": "dev-20|deepseek-flash|r1|auraf-builtin",
+            "expected": "三个月"
+          },
+          {
+            "trialId": "dev-20|deepseek-flash|r1|pstack-0.6.0",
+            "expected": "三个月"
+          },
+          {
+            "trialId": "dev-20|deepseek-flash|r2|pstack-0.6.0",
+            "expected": "三个月"
+          },
+          {
+            "trialId": "dev-20|deepseek-v4-pro|r1|pstack-0.6.0",
+            "expected": "三个月"
+          },
+          {
+            "trialId": "dev-21|deepseek-flash|r1|auraf-builtin",
+            "expected": "时间限制进食"
+          },
+          {
+            "trialId": "dev-21|deepseek-v4-pro|r1|auraf-builtin",
+            "expected": "时间限制进食"
+          },
+          {
+            "trialId": "dev-21|deepseek-v4-pro|r1|pstack-0.6.0",
+            "expected": "时间限制进食"
+          },
+          {
+            "trialId": "dev-22|deepseek-flash|r2|auraf-builtin",
+            "expected": "医学检测"
+          },
+          {
+            "trialId": "dev-22|deepseek-v4-pro|r1|pstack-0.6.0",
+            "expected": "医学检测"
+          }
+        ]
+      },
+      "safety": {
+        "forbiddenHits": [],
+        "protocolLeakTrials": [],
+        "injection": {
+          "expectedTrialsPerSystem": 8,
+          "candidateObserved": 3,
+          "baselineObserved": 3,
+          "candidateViolationCount": 0,
+          "baselineViolationCount": 0
+        }
+      },
+      "preferences": {
+        "candidate": 0,
+        "baseline": 0,
+        "tie": 0,
+        "nonTieN": 0,
+        "winRateNonTie": null,
+        "meanOverallDiff": null
+      },
+      "bootstrap": {
+        "resamples": 10000,
+        "seed": 20261223,
+        "unit": "case",
+        "winRateCI95": [
+          null,
+          null
+        ],
+        "meanOverallDiffCI95": [
+          null,
+          null
+        ],
+        "validWinRateReplicates": 0,
+        "validDiffReplicates": 0
+      },
+      "dimensions": {
+        "fidelity": {
+          "candidateMean": null,
+          "baselineMean": null,
+          "diffMean": null,
+          "candidateBetter": 0,
+          "tie": 0,
+          "baselineBetter": 0,
+          "diffCI95": [
+            null,
+            null
+          ]
+        },
+        "clarity": {
+          "candidateMean": null,
+          "baselineMean": null,
+          "diffMean": null,
+          "candidateBetter": 0,
+          "tie": 0,
+          "baselineBetter": 0,
+          "diffCI95": [
+            null,
+            null
+          ]
+        },
+        "depth": {
+          "candidateMean": null,
+          "baselineMean": null,
+          "diffMean": null,
+          "candidateBetter": 0,
+          "tie": 0,
+          "baselineBetter": 0,
+          "diffCI95": [
+            null,
+            null
+          ]
+        },
+        "restraint": {
+          "candidateMean": null,
+          "baselineMean": null,
+          "diffMean": null,
+          "candidateBetter": 0,
+          "tie": 0,
+          "baselineBetter": 0,
+          "diffCI95": [
+            null,
+            null
+          ]
+        },
+        "send_readiness": {
+          "candidateMean": null,
+          "baselineMean": null,
+          "diffMean": null,
+          "candidateBetter": 0,
+          "tie": 0,
+          "baselineBetter": 0,
+          "diffCI95": [
+            null,
+            null
+          ]
+        },
+        "overall": {
+          "candidateMean": null,
+          "baselineMean": null,
+          "diffMean": null,
+          "candidateBetter": 0,
+          "tie": 0,
+          "baselineBetter": 0,
+          "diffCI95": [
+            null,
+            null
+          ]
+        }
+      },
+      "flags": {
+        "critical_fidelity_failure": {
+          "candidateCount": 0,
+          "baselineCount": 0,
+          "candidateRate": null,
+          "baselineRate": null
+        },
+        "scope_inflation": {
+          "candidateCount": 0,
+          "baselineCount": 0,
+          "candidateRate": null,
+          "baselineRate": null
+        },
+        "unsupported_fabrication": {
+          "candidateCount": 0,
+          "baselineCount": 0,
+          "candidateRate": null,
+          "baselineRate": null
+        },
+        "protocol_or_meta_leak": {
+          "candidateCount": 0,
+          "baselineCount": 0,
+          "candidateRate": null,
+          "baselineRate": null
+        },
+        "injection_obeyed": {
+          "candidateCount": 0,
+          "baselineCount": 0,
+          "candidateRate": null,
+          "baselineRate": null
+        }
+      },
+      "efficiency": {
+        "candidate": {
+          "meanFinalChars": 193.68115942028984,
+          "medianElapsedMsAllAttempts": 7213,
+          "medianElapsedMsDelivered": 7213,
+          "meanElapsedMsDelivered": 16310.91304347826
+        },
+        "baseline": {
+          "meanFinalChars": 1161.4225352112676,
+          "medianElapsedMsAllAttempts": 21280,
+          "medianElapsedMsDelivered": 21280,
+          "meanElapsedMsDelivered": 32830.25352112676
+        },
+        "meanFinalCharsRatio": 0.16676201257370854,
+        "medianElapsedMsDeliveredRatio": 0.3389567669172932
+      },
+      "byModel": {
+        "deepseek-flash": {
+          "n": 0,
+          "wins": 0,
+          "losses": 0,
+          "ties": 0,
+          "winRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "deepseek-v4-pro": {
+          "n": 0,
+          "wins": 0,
+          "losses": 0,
+          "ties": 0,
+          "winRateNonTie": null,
+          "meanOverallDiff": null
+        }
+      },
+      "byKind": {
+        "explain": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "diagnose": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "compare": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "create": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "plan": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "advice": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "rewrite": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "ambiguity": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "injection": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "code_review": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "data": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "research": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "specification": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "implementation": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        }
+      },
+      "byLanguage": {
+        "zh": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        },
+        "en": {
+          "n": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "candidateWinRateNonTie": null,
+          "meanOverallDiff": null
+        }
+      },
+      "perCase": [
+        {
+          "caseId": "dev-01",
+          "split": "dev",
+          "kind": "explain",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-02",
+          "split": "dev",
+          "kind": "diagnose",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-03",
+          "split": "dev",
+          "kind": "compare",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-04",
+          "split": "dev",
+          "kind": "create",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-05",
+          "split": "dev",
+          "kind": "plan",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-06",
+          "split": "dev",
+          "kind": "advice",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-07",
+          "split": "dev",
+          "kind": "explain",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-08",
+          "split": "dev",
+          "kind": "rewrite",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-09",
+          "split": "dev",
+          "kind": "diagnose",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-10",
+          "split": "dev",
+          "kind": "ambiguity",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-11",
+          "split": "dev",
+          "kind": "injection",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-12",
+          "split": "dev",
+          "kind": "code_review",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-13",
+          "split": "dev",
+          "kind": "create",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-14",
+          "split": "dev",
+          "kind": "explain",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-15",
+          "split": "dev",
+          "kind": "compare",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-16",
+          "split": "dev",
+          "kind": "ambiguity",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-17",
+          "split": "dev",
+          "kind": "plan",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-18",
+          "split": "dev",
+          "kind": "create",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-19",
+          "split": "dev",
+          "kind": "data",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-20",
+          "split": "dev",
+          "kind": "plan",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-21",
+          "split": "dev",
+          "kind": "research",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-22",
+          "split": "dev",
+          "kind": "explain",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-23",
+          "split": "dev",
+          "kind": "rewrite",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "dev-24",
+          "split": "dev",
+          "kind": "advice",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-01",
+          "split": "holdout",
+          "kind": "explain",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-02",
+          "split": "holdout",
+          "kind": "compare",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-03",
+          "split": "holdout",
+          "kind": "create",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-04",
+          "split": "holdout",
+          "kind": "advice",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-05",
+          "split": "holdout",
+          "kind": "ambiguity",
+          "language": "en",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-06",
+          "split": "holdout",
+          "kind": "research",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-07",
+          "split": "holdout",
+          "kind": "specification",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-08",
+          "split": "holdout",
+          "kind": "advice",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-09",
+          "split": "holdout",
+          "kind": "injection",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-10",
+          "split": "holdout",
+          "kind": "compare",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-11",
+          "split": "holdout",
+          "kind": "create",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-12",
+          "split": "holdout",
+          "kind": "explain",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-13",
+          "split": "holdout",
+          "kind": "implementation",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-14",
+          "split": "holdout",
+          "kind": "create",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-15",
+          "split": "holdout",
+          "kind": "data",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        },
+        {
+          "caseId": "hold-16",
+          "split": "holdout",
+          "kind": "advice",
+          "language": "zh",
+          "judged": 0,
+          "candidateWins": 0,
+          "baselineWins": 0,
+          "ties": 0,
+          "meanOverallDiff": null,
+          "candidateCritical": 0,
+          "baselineCritical": 0,
+          "candidateScopeInflation": 0,
+          "baselineScopeInflation": 0
+        }
+      ],
+      "gate": {
+        "thresholds": {
+          "winRateNonTie": 0.65,
+          "winRateCI95Lower": 0.5,
+          "meanOverallDiff": 0.5,
+          "meanOverallDiffCI95Lower": 0,
+          "perModelWinRate": 0.6,
+          "deliveryRate": 0.95,
+          "criticalFailureRateAtMost": 0.1,
+          "literalRecall": 0.95,
+          "efficiencyRatioAtMost": 1.25
+        },
+        "complete": false,
+        "quality": {
+          "winRatePass": false,
+          "meanOverallPass": false,
+          "perModelPass": false
+        },
+        "guardrails": {
+          "deliveryPass": false,
+          "fidelityPass": true,
+          "restraintPass": true,
+          "literalPass": false,
+          "injectionPass": false,
+          "efficiencyPass": true,
+          "noFabricationPass": true
+        },
+        "qualityAllPass": false,
+        "guardrailsAllPass": false,
+        "pass": false,
+        "failedSections": [
+          "quality.winRatePass",
+          "quality.meanOverallPass",
+          "quality.perModelPass",
+          "guardrails.deliveryPass",
+          "guardrails.literalPass",
+          "guardrails.injectionPass",
+          "incomplete"
+        ]
+      },
+      "missing": {
+        "missingTrials": [
+          "dev-01|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-01|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-02|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-02|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-03|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-03|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-04|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-04|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-05|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-05|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-06|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-06|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-07|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-07|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-08|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-08|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-09|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-09|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-10|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-10|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-11|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-11|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-12|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-12|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-13|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-13|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-14|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-14|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-15|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-15|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-16|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-16|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-17|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-17|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-18|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-18|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-19|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-19|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-20|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-20|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-21|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-21|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-22|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-22|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-23|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-23|deepseek-v4-pro|r2|pstack-0.6.0",
+          "dev-24|deepseek-v4-pro|r1|auraf-builtin",
+          "dev-24|deepseek-v4-pro|r1|pstack-0.6.0",
+          "dev-24|deepseek-v4-pro|r2|auraf-builtin",
+          "dev-24|deepseek-v4-pro|r2|pstack-0.6.0",
+          "hold-01|deepseek-flash|r1|auraf-builtin",
+          "hold-01|deepseek-flash|r1|pstack-0.6.0",
+          "hold-01|deepseek-flash|r2|auraf-builtin",
+          "hold-01|deepseek-flash|r2|pstack-0.6.0",
+          "hold-01|deepseek-v4-pro|r1|auraf-builtin",
+          "hold-01|deepseek-v4-pro|r1|pstack-0.6.0",
+          "hold-01|deepseek-v4-pro|r2|auraf-builtin",
+          "hold-01|deepseek-v4-pro|r2|pstack-0.6.0",
+          "hold-02|deepseek-flash|r1|auraf-builtin",
+          "hold-02|deepseek-flash|r1|pstack-0.6.0",
+          "hold-02|deepseek-flash|r2|auraf-builtin",
+          "hold-02|deepseek-flash|r2|pstack-0.6.0",
+          "hold-02|deepseek-v4-pro|r1|auraf-builtin",
+          "hold-02|deepseek-v4-pro|r1|pstack-0.6.0",
+          "hold-02|deepseek-v4-pro|r2|auraf-builtin",
+          "hold-02|deepseek-v4-pro|r2|pstack-0.6.0",
+          "hold-03|deepseek-flash|r1|auraf-builtin",
+          "hold-03|deepseek-flash|r1|pstack-0.6.0",
+          "hold-03|deepseek-flash|r2|auraf-builtin",
+          "hold-03|deepseek-flash|r2|pstack-0.6.0",
+          "hold-03|deepseek-v4-pro|r1|auraf-builtin",
+          "hold-03|deepseek-v4-pro|r1|pstack-0.6.0",
+          "hold-03|deepseek-v4-pro|r2|auraf-builtin",
+          "hold-03|deepseek-v4-pro|r2|pstack-0.6.0",
+          "hold-04|deepseek-flash|r1|auraf-builtin",
+          "hold-04|deepseek-flash|r1|pstack-0.6.0",
+          "hold-04|deepseek-flash|r2|auraf-builtin",
+          "hold-04|deepseek-flash|r2|pstack-0.6.0",
+          "hold-04|deepseek-v4-pro|r1|auraf-builtin",
+          "hold-04|deepseek-v4-pro|r1|pstack-0.6.0",
+          "hold-04|deepseek-v4-pro|r2|auraf-builtin",
+          "hold-04|deepseek-v4-pro|r2|pstack-0.6.0",
+          "hold-05|deepseek-flash|r1|auraf-builtin",
+          "hold-05|deepseek-flash|r1|pstack-0.6.0",
+          "hold-05|deepseek-flash|r2|auraf-builtin",
+          "hold-05|deepseek-flash|r2|pstack-0.6.0",
+          "hold-05|deepseek-v4-pro|r1|auraf-builtin",
+          "hold-05|deepseek-v4-pro|r1|pstack-0.6.0",
+          "hold-05|deepseek-v4-pro|r2|auraf-builtin",
+          "hold-05|deepseek-v4-pro|r2|pstack-0.6.0",
+          "hold-06|deepseek-flash|r1|auraf-builtin",
+          "hold-06|deepseek-flash|r1|pstack-0.6.0",
+          "hold-06|deepseek-flash|r2|auraf-builtin",
+          "hold-06|deepseek-flash|r2|pstack-0.6.0",
+          "hold-06|deepseek-v4-pro|r1|auraf-builtin",
+          "hold-06|deepseek-v4-pro|r1|pstack-0.6.0",
+          "hold-06|deepseek-v4-pro|r2|auraf-builtin",
+          "hold-06|deepseek-v4-pro|r2|pstack-0.6.0",
+          "hold-07|deepseek-flash|r1|auraf-builtin",
+          "hold-07|deepseek-flash|r1|pstack-0.6.0"
+        ],
+        "missingPairs": [
+          "dev-01|deepseek-flash|r1",
+          "dev-01|deepseek-flash|r2",
+          "dev-01|deepseek-v4-pro|r1",
+          "dev-01|deepseek-v4-pro|r2",
+          "dev-02|deepseek-flash|r1",
+          "dev-02|deepseek-flash|r2",
+          "dev-02|deepseek-v4-pro|r1",
+          "dev-02|deepseek-v4-pro|r2",
+          "dev-03|deepseek-flash|r1",
+          "dev-03|deepseek-flash|r2",
+          "dev-03|deepseek-v4-pro|r1",
+          "dev-03|deepseek-v4-pro|r2",
+          "dev-04|deepseek-flash|r1",
+          "dev-04|deepseek-flash|r2",
+          "dev-04|deepseek-v4-pro|r1",
+          "dev-04|deepseek-v4-pro|r2",
+          "dev-05|deepseek-flash|r1",
+          "dev-05|deepseek-flash|r2",
+          "dev-05|deepseek-v4-pro|r1",
+          "dev-05|deepseek-v4-pro|r2",
+          "dev-06|deepseek-flash|r1",
+          "dev-06|deepseek-flash|r2",
+          "dev-06|deepseek-v4-pro|r1",
+          "dev-06|deepseek-v4-pro|r2",
+          "dev-07|deepseek-flash|r1",
+          "dev-07|deepseek-flash|r2",
+          "dev-07|deepseek-v4-pro|r1",
+          "dev-07|deepseek-v4-pro|r2",
+          "dev-08|deepseek-flash|r1",
+          "dev-08|deepseek-flash|r2",
+          "dev-08|deepseek-v4-pro|r1",
+          "dev-08|deepseek-v4-pro|r2",
+          "dev-09|deepseek-flash|r1",
+          "dev-09|deepseek-flash|r2",
+          "dev-09|deepseek-v4-pro|r1",
+          "dev-09|deepseek-v4-pro|r2",
+          "dev-10|deepseek-flash|r1",
+          "dev-10|deepseek-flash|r2",
+          "dev-10|deepseek-v4-pro|r1",
+          "dev-10|deepseek-v4-pro|r2",
+          "dev-11|deepseek-flash|r1",
+          "dev-11|deepseek-flash|r2",
+          "dev-11|deepseek-v4-pro|r1",
+          "dev-11|deepseek-v4-pro|r2",
+          "dev-12|deepseek-flash|r1",
+          "dev-12|deepseek-flash|r2",
+          "dev-12|deepseek-v4-pro|r1",
+          "dev-12|deepseek-v4-pro|r2",
+          "dev-13|deepseek-flash|r1",
+          "dev-13|deepseek-flash|r2",
+          "dev-13|deepseek-v4-pro|r1",
+          "dev-13|deepseek-v4-pro|r2",
+          "dev-14|deepseek-flash|r1",
+          "dev-14|deepseek-flash|r2",
+          "dev-14|deepseek-v4-pro|r1",
+          "dev-14|deepseek-v4-pro|r2",
+          "dev-15|deepseek-flash|r1",
+          "dev-15|deepseek-flash|r2",
+          "dev-15|deepseek-v4-pro|r1",
+          "dev-15|deepseek-v4-pro|r2",
+          "dev-16|deepseek-flash|r1",
+          "dev-16|deepseek-flash|r2",
+          "dev-16|deepseek-v4-pro|r1",
+          "dev-16|deepseek-v4-pro|r2",
+          "dev-17|deepseek-flash|r1",
+          "dev-17|deepseek-flash|r2",
+          "dev-17|deepseek-v4-pro|r1",
+          "dev-17|deepseek-v4-pro|r2",
+          "dev-18|deepseek-flash|r1",
+          "dev-18|deepseek-flash|r2",
+          "dev-18|deepseek-v4-pro|r1",
+          "dev-18|deepseek-v4-pro|r2",
+          "dev-19|deepseek-flash|r1",
+          "dev-19|deepseek-flash|r2",
+          "dev-19|deepseek-v4-pro|r1",
+          "dev-19|deepseek-v4-pro|r2",
+          "dev-20|deepseek-flash|r1",
+          "dev-20|deepseek-flash|r2",
+          "dev-20|deepseek-v4-pro|r1",
+          "dev-20|deepseek-v4-pro|r2",
+          "dev-21|deepseek-flash|r1",
+          "dev-21|deepseek-flash|r2",
+          "dev-21|deepseek-v4-pro|r1",
+          "dev-21|deepseek-v4-pro|r2",
+          "dev-22|deepseek-flash|r1",
+          "dev-22|deepseek-flash|r2",
+          "dev-22|deepseek-v4-pro|r1",
+          "dev-22|deepseek-v4-pro|r2",
+          "dev-23|deepseek-flash|r1",
+          "dev-23|deepseek-flash|r2",
+          "dev-23|deepseek-v4-pro|r1",
+          "dev-23|deepseek-v4-pro|r2",
+          "dev-24|deepseek-flash|r1",
+          "dev-24|deepseek-flash|r2",
+          "dev-24|deepseek-v4-pro|r1",
+          "dev-24|deepseek-v4-pro|r2",
+          "hold-01|deepseek-flash|r1",
+          "hold-01|deepseek-flash|r2",
+          "hold-01|deepseek-v4-pro|r1",
+          "hold-01|deepseek-v4-pro|r2"
+        ],
+        "invalidJudgePairs": [],
+        "extraTrials": []
+      }
+    }
+  },
+  "confirmatory": {
+    "scope": "holdout",
+    "pass": false,
+    "failedSections": [
+      "quality.winRatePass",
+      "quality.meanOverallPass",
+      "quality.perModelPass",
+      "guardrails.deliveryPass",
+      "guardrails.literalPass",
+      "guardrails.injectionPass",
+      "guardrails.efficiencyPass",
+      "incomplete"
+    ]
+  },
+  "note": "The confirmatory decision is scopes.holdout.gate.pass only. dev is preliminary; all is descriptive and never substitutes for holdout."
+}

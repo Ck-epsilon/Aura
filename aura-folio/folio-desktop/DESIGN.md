@@ -22,7 +22,7 @@ Folio 把「打开官方 DSH」做成本机一个安静、可靠的桌面入口�
 
 1. `host::try_find_hosts` 只读查找已有官方 Host。若发现，`LauncherView.phase = existingHost`，显示端口并停止后续准备工作。这一分支连 profile 字节也不碰。无法判断状态时同样不启动竞争 Host。
 2. 无已有 Host 时，`dsh_setup::probe`/`classify` 读取当前用户的官方 CLI 与 bundle 的 `engines.dsh` 范围。缺失、损坏或不兼容都有明确本地错误与重试；启动器不暗装或强升官方 DSH。
-3. `bootstrap` 解析安装资源中的九个包（bundle 与八个增强），调用官方 `dsh plugin` 路径准备共用的 `web` profile。它核对当前已知的随包依赖链接；这一步只链接随包增强。运行中不会把包复制进别人的私有目录或修改其他 profile。
+3. 当前未发布工作树中，`bootstrap` 解析安装资源中的十个包（bundle 与九个增强），调用官方 `dsh plugin` 路径准备共用的 `web` profile。已发布的 0.3.3 是 bundle 加八个增强，不含未发布的 `terminologize`。它核对当前已知的随包依赖链接；这一步只链接随包增强。运行中不会把包复制进别人的私有目录或修改其他 profile。
 4. 启动前再查一次，防止链接期间别的入口已经启动 Host。随后只派生一个自己的 `dsh --profile web --host 127.0.0.1 --port 0 --no-open`（由用户 PATH 的官方 `dsh` 执行，带 `DSH_HOME`），并在 90 秒内等待它打印可解析的 loopback URL。stdout 的带启动参数 URL 不写日志。官方 Host stderr 只在管道关闭时保留最后 12 条非空行（每行最多 400 字符），仅对部分令牌查询值和凭据请求头做有限替换；它不是全量 Host 日志，也不保证其余错误文本已脱敏。
 5. 成功后记录精确 Origin，才让桥的 Host Origin 闸门放行；同一 WebView 导航到官方 URL，Rust 同时把端口/启动 material 交给手机远程子系统。失败会回收拥有的进程树并回到安全的本地恢复面。`spawn_host` 在启动子进程与登记所有权期间持有同一把状态锁：退出/更新交接要么先发生而不创建进程，要么随后取得已登记的子进程并结束其任务树。超时、失败与迟到等待者只可按自己的代次停止，不可取走更新回滚或重试后新起的 Host。
 
@@ -42,7 +42,7 @@ Folio 把「打开官方 DSH」做成本机一个安静、可靠的桌面入口�
 
 ## 随包插件与本地桥
 
-官方 Host 读到的九个包是 bundle 加八个它声明的增强；`bundle` 的 peerDependencies 逐项列出八个增强，资源清单也随包携带，因为只安装 bundle 不会替 profile 根自动落子包。插件的增强包版本是 0.1.x（当前 bundle 集合为 0.1.4），桌面壳是 0.3.3，两者不混写；Host 仍按官方插件机制加载它们。已退役的独立审查插件不再随包、不再声明，也没有桥操作或设置入口。
+当前未发布工作树配置中，官方 Host 读到的十个包是 bundle 加九个它声明的增强；`bundle` 的 peerDependencies 逐项列出九个增强，资源清单也随包携带，因为只安装 bundle 不会替 profile 根自动落子包。已发布并签名的 0.3.3 仍是 bundle 加八个增强。插件的增强包版本是 0.1.x（当前 bundle 集合为 0.1.4），桌面壳是 0.3.3，两者不混写；Host 仍按官方插件机制加载它们。已退役的独立审查插件不再随包、不再声明，也没有桥操作或设置入口。
 
 远程官方页面没有 Node/Electron 文件权限。Folio 在启动时绑定一个 loopback HTTP 控制端口和随机 32 字节令牌，把只负责收/结算 `window.__aurafBridge` 队列的 drainer 与窗控一起在文档脚本之前注入。桥：
 
