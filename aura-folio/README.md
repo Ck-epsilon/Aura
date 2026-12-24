@@ -29,7 +29,7 @@
 | `handoff` | 交接与规则：在 Folio 的「交接」面板读取、编辑并显式保存工作区根的 `HANDOFF.md` 与 `AGENTS.md`；由官方指令加载器读取，不采集会话、不建索引、不注册记忆工具 |
 | `terminologize` | 输入区工具栏的「术语化」开关：默认关闭；开启后发送先询问，确认才运行本包内置的 `reframe → sharpen`，只把最终稿写回输入框而不自动发送；`Esc` 或 3 秒无操作按原样原方式发送 |
 
-术语化的预注册真实模型对照与结论边界见[评测记录](docs/evidence/2026-12-24-folio-terminologize-real-eval.md)，无 pstack 隔离 UI 复核见[证据](docs/evidence/2026-12-24-folio-terminologize-ui.md)。评测报告的 §2.1 说明评分 rubric 与候选提示同源，这是内部规范贴合度结果，**不是独立效度证明**；两份记录也不代表 live profile 已卸载 pstack。
+术语化的预注册真实模型对照与结论边界见[评测记录](docs/evidence/2026-12-24-folio-terminologize-real-eval.md)，无 pstack 隔离 UI 复核见[证据](docs/evidence/2026-12-24-folio-terminologize-ui.md)。评测报告的 §2.1 说明评分 rubric 与候选提示同源，这是内部规范贴合度结果，**不是独立效度证明**。两份记录只描述评测时点；用户随后明确认可并授权，live `dsh-pstack` 已于 2026-12-24 20:11 +08:00 卸载，见[live 卸载记录](docs/evidence/2026-12-24-folio-terminologize-live-uninstall.md)。这不代表术语化源码已发布或安装到本机。
 
 `packages/folio` 是另一个试验性的总体层 mock，不属于上面十个包，也不在已发布 0.3.3 的安装资源内。增强的源码和官方兼容范围仍是真实接口：bundle 的 `engines.dsh = ">=0.3.0-rc.1 <0.4.0"`，推荐基线见 [launcher/known-good.json](launcher/known-good.json)，维护映射见 [docs/compat.md](docs/compat.md)。兼容范围外的官方 DSH 不会被启动器暗装或强升。
 

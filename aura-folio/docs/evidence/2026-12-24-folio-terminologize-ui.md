@@ -2,7 +2,7 @@
 
 这是对 `@aurafolio/terminologize` 的 **隔离 UI/Host 状态机验收**，不是真实模型质量评测。临时复制的 profile（不是 live `~/.dsh`）中已移除 `dsh-pstack`；隔离 Host 的 bundle 列表只有 `@deepseek-ai/dsh-base`、`@deepseek-ai/dsh-web-app`、`@aurafolio/bundle`，页面模型只有 `Deterministic Loopback`，扫描到的 pstack 按钮标签为空。浏览器通过 CDP 操作真实 Web 控件；最终环境记录在 [result-final-ui-environment.json](terminologize-eval/ui-mock-2026-12-24/results/result-final-ui-environment.json)（capturedAt `2026-12-23T19:14:09.103Z`，即北京时间 2026-12-24 03:14:09）。
 
-14 次最终脚本调用均 exit 0；[verification.json](terminologize-eval/ui-mock-2026-12-24/verification.json) 对最终结果做了 19 条断言（全部通过）并登记 21 个文件的 SHA-256。`pstackButtonLabels=[]` 只说明隔离 profile 的 UI 没有该入口；它不表示 live profile 已卸载 pstack（live 未动）。
+14 次最终脚本调用均 exit 0；[verification.json](terminologize-eval/ui-mock-2026-12-24/verification.json) 对最终结果做了 19 条断言（全部通过）并登记 21 个文件的 SHA-256。`pstackButtonLabels=[]` 只说明隔离 profile 的 UI 没有该入口；在上述隔离验收期间它不表示 live profile 已卸载 pstack。此后用户单独授权，已于 2026-12-24 20:11 +08:00 卸载真实 `dsh-pstack`；见[live pstack 卸载记录](2026-12-24-folio-terminologize-live-uninstall.md)。
 
 ## 1. 隔离环境与工具边界
 
