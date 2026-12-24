@@ -1,6 +1,6 @@
 # IPv6 直连
 
-手机远程有多种到达方式，共用二维码入口、官方 token 会话与 Caddy 本地反代。本文详细说明 IPv6 直连；当前 0.3.3 界面还提供局域网和 Cloudflare 隧道，三张可用卡之外的自建中继卡禁用。下文夹杂早期 Electron 与实验性 `launcher-tauri` 的移植转记；涉及当前 Folio Desktop 0.3.3 时，以文中标明的当前行为为准，历史测试数字与其他外壳的持久化、迁移或路径不能当作本版交付事实。
+手机远程有多种到达方式，共用二维码入口、官方 token 会话与 Caddy 本地反代。本文详细说明 IPv6 直连；当前 0.3.4 界面还提供局域网和 Cloudflare 隧道，三张可用卡之外的自建中继卡禁用。下文夹杂早期 Electron 与实验性 `launcher-tauri` 的移植转记；涉及当前 Folio Desktop 0.3.4 时，以文中标明的当前行为为准，历史测试数字与其他外壳的持久化、迁移或路径不能当作本版交付事实。
 
 | | IPv6 直连（本文） | 隧道模式 |
 |---|---|---|
@@ -13,13 +13,13 @@ IPv6 直连不经过任何账号或隧道：Caddy 在所选端口上监听全部
 `/__aura/claim?p=<配对码>`）。两端都在公网 IPv6 上并不保证能连：还需两端路由可达及主机防火墙实际放行监听进程（见下文 Windows 规则缺口）；这也意味着
 **任何拿到二维码的人都能操作这台机器**，不要转发截图。
 
-0.3.3 保留历史旧链接的路径形状 `http://[<地址>]:<端口>/?p=<配对码>`：根路径
-带当前配对码 `p` 时会重定向到 `/__aura/claim` 换官方 token 会话，旧的自定义 cookie 不再使用。但升级前已扫码的旧链接带的是旧进程的配对码；当前版本没有 Electron→Tauri 配对移交，旧码在根路径即被拒（403），把链接形状中的码换成当前码才可用。Folio Desktop 0.3.3 只在当前进程内存保留配对能力，不把配对密钥写入 `remote-state.json`；重启会生成新配对，不能把旧二维码／链接当作升级后仍可用。
+0.3.4 保留历史旧链接的路径形状 `http://[<地址>]:<端口>/?p=<配对码>`：根路径
+带当前配对码 `p` 时会重定向到 `/__aura/claim` 换官方 token 会话，旧的自定义 cookie 不再使用。但升级前已扫码的旧链接带的是旧进程的配对码；当前版本没有 Electron→Tauri 配对移交，旧码在根路径即被拒（403），把链接形状中的码换成当前码才可用。Folio Desktop 0.3.4 只在当前进程内存保留配对能力，不把配对密钥写入 `remote-state.json`；重启会生成新配对，不能把旧二维码／链接当作升级后仍可用。
 只有历史 Electron 与实验性 `launcher-tauri` 的旧记录提到持久化配对，不适用于当前版本。
 
 ## 启动器支持
 
-IPv6 直连存在于历史 Electron 外壳与 Rust 桌面线；当前维护的是 Folio Desktop 0.3.3，其 `folio-desktop` 用 Rust 重写地址检测、稳定地址选择、路由解析、防火墙计划和 60 秒首扫判定，并把 `direct6` 接入远程会话生命周期。本节及后文保留部分早期 `launcher-tauri` 移植的原文与测试转记，不用作当前验收记录：
+IPv6 直连存在于历史 Electron 外壳与 Rust 桌面线；当前维护的是 Folio Desktop 0.3.4，其 `folio-desktop` 用 Rust 重写地址检测、稳定地址选择、路由解析、防火墙计划和 60 秒首扫判定，并把 `direct6` 接入远程会话生命周期。本节及后文保留部分早期 `launcher-tauri` 移植的原文与测试转记，不用作当前验收记录：
 
 - 桥操作：`ipv6-detect`、`ipv6-start`、`ipv6-status`、`ipv6-stop`、`ipv6-firewall-revoke`；`remote-start` 也可直接指定 `mode: 'direct6'`。
 - 自动化：早期 `launcher-tauri` 的转记称当时有 17 项 IPv6 单元测试与 13 项 remote 集成测试，覆盖检测/选路、路由解析、防火墙计划与 UAC 取消/失败、60 秒判定、地址轮换、重连后守护继续、启动超时、自动恢复、DDNS hostname 加载与初始/轮换保持，以及 Host 停止不被探测/UAC 阻塞。测试注入探测与防火墙 runner，不执行真实提权；这些是 2026-12-18 的历史实验数字，不是本轮对当前 Folio Desktop 的测试计数或实跑结果。
@@ -28,13 +28,13 @@ IPv6 直连存在于历史 Electron 外壳与 Rust 桌面线；当前维护的�
   - Tauri 的 `remote-start` 在 `mode: 'direct6'` 时只接受显式且合法的全局 IPv6 地址；未提供地址时先检测，空字符串与非全局地址直接拒绝。这样不会把空地址或通配地址写进二维码。
   - Windows 的数值型 `SuffixOrigin`/`AddressState` 在当前 Rust 中会先转换／归一化再参与选择。`SuffixOrigin` 数值表覆盖 0–5（other、manual、wellknown、dhcp、linklayeraddress、random）；未映射的数值 `6`（Windows 的 RandomDhcp）保留为字符串 `6` 并按来源未知处理，不作为稳定来源。Electron 旧实现也会先把数值后缀来源映射为名称再比较；Tauri 输出使用归一化后的状态/来源。
   - Tauri 的 `ipv6-start` 每次先取消并重置后端直连自测；只有地址检测、Host 检查与 Windows 防火墙/UAC 均通过并进入正常启动时，才会停止并重建已有直连代理；此前检测、Host 检查或 UAC/防火墙失败/取消不会停止现有代理。面板在已连接且快照的 `live.qr` 非空时不会重复发起，但同地址重连后 `connected` 而 `qr` 为空的边界例外（见下文），点卡仍会发 `ipv6-start`；直接调用桥也走同一流程，成功进入启动才重启代理。正常重建会复用内存中的配对与首选端口，地址、端口和配对不变时二维码内容也不变；端口冲突等情况下端口可能变化，显式吊销会清除配对，未配置 DDNS hostname 时地址变化也会改变 URL（配置 hostname 时 URL 不变），不能把每次调用都理解为必然换新码或吊销凭据。
-- 早期 `launcher-tauri` 曾接入 IPv6 DDNS hostname、Electron 旧版 userData 偏好一次性迁移和运行期 cloudflared 下载回退。当前 Folio Desktop 0.3.3 可在自己的 `settings.json` 配置 `remote6.hostname`；随包／缓存不可用时，它只为 Windows x64 下载固定版本 `2026.11.2` 的 cloudflared，并在内建 SHA-256 校验通过后才执行，其它平台须有随包或缓存件（见[隐私政策](PRIVACY.md)）。它不导入 Electron 的 `window-state.json`，也不执行后文旧实验的 hostname 迁移。本文的静态校正不构成真实下载、防火墙或手机路径验收。
+- 早期 `launcher-tauri` 曾接入 IPv6 DDNS hostname、Electron 旧版 userData 偏好一次性迁移和运行期 cloudflared 下载回退。当前 Folio Desktop 0.3.4 可在自己的 `settings.json` 配置 `remote6.hostname`；随包／缓存不可用时，它只为 Windows x64 下载固定版本 `2026.11.2` 的 cloudflared，并在内建 SHA-256 校验通过后才执行，其它平台须有随包或缓存件（见[隐私政策](PRIVACY.md)）。它不导入 Electron 的 `window-state.json`，也不执行后文旧实验的 hostname 迁移。本文的静态校正不构成真实下载、防火墙或手机路径验收。
 - Tauri 目前只发布 Windows；macOS 的检测与防火墙说明只有 Rust 单元测试，没有 macOS 分发。
 
 ## 要求
 
 1. **本机有稳定的公网 IPv6 地址**：可用于公网直连的全局地址，不是 `fe80::` 链路本地、
-   `fc00::/7` 私有 ULA、组播或未指定等不可用地址。0.3.3 的 Rust 选择器把 `SuffixOrigin` 为
+   `fc00::/7` 私有 ULA、组播或未指定等不可用地址。0.3.4 的 Rust 选择器把 `SuffixOrigin` 为
    `LinkLayerAddress`、`Dhcp`、`Manual` 或 `WellKnown` 的地址计为稳定来源；字符串 `Random` 和 `RandomDhcp` 被按临时地址处理，但数值映射没有收录 RandomDhcp 的数值 `6`，它会保留为字符串 `6`、归为来源未知，同样不被当作稳定地址。只要候选有逐地址元数据，来源未知、`Deprecated` 或 `SkipAsSource` 的候选就不算可用稳定地址；但当前 Rust 对缺失元数据并非全部 fail-closed：macOS 不查询这些元数据，Windows 也只为匹配到的地址合并元数据，某个候选完全没有元数据时仍可按接口顺序被当作稳定项选中，`invalid`／`tentative`／`duplicate` 状态也只是扣分，不单独取消资格。只有元数据查询整体失败或没有返回可用行时才把全部候选标为不可用并报 `address-metadata-unavailable`；有候选但无可用稳定项时给出 `no-stable-address`，失败提示建议改用隧道。
    面板会显示最终选中的地址与来源；失败提示中的“EUI-64 或 DHCP”是较窄的提醒文案，不代表实际只接受这两类稳定来源。
 2. **有 IPv6 默认路由**（`::/0`）。Windows 上等价于
@@ -111,18 +111,18 @@ IPv6 直连存在于历史 Electron 外壳与 Rust 桌面线；当前维护的�
   入站放行。适合自己控制的固定网络和“先确认能不能直连”的场景。
 - **隧道模式**：能穿透 NAT、手机端最省心；代价是依赖 cloudflared 与 Cloudflare，
   链路更长；cloudflared 已随包提供。冻结 0.3.1 的 Rust 与 Electron 旧实现在副本缺失、过小或（非 Windows）不可执行时会回退到从 GitHub 下载（冻结 Rust 的 URL 选择覆盖 Windows x64/arm64 与 macOS x64/arm64）。
-  当前 0.3.3 的 Rust 运行时只允许 Windows x64 自动下载，并固定版本 `2026.11.2` 与 SHA-256；其他平台须有随包或缓存件，否则报错而不下载。随包或缓存件只按普通文件与至少 20 MiB 接受，不重算摘要。
+  当前 0.3.4 的 Rust 运行时只允许 Windows x64 自动下载，并固定版本 `2026.11.2` 与 SHA-256；其他平台须有随包或缓存件，否则报错而不下载。随包或缓存件只按普通文件与至少 20 MiB 接受，不重算摘要。
 
 两者共用 Caddy 反代的安全边界：二维码里是 AuraFolio 配对码，不是 dsh 启动 token；
 手机用官方 token provider 换取 DSH 的 `HttpOnly` 会话 cookie。Caddy 按模式监听
 （隧道仅 loopback，直连/LAN/自动监听当前端口）并把 Host/Origin 改写到 loopback；设备管理使用 DSH 官方设备目录。
 
-## DDNS（可选；当前 Folio Desktop 0.3.3 与历史 Electron）
+## DDNS（可选；当前 Folio Desktop 0.3.4 与历史 Electron）
 
 在启动器状态文件里加 `remote6.hostname`：
 
 - Electron：`%APPDATA%\aurafolio-launcher\window-state.json`；
-- 当前 Folio Desktop 0.3.3（`folio-desktop`）：`%APPDATA%\dev.aurafolio.folio\settings.json`。早期实验性 `launcher-tauri` 使用 `%APPDATA%\dev.aurafolio.desktop\settings.json`，那不是当前版本的数据目录。
+- 当前 Folio Desktop 0.3.4（`folio-desktop`）：`%APPDATA%\dev.aurafolio.folio\settings.json`。早期实验性 `launcher-tauri` 使用 `%APPDATA%\dev.aurafolio.desktop\settings.json`，那不是当前版本的数据目录。
 
 ```json
 { "remote6": { "hostname": "phone.example.com" } }
@@ -135,7 +135,7 @@ Electron 相同（去首尾空白、忽略大小写去掉一个 `http://`/`https
 hostname 需要用户自己维护，地址变化后要在 DDNS 服务侧更新记录。字段在启动器启动时读取，
 改完需重启启动器；Tauri 目前没有设置界面，需要在应用关闭时编辑文件。
 
-当前 Folio Desktop 0.3.3 首次启动不会把 Electron `window-state.json` 里的 `remote6.hostname`
+当前 Folio Desktop 0.3.4 首次启动不会把 Electron `window-state.json` 里的 `remote6.hostname`
 复制到自己的 `settings.json`；要使用 DDNS hostname，须把字段配置在上面的 `dev.aurafolio.folio\settings.json`。
 只有历史实验性 `launcher-tauri` 的转记声称做过一次性迁移，当前版本没有这项迁移。该早期实验记录还说 10 秒地址守护在地址变化后会重新绑定并提示地址已变化，而二维码中的 hostname 保持不变；本轮没有运行验证这些历史网络行为。
 

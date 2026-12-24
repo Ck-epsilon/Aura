@@ -1,6 +1,6 @@
 # AuraFolio 唯一主题：北窗 / North Light
 
-`@aurafolio/theme` 为官方 DSH Web 提供唯一 AuraFolio 阅读台主题 **北窗（North Light）**。它不再有 AuraFolio 自己的皮肤选择、选中态或切换服务：颜色只随官方「浅色 / 深色」切换，轻动效仍由 core 的显示偏好控制。当前工作树的第四轮实现尚未重建、签名、发布或安装，包版本仍为 0.1.4；已发布 0.3.3 的范围以其发行说明为准。第三轮的交互式北窗原型见[原型记录](../../../docs/evidence/2026-12-24-northlight-prototype.md)，那是历史，不是现在的交互契约；本轮证据见[单一主题实现记录](../../../docs/evidence/2026-12-24-northlight-single-theme.md)。
+`@aurafolio/theme` 为官方 DSH Web 提供唯一 AuraFolio 阅读台主题 **北窗（North Light）**。它不再有 AuraFolio 自己的皮肤选择、选中态或切换服务：颜色只随官方「浅色 / 深色」切换，轻动效仍由 core 的显示偏好控制。该实现随 Folio Desktop 0.3.4 发布，包版本为 0.1.4；下面的源码与隔离浏览器验证不等同于安装版上的验收。第三轮的交互式北窗原型见[原型记录](../../../docs/evidence/2026-12-24-northlight-prototype.md)，那是历史，不是现在的交互契约；本轮证据见[单一主题实现记录](../../../docs/evidence/2026-12-24-northlight-single-theme.md)。
 
 ## 颜色与阅读角色
 
@@ -38,4 +38,4 @@
 - `scripts/test-theme-prefs.cjs`：PASS，真实 core 偏好服务与 theme 客户端在 Node VM 中验证四类旧键值被清除且仍为北窗、没有 `aurafolioTheme` 服务或主题订阅、只留一个 `<style data-owner>`、轻动效 `data-auraf-theme-motion` 即时切换与卸载清理、核心／存储缺失仍能安装和保持默认过渡。`scripts/test-rail-contrast.cjs`：PASS，从最终 token 计算的 **36** 项 rail 对调色板检查通过；单一主题卡无 hover/pointer/pressed/disabled 交互，真实控件的禁用状态与无动效边界仍受守卫。
 - `scripts/test-sound.cjs`：PASS，main 的提示音偏好、Web Audio 合成与触发状态机无回归；`scripts/test-single-theme-ui.cjs`：PASS，真实设置组件的 Node VM 渲染只有一张普通 `div` 身份卡、分组语义和精确文案正确、诊断固定、无 studio 服务依赖，并且声音／动效／厚度等控件仍在。
 - **真实隔离浏览器：72/72 条检查通过。** 在全新的临时 `DSH_HOME` 与 `web` profile 中只链接当前 worktree 包，启动独立 Host，使用 Windows Chromium 无头模式；没有操作 live GUI／Host。先关闭首次启动弹层，再从真实「账号菜单 → 设置 → AuraFolio」进入。浅色核对 **15** 个、深色核对 **21** 个运行中计算的已批准 palette token（设置卡和弹层实际为 layer 1/2、正文为 base 等），真实点击官方「深色」「浅色」后 `body[data-ds-dark-theme]` 与 token 一起切换，官方「跟随系统」也仍可用。单卡是一个 `role=group` 组内唯一 `DIV`，`appearance` 区交互后代为 **0**，无 tab stop／href／pressed 状态或事件 handler；文案、badge、lede、190/334px 宽屏布局与 560px 下的单列堆叠都符合预期，无页面错误。预置的 `redfield`、`stone`、`northlight` 与未知值都在真实加载后被清掉且仍显示北窗。证据、命令摘要和截图说明见[单一主题实现记录](../../../docs/evidence/2026-12-24-northlight-single-theme.md)。
-- **未验证边界。** 这是 Windows 上无头 Chromium 的桌面／窄视口检查，不是系统辅助技术认证、真实设备屏幕或每个人的视觉疲劳实验；本轮没有逐页重新截图全部 DSH 页面或每个 Windows 缩放比例。第三轮原型的 169 条交互断言及其页面覆盖是当时的历史范围，本轮的 72 条断言不继承它们。未做构建、签名、发布或本机安装；不能把当前源码记录当作已发布版本的能力声明。
+- **未验证边界。** 这是 Windows 上无头 Chromium 的桌面／窄视口检查，不是系统辅助技术认证、真实设备屏幕或每个人的视觉疲劳实验；本轮没有逐页重新截图全部 DSH 页面或每个 Windows 缩放比例。第三轮原型的 169 条交互断言及其页面覆盖是当时的历史范围，本轮的 72 条断言不继承它们。这些检查发生在发布前的源码与隔离浏览器中；签名构建和公开由精确标签工作流完成，未做本机安装验收，不能把源码记录当作签名安装版的实测。

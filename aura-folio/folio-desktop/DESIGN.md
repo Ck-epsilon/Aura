@@ -1,4 +1,4 @@
-# Folio Desktop 0.3.3 设计
+# Folio Desktop 0.3.4 设计
 
 ## 一句话
 
@@ -22,7 +22,7 @@ Folio 把「打开官方 DSH」做成本机一个安静、可靠的桌面入口�
 
 1. `host::try_find_hosts` 只读查找已有官方 Host。若发现，`LauncherView.phase = existingHost`，显示端口并停止后续准备工作。这一分支连 profile 字节也不碰。无法判断状态时同样不启动竞争 Host。
 2. 无已有 Host 时，`dsh_setup::probe`/`classify` 读取当前用户的官方 CLI 与 bundle 的 `engines.dsh` 范围。缺失、损坏或不兼容都有明确本地错误与重试；启动器不暗装或强升官方 DSH。
-3. 当前未发布工作树中，`bootstrap` 解析安装资源中的十个包（bundle 与九个增强），调用官方 `dsh plugin` 路径准备共用的 `web` profile。已发布的 0.3.3 是 bundle 加八个增强，不含未发布的 `terminologize`。它核对当前已知的随包依赖链接；这一步只链接随包增强。运行中不会把包复制进别人的私有目录或修改其他 profile。
+3. `bootstrap` 解析 0.3.4 安装资源中的十个包（bundle 与九个增强，含 `terminologize`），调用官方 `dsh plugin` 路径准备共用的 `web` profile。它核对当前已知的随包依赖链接；这一步只链接随包增强。运行中不会把包复制进别人的私有目录或修改其他 profile。
 4. 启动前再查一次，防止链接期间别的入口已经启动 Host。随后只派生一个自己的 `dsh --profile web --host 127.0.0.1 --port 0 --no-open`（由用户 PATH 的官方 `dsh` 执行，带 `DSH_HOME`），并在 90 秒内等待它打印可解析的 loopback URL。stdout 的带启动参数 URL 不写日志。官方 Host stderr 只在管道关闭时保留最后 12 条非空行（每行最多 400 字符），仅对部分令牌查询值和凭据请求头做有限替换；它不是全量 Host 日志，也不保证其余错误文本已脱敏。
 5. 成功后记录精确 Origin，才让桥的 Host Origin 闸门放行；同一 WebView 导航到官方 URL，Rust 同时把端口/启动 material 交给手机远程子系统。失败会回收拥有的进程树并回到安全的本地恢复面。`spawn_host` 在启动子进程与登记所有权期间持有同一把状态锁：退出/更新交接要么先发生而不创建进程，要么随后取得已登记的子进程并结束其任务树。超时、失败与迟到等待者只可按自己的代次停止，不可取走更新回滚或重试后新起的 Host。
 
@@ -42,7 +42,7 @@ Folio 把「打开官方 DSH」做成本机一个安静、可靠的桌面入口�
 
 ## 随包插件与本地桥
 
-当前未发布工作树配置中，官方 Host 读到的十个包是 bundle 加九个它声明的增强；`bundle` 的 peerDependencies 逐项列出九个增强，资源清单也随包携带，因为只安装 bundle 不会替 profile 根自动落子包。已发布并签名的 0.3.3 仍是 bundle 加八个增强。插件的增强包版本是 0.1.x（当前 bundle 集合为 0.1.4），桌面壳是 0.3.3，两者不混写；Host 仍按官方插件机制加载它们。已退役的独立审查插件不再随包、不再声明，也没有桥操作或设置入口。
+0.3.4 发布配置中，官方 Host 读到的十个包是 bundle 加九个它声明的增强；`bundle` 的 peerDependencies 逐项列出九个增强，资源清单也随包携带，因为只安装 bundle 不会替 profile 根自动落子包。插件的增强包版本是 0.1.x（当前 bundle 集合为 0.1.4），桌面壳是 0.3.4，两者不混写；Host 仍按官方插件机制加载它们。已退役的独立审查插件不再随包、不再声明，也没有桥操作或设置入口。
 
 远程官方页面没有 Node/Electron 文件权限。Folio 在启动时绑定一个 loopback HTTP 控制端口和随机 32 字节令牌，把只负责收/结算 `window.__aurafBridge` 队列的 drainer 与窗控一起在文档脚本之前注入。桥：
 
@@ -59,15 +59,15 @@ Folio 把「打开官方 DSH」做成本机一个安静、可靠的桌面入口�
 
 **开机启动以操作系统状态为准。** `autostart` 只为安装版开放：`is_enabled` 读取当前用户的 Run 值并与当前 exe 生成的带引号命令比较，还检查可能单独禁止启动的 `Explorer\StartupApproved\Run` 同名记录。该未公开记录的首字节最低位按已知约定解释：偶数允许、奇数禁用；缺失视为允许，空记录或读取失败保守地不算开启。启用先写 Run，再删除本应用的 StartupApproved 记录，否则任务管理器留下的禁用态仍会阻止登录启动；删除 Run 是关闭。muda 的 Windows CheckMenuItem 会先翻转自己的存储状态再发事件，所以回调读到的勾选已是用户请求值，不能再次取反。`set_enabled` 返回后，`toggle_auto_start` 无论 API 成败都回读注册表，以实际状态更新 CheckMenuItem 和 `settings.json` 辅助镜像。回读已达请求状态且 API 成功不弹提示；API 报错但回读已达请求状态表示部分步骤留下警告，记 `completed_with_warning` 并告知已生效但有错误；API 成功但回读不符记 `ineffective`，两者都失败记 `failed`，这两种不符才报未达到请求状态。提示是非阻塞原生框，`autoStart` 镜像不决定注册表是否启用。这里不注册服务、计划任务、机器级启动项或自动接管其它安装的启动项；便携版不写 Run，也不修改 StartupApproved。
 
-**手机远程**是 `remote.rs` 与 `remote/helper.rs` 的大块桌面能力：Caddy 对官方 Host 提供反代，同时也承载 Folio 的配对／登录 helper（`/__aura/*`，以及根路径带 `p=*` 的旧链接）；官方 Host 是它唯一代理的应用后端。cloudflared 提隧道，官方 token/cookie 完成浏览器登录，设备管理归官方 Device Hub。模式解析显式区分 tunnel、lan、auto、direct6 的后端与遗留状态分支；当前界面只提供 lan、direct6、tunnel 三张可用卡，自建 relay 卡禁用，auto 没有入口。启动、取消、Host 重启/停止的代次围栏、可重试错误、自动恢复、临时地址、二维码准备、吊销与清理均是状态机。Folio 自己生成的配对能力只在进程内存和当前会话中保留；`remote-state.json` 只写 `remotePref`、`remoteMode`、`remoteLanPort` 与 `direct6` 这四个偏好字段，自动选出的 IPv6 地址不持久化，读取旧候选的遗留配对字段时丢弃并重写为不含该字段的文件。随包配置把官方 authentication-token 登录 Cookie 的 `cookieMaxAgeDays` 设为 365（官方默认 30），官方校验与吊销仍然适用。0.3.3 默认构建忽略继承的测试环境覆盖；替换 Caddy／隧道命令与参数、期限或并发 Host 检查的入口只在显式启用的编译期 `folio-test-harness` 特性内，见[隐私政策](../docs/PRIVACY.md)。helper 证书/绑定、cookie 属性、WebSocket/Origin、公网 URL 与设备回收都会影响安全；测试只能证明受控状态和局部协议，不能代替真实手机、防火墙或 UAC。
+**手机远程**是 `remote.rs` 与 `remote/helper.rs` 的大块桌面能力：Caddy 对官方 Host 提供反代，同时也承载 Folio 的配对／登录 helper（`/__aura/*`，以及根路径带 `p=*` 的旧链接）；官方 Host 是它唯一代理的应用后端。cloudflared 提隧道，官方 token/cookie 完成浏览器登录，设备管理归官方 Device Hub。模式解析显式区分 tunnel、lan、auto、direct6 的后端与遗留状态分支；当前界面只提供 lan、direct6、tunnel 三张可用卡，自建 relay 卡禁用，auto 没有入口。启动、取消、Host 重启/停止的代次围栏、可重试错误、自动恢复、临时地址、二维码准备、吊销与清理均是状态机。Folio 自己生成的配对能力只在进程内存和当前会话中保留；`remote-state.json` 只写 `remotePref`、`remoteMode`、`remoteLanPort` 与 `direct6` 这四个偏好字段，自动选出的 IPv6 地址不持久化，读取旧候选的遗留配对字段时丢弃并重写为不含该字段的文件。随包配置把官方 authentication-token 登录 Cookie 的 `cookieMaxAgeDays` 设为 365（官方默认 30），官方校验与吊销仍然适用。0.3.4 默认构建忽略继承的测试环境覆盖；替换 Caddy／隧道命令与参数、期限或并发 Host 检查的入口只在显式启用的编译期 `folio-test-harness` 特性内，见[隐私政策](../docs/PRIVACY.md)。helper 证书/绑定、cookie 属性、WebSocket/Origin、公网 URL 与设备回收都会影响安全；测试只能证明受控状态和局部协议，不能代替真实手机、防火墙或 UAC。
 
-**更新**仅由托盘手动触发，只有安装版可用；启动时不检查，也不在后台自动检查。`updater.rs` 调 Tauri updater 插件，配置内嵌 minisign 公钥并要求签名版本一致，feed 位于独立的 `folio-desktop-feed`。`update_window.rs` 创建应用自有的 `folio-updater` 窗及修订号递增的 `UpdateView`，只通过 `emit_to` 把视图形状送到该窗；React 初读 `updater_state`，再以 `updater_action` 交回已展示快照里的动作 id。后端只接受当前最新且该阶段提供的 `download`、`install`、`dismiss`，确认是一次性的，旧确认与重复点击不会生效；窗控标签由后端校验。更新 capability 只给这个窗 `core:event:default` 与 `core:window:allow-start-dragging`，不授予文件系统、对话框、shell、进程或主窗命令。便携版不打开更新流程，直接说明只有安装版可用；检查或下载失败的提示也没有伪造成功按钮。`show_error_and_wait` 等视图在用户关闭前保留原因。交接前只停拥有的进程；安装器无法启动时请求 Launcher 的监管器重新启动自有的官方 Host，这只证明已请求恢复（成功入队不等于 Host 已经就绪），提示不声称恢复完成；安装器启动后的 NSIS 行为不回滚。`cleanup_stale_update_dirs` 只清理本应用命名且非 reparse point 的旧临时目录。0.3.3 的公开包由 GitHub Actions 生产签名、独立验签、哈希/版本门控后发布到 `folio-desktop-feed`；旧 feed 或本地自签不能证明该次发布。0.3.1 仅有本地生产密钥签名、安装与回滚历史，未上传公开 feed。
+**更新**仅由托盘手动触发，只有安装版可用；启动时不检查，也不在后台自动检查。`updater.rs` 调 Tauri updater 插件，配置内嵌 minisign 公钥并要求签名版本一致，feed 位于独立的 `folio-desktop-feed`。`update_window.rs` 创建应用自有的 `folio-updater` 窗及修订号递增的 `UpdateView`，只通过 `emit_to` 把视图形状送到该窗；React 初读 `updater_state`，再以 `updater_action` 交回已展示快照里的动作 id。后端只接受当前最新且该阶段提供的 `download`、`install`、`dismiss`，确认是一次性的，旧确认与重复点击不会生效；窗控标签由后端校验。更新 capability 只给这个窗 `core:event:default` 与 `core:window:allow-start-dragging`，不授予文件系统、对话框、shell、进程或主窗命令。便携版不打开更新流程，直接说明只有安装版可用；检查或下载失败的提示也没有伪造成功按钮。`show_error_and_wait` 等视图在用户关闭前保留原因。交接前只停拥有的进程；安装器无法启动时请求 Launcher 的监管器重新启动自有的官方 Host，这只证明已请求恢复（成功入队不等于 Host 已经就绪），提示不声称恢复完成；安装器启动后的 NSIS 行为不回滚。`cleanup_stale_update_dirs` 只清理本应用命名且非 reparse point 的旧临时目录。0.3.4 的公开包由 GitHub Actions 生产签名、独立验签、哈希/版本门控后发布到 `folio-desktop-feed`；旧 feed 或本地自签不能证明该次发布。0.3.1 仅有本地生产密钥签名、安装与回滚历史，未上传公开 feed。
 
 **更新不是一张原生对话框。** `download_progress.rs` 只保留测量与有界回调，按 updater 实际给出的块长度在原子计数器中累计；总长度只取自 `Content-Length`。总长未知时持久保留 `total: None` 与不限定进度条，不显示百分比或剩余时间；已知时百分比截断到 0–100。下载、校验、就绪、安装交接与错误映射为不同 `UpdateView`；插件的下载回调先停止接收，之后才验签，因此 UI 单列“正在校验更新签名”，保留已接收字节但换成不限定进度，不把无法按百分比测量的校验画成确定百分比。只有插件验签成功返回后才进入就绪确认，文案明确尚未安装；插件完成安装交接才进入“正在启动安装器”，不以已接收 100% 声称通过校验或已安装。下载 future 当前不支持取消，忙碌阶段没有动作按钮且关闭请求被忽略；只有已是最新、可用、验签就绪或失败的快照提供 `dismiss`，Esc 与关闭图标也必须经后端允许才生效。发现版本默认聚焦“下载更新”，就绪确认默认聚焦次按钮“稍后”，避免回车直接安装；下载与验签不会偷走用户焦点。视觉在 `UpdateApp.jsx`/`updater.css` 中复用暖纸、墨色、朱砂印章与衬线标题，支持浅深色、窄窗与 reduced motion；发布说明是 React 文本节点，不注入原始 HTML。诊断日志的阶段由后端报告，已知总长时每个百分点桶记一次，未知时每 MiB 记一次，绘制另设 256 KiB 桶以限制刷新；详见下一节。
 
 ## 数据、恢复与可验证性
 
-Rust 启动器文本日志每条最多保留前 1,000 个字符（时间戳另计），但运行中的活文件没有硬性总量上限，只在启动时尝试把超过 2 MiB 的旧文件轮转到 previous；它不是脱敏文本，可能包含路径、端口、地址和 CLI 错误。Host stderr 的有限尾部与有限替换规则见上文，也不保证脱敏。日志不主动写 Host URL 启动令牌、桥令牌、配对 QR 内容。错误恢复先保留用户数据，不“修复”数据库或重置 profile。正常退出会回收本进程拥有的官方 Host、远程 helper 等子进程。0.3.3 的 `owned_process.rs` 用 Windows Job Object `OwnedChild` 先挂起创建、确认线程并分配作业、再恢复，以 kill-on-close 监管自主启动的 Host、Caddy、隧道、超时探针与定时 IPv6 命令；无法确认归属就不运行。短时 `.output()`/`.status()` 探测、安装器本身、非 Windows 构建以及所有者自身被强杀时的极端竞争不属于同等交付保证；历史 0.3.1 的 `taskkill /T /F` 与仅 `kill` 的局限不描述当前保证。启动失败留下的不完整远程状态下次可恢复，不当作成功。
+Rust 启动器文本日志每条最多保留前 1,000 个字符（时间戳另计），但运行中的活文件没有硬性总量上限，只在启动时尝试把超过 2 MiB 的旧文件轮转到 previous；它不是脱敏文本，可能包含路径、端口、地址和 CLI 错误。Host stderr 的有限尾部与有限替换规则见上文，也不保证脱敏。日志不主动写 Host URL 启动令牌、桥令牌、配对 QR 内容。错误恢复先保留用户数据，不“修复”数据库或重置 profile。正常退出会回收本进程拥有的官方 Host、远程 helper 等子进程。0.3.4 的 `owned_process.rs` 用 Windows Job Object `OwnedChild` 先挂起创建、确认线程并分配作业、再恢复，以 kill-on-close 监管自主启动的 Host、Caddy、隧道、超时探针与定时 IPv6 命令；无法确认归属就不运行。短时 `.output()`/`.status()` 探测、安装器本身、非 Windows 构建以及所有者自身被强杀时的极端竞争不属于同等交付保证；历史 0.3.1 的 `taskkill /T /F` 与仅 `kill` 的局限不描述当前保证。启动失败留下的不完整远程状态下次可恢复，不当作成功。
 
 `diagnostics.rs` 是本地操作记录的首个切片，不是完整追踪平台：`folio-operations.jsonl` 每行一条带版本、毫秒时间、operation、id、phase 和计数字段的 JSON；同一 update id 连接检查、下载进度、验签、确认/拒绝、安装交接与返回/失败，关窗和开机操作也有独立 id。进程内另有递增序号避免同一毫秒内同种操作撞 id。安装失败的 `rollback_attempted` 只表示已请求恢复，并未验证 Host 已恢复。进度只在百分比桶或未知总长每 MiB 改变时记一条，避免每个网络块都写盘。已知调用点只传版本、字节数、布尔、固定阶段和固定错误类别，不传网络错误原文、URL、响应、令牌或用户资料；不是任意日志转发口。追加在互斥锁内同步完成，每个事件单独一行，失败不影响主操作。仅在启动时把超过 2 MiB 的活文件轮转并替换旧一代；两次启动之间的活文件仍可超过阈值。记录不联网上传，托盘打开日志目录。它未覆盖 Host/插件的全链路，也没有跨进程 trace、取消标识、恢复动作或导出包；下一阶段见[升级保障提案](../docs/upgrade-assurance.md)。
 

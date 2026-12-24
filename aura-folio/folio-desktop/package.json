@@ -1,7 +1,7 @@
 {
   "name": "@aurafolio/folio-desktop",
   "private": true,
-  "version": "0.3.3",
+  "version": "0.3.4",
   "type": "module",
   "description": "Folio desktop launcher — 启动同一个官方 DSH Web Host，并以官方插件加载 Folio 增强。",
   "scripts": {

@@ -1,13 +1,13 @@
 # AuraFolio 汇总包
 
-`@aurafolio/bundle` 是 AuraFolio 增强的清单与接入边界，不是主题、设置或工具卡的实现，不启动第二个 Host，也不自带安装器。当前 bundle 是 `0.1.4`，Folio Desktop 是独立的 `0.3.3` 版本序列。本页说明当前未发布源码，不是已安装副本的验收记录；已发布、签名的 0.3.3 仍是 bundle 加八个增强，不含本轮新增的 `terminologize`。
+`@aurafolio/bundle` 是 AuraFolio 增强的清单与接入边界，不是主题、设置或工具卡的实现，不启动第二个 Host，也不自带安装器。当前 bundle 是 `0.1.4`，Folio Desktop 是独立的 `0.3.4` 版本序列。本页说明 0.3.4 的随包源码与安装资源，不是某台机器已安装副本的验收记录；签名的 0.3.4 包含 bundle 加九个增强（含 `terminologize`）。
 
 ## 本包实际交付什么
 
 - `package.json` 声明 `private: true`、`type: "module"`，要求 DSH `>=0.3.0-rc.1 <0.4.0`。这是兼容声明，不代表每个预发布或补丁版本均已实测；下面三份预设副本只按 DSH `0.3.0-rc.4` 核对，升级时须重新对照官方声明。
 - `dsh.bundle.patch` 是有序数组：先 `./cordis.patch.yml` 汇总 AuraFolio 行及官方 cookie 配置，再依次覆盖 `./presets/standard.patch.yml`、`./presets/ptc.patch.yml`、`./presets/cordis.patch.yml`。
 - 发布清单含入口 `index.js`、根补丁、`presets/*.patch.yml`、locale、本详情所在的 `docs` 与图标。`index.js` 的 `apply()` 为空；包本身不注册工具、槽位、命令、服务、路由或存储。
-- 当前未发布工作树中，bundle 声明九个实现包：`theme`、`core`、`cardea`、`rail`、`tools`、`settings`、`loop`、`handoff`、`terminologize`。没有记忆实现包。
+- 当前 bundle 声明九个实现包：`theme`、`core`、`cardea`、`rail`、`tools`、`settings`、`loop`、`handoff`、`terminologize`。没有记忆实现包。
 
 ## 补丁声明
 
@@ -37,7 +37,7 @@
 
 `folio-desktop/src-tauri/tauri.conf.json` 的 `bundle.resources` 把十个 `@aurafolio/*` 源码目录装入 `packages/`：bundle 与上述九个实现包。桌面准备流程把这组本地包链接到所选官方 profile 的依赖；`prepare-release.mjs` 的显式清单也必须同步。是否真正加载仍由官方 DSH 决定。
 
-当前桌面版在无已有 Host 时准备同一官方 `web` profile 并启动自己的 Host；发现已有官方 Host 时只显示只读提示，不向它热加载本次源码。本轮修改源码不更新正在运行的 Host 或已安装副本，需要按项目流程重新构建／安装，或使用隔离的 DSH home 验证。
+当前桌面版在无已有 Host 时准备同一官方 `web` profile 并启动自己的 Host；发现已有官方 Host 时只显示只读提示，不向它热加载本次源码。修改源码不更新正在运行的 Host 或已安装副本；安装版升级由用户确认，隔离验证可使用独立的 DSH home。
 
 ## 迁移与边界
 

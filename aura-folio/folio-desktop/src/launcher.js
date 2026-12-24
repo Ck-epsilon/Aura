@@ -12,7 +12,7 @@ export const INITIAL_STATUS = {
   pluginCount: 0,
   canRetry: false,
   existingHost: false,
-  shellVersion: '0.3.3',
+  shellVersion: '0.3.4',
 }
 
 export const STEP_LABELS = ['核对官方 DSH', '装载 Folio 增强', '启动并连接 Host']
