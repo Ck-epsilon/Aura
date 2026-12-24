@@ -246,16 +246,47 @@ function assertSkinCss(css, label) {
 
 // --- Real theme client + real core preferences in a minimal DOM -------------
 const dom = env.documentElement
+
+// The retired three-study switch may still hold redfield/stone/northlight (or
+// garbage) on an existing device. Every value must land on the same theme, be
+// cleared once, and install no service or storage listener to keep choosing.
+for (const retired of ['redfield', 'stone', 'northlight', 'unknown']) {
+  env.localStorage.setItem('auraf.aesthetic.study', retired)
+  const migration = mountTheme()
+  try {
+    assert.equal(env.localStorage.getItem('auraf.aesthetic.study'), null, `retired study choice ${retired} must be cleared`)
+    const migrated = env.document.getElementById('auraf-aesthetic')
+    assert.ok(migrated, `North Light stylesheet missing after retired value ${retired}`)
+    assert.equal(migrated.dataset.owner, 'aurafolio-theme')
+    assert.equal(migrated.dataset.study, undefined, 'the single theme must not expose a skin selector state')
+    assert.match(migrated.textContent, /NORTH LIGHT/)
+    assert.equal('aurafolioTheme' in migration.services, false, 'the removed theme-switching service must not be provided')
+    assert.equal(env.listeners.get('window:storage')?.size || 0, 0, 'the theme must not listen for cross-tab skin changes')
+  } finally {
+    migration.dispose()
+  }
+  assert.equal(env.document.getElementById('auraf-aesthetic'), null, 'each migration mount must dispose its stylesheet')
+}
+assert.equal(activeSubscriptions, 0, 'migration mounts must not leak core subscriptions')
+
 const first = mountTheme()
 try {
   assert.equal(first.aurafolioInjectCalls, 1, 'theme should request the optional core service once')
   assert.equal(activeSubscriptions, 1, 'theme should hold one core preference subscription')
   assert.equal('aurafThemeMotion' in dom.dataset, false, 'default motion leaves the opt-out unset')
 
-  const redfield = env.document.getElementById('auraf-aesthetic')
-  assert.ok(redfield, 'default skin stylesheet was not installed')
-  assert.equal(redfield.dataset.study, 'redfield')
-  assertSkinCss(redfield.textContent, 'vermilion')
+  const shown = env.document.getElementById('auraf-aesthetic')
+  assert.ok(shown, 'the North Light stylesheet was not installed')
+  assert.equal(shown.dataset.owner, 'aurafolio-theme')
+  assert.equal(shown.dataset.study, undefined, 'North Light is not selected from a list of studies')
+  assert.equal('aurafolioTheme' in first.services, false, 'no theme switcher service should be published')
+  assertSkinCss(shown.textContent, 'northlight')
+  assert.match(shown.textContent, /\[data-chat-flow\]\s*\{\s*max-width:\s*39rem !important;/)
+  assert.match(shown.textContent, /--auraf-accent:\s*#2a5b91 !important;/)
+  assert.match(shown.textContent, /--dsw-specific-sidebar-fill:\s*#e3eaf2 !important;/)
+  assert.match(shown.textContent, /--auraf-heading-font:\s*var\(--nl-serif\) !important;/)
+  assert.match(shown.textContent, /--dsw-alias-bg-base:\s*#060b13 !important;/, 'deep-night base must ship in the actual stylesheet')
+  assert.match(shown.textContent, /--nl-sun:\s*#d2a25e;/, 'the quieter night sun must ship in the actual stylesheet')
 
   // Live false switches <html> immediately; true restores normal motion.
   prefs.set({ motion: false })
@@ -264,72 +295,25 @@ try {
   assert.equal(JSON.parse(env.localStorage.getItem('aurafolio.prefs')).motion, false)
   assert.equal(activeSubscriptions, 1, 'live changes must not add subscriptions')
   assert.equal(listenerCalls, 1)
+  assert.equal(env.localStorage.getItem('auraf.aesthetic.study'), null, 'motion changes must not write a skin preference')
 
   prefs.set({ motion: true })
   assert.equal('aurafThemeMotion' in dom.dataset, false, 'motion=true removes the opt-out')
   assert.equal(listenerCalls, 2)
+  assert.equal(env.localStorage.getItem('auraf.aesthetic.study'), null)
 
-  // Both skins carry the same opt-out contract and share the live attribute.
-  const studio = first.services.aurafolioTheme
-  assert.equal(
-    JSON.stringify(studio.studies.map((item) => item.id)),
-    JSON.stringify(['redfield', 'stone', 'northlight']),
-    'the third study must be offered without reordering the first two',
-  )
-  assert.equal(studio.studies[2].name, '北窗')
-  studio.setStudy('stone')
-  const stone = env.document.getElementById('auraf-aesthetic')
-  assert.ok(stone && stone.dataset.study === 'stone', 'stone skin did not replace vermilion')
-  assert.notEqual(stone, redfield)
-  assertSkinCss(stone.textContent, 'stone')
-  prefs.set({ motion: false })
-  assert.equal(dom.dataset.aurafThemeMotion, 'off', 'opt-out applies to the stone skin too')
-  prefs.set({ motion: true })
-  assert.equal('aurafThemeMotion' in dom.dataset, false, 'motion=true restores the stone skin transitions')
   prefs.set({ motion: false })
   assert.equal(dom.dataset.aurafThemeMotion, 'off')
-
-  // Northlight replaces the stylesheet, persists only its own preference key,
-  // and rejects unknown values without disturbing the chosen study.
-  studio.setStudy('northlight')
-  const northlight = env.document.getElementById('auraf-aesthetic')
-  assert.ok(northlight && northlight.dataset.study === 'northlight', 'northlight study did not replace stone')
-  assert.notEqual(northlight, stone)
-  assert.equal(studio.getStudy(), 'northlight')
-  assert.equal(env.localStorage.getItem('auraf.aesthetic.study'), 'northlight')
-  assertSkinCss(northlight.textContent, 'northlight')
-  assert.match(northlight.textContent, /\[data-chat-flow\]\s*\{\s*max-width:\s*39rem !important;/)
-  assert.match(northlight.textContent, /--auraf-accent:\s*#2a5b91 !important;/)
-  assert.match(northlight.textContent, /--dsw-specific-sidebar-fill:\s*#e3eaf2 !important;/)
-  assert.match(northlight.textContent, /--auraf-heading-font:\s*var\(--nl-serif\) !important;/)
-  assert.throws(() => studio.setStudy('unknown'), /未知的主题/)
-  assert.equal(studio.getStudy(), 'northlight', 'an invalid value must not change the study')
-  assert.equal(env.document.getElementById('auraf-aesthetic'), northlight)
-
-  // Cross-tab storage events: valid third study applies; unknown/deleted
-  // values fall back to the default without writing a new preference.
-  const onStorage = [...env.listeners.get('window:storage')]
-  assert.equal(onStorage.length, 1, 'one storage listener per theme mount')
-  onStorage[0]({ key: 'auraf.aesthetic.study', newValue: 'stone' })
-  assert.equal(studio.getStudy(), 'stone')
-  assert.equal(env.document.getElementById('auraf-aesthetic').dataset.study, 'stone')
-  onStorage[0]({ key: 'auraf.aesthetic.study', newValue: 'unknown' })
-  assert.equal(studio.getStudy(), 'redfield', 'unknown storage value must fall back to redfield')
-  onStorage[0]({ key: 'auraf.aesthetic.study', newValue: 'northlight' })
-  assert.equal(studio.getStudy(), 'northlight')
-  onStorage[0]({ key: 'another-key', newValue: 'stone' })
-  assert.equal(studio.getStudy(), 'northlight', 'unrelated storage keys must be ignored')
-  prefs.set({ motion: false })
-  assert.equal(dom.dataset.aurafThemeMotion, 'off', 'opt-out applies to the northlight skin too')
-  prefs.set({ motion: true })
-  assert.equal('aurafThemeMotion' in dom.dataset, false, 'motion=true restores the northlight transitions')
+  assert.equal(env.document.getElementById('auraf-aesthetic'), shown, 'motion changes must not replace the stylesheet')
+  assert.equal(listenerCalls, 3)
 } finally {
   // --- Unload cleanup ------------------------------------------------------
   first.dispose()
 }
 assert.equal(activeSubscriptions, 0, 'unload must release the one core subscription')
 assert.equal('aurafThemeMotion' in dom.dataset, false, 'unload must remove the opt-out attribute')
-assert.equal(env.document.getElementById('auraf-aesthetic'), null, 'unload must remove the skin style')
+assert.equal(env.document.getElementById('auraf-aesthetic'), null, 'unload must remove the theme style')
+assert.equal(env.localStorage.getItem('auraf.aesthetic.study'), null, 'unload must not recreate a skin preference')
 
 const callsAfterUnload = listenerCalls
 prefs.set({ motion: false })
@@ -341,7 +325,10 @@ const second = mountTheme()
 try {
   assert.equal(activeSubscriptions, 1, 'remount must not duplicate the subscription')
   assert.equal(dom.dataset.aurafThemeMotion, 'off', 'remount reads the current false preference')
-  assert.equal(env.document.getElementById('auraf-aesthetic').dataset.study, 'northlight', 'remount reads the persisted third study')
+  const remounted = env.document.getElementById('auraf-aesthetic')
+  assert.ok(remounted, 'remount must install North Light again')
+  assert.equal(remounted.dataset.study, undefined, 'a remount must not resurrect a persistent skin')
+  assertSkinCss(remounted.textContent, 'northlight')
   prefs.set({ motion: true })
   assert.equal('aurafThemeMotion' in dom.dataset, false)
   assert.equal(activeSubscriptions, 1)
@@ -352,40 +339,59 @@ assert.equal(activeSubscriptions, 0)
 assert.equal('aurafThemeMotion' in dom.dataset, false)
 
 // --- Missing core service / missing inject API degrades to default motion ---
-env.localStorage.removeItem('auraf.aesthetic.study')
 const orphan = mountTheme({ withCore: false })
 assert.equal(orphan.aurafolioInjectCalls, 1)
-assert.equal(orphan.services.aurafolioTheme.getStudy(), 'redfield')
+assert.ok(env.document.getElementById('auraf-aesthetic'), 'North Light still installs without core')
+assert.equal('aurafolioTheme' in orphan.services, false)
 assert.equal(activeSubscriptions, 0)
 assert.equal('aurafThemeMotion' in dom.dataset, false, 'missing core leaves theme transitions as-is')
 orphan.dispose()
 
 const noInject = mountTheme({ withCore: false, omitInject: true })
-assert.equal(noInject.services.aurafolioTheme.getStudy(), 'redfield')
+assert.ok(env.document.getElementById('auraf-aesthetic'), 'North Light still installs without an inject API')
 assert.equal('aurafThemeMotion' in dom.dataset, false)
 noInject.dispose()
 assert.equal(activeSubscriptions, 0)
+
+// Hardened storage must not block applying the only theme or registering the
+// motion listener. Only the legacy cleanup is allowed to fail quietly.
+const originalRemoveItem = env.localStorage.removeItem
+env.localStorage.removeItem = () => { throw new Error('storage denied') }
+try {
+  const denied = mountTheme({ withCore: false })
+  assert.ok(env.document.getElementById('auraf-aesthetic'), 'denied legacy cleanup must not block North Light')
+  assertSkinCss(env.document.getElementById('auraf-aesthetic').textContent, 'northlight')
+  denied.dispose()
+} finally {
+  env.localStorage.removeItem = originalRemoveItem
+}
 
 // --- Source guards for the same contract ------------------------------------
 const theme = fs.readFileSync(path.join(root, 'packages/theme/client.js'), 'utf8')
 assert.match(theme, /ctx\.inject\(\['aurafolio'\]/)
 assert.match(theme, /prefs\.subscribe\(sync\)/)
 assert.match(theme, /delete root\.dataset\.aurafThemeMotion/)
-// Lead's active-tab fixes must survive: no inset underline, owner ::after recoloured.
+assert.match(theme, /const RETIRED_STUDY_KEY = 'auraf\.aesthetic\.study'/)
+assert.match(theme, /window\.localStorage\.removeItem\(RETIRED_STUDY_KEY\)/)
+assert.doesNotMatch(theme, /localStorage\.setItem/, 'North Light must not write a theme preference')
+assert.doesNotMatch(theme, /aurafolioTheme|\bselectedStudy\b|\bSTUDIO_CSS\b|\bSTONE_CSS\b|\bREDFIELD_CSS\b|\bSTUDY_REDFIELD\b|\bSTUDY_STONE\b|\bSTUDY_NORTHLIGHT\b|\bsetStudy\b|\bgetStudy\b|\bwriteStudy\b|\bisStudy\b/, 'removed multi-study symbols must stay gone')
+assert.doesNotMatch(theme, /window\.addEventListener\(['"]storage['"]/, 'no cross-tab skin switching remains')
+// The active-tab compatibility fixes must survive in the sole stylesheet:
+// no inset underline, owner ::after recoloured.
 assert.equal(
   (theme.match(/\[class\*='_tabActive'\], \[class\*='_tabActive'\]:hover\s*\{\s*color:\s*var\(--auraf-accent-text\) !important;\s*box-shadow:\s*none !important;\s*\}/g) || []).length,
-  2,
-  'both skins must keep box-shadow:none on the active tab',
+  1,
+  'North Light must keep box-shadow:none on the active tab',
 )
 assert.equal(
   (theme.match(/\[class\*='_tabActive'\]::after\s*\{\s*background:\s*var\(--auraf-accent-text\) !important;\s*\}/g) || []).length,
-  2,
-  'both skins must recolour the owner ::after with accent text',
+  1,
+  'North Light must recolour the owner ::after with accent text',
 )
 assert.doesNotMatch(theme, /\[class\*='_tabActive'\], \[class\*='_tabActive'\]:hover\s*\{[^}]*box-shadow:\s*inset/)
 
 console.log(
-  'PASS theme prefs: real core+theme VM toggles [data-auraf-theme-motion] live for both skins, ' +
-    'three-study mapping and storage fallback verified, OS reduced-motion CSS intact, ' +
-    'one subscription with unload/HMR cleanup, missing core degrades to default',
+  'PASS theme prefs: single North Light stylesheet + retired study cleanup, deep-night tokens in emitted CSS, ' +
+    'real core VM toggles [data-auraf-theme-motion] live, OS reduced-motion CSS intact, ' +
+    'one subscription with unload/HMR cleanup, missing core/storage degrades safely',
 )

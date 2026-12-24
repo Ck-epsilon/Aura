@@ -6,7 +6,7 @@
   },
   "private": true,
   "type": "module",
-  "description": "AuraFolio reading-desk studies for DSH Web: default Vermilion Drive and Stone Order. Warm print in vermilion or calm stone-and-graphite; no emblems or political imagery.",
+  "description": "AuraFolio North Light, the single reading-room theme for DSH Web: warm porcelain paper, cool window light, serif reading and deep-night surfaces. Official light/dark only; no skin picker or theme preference.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

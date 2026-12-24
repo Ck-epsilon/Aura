@@ -1,0 +1,566 @@
+{
+  "schema": "auraf-northlight-single-theme-verification/1",
+  "date": "2026-12-24",
+  "status": "author-side verified source; local only; not built, signed, published, installed or pushed",
+  "node": {
+    "syntaxCheck": {
+      "result": "PASS",
+      "files": [
+        "aura-folio/packages/theme/client.js",
+        "aura-folio/packages/settings/client.js",
+        "aura-folio/scripts/test-northlight.cjs",
+        "aura-folio/scripts/test-theme-prefs.cjs",
+        "aura-folio/scripts/test-rail-contrast.cjs",
+        "aura-folio/scripts/test-sound.cjs",
+        "aura-folio/scripts/test-single-theme-ui.cjs"
+      ]
+    },
+    "tests": [
+      {
+        "script": "aura-folio/scripts/test-northlight.cjs",
+        "result": "PASS",
+        "realTokenContrastChecks": 80,
+        "checksPerMode": {
+          "light": 40,
+          "dark": 40
+        },
+        "minimumTextRatioAcrossModes": 5.06,
+        "modes": {
+          "light": {
+            "contrastChecks": 40,
+            "minimumTextRatio": 5.06,
+            "minimumPrimaryInkRatio": 12.63,
+            "accentTextOnCompositedAccentSoft": 7.61,
+            "accent": {
+              "hex": "#2a5b91",
+              "L": 37.9,
+              "C": 34.7,
+              "h": 274
+            },
+            "sun": {
+              "hex": "#e6b56c",
+              "L": 76.7,
+              "C": 44.6,
+              "h": 78
+            },
+            "sidebarGapLStar": 2.4,
+            "cardGapLStar": 3.5
+          },
+          "dark": {
+            "contrastChecks": 40,
+            "minimumTextRatio": 6.6,
+            "minimumPrimaryInkRatio": 13.55,
+            "accentTextOnCompositedAccentSoft": 10,
+            "accent": {
+              "hex": "#a4c3ee",
+              "L": 77.9,
+              "C": 24.7,
+              "h": 269
+            },
+            "sun": {
+              "hex": "#d2a25e",
+              "L": 69.7,
+              "C": 43,
+              "h": 77
+            },
+            "sidebarGapLStar": 0.8,
+            "cardGapLStar": 3.2
+          }
+        },
+        "reading": {
+          "measureRem": 39,
+          "bodyPx": 16,
+          "lineHeight": 1.92,
+          "paragraphBlockEm": 0.8,
+          "bodyFamily": "Noto Serif SC",
+          "evidence": "CSS assertions; the browser run records computed values."
+        },
+        "settingsCard": {
+          "source": "packages/settings/client.js",
+          "evidence": "one non-interactive div identity card; one group; copy/aria checked; indigo gradient, sun halo, pane lines, serif glyph, warm-gold badge",
+          "interactiveControls": 0
+        }
+      },
+      {
+        "script": "aura-folio/scripts/test-theme-prefs.cjs",
+        "result": "PASS",
+        "retiredStudyValuesCleared": [
+          "redfield",
+          "stone",
+          "northlight",
+          "unknown"
+        ],
+        "singleOwnerStylesheet": true,
+        "noThemeServiceOrSubscriptions": true,
+        "motionToggledThroughRealCoreVm": true,
+        "unloadAndHmrCleanup": true,
+        "missingCoreOrStorageStillMounts": true,
+        "osReducedMotionCssPreserved": true
+      },
+      {
+        "script": "aura-folio/scripts/test-rail-contrast.cjs",
+        "result": "PASS",
+        "finalTokenContrastChecks": 36,
+        "singleCardHasNoInteraction": true,
+        "disabledAndReducedMotionGuardsPreserved": true
+      },
+      {
+        "script": "aura-folio/scripts/test-sound.cjs",
+        "result": "PASS"
+      },
+      {
+        "script": "aura-folio/scripts/test-single-theme-ui.cjs",
+        "result": "PASS",
+        "renderedSettingsPageThroughNodeVmAndHookStubs": true,
+        "singleNonInteractiveNorthLightDiv": true,
+        "interactiveControlsInAppearance": 0,
+        "exactCopyAndAriaChecked": true,
+        "noStudioServiceOrProp": true,
+        "motionThicknessSoundAndOtherControlsPreserved": true
+      }
+    ]
+  },
+  "browser": {
+    "result": "PASS",
+    "passed": 72,
+    "failed": 0,
+    "total": 72,
+    "durationSeconds": 48.4,
+    "environment": "fresh disposable DSH_HOME and web profile; worktree bundle linked; Windows Playwright Chromium, headless; isolated Host at 127.0.0.1:18437",
+    "entry": "real page load -> dismiss first-run dialog -> account menu -> Settings -> AuraFolio",
+    "viewports": [
+      "1440x1000 wide flows",
+      "560x900 narrow single-card stack check"
+    ],
+    "starterSchemesAndRetiredValues": {
+      "darkContextSeeded": "redfield",
+      "lightContextSeeded": "stone",
+      "legacyOnlyContexts": [
+        "northlight",
+        "not-a-skin"
+      ],
+      "afterOfficialLightDarkClicks": "a fresh context confirms no study key was written and one stylesheet still mounts"
+    },
+    "runtimePaletteAssertions": {
+      "light": 15,
+      "dark": 21
+    },
+    "runtimePaletteObservedRgb": {
+      "darkTokens": {
+        "--auraf-accent": "rgb(164, 195, 238)",
+        "--auraf-drawer": "rgb(9, 19, 31)",
+        "--auraf-ink": "rgb(232, 236, 243)",
+        "--auraf-paper": "rgb(11, 20, 32)",
+        "--auraf-state-ask": "rgb(228, 191, 128)",
+        "--auraf-state-new": "rgb(138, 216, 210)",
+        "--auraf-state-run": "rgb(155, 205, 232)",
+        "--auraf-surface-2": "rgb(23, 40, 59)",
+        "--auraf-surface-3": "rgb(32, 52, 77)",
+        "--dsw-alias-bg-base": "rgb(6, 11, 19)",
+        "--dsw-alias-bg-layer-1": "rgb(11, 20, 32)",
+        "--dsw-alias-bg-layer-2": "rgb(20, 33, 51)",
+        "--dsw-alias-bg-layer-3": "rgb(15, 27, 43)",
+        "--dsw-alias-bg-overlay": "rgb(14, 25, 38)",
+        "--dsw-alias-label-primary": "rgb(232, 236, 243)",
+        "--dsw-alias-markdown-code-block": "rgb(6, 11, 19)",
+        "--dsw-alias-markdown-code-block-banner": "rgb(23, 40, 60)",
+        "--dsw-alias-markdown-inline-code": "rgb(17, 31, 48)",
+        "--dsw-alias-markdown-tag": "rgb(23, 42, 63)",
+        "--dsw-alias-settings-card-fill": "rgb(11, 20, 32)",
+        "--dsw-specific-sidebar-fill": "rgb(4, 8, 14)"
+      },
+      "lightTokens": {
+        "--auraf-accent": "rgb(42, 91, 145)",
+        "--auraf-drawer": "rgb(233, 239, 246)",
+        "--auraf-ink": "rgb(21, 35, 55)",
+        "--auraf-paper": "rgb(252, 250, 244)",
+        "--auraf-state-ask": "rgb(128, 85, 17)",
+        "--auraf-state-new": "rgb(31, 100, 112)",
+        "--auraf-state-run": "rgb(30, 93, 130)",
+        "--auraf-surface-2": "rgb(220, 231, 243)",
+        "--auraf-surface-3": "rgb(203, 219, 234)",
+        "--dsw-alias-bg-base": "rgb(243, 240, 232)",
+        "--dsw-alias-bg-layer-1": "rgb(252, 250, 244)",
+        "--dsw-alias-bg-layer-2": "rgb(230, 236, 243)",
+        "--dsw-alias-bg-layer-3": "rgb(246, 243, 236)",
+        "--dsw-alias-bg-overlay": "rgb(252, 251, 247)",
+        "--dsw-alias-label-primary": "rgb(21, 35, 55)",
+        "--dsw-alias-markdown-code-block": "rgb(230, 236, 243)",
+        "--dsw-alias-markdown-code-block-banner": "rgb(217, 228, 240)",
+        "--dsw-alias-markdown-inline-code": "rgb(233, 239, 245)",
+        "--dsw-alias-markdown-tag": "rgb(217, 229, 241)",
+        "--dsw-alias-settings-card-fill": "rgb(252, 250, 244)",
+        "--dsw-specific-sidebar-fill": "rgb(227, 234, 242)"
+      },
+      "narrowCard": {
+        "columns": "488px",
+        "rect": [
+          35,
+          271.2,
+          490,
+          200.8
+        ],
+        "swatch": [
+          36,
+          272.2,
+          488,
+          104
+        ]
+      }
+    },
+    "observations": {
+      "singleStylesheetOwner": "aurafolio-theme",
+      "datasetStudyPresent": false,
+      "singleThemeGroups": 1,
+      "singleThemeCards": 1,
+      "cardTag": "DIV",
+      "appearanceInteractiveDescendants": 0,
+      "appearanceFocusableDescendants": 0,
+      "wideColumns": "190px 334px",
+      "narrowStackedColumn": "488px",
+      "settingsBuild": 301,
+      "pageErrors": 0,
+      "officialAppearanceButtonsExercised": [
+        "浅色",
+        "深色",
+        "跟随系统"
+      ],
+      "wideScreenshotSize": "1440x1000",
+      "narrowScreenshotSize": "560x900",
+      "lightBodyBase": "rgb(243, 240, 232)",
+      "darkBodyBase": "rgb(6, 11, 19)",
+      "darkSidebar": "rgb(4, 8, 14)",
+      "darkAccent": "rgb(164, 195, 238)",
+      "darkSunCssToken": "#d2a25e"
+    },
+    "capturedScreens": [
+      "production-dark-welcome.png",
+      "production-dark-settings.png",
+      "production-light-welcome.png",
+      "production-light-settings.png",
+      "production-dark-settings-official-toggle.png",
+      "production-light-settings-narrow.png"
+    ],
+    "checks": [
+      {
+        "name": "official general settings offers Follow System before the scheme runs",
+        "pass": true
+      },
+      {
+        "name": "dark initial: exactly one owner-scoped North Light stylesheet is installed",
+        "pass": true
+      },
+      {
+        "name": "dark initial: retired auraf.aesthetic.study key is absent after install",
+        "pass": true
+      },
+      {
+        "name": "dark initial: official dark attribute is present",
+        "pass": true
+      },
+      {
+        "name": "dark initial: 21 runtime palette tokens match the approved values",
+        "pass": true
+      },
+      {
+        "name": "dark initial: stored redfield choice is ignored yet the theme mounts",
+        "pass": true
+      },
+      {
+        "name": "dark settings: exactly one owner-scoped North Light stylesheet is installed",
+        "pass": true
+      },
+      {
+        "name": "dark settings: retired auraf.aesthetic.study key is absent after install",
+        "pass": true
+      },
+      {
+        "name": "dark settings: official dark attribute is present",
+        "pass": true
+      },
+      {
+        "name": "dark settings: 21 runtime palette tokens match the approved values",
+        "pass": true
+      },
+      {
+        "name": "dark settings: one labelled role=group contains exactly the static identity card",
+        "pass": true
+      },
+      {
+        "name": "dark settings: card is a plain DIV with no role, tab stop, pressed state, href, or old study attribute",
+        "pass": true
+      },
+      {
+        "name": "dark settings: appearance section has zero interactive elements or focusable descendants",
+        "pass": true
+      },
+      {
+        "name": "dark settings: exact approved card copy, swatch and badge render in order",
+        "pass": true
+      },
+      {
+        "name": "dark settings: appearance lede is the single-theme wording",
+        "pass": true
+      },
+      {
+        "name": "dark settings: wide card is a 190px swatch + copy grid with the badge at top-right and no clipping",
+        "pass": true
+      },
+      {
+        "name": "dark settings: card and dialog resolve to layer-1/layer-2 while the body uses the mode base",
+        "pass": true
+      },
+      {
+        "name": "dark settings: settings dialog fits the viewport without page-level horizontal overflow",
+        "pass": true
+      },
+      {
+        "name": "dark settings: settings is the new build 301 and preserves sound, motion, thickness and handoff controls",
+        "pass": true
+      },
+      {
+        "name": "dark initial: raw night sky token is the approved #d2a25e and serif role is Noto Serif SC",
+        "pass": true
+      },
+      {
+        "name": "dark initial: no uncaught page errors",
+        "pass": true
+      },
+      {
+        "name": "light initial: exactly one owner-scoped North Light stylesheet is installed",
+        "pass": true
+      },
+      {
+        "name": "light initial: retired auraf.aesthetic.study key is absent after install",
+        "pass": true
+      },
+      {
+        "name": "light initial: official dark attribute is absent",
+        "pass": true
+      },
+      {
+        "name": "light initial: 15 runtime palette tokens match the approved values",
+        "pass": true
+      },
+      {
+        "name": "official general settings still exposes light, dark and follow-system appearance",
+        "pass": true
+      },
+      {
+        "name": "light settings: exactly one owner-scoped North Light stylesheet is installed",
+        "pass": true
+      },
+      {
+        "name": "light settings: retired auraf.aesthetic.study key is absent after install",
+        "pass": true
+      },
+      {
+        "name": "light settings: official dark attribute is absent",
+        "pass": true
+      },
+      {
+        "name": "light settings: 15 runtime palette tokens match the approved values",
+        "pass": true
+      },
+      {
+        "name": "light settings: one labelled role=group contains exactly the static identity card",
+        "pass": true
+      },
+      {
+        "name": "light settings: card is a plain DIV with no role, tab stop, pressed state, href, or old study attribute",
+        "pass": true
+      },
+      {
+        "name": "light settings: appearance section has zero interactive elements or focusable descendants",
+        "pass": true
+      },
+      {
+        "name": "light settings: exact approved card copy, swatch and badge render in order",
+        "pass": true
+      },
+      {
+        "name": "light settings: appearance lede is the single-theme wording",
+        "pass": true
+      },
+      {
+        "name": "light settings: wide card is a 190px swatch + copy grid with the badge at top-right and no clipping",
+        "pass": true
+      },
+      {
+        "name": "light settings: card and dialog resolve to layer-1/layer-2 while the body uses the mode base",
+        "pass": true
+      },
+      {
+        "name": "light settings: settings dialog fits the viewport without page-level horizontal overflow",
+        "pass": true
+      },
+      {
+        "name": "light settings: settings is the new build 301 and preserves sound, motion, thickness and handoff controls",
+        "pass": true
+      },
+      {
+        "name": "official dark button toggles body[data-ds-dark-theme] while the North Light style stays installed once",
+        "pass": true
+      },
+      {
+        "name": "official dark button: 21 runtime palette tokens match the approved values",
+        "pass": true
+      },
+      {
+        "name": "official dark button: one labelled role=group contains exactly the static identity card",
+        "pass": true
+      },
+      {
+        "name": "official dark button: card is a plain DIV with no role, tab stop, pressed state, href, or old study attribute",
+        "pass": true
+      },
+      {
+        "name": "official dark button: appearance section has zero interactive elements or focusable descendants",
+        "pass": true
+      },
+      {
+        "name": "official dark button: exact approved card copy, swatch and badge render in order",
+        "pass": true
+      },
+      {
+        "name": "official dark button: appearance lede is the single-theme wording",
+        "pass": true
+      },
+      {
+        "name": "official dark button: wide card is a 190px swatch + copy grid with the badge at top-right and no clipping",
+        "pass": true
+      },
+      {
+        "name": "official dark button: card and dialog resolve to layer-1/layer-2 while the body uses the mode base",
+        "pass": true
+      },
+      {
+        "name": "official dark button: settings dialog fits the viewport without page-level horizontal overflow",
+        "pass": true
+      },
+      {
+        "name": "official dark button: settings is the new build 301 and preserves sound, motion, thickness and handoff controls",
+        "pass": true
+      },
+      {
+        "name": "official light button removes the dark attribute and restores the approved daytime palette",
+        "pass": true
+      },
+      {
+        "name": "official light button: 15 runtime palette tokens match the approved values",
+        "pass": true
+      },
+      {
+        "name": "official light button: one labelled role=group contains exactly the static identity card",
+        "pass": true
+      },
+      {
+        "name": "official light button: card is a plain DIV with no role, tab stop, pressed state, href, or old study attribute",
+        "pass": true
+      },
+      {
+        "name": "official light button: appearance section has zero interactive elements or focusable descendants",
+        "pass": true
+      },
+      {
+        "name": "official light button: exact approved card copy, swatch and badge render in order",
+        "pass": true
+      },
+      {
+        "name": "official light button: appearance lede is the single-theme wording",
+        "pass": true
+      },
+      {
+        "name": "official light button: wide card is a 190px swatch + copy grid with the badge at top-right and no clipping",
+        "pass": true
+      },
+      {
+        "name": "official light button: card and dialog resolve to layer-1/layer-2 while the body uses the mode base",
+        "pass": true
+      },
+      {
+        "name": "official light button: settings dialog fits the viewport without page-level horizontal overflow",
+        "pass": true
+      },
+      {
+        "name": "official light button: settings is the new build 301 and preserves sound, motion, thickness and handoff controls",
+        "pass": true
+      },
+      {
+        "name": "narrow 560px: the same single card stacks swatch above copy without horizontal overflow",
+        "pass": true
+      },
+      {
+        "name": "light flow: no uncaught page errors",
+        "pass": true
+      },
+      {
+        "name": "retired preference 'northlight': exactly one owner-scoped North Light stylesheet is installed",
+        "pass": true
+      },
+      {
+        "name": "retired preference 'northlight': retired auraf.aesthetic.study key is absent after install",
+        "pass": true
+      },
+      {
+        "name": "retired preference 'northlight': official dark attribute is absent",
+        "pass": true
+      },
+      {
+        "name": "retired preference 'northlight': one page error-free load",
+        "pass": true
+      },
+      {
+        "name": "retired preference 'not-a-skin': exactly one owner-scoped North Light stylesheet is installed",
+        "pass": true
+      },
+      {
+        "name": "retired preference 'not-a-skin': retired auraf.aesthetic.study key is absent after install",
+        "pass": true
+      },
+      {
+        "name": "retired preference 'not-a-skin': official dark attribute is absent",
+        "pass": true
+      },
+      {
+        "name": "retired preference 'not-a-skin': one page error-free load",
+        "pass": true
+      },
+      {
+        "name": "fresh post-switch context: no skin key is written and the single stylesheet mounts on its own",
+        "pass": true
+      }
+    ]
+  },
+  "committedScreenshots": [
+    {
+      "file": "assets/northlight-single-theme/2026-12-24-northlight-light-welcome.png",
+      "description": "light welcome, 1440x1000",
+      "bytes": 285012,
+      "sha256": "1c1e2c485ddb581e96eb64cd98b4b86db4a94db9a65db3a10427aa2f0d179533"
+    },
+    {
+      "file": "assets/northlight-single-theme/2026-12-24-northlight-dark-welcome.png",
+      "description": "dark welcome, 1440x1000",
+      "bytes": 190834,
+      "sha256": "bbb256f148938bbfc6c18e439282a444975dc97bac9534498333e16e33f515fe"
+    },
+    {
+      "file": "assets/northlight-single-theme/2026-12-24-northlight-light-settings.png",
+      "description": "light settings and single card, 1440x1000",
+      "bytes": 223909,
+      "sha256": "6623139b515341d9b64936300b84d9d4e0626f2c799aaff306ee6b73a2beeea9"
+    },
+    {
+      "file": "assets/northlight-single-theme/2026-12-24-northlight-dark-settings.png",
+      "description": "dark settings, deeper surfaces and single card, 1440x1000",
+      "bytes": 168949,
+      "sha256": "190eef3084796e0408811fbe8acdbcc68268b94f0bf57f190b949cd69ea57ba7"
+    }
+  ],
+  "notVerified": [
+    "No system assistive-technology certification, human eyestrain trial, or calibrated display measurement.",
+    "Headless Chromium on Windows only; this round did not re-screenshot all DSH subpages or every Windows scale. The 560px run only verifies the settings card stacking, not the entire narrow official interface.",
+    "No build, signing, publish, push, or installation on this machine. Published 0.3.3 and the live GUI/Host were not changed."
+  ]
+}

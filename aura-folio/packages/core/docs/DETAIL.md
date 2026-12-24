@@ -20,7 +20,7 @@ ctx.aurafolio.prefs.set(patch)            // 返回更新后的快照；非对�
 ctx.aurafolio.prefs.subscribe(listener)   // 返回取消订阅函数；非函数被忽略，返回空操作
 ```
 
-- 默认 `motion: true`、`railLayers: 6`、`sound: true`、`soundVolume: 60`。只读取和保存这四个键；`motion` 与 `sound` 必须是布尔值，`railLayers` 经数字转换后必须是 3–8 的整数，`soundVolume` 经数字转换后必须是 0–100 的整数（UI 以 5 为步长，偏好层接受该范围内的任意整数）；未知或无效值忽略。朱砂／石序归独立的 `aurafolioTheme` 服务，工作区文档也不经过这里。
+- 默认 `motion: true`、`railLayers: 6`、`sound: true`、`soundVolume: 60`。只读取和保存这四个键；`motion` 与 `sound` 必须是布尔值，`railLayers` 经数字转换后必须是 3–8 的整数，`soundVolume` 经数字转换后必须是 0–100 的整数（UI 以 5 为步长，偏好层接受该范围内的任意整数）；未知或无效值忽略。AuraFolio 的唯一北窗主题不属于这四个显示偏好，也没有主题选择服务；它只随官方浅／深色切换。工作区文档也不经过这里。
 - `set` 接受对象后先更新有效字段，尝试写入，再同步调用已注册回调 `listener(next)`；`get()` 不触发回调。对象 patch 即使没有任何有效字段也会写回当前快照并通知。监听器抛出的异常被吞掉，不阻止其他监听器。保存在 `window.localStorage` 的 `aurafolio.prefs` 键下；读取不到、JSON 损坏或存储抛错时采用可用的默认／内建值，写入抛错也被吞掉，但内存快照已经改变，监听器仍会收到通知。
 - 这里没有跨标签页的 `storage` 事件同步，也没有 Host 写入或账本持久化；不能把它当成跨设备同步、原子存储或已写入磁盘的保证。core 持久化并广播这四个键，但自己不读 `matchMedia`、不实施动画：`motion` 与 `railLayers` 由 Rail、Cardea、Settings 等消费者读取或订阅；提示音服务订阅 `sound` 与 `soundVolume`。消费者侧的 reduced-motion 规则仍会限制动画，保存 `true` 不能覆盖系统 `prefers-reduced-motion: reduce`；诊断读到保存偏好也不等于实际渲染已逐帧测量。
 

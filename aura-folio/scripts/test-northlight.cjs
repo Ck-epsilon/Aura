@@ -1,10 +1,11 @@
 'use strict'
 
-// NORTH LIGHT third-pass guardrails. This reads the actual CSS emitted by the
-// theme client (not a separate palette spreadsheet), then asserts its contrast,
-// warm-paper/cool-sky separation, real blue accent, serif reading cadence,
-// welcome composition, subpage typography and settings-surface separation. It
-// is deterministic source arithmetic, not a medical or long-session study.
+// North Light guardrails for the single production theme. This reads the CSS
+// emitted by the theme client (not a separate palette spreadsheet), then asserts
+// its contrast, warm-paper/cool-sky separation, real blue accent, serif reading
+// cadence, welcome composition, subpage typography, settings-surface separation
+// and the approved deep-night palette. It is deterministic source arithmetic,
+// not a medical or long-session study.
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -21,8 +22,8 @@ function block(text, from) {
   return text.slice(open + 1, close)
 }
 
-const start = source.indexOf('const NORTHLIGHT_CSS = REDFIELD_CSS + `')
-assert.notEqual(start, -1, 'NORTHLIGHT_CSS must remain a study stylesheet')
+const start = source.indexOf('const NORTHLIGHT_CSS = NORTHLIGHT_FOUNDATION_CSS + `')
+assert.notEqual(start, -1, 'NORTHLIGHT_CSS must remain the one reading-room stylesheet')
 const css = source.slice(source.indexOf('`', start) + 1, source.indexOf('\n`', start))
 assert.ok(css.includes('body:not([data-ds-dark-theme])'), 'light token block must be scoped without a descendant combinator')
 const lightCss = block(css, 'body:not([data-ds-dark-theme])')
@@ -38,6 +39,53 @@ function variables(text) {
 
 const light = variables(lightCss)
 const dark = variables(darkCss)
+
+// Round-four approval locked only these 35 dark declarations. The other dark
+// roles (including all text colours, accents, type and radii) must stay put so
+// deeper surfaces cannot quietly drift the whole night theme.
+const approvedDeepNight = {
+  'dsw-alias-bg-base': '#060b13',
+  'dsw-alias-bg-layer-1': '#0b1420',
+  'dsw-alias-bg-layer-2': '#142133',
+  'dsw-alias-bg-layer-3': '#0f1b2b',
+  'dsw-alias-bg-overlay': '#0e1926',
+  'dsw-specific-sidebar-fill': '#04080e',
+  'dsw-alias-button-ghost-active-fill': 'rgba(164,195,238,0.16)',
+  'dsw-alias-button-floating-fill': '#0b1420',
+  'dsw-alias-button-floating-hover': '#142131',
+  'dsw-alias-button-elevated-fill': '#0b1420',
+  'dsw-alias-card-fill': '#0b1420',
+  'dsw-alias-card-fill-hover': '#142131',
+  'dsw-alias-markdown-code-block': '#060b13',
+  'dsw-alias-markdown-code-block-banner': '#17283c',
+  'dsw-alias-markdown-inline-code': '#111f30',
+  'dsw-alias-markdown-tag': '#172a3f',
+  'dsw-alias-bg-document-selection': 'rgba(126,171,243,0.34)',
+  'auraf-drawer': '#09131f',
+  'auraf-paper': '#0b1420',
+  'auraf-paper-hi': 'rgba(219,233,255,0.045)',
+  'auraf-paper-face': '#0b1420',
+  'auraf-paper-face-lo': '#142133',
+  'auraf-layer-hover': 'rgba(206,225,250,0.080)',
+  'auraf-layer-press': 'rgba(206,225,250,0.125)',
+  'auraf-surface-2': '#17283b',
+  'auraf-surface-3': '#20344d',
+  'nl-sky': 'rgba(70,110,170,0.18)',
+  'nl-paper-warm': 'rgba(219,164,91,0.080)',
+  'nl-sun': '#d2a25e',
+  'nl-sun-halo': 'rgba(221,178,111,0.10)',
+  'nl-mullion': 'rgba(164,195,238,0.14)',
+  'nl-read-wash': 'rgba(79,119,179,0.065)',
+  'dsw-alias-bg-module-platform': '#0b1622',
+  'dsw-specific-sidebar-nav-item-active': '#132235',
+  'dsw-alias-interactive-bg-hover': 'rgba(183,206,236,0.090)',
+}
+assert.equal(Object.keys(approvedDeepNight).length, 35)
+for (const [name, value] of Object.entries(approvedDeepNight)) {
+  assert.equal(dark[name], value, `approved deep-night --${name} changed`)
+}
+assert.equal(dark['auraf-accent-text'], '#bbd4f8', 'night text accent must stay unchanged')
+assert.equal(dark['auraf-heading-font'], 'var(--nl-serif)', 'night heading family must stay unchanged')
 
 function parseColor(value) {
   const text = value.trim()
@@ -185,7 +233,9 @@ for (const [mode, tokens] of [['light', light], ['dark', dark]]) {
   const cardGap = Math.abs(baseL - surfaces['dsw-alias-bg-layer-1'].L)
   assert.ok(sidebarGap <= 5, `${mode}: sidebar L* gap ${sidebarGap.toFixed(1)} makes it a competing slab`)
   assert.ok(cardGap <= 8, `${mode}: card L* gap ${cardGap.toFixed(1)} makes the reading layers fight`)
-  assert.ok(surfaces['dsw-alias-bg-base'].L > 6 && surfaces['dsw-alias-bg-base'].L < 97, `${mode}: base must not be pure black/white`)
+  // Round four's approved night base sits near L* 2.9: deeper than before but
+  // still a tinted blue-black, not pure black. Light stays on warm paper.
+  assert.ok(surfaces['dsw-alias-bg-base'].L >= 2 && surfaces['dsw-alias-bg-base'].L < 98, `${mode}: base must not be pure black/white`)
 
   // The first study failed by turning the whole room green-grey. The second
   // study is a warm/cool composition: warm paper and cold sky, with cobalt or
@@ -272,7 +322,33 @@ assert.match(settingsSource, /\.auraf-study-north \.auraf-study-swatch \{ backgr
 for (const mark of ['#101c2e', '#274f78', '#e6b56c', 'font-family:"Noto Serif SC"', '.auraf-study-north .auraf-study-mark { background:#f1d49a; color:#352a17; }']) {
   assert.ok(settingsSource.includes(mark), `settings North Light card missing authored mark: ${mark}`)
 }
-report.settingsCard = { source: 'packages/settings/client.js', evidence: 'indigo gradient, sun halo, pane lines, serif glyph, warm-gold badge' }
+assert.equal(settingsSource.includes('auraf-study-red'), false, 'the retired Vermilion settings card must be gone')
+assert.equal(settingsSource.includes('auraf-study-stone'), false, 'the retired Stone settings card must be gone')
+assert.doesNotMatch(settingsSource, /\bstudio\b|aurafolioTheme|getStudy\(|setStudy\(/, 'settings must not depend on a theme-switching service')
+assert.equal((settingsSource.match(/data-single-theme': 'northlight'/g) || []).length, 1, 'there must be exactly one North Light identity card')
+for (const copy of [
+  '北窗是唯一主题。只随官方「浅色 / 深色」切换，不再挑选皮肤。',
+  "'aria-label': '唯一主题：北窗'",
+  "className: 'auraf-study auraf-study-north auraf-single-theme'",
+  "h('b', null, '窗'), h('b', null, 'NORTH LIGHT')",
+  "h('span', { className: 'auraf-study-latin' }, 'NORTH LIGHT')",
+  "h('span', { className: 'auraf-study-note' }, '暖纸、分层与冷蓝天光，合成一套阅读室。')",
+  "h('span', { className: 'auraf-study-mark' }, '唯一主题')",
+]) {
+  assert.ok(settingsSource.includes(copy), `settings single-theme copy missing: ${copy}`)
+}
+const appearanceStart = settingsSource.indexOf("h('section', { className: 'auraf-set-sec', 'aria-labelledby': 'auraf-appearance-title' }")
+const appearanceEnd = settingsSource.indexOf("h('section', { className: 'auraf-set-sec', 'aria-labelledby': 'auraf-reading-title' }", appearanceStart)
+assert.ok(appearanceStart > 0 && appearanceEnd > appearanceStart, 'could not isolate the appearance section')
+const appearanceSource = settingsSource.slice(appearanceStart, appearanceEnd)
+assert.equal((appearanceSource.match(/h\('div', \{ className: 'auraf-set-studies'/g) || []).length, 1, 'appearance must contain one theme group')
+assert.equal((appearanceSource.match(/h\('div', \{ className: 'auraf-study /g) || []).length, 1, 'appearance must contain one non-interactive identity card')
+assert.doesNotMatch(appearanceSource, /\bh\('(?:button|a)'\s*,|\bonClick\b|\bonKeyDown\b|\btabIndex\b|\baria-pressed\b|role:\s*'button'|role:\s*'link'|href:/, 'the identity card must not be a control or carry interaction handlers')
+report.settingsCard = {
+  source: 'packages/settings/client.js',
+  evidence: 'one non-interactive div identity card; one group; copy/aria checked; indigo gradient, sun halo, pane lines, serif glyph, warm-gold badge',
+  interactiveControls: 0,
+}
 report.minimumTextRatioAcrossModes = +Math.min(...allTextRatios).toFixed(2)
 
 if (process.env.NORTHLIGHT_REPORT) fs.writeFileSync(process.env.NORTHLIGHT_REPORT, JSON.stringify(report, null, 2))

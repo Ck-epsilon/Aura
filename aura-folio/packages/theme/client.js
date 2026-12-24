@@ -1,31 +1,26 @@
 /**
- * AuraFolio theme — Client half. Two reading-desk form studies, no iconography.
+ * AuraFolio theme — Client half. North Light, the single reading-room theme.
  *
- * VERMILION DRIVE / 朱砂动势: warm stock, carbon ink and one vermilion printing
- * plate. A faint diagonal veil and oblique welcome headline carry the gesture;
- * reading, tool records and every menu remain upright and quiet.
- * STONE ORDER / 石序: chalk-limestone paper, blue-grey graphite and a restrained
- * oxide seal. Soft top-light, understated sedimentary beds and layered shadows
- * give depth without hard offset blocks or a red rule around every surface.
+ * NORTH LIGHT / 北窗: warm porcelain paper and blue-black ink, with a cold blue
+ * window, one low warm sun and a serif reading measure of 39rem. Dark mode is
+ * the same room at night: deeper blue-black surfaces, unchanged text roles,
+ * type scale and accent. There is no skin picker: only the official light/dark
+ * appearance changes the palette.
  *
- * One registered theme package with official token overrides, one selected
- * form-study stylesheet, and the conversation type class. Every DOM resource
- * this module adds is registered through `ctx.effect` — the token override,
- * the `<style>` elements, the `<html data-auraf-theme-motion>` opt-out and the
- * class it puts on the conversation node — so unloading the plugin retracts
- * them. Official font settings are never written; the skin choice is written
- * only to the theme-owned `auraf.aesthetic.study` key.
+ * One registered theme package with official token overrides, one stylesheet,
+ * and the conversation type class. Every DOM resource this module adds is
+ * registered through `ctx.effect` — the token override, the `<style>` elements,
+ * the `<html data-auraf-theme-motion>` opt-out and the class it puts on the
+ * conversation node — so unloading the plugin retracts them. Official colour
+ * and font settings are never written. The retired three-study prototype key
+ * `auraf.aesthetic.study` is ignored and cleared once on install.
  */
 window.__ModuleLoader__.load({
   id: '@aurafolio/theme',
   factory() {
     /**
-     * VERMILION DRIVE / 朱砂动势 — default palette for both colour schemes.
-     *
-     * Light is warm stock, carbon ink and printing vermilion; dark is warm
-     * carbon paper with lighter ink and coral vermilion. Red is reserved for
-     * actions, focus, selection and links, never washed behind reading text.
-     * STONE ORDER overrides these official tokens in its stone stylesheet.
+     * Shared official-token fallback for both colour schemes. NORTHLIGHT_CSS
+     * below paints the reading room and its night over these base values.
      */
     const TOKENS = {
       '--dsw-alias-bg-base': { light: '#f5eee2', dark: '#181412' },
@@ -118,7 +113,7 @@ window.__ModuleLoader__.load({
     //   --dsw-font-family     (UI text; rc.5 re-declares it on <body> from the
     //                          official --dsh-font-family-text setting)
     //   --ds-font-family-code (code; re-declared on <body> the same way)
-    // All three form studies set the chrome in DIN-like Bahnschrift, with Microsoft YaHei UI
+    // North Light sets the chrome in DIN-like Bahnschrift, with Microsoft YaHei UI
     // for CJK, and keeps Sarasa Term for the conversation column's code. The
     // fallbacks below cover non-Windows systems without those installed faces.
     const UI_FONT =
@@ -128,15 +123,15 @@ window.__ModuleLoader__.load({
     const FONT_STYLE_ID = 'aurafolio-fonts'
     const TERM_CLASS = 'aurafont-term'
 
-    // Typography never writes the official font settings. The studies use
-    // their own heading face and keep the conversation's code face scoped; the
+    // Typography never writes the official font settings. North Light uses
+    // its own heading face and keeps the conversation's code face scoped; the
     // reader's official UI and Markdown font choices remain authoritative.
 
     /**
-     * Editorial roles shared by every study: a clear but lighter hierarchy.
+     * North Light's editorial roles: a clear but lighter hierarchy.
      * First- and second-level headings use weight 700; h3–h6 use 600. Body copy
      * stays at the official reading weight and is never swept into bold. Headings
-     * keep the display face; study-specific welcome titles live in the CSS below.
+     * keep the display face; welcome titles live in the CSS below.
      * The stylesheet belongs to the plugin fiber, so unloading removes it.
      */
     const TYPE_STYLE_ID = 'auraf-type-roles'
@@ -161,31 +156,19 @@ window.__ModuleLoader__.load({
     }
 
     const AESTHETIC_STYLE_ID = 'auraf-aesthetic'
-    const AESTHETIC_STORAGE_KEY = 'auraf.aesthetic.study'
-    const STUDY_REDFIELD = 'redfield'
-    const STUDY_STONE = 'stone'
-    const STUDY_NORTHLIGHT = 'northlight'
+    // Retired in round four. Kept only so installAesthetic can clear it; the
+    // theme never reads this value to choose a look and never writes it back.
+    const RETIRED_STUDY_KEY = 'auraf.aesthetic.study'
 
     /**
-     * Three material form studies, never three sets of icons. VERMILION DRIVE is
-     * a warm stock sheet with a single printing plate and a welcome-poster
-     * gesture. STONE ORDER is top-lit limestone paired with a graphite column,
-     * recessive sedimentary lines and a restrained oxide seal. NORTH LIGHT is
-     * a reading room with a warm porcelain sheet, blue-black ink, a cold blue
-     * window and one low warm sun. Its long read uses Noto Serif SC on a
-     * 39rem measure. All three are text-first; none puts a colour block or
-     * pattern behind active reading.
-     *
-     * A small switch keeps all studies in the same original product skin for
-     * review: localStorage['auraf.aesthetic.study'] = 'stone' or 'northlight',
-     * then reload. The settings card uses the same aurafolioTheme API. Unknown
-     * values fall back to redfield. This changes only the selected stylesheet,
-     * nothing about sessions, labels, behaviour or data.
+     * NORTH LIGHT is the only AuraFolio theme. The stylesheet begins with the
+     * shared editorial foundation, then paints the warm porcelain reading
+     * room and its blue-hour night. `auraf.aesthetic.study` is not consulted:
+     * old values (redfield, stone, northlight or anything else) all land here.
      */
-    const REDFIELD_CSS = `
-/* VERMILION DRIVE — ink on warm stock, with one vermilion printing plate.
-   The oblique gesture is reserved for the welcome poster. Reading, tool logs,
-   menus and the sidebar stay upright, quiet and legible. */
+    const NORTHLIGHT_FOUNDATION_CSS = `
+/* Shared editorial foundation for layout, controls and motion. North Light
+   owns the palette, typography and reading-room composition below. */
 body {
   --rf-veil: rgba(183, 57, 47, 0.055);
   --rf-seam: rgba(183, 57, 47, 0.22);
@@ -208,7 +191,7 @@ body[data-ds-dark-theme] {
   outline-offset: 2px !important;
 }
 
-/* The sidebar is warm stock, bound by a single vermilion registration rule. */
+/* Shared sidebar structure; the North Light block paints its sky and rail. */
 [class*='_sidebarCol'] {
   background-color: var(--dsw-specific-sidebar-fill) !important;
   background-image: linear-gradient(90deg, var(--auraf-accent) 0 3px, transparent 3px) !important;
@@ -434,448 +417,11 @@ html[data-auraf-theme-motion='off'] [data-slot='conversation.composer'] button[c
 }
 `
 
-    const STONE_CSS = `
-/* STONE ORDER — chalk, limestone, graphite and a restrained oxide seal.
-   Depth comes from a top-lit surface, a recessed layer and soft contact shadow,
-   never from a hard offset block or a red rule around every surface. */
-body:not([data-ds-dark-theme]) {
-  --dsw-alias-bg-base: #e8e2d5 !important;
-  --dsw-alias-bg-layer-1: #f3eee3 !important;
-  --dsw-alias-bg-layer-2: #dbd4c5 !important;
-  --dsw-alias-bg-layer-3: #f7f2e8 !important;
-  --dsw-alias-bg-overlay: #faf6ee !important;
-  --dsw-alias-border-l1: rgba(36,47,45,0.17) !important;
-  --dsw-alias-border-l2: rgba(36,47,45,0.29) !important;
-  --dsw-alias-border-l3: rgba(36,47,45,0.10) !important;
-  --dsw-alias-border-l4: rgba(36,47,45,0.40) !important;
-  --dsw-alias-border-selected: #a4493f !important;
-  --dsw-alias-brand-primary: #8e3d36 !important;
-  --dsw-alias-label-primary: #222927 !important;
-  --dsw-alias-label-secondary: #4d5955 !important;
-  --dsw-alias-label-tertiary: #505b56 !important;
-  --dsw-alias-label-caption: #4d5955 !important;
-  --dsw-alias-label-primary-inverted: #fbf1e4 !important;
-  --dsw-alias-state-idle-primary: #5d6963 !important;
-  --dsw-specific-sidebar-fill: #273230 !important;
-  --dsw-alias-appearance-selected-border: #a4493f !important;
-  --dsw-alias-button-primary-fill: #a4493f !important;
-  --dsw-alias-button-primary-hover: #873830 !important;
-  --dsw-alias-button-primary-dimmed: #d8d1c3 !important;
-  --dsw-alias-button-info-fill: #a4493f !important;
-  --dsw-alias-button-info-hover: #873830 !important;
-  --dsw-alias-button-ghost-active-fill: rgba(142,61,54,0.10) !important;
-  --dsw-alias-button-ghost-active-border: #8e3d36 !important;
-  --dsw-alias-button-floating-fill: #f8f4eb !important;
-  --dsw-alias-button-floating-hover: #ece7dc !important;
-  --dsw-alias-button-elevated-fill: #f8f4eb !important;
-  --dsw-alias-button-contrast-fill: #222927 !important;
-  --dsw-alias-card-fill: #f3eee3 !important;
-  --dsw-alias-card-fill-hover: #e8e2d5 !important;
-  --dsw-alias-card-tile-fill: rgba(255,252,246,0.55) !important;
-  --dsw-alias-bg-mask-1: rgba(21,29,28,0.38) !important;
-  --dsw-alias-markdown-code-block: #e4ded1 !important;
-  --dsw-alias-markdown-code-block-banner: #dad3c4 !important;
-  --dsw-alias-markdown-inline-code: #e5dfd2 !important;
-  --dsw-alias-markdown-tag: #d9d2c3 !important;
-  --dsw-alias-markdown-citation: #8e3d36 !important;
-  --dsw-alias-bg-document-selection: rgba(164,73,63,0.24) !important;
-  --auraf-drawer: #dcd4c4 !important;
-  --auraf-drawer-edge: rgba(36,47,45,0.22) !important;
-  --auraf-drawer-shadow: rgba(28,38,35,0.20) !important;
-  --auraf-paper: #f3eee3 !important;
-  --auraf-paper-edge: rgba(36,47,45,0.22) !important;
-  --auraf-paper-shadow: rgba(33,42,37,0.16) !important;
-  --auraf-paper-hi: rgba(255,255,253,0.65) !important;
-  --auraf-paper-lo: rgba(36,47,45,0.045) !important;
-  --auraf-paper-face: #f3eee3 !important;
-  --auraf-paper-face-lo: #e8e2d5 !important;
-  --auraf-ink: #222927 !important;
-  --auraf-ink-soft: #4d5955 !important;
-  --auraf-accent: #a4493f !important;
-  --auraf-accent-soft: rgba(164,73,63,0.10) !important;
-  --auraf-accent-text: #8e3d36 !important;
-  --auraf-on-accent: #fbf1e4 !important;
-  --auraf-action-hover: #873830 !important;
-  --auraf-focus: #8e3d36 !important;
-  --auraf-r-card: 3px !important;
-  --auraf-r-control: 2px !important;
-  --auraf-r-pill: 2px !important;
-  --auraf-shadow-card: inset 0 1px 0 rgba(255,255,255,0.50), 0 1px 2px rgba(31,42,38,0.10), 0 12px 22px -18px rgba(31,42,38,0.38) !important;
-  --auraf-shadow-pop: 0 14px 32px -14px rgba(31,42,38,0.34), 0 2px 6px rgba(31,42,38,0.08) !important;
-  --auraf-layer-hover: rgba(36,47,45,0.06) !important;
-  --auraf-layer-press: rgba(36,47,45,0.11) !important;
-  --auraf-surface-2: #e8e2d5 !important;
-  --auraf-surface-3: #dad3c4 !important;
-  --auraf-label-caption: #4d5955 !important;
-  --auraf-lamp-ring: rgba(36,47,45,0.26) !important;
-  --auraf-lamp-glow: rgba(40,99,77,0.22) !important;
-}
-body[data-ds-dark-theme] {
-  --dsw-alias-bg-base: #141a1a !important;
-  --dsw-alias-bg-layer-1: #1e2726 !important;
-  --dsw-alias-bg-layer-2: #293331 !important;
-  --dsw-alias-bg-layer-3: #25302f !important;
-  --dsw-alias-bg-overlay: #222c2a !important;
-  --dsw-alias-border-l1: rgba(237,232,219,0.18) !important;
-  --dsw-alias-border-l2: rgba(237,232,219,0.28) !important;
-  --dsw-alias-border-l3: rgba(237,232,219,0.11) !important;
-  --dsw-alias-border-l4: rgba(237,232,219,0.40) !important;
-  --dsw-alias-border-selected: #d98778 !important;
-  --dsw-alias-brand-primary: #f0a59a !important;
-  --dsw-alias-label-primary: #ede8db !important;
-  --dsw-alias-label-secondary: #b8c0b4 !important;
-  --dsw-alias-label-tertiary: #99a9a2 !important;
-  --dsw-alias-label-caption: #b8c0b4 !important;
-  --dsw-alias-label-primary-inverted: #1d1615 !important;
-  --dsw-specific-sidebar-fill: #202b2a !important;
-  --dsw-alias-appearance-selected-border: #d98778 !important;
-  --dsw-alias-button-primary-fill: #d98778 !important;
-  --dsw-alias-button-primary-hover: #e79a8c !important;
-  --dsw-alias-button-primary-dimmed: #2c3836 !important;
-  --dsw-alias-button-info-fill: #d98778 !important;
-  --dsw-alias-button-info-hover: #e79a8c !important;
-  --dsw-alias-button-ghost-active-fill: rgba(217,135,120,0.14) !important;
-  --dsw-alias-button-ghost-active-border: #f0a59a !important;
-  --dsw-alias-button-floating-fill: #293331 !important;
-  --dsw-alias-button-floating-hover: #33403e !important;
-  --dsw-alias-button-elevated-fill: #293331 !important;
-  --dsw-alias-button-contrast-fill: #ede8db !important;
-  --dsw-alias-card-fill: #1e2726 !important;
-  --dsw-alias-card-fill-hover: #293331 !important;
-  --dsw-alias-card-tile-fill: rgba(219,237,232,0.055) !important;
-  --dsw-alias-bg-mask-1: rgba(0,0,0,0.64) !important;
-  --dsw-alias-markdown-code-block: #111716 !important;
-  --dsw-alias-markdown-code-block-banner: #273231 !important;
-  --dsw-alias-markdown-inline-code: #273231 !important;
-  --dsw-alias-markdown-tag: #2a3634 !important;
-  --dsw-alias-markdown-citation: #f0a59a !important;
-  --dsw-alias-bg-document-selection: rgba(217,135,120,0.30) !important;
-  --auraf-drawer: #263030 !important;
-  --auraf-drawer-edge: rgba(237,232,219,0.18) !important;
-  --auraf-drawer-shadow: rgba(0,0,0,0.50) !important;
-  --auraf-paper: #1e2726 !important;
-  --auraf-paper-edge: rgba(237,232,219,0.18) !important;
-  --auraf-paper-shadow: rgba(0,0,0,0.38) !important;
-  --auraf-paper-hi: rgba(219,237,232,0.055) !important;
-  --auraf-paper-lo: rgba(0,0,0,0.20) !important;
-  --auraf-paper-face: #1e2726 !important;
-  --auraf-paper-face-lo: #293331 !important;
-  --auraf-ink: #ede8db !important;
-  --auraf-ink-soft: #b8c0b4 !important;
-  --auraf-accent: #d98778 !important;
-  --auraf-accent-soft: rgba(217,135,120,0.13) !important;
-  --auraf-accent-text: #f0a59a !important;
-  --auraf-on-accent: #1d1615 !important;
-  --auraf-action-hover: #e79a8c !important;
-  --auraf-focus: #f0a59a !important;
-  --auraf-shadow-card: inset 0 1px 0 rgba(230,240,236,0.06), 0 1px 2px rgba(0,0,0,0.38), 0 14px 28px -20px rgba(0,0,0,0.68) !important;
-  --auraf-shadow-pop: 0 16px 38px -14px rgba(0,0,0,0.72), 0 2px 6px rgba(0,0,0,0.38) !important;
-  --auraf-layer-hover: rgba(237,232,219,0.07) !important;
-  --auraf-layer-press: rgba(237,232,219,0.12) !important;
-  --auraf-surface-2: #293331 !important;
-  --auraf-surface-3: #333f3d !important;
-  --auraf-label-caption: #b8c0b4 !important;
-  --auraf-lamp-ring: rgba(0,0,0,0.50) !important;
-  --auraf-lamp-glow: rgba(130,201,177,0.36) !important;
-}
-body:not([data-ds-dark-theme]) {
-  --auraf-state-run: #236175 !important;
-  --auraf-state-new: #28634f !important;
-  --auraf-state-ask: #715016 !important;
-}
-body {
-  --st-side-light: rgba(236, 242, 236, 0.075);
-  --st-side-strata: rgba(237, 232, 219, 0.028);
-  --st-lightfall: rgba(255, 253, 245, 0.36);
-  --st-strata: rgba(36, 47, 45, 0.038);
-  background-color: var(--dsw-alias-bg-base) !important;
-  color: var(--dsw-alias-label-primary);
-  caret-color: var(--auraf-accent-text);
-  accent-color: var(--auraf-accent);
-}
-body[data-ds-dark-theme] {
-  --st-side-light: rgba(205, 235, 228, 0.045);
-  --st-side-strata: rgba(219, 237, 232, 0.028);
-  --st-lightfall: rgba(178, 208, 200, 0.065);
-  --st-strata: rgba(225, 240, 235, 0.032);
-}
-::selection { background: var(--dsw-alias-bg-document-selection); color: inherit; }
-
-:where(button, a, input, textarea, select, [role='button'], [role='tab'], [contenteditable='true']):focus-visible {
-  outline: 2px solid var(--auraf-focus) !important;
-  outline-offset: 2px !important;
-}
-
-/* Pale limestone in daylight and blue-grey slate in shade share the same calm column. */
-[class*='_sidebarCol'] {
-  background-color: var(--dsw-specific-sidebar-fill) !important;
-  background-image:
-    linear-gradient(180deg, var(--st-side-light), transparent 180px),
-    repeating-linear-gradient(180deg, transparent 0 58px, var(--st-side-strata) 58px 59px) !important;
-  box-shadow: inset -1px 0 0 var(--auraf-drawer-edge) !important;
-}
-/* Daylight has a graphite column against chalk paper. Local tokens keep hosted
-   sidebar controls, including the rail, legible on that darker material. */
-body:not([data-ds-dark-theme]) [class*='_sidebarCol'] {
-  --dsw-alias-label-primary: #ece7da;
-  --dsw-alias-label-secondary: #bcc6bc;
-  --dsw-alias-label-tertiary: #9db0a6;
-  --dsw-alias-label-caption: #bcc6bc;
-  --dsw-alias-bg-layer-1: #34413e;
-  --dsw-alias-bg-layer-2: #40504b;
-  --dsw-alias-bg-layer-3: #34413e;
-  --dsw-alias-bg-overlay: #303d3a;
-  --dsw-alias-border-l1: rgba(237, 232, 219, 0.16);
-  --dsw-alias-border-l2: rgba(237, 232, 219, 0.24);
-  --dsw-alias-border-l3: rgba(237, 232, 219, 0.11);
-  --dsw-alias-button-floating-fill: #34413e;
-  --dsw-alias-button-floating-hover: #40504b;
-  --dsw-alias-button-ghost-active-fill: rgba(217, 135, 120, 0.15);
-  --dsw-alias-button-ghost-active-border: #f0a59a;
-  --auraf-layer-hover: rgba(237, 232, 219, 0.075);
-  --auraf-layer-press: rgba(237, 232, 219, 0.12);
-  --auraf-accent-soft: rgba(217, 135, 120, 0.15);
-  --auraf-accent-text: #f0b4a8;
-  --auraf-drawer-edge: rgba(237, 232, 219, 0.16);
-  --auraf-drawer: #273230;
-  --auraf-paper: #34413e;
-  --auraf-paper-face: #34413e;
-  --auraf-paper-face-lo: #40504b;
-  --auraf-paper-hi: rgba(237, 232, 219, 0.055);
-  --auraf-paper-lo: rgba(0, 0, 0, 0.20);
-  --auraf-ink: #ede8db;
-  --auraf-ink-soft: #bac4bc;
-  --auraf-shadow-card: inset 0 1px 0 rgba(230, 240, 236, 0.06), 0 1px 2px rgba(0, 0, 0, 0.28);
-  --auraf-shadow-pop: 0 12px 26px -12px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.30);
-  color: var(--dsw-alias-label-primary) !important;
-}
-body:not([data-ds-dark-theme]) [class*='_sidebarCol'] [class*='_brandName'] svg rect {
-  fill: #40504b !important;
-}
-[data-slot='sidebar'] { color: var(--dsw-alias-label-primary); }
-[data-slot='sidebar'] button[class*='_panelRow'] {
-  border-radius: var(--auraf-r-control) !important;
-  font-weight: 500 !important;
-  letter-spacing: 0.015em !important;
-}
-[data-slot='sidebar'] button[class*='_panelRow']:hover,
-[data-slot='sidebar'] button[class*='_searchButton']:hover {
-  background-color: var(--auraf-layer-hover) !important;
-}
-[data-slot='sidebar'] [class*='_sessionRow'] { border-radius: var(--auraf-r-control) !important; }
-[data-slot='sidebar'] [class*='_sessionRow']:not([class*='_selected']):hover {
-  background-color: var(--auraf-layer-hover) !important;
-}
-[data-slot='sidebar'] [class*='_sessionRow'][class*='_selected'] {
-  background-color: var(--auraf-accent-soft) !important;
-  color: var(--dsw-alias-label-primary) !important;
-  box-shadow: inset 2px 0 0 var(--auraf-accent) !important;
-}
-button[class*='_newSession'] {
-  background-color: var(--dsw-alias-bg-layer-1) !important;
-  color: var(--dsw-alias-label-primary) !important;
-  border: 1px solid var(--auraf-drawer-edge) !important;
-  border-radius: var(--auraf-r-control) !important;
-  box-shadow: var(--auraf-shadow-card) !important;
-  font-weight: 600 !important;
-  letter-spacing: 0.025em !important;
-  transition: background-color var(--auraf-dur-1) ease, box-shadow var(--auraf-dur-1) ease !important;
-}
-button[class*='_newSession']:hover {
-  background-color: var(--dsw-alias-bg-layer-2) !important;
-  color: var(--dsw-alias-label-primary) !important;
-}
-button[class*='_newSession']:active { transform: translateY(1px); box-shadow: none !important; }
-button[class*='_newSession']:disabled { opacity: 0.48 !important; cursor: not-allowed; box-shadow: none !important; }
-button[class*='_newSession'] kbd {
-  color: inherit !important;
-  background: transparent !important;
-  border-color: currentColor !important;
-  opacity: 0.72;
-}
-
-/* The field: a softly top-lit mineral sheet with barely-there sedimentary beds.
-   The strata are 3% opacity, far below text contrast; no busy rib grid. */
-[class*='_centerCol'], [class*='_mainPanel'] {
-  background-color: var(--dsw-alias-bg-base) !important;
-  color: var(--dsw-alias-label-primary);
-}
-[data-slot='main.conversation'], [data-slot='main.conversation'] > div {
-  background-color: var(--dsw-alias-bg-base) !important;
-  color: var(--dsw-alias-label-primary) !important;
-}
-[data-slot='main.conversation'] > div {
-  background-image:
-    radial-gradient(90% 38% at 10% 0%, var(--st-lightfall) 0%, transparent 68%),
-    repeating-linear-gradient(180deg, transparent 0 71px, var(--st-strata) 71px 72px) !important;
-  background-repeat: no-repeat, repeat !important;
-}
-[data-slot='main.conversation'] [class*='_userStack'] [class*='_bubble'] {
-  background-color: var(--dsw-alias-bg-layer-2) !important;
-  color: var(--dsw-alias-label-primary) !important;
-  border: 1px solid var(--auraf-drawer-edge) !important;
-  border-radius: var(--auraf-r-card) !important;
-  box-shadow: none !important;
-}
-[data-slot='conversation.header'] > header {
-  background: transparent !important;
-  color: var(--dsw-alias-label-primary) !important;
-  box-shadow: inset 0 -1px 0 var(--dsw-alias-border-l1);
-}
-button[class*='_tab']:hover { color: var(--dsw-alias-label-primary) !important; }
-[class*='_tabActive'], [class*='_tabActive']:hover {
-  color: var(--auraf-accent-text) !important;
-  box-shadow: none !important;
-}
-/* Use the tab owner's own ::after rule; never add a second underline. */
-[class*='_tabActive']::after { background: var(--auraf-accent-text) !important; }
-[data-conversation-content] a { color: var(--auraf-accent-text) !important; text-underline-offset: 2px; }
-button[class*='_fileLink'], button[class*='_fileMention'] { color: var(--auraf-accent-text) !important; }
-button[class*='_fileLink']:hover, button[class*='_fileMention']:hover { background-color: var(--auraf-accent-soft) !important; }
-
-/* The welcome is a carved inscription: one oxide seal, generous tracking, no echo. */
-[data-slot='main.conversation'] [class*='_titleGroup'] {
-  color: var(--dsw-alias-label-primary) !important;
-  font-family: 'Bahnschrift', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif !important;
-  font-size: clamp(30px, 3.1vw, 44px) !important;
-  font-weight: 600 !important;
-  line-height: 1.2 !important;
-  letter-spacing: 0.11em !important;
-  padding-left: 18px !important;
-  border-left: 3px solid var(--auraf-accent) !important;
-  text-shadow: none !important;
-  white-space: normal !important;
-}
-[data-slot='main.conversation'] [class*='_previewBadge'] {
-  align-self: center;
-  background: var(--auraf-accent-soft) !important;
-  color: var(--auraf-accent-text) !important;
-  border: 1px solid var(--auraf-accent-text) !important;
-  border-radius: var(--auraf-r-pill) !important;
-  box-shadow: none !important;
-  font-size: 11px !important;
-  font-weight: 600 !important;
-  letter-spacing: 0.08em !important;
-  line-height: 16px !important;
-  padding: 2px 6px !important;
-  text-shadow: none !important;
-}
-[data-slot='main.conversation'] [class*='_composerHero'] [class*='_workspace'][aria-label] {
-  background: var(--dsw-alias-bg-layer-1) !important;
-  color: var(--dsw-alias-label-primary) !important;
-  border: 1px solid var(--auraf-drawer-edge) !important;
-  border-radius: var(--auraf-r-control) !important;
-  box-shadow: var(--auraf-shadow-card) !important;
-  font-weight: 500 !important;
-  letter-spacing: 0.015em !important;
-}
-[data-slot='main.conversation'] [class*='_composerHero'] [class*='_workspace'][aria-label]:hover {
-  background: var(--dsw-alias-bg-layer-2) !important;
-  color: var(--auraf-accent-text) !important;
-  border-color: var(--auraf-focus) !important;
-}
-
-/* Composer: a pale stone slab with a top highlight and one recessed shadow. */
-[data-composer-card] {
-  background: var(--dsw-alias-bg-layer-1) !important;
-  color: var(--dsw-alias-label-primary) !important;
-  border: 1px solid var(--auraf-drawer-edge) !important;
-  border-radius: var(--auraf-r-card) !important;
-  box-shadow: var(--auraf-shadow-card) !important;
-  caret-color: var(--auraf-accent-text) !important;
-  transition: border-color var(--auraf-dur-1) ease, box-shadow var(--auraf-dur-1) ease !important;
-}
-[data-composer-card]:focus-within {
-  border-color: var(--auraf-focus) !important;
-  box-shadow: var(--auraf-shadow-card) !important;
-}
-[data-composer-input], [data-slot='conversation.composer'] [class*='_input'] {
-  color: var(--dsw-alias-label-primary) !important;
-  font-weight: 400 !important;
-}
-[data-composer-placeholder], [data-slot='conversation.composer'] [class*='_placeholder'] {
-  color: var(--dsw-alias-label-secondary) !important;
-  opacity: 1 !important;
-  letter-spacing: 0 !important;
-}
-[data-slot='conversation.composer'] button[class*='_add'] {
-  background: transparent !important;
-  color: var(--dsw-alias-label-secondary) !important;
-  border: 1px solid transparent !important;
-  border-radius: var(--auraf-r-control) !important;
-  box-shadow: none !important;
-}
-[data-slot='conversation.composer'] button[class*='_add']:hover {
-  background: var(--auraf-layer-hover) !important;
-  color: var(--dsw-alias-label-primary) !important;
-  border-color: var(--auraf-drawer-edge) !important;
-}
-[data-slot='conversation.composer'] button[class*='_primary'] {
-  background: var(--auraf-accent) !important;
-  color: var(--dsw-alias-label-primary-inverted) !important;
-  border: 0 !important;
-  border-radius: var(--auraf-r-control) !important;
-  box-shadow: none !important;
-  opacity: 1 !important;
-  transition: background-color var(--auraf-dur-1) ease !important;
-}
-[data-slot='conversation.composer'] button[class*='_primary']:hover:not(:disabled) {
-  background: var(--auraf-action-hover) !important;
-}
-[data-slot='conversation.composer'] button[class*='_primary']:active:not(:disabled) { transform: translateY(1px); }
-[data-slot='conversation.composer'] button[class*='_primary']:disabled {
-  background: var(--dsw-alias-button-primary-dimmed) !important;
-  color: var(--auraf-ink-soft) !important;
-  border: 0 !important;
-  box-shadow: none !important;
-  opacity: 1 !important;
-  cursor: not-allowed;
-}
-
-/* Tool records sit in the same layered stone: recessed output, neutral lift, no repeated seal. */
-.auraf-toolcard {
-  border-radius: var(--auraf-r-card) !important;
-  border-color: var(--auraf-drawer-edge) !important;
-  background: var(--dsw-alias-card-fill) !important;
-  box-shadow: none !important;
-}
-.auraf-toolcard[data-latest='true'] {
-  box-shadow: none !important;
-  border-left: 2px solid var(--auraf-accent) !important;
-}
-.dcg-proc { color: var(--dsw-alias-label-secondary) !important; }
-.dcg-proc[data-turn-status='running'] .dcg-proc-mark { color: var(--auraf-state-run) !important; }
-.dcg-body {
-  border-radius: var(--auraf-r-control) !important;
-  border-left: 1px solid var(--auraf-drawer-edge) !important;
-  background: var(--dsw-alias-bg-layer-2) !important;
-  color: var(--dsw-alias-label-primary) !important;
-}
-.dcg-item:not([data-static]):hover { background: var(--auraf-layer-hover) !important; color: var(--dsw-alias-label-primary) !important; }
-
-/* AuraFolio's 轻动效 preference (core prefs.motion === false) turns off only the
-   theme-owned transitions above. The OS reduced-motion block below still applies,
-   and nothing here re-enables a transition or overrides an official animation. */
-html[data-auraf-theme-motion='off'] button[class*='_newSession'],
-html[data-auraf-theme-motion='off'] [data-composer-card],
-html[data-auraf-theme-motion='off'] [data-slot='conversation.composer'] button[class*='_primary'] {
-  transition: none !important;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  button[class*='_newSession'], button[class*='_primary'], [data-composer-card],
-  .auraf-card, .auraf-switch, .auraf-switch-knob { transition: none !important; }
-  button[class*='_newSession']:hover, button[class*='_newSession']:active,
-  button[class*='_primary']:hover, button[class*='_primary']:active { transform: none !important; }
-}
-`
-
-    const NORTHLIGHT_CSS = REDFIELD_CSS + `
-/* NORTH LIGHT, revised after the first study was rejected as a green tint.
-   The room now has a real temperature: warm paper, blue-black ink, a cool
-   north sky in the rail and window, and one small morning-sun accent. The
-   long read is set in Noto Serif SC at 16px/1.92 on a 39rem measure.
-   Low glare is a design hypothesis, not a clinical or blue-light claim. */
+    const NORTHLIGHT_CSS = NORTHLIGHT_FOUNDATION_CSS + `
+/* NORTH LIGHT — warm porcelain paper, blue-black ink, a cool north sky in the
+   rail and window, and one small morning-sun accent. The long read is set in
+   Noto Serif SC at 16px/1.92 on a 39rem measure. Low glare is a design
+   hypothesis, not a clinical or blue-light claim. */
 body:not([data-ds-dark-theme]) {
   --dsw-alias-bg-base: #f3f0e8 !important;
   --dsw-alias-bg-layer-1: #fcfaf4 !important;
@@ -974,11 +520,13 @@ body:not([data-ds-dark-theme]) {
   --dsw-alias-interactive-bg-hover: rgba(23,42,66,0.065) !important;
 }
 body[data-ds-dark-theme] {
-  --dsw-alias-bg-base: #0d1623 !important;
-  --dsw-alias-bg-layer-1: #142234 !important;
-  --dsw-alias-bg-layer-2: #1d2f46 !important;
-  --dsw-alias-bg-layer-3: #172a3f !important;
-  --dsw-alias-bg-overlay: #17283e !important;
+/* Deep-night pass: the page and layers sink toward blue-black. Text roles,
+   accent colours, radii, type scale and reading measure stay unchanged. */
+  --dsw-alias-bg-base: #060b13 !important;
+  --dsw-alias-bg-layer-1: #0b1420 !important;
+  --dsw-alias-bg-layer-2: #142133 !important;
+  --dsw-alias-bg-layer-3: #0f1b2b !important;
+  --dsw-alias-bg-overlay: #0e1926 !important;
   --dsw-alias-border-l1: rgba(183,206,236,0.17) !important;
   --dsw-alias-border-l2: rgba(183,206,236,0.28) !important;
   --dsw-alias-border-l3: rgba(183,206,236,0.10) !important;
@@ -994,39 +542,39 @@ body[data-ds-dark-theme] {
   --dsw-alias-state-success-primary: #8ad8d2 !important;
   --dsw-alias-state-warn-primary: #e4bf80 !important;
   --dsw-alias-state-idle-primary: #96a8bd !important;
-  --dsw-specific-sidebar-fill: #0a121c !important;
+  --dsw-specific-sidebar-fill: #04080e !important;
   --dsw-alias-appearance-selected-border: #a4c3ee !important;
   --dsw-alias-button-primary-fill: #a4c3ee !important;
   --dsw-alias-button-primary-hover: #c2daff !important;
   --dsw-alias-button-primary-dimmed: #293d55 !important;
   --dsw-alias-button-info-fill: #a4c3ee !important;
   --dsw-alias-button-info-hover: #c2daff !important;
-  --dsw-alias-button-ghost-active-fill: rgba(164,195,238,0.14) !important;
+  --dsw-alias-button-ghost-active-fill: rgba(164,195,238,0.16) !important;
   --dsw-alias-button-ghost-active-border: #a4c3ee !important;
-  --dsw-alias-button-floating-fill: #142234 !important;
-  --dsw-alias-button-floating-hover: #1e3046 !important;
-  --dsw-alias-button-elevated-fill: #142234 !important;
+  --dsw-alias-button-floating-fill: #0b1420 !important;
+  --dsw-alias-button-floating-hover: #142131 !important;
+  --dsw-alias-button-elevated-fill: #0b1420 !important;
   --dsw-alias-button-contrast-fill: #e8ecf3 !important;
-  --dsw-alias-card-fill: #142234 !important;
-  --dsw-alias-card-fill-hover: #1b2c40 !important;
+  --dsw-alias-card-fill: #0b1420 !important;
+  --dsw-alias-card-fill-hover: #142131 !important;
   --dsw-alias-card-tile-fill: rgba(211,227,251,0.055) !important;
   --dsw-alias-bg-mask-1: rgba(0,4,12,0.68) !important;
-  --dsw-alias-markdown-code-block: #0a121d !important;
-  --dsw-alias-markdown-code-block-banner: #20344e !important;
-  --dsw-alias-markdown-inline-code: #1a2d45 !important;
-  --dsw-alias-markdown-tag: #223852 !important;
+  --dsw-alias-markdown-code-block: #060b13 !important;
+  --dsw-alias-markdown-code-block-banner: #17283c !important;
+  --dsw-alias-markdown-inline-code: #111f30 !important;
+  --dsw-alias-markdown-tag: #172a3f !important;
   --dsw-alias-markdown-citation: #b4d0fb !important;
-  --dsw-alias-bg-document-selection: rgba(126,171,243,0.30) !important;
-  --auraf-drawer: #0f1b2b !important;
+  --dsw-alias-bg-document-selection: rgba(126,171,243,0.34) !important;
+  --auraf-drawer: #09131f !important;
   --auraf-drawer-edge: rgba(191,213,242,0.18) !important;
   --auraf-drawer-shadow: rgba(0,0,0,0.50) !important;
-  --auraf-paper: #142234 !important;
+  --auraf-paper: #0b1420 !important;
   --auraf-paper-edge: rgba(191,213,242,0.20) !important;
   --auraf-paper-shadow: rgba(0,0,0,0.38) !important;
-  --auraf-paper-hi: rgba(219,233,255,0.055) !important;
+  --auraf-paper-hi: rgba(219,233,255,0.045) !important;
   --auraf-paper-lo: rgba(0,0,0,0.20) !important;
-  --auraf-paper-face: #142234 !important;
-  --auraf-paper-face-lo: #1d2f46 !important;
+  --auraf-paper-face: #0b1420 !important;
+  --auraf-paper-face-lo: #142133 !important;
   --auraf-ink: #e8ecf3 !important;
   --auraf-ink-soft: #b2c0d2 !important;
   --auraf-accent: #a4c3ee !important;
@@ -1041,22 +589,22 @@ body[data-ds-dark-theme] {
   --auraf-r-pill: 999px !important;
   --auraf-shadow-card: 0 1px 2px rgba(0,0,0,0.36), 0 18px 44px -30px rgba(0,0,0,0.70) !important;
   --auraf-shadow-pop: 0 20px 58px -22px rgba(0,0,0,0.76), 0 3px 8px rgba(0,0,0,0.36) !important;
-  --auraf-layer-hover: rgba(206,225,250,0.065) !important;
-  --auraf-layer-press: rgba(206,225,250,0.10) !important;
-  --auraf-surface-2: #1f334a !important;
-  --auraf-surface-3: #294560 !important;
+  --auraf-layer-hover: rgba(206,225,250,0.080) !important;
+  --auraf-layer-press: rgba(206,225,250,0.125) !important;
+  --auraf-surface-2: #17283b !important;
+  --auraf-surface-3: #20344d !important;
   --auraf-label-caption: #b2c0d2 !important;
   --auraf-state-run: #9bcde8 !important;
   --auraf-state-new: #8ad8d2 !important;
   --auraf-state-ask: #e4bf80 !important;
   --auraf-lamp-ring: rgba(0,0,0,0.50) !important;
   --auraf-lamp-glow: rgba(142,181,250,0.28) !important;
-  --nl-sky: rgba(70,110,170,0.27);
-  --nl-paper-warm: rgba(219,164,91,0.12);
-  --nl-sun: #ddb26f;
-  --nl-sun-halo: rgba(221,178,111,0.14);
-  --nl-mullion: rgba(164,195,238,0.18);
-  --nl-read-wash: rgba(79,119,179,0.10);
+  --nl-sky: rgba(70,110,170,0.18);
+  --nl-paper-warm: rgba(219,164,91,0.080);
+  --nl-sun: #d2a25e;
+  --nl-sun-halo: rgba(221,178,111,0.10);
+  --nl-mullion: rgba(164,195,238,0.14);
+  --nl-read-wash: rgba(79,119,179,0.065);
   --nl-badge-fill: #3b3324;
   --nl-badge-ink: #f0d6a1;
   --nl-badge-edge: rgba(225,187,120,0.36);
@@ -1064,9 +612,9 @@ body[data-ds-dark-theme] {
   --auraf-heading-font: var(--nl-serif) !important;
   --dsw-alias-settings-card-fill: var(--dsw-alias-bg-layer-1) !important;
   --dsw-alias-settings-card-stroke: var(--dsw-alias-border-l1) !important;
-  --dsw-alias-bg-module-platform: #1b2b3f !important;
-  --dsw-specific-sidebar-nav-item-active: #20344b !important;
-  --dsw-alias-interactive-bg-hover: rgba(183,206,236,0.075) !important;
+  --dsw-alias-bg-module-platform: #0b1622 !important;
+  --dsw-specific-sidebar-nav-item-active: #132235 !important;
+  --dsw-alias-interactive-bg-hover: rgba(183,206,236,0.090) !important;
 }
 body { caret-color: var(--auraf-accent-text) !important; }
 
@@ -1246,10 +794,9 @@ button[class*='_newSession'] kbd { color: inherit !important; opacity: 0.82; }
   border-left-color: var(--dsw-alias-border-l2) !important;
 }
 
-/* Third pass: titles keep the welcome page's serif voice after leaving the
-   welcome screen. These selectors are deliberately scoped to North Light's
-   main page and dialogs; the shared type-role rules for the other studies
-   stay byte-for-byte intact. Controls, labels and code keep their own roles. */
+/* Titles keep the welcome page's serif voice after leaving the welcome
+   screen. These selectors are deliberately scoped to North Light's main page
+   and dialogs. Controls, labels and code keep their own roles. */
 body [data-slot^='main'] :is(h1,h2,h3,h4,h5,h6),
 body [role='dialog'] :is(h1,h2,h3,h4,h5,h6) {
   font-family: var(--nl-serif) !important;
@@ -1298,92 +845,34 @@ body [role='dialog'] {
 }
 `
 
-    function selectedStudy() {
-      try {
-        const saved = window.localStorage.getItem(AESTHETIC_STORAGE_KEY)
-        return saved === STUDY_STONE || saved === STUDY_NORTHLIGHT ? saved : STUDY_REDFIELD
-      } catch (_noStorage) {
-        return STUDY_REDFIELD
-      }
-    }
-
-    const STUDIES = [
-      { id: STUDY_REDFIELD, name: '朱砂动势', latin: 'VERMILION DRIVE', note: '暖纸与墨色，朱砂只落在关键动作。一记轻微的斜势，让长时间推演仍有呼吸。' },
-      { id: STUDY_STONE, name: '石序', latin: 'STONE ORDER', note: '浅石灰纸与冷石墨。低对比的岩层、柔和的浮雕层次，一枚克制的朱砂印记。' },
-      { id: STUDY_NORTHLIGHT, name: '北窗', latin: 'NORTH LIGHT', note: '暖瓷纸、靛蓝墨与冷蓝天光。窗棂后一轮暖日，衬线正文收进 39rem 的窄书页。' },
-    ]
-    const STUDIO_CSS = {
-      [STUDY_REDFIELD]: REDFIELD_CSS,
-      [STUDY_STONE]: STONE_CSS,
-      [STUDY_NORTHLIGHT]: NORTHLIGHT_CSS,
-    }
-    const isStudy = (value) => Object.prototype.hasOwnProperty.call(STUDIO_CSS, value)
-    function writeStudy(study) {
-      try { window.localStorage.setItem(AESTHETIC_STORAGE_KEY, study) } catch (_noStorage) {}
-    }
     function ownStyle() {
       const current = document.getElementById(AESTHETIC_STYLE_ID)
       return current && current.dataset.owner === 'aurafolio-theme' ? current : null
     }
     function installAesthetic(ctx) {
-      const listeners = new Set()
-      let study = selectedStudy()
-      const applyStudy = (next) => {
-        if (!isStudy(next)) return false
-        const existing = ownStyle()
-        if (existing) {
-          if (existing.dataset.study === next) { study = next; return true }
-          existing.remove()
-        }
-        const style = document.createElement('style')
-        style.id = AESTHETIC_STYLE_ID
-        style.dataset.owner = 'aurafolio-theme'
-        style.dataset.study = next
-        style.textContent = STUDIO_CSS[next]
-        document.head.appendChild(style)
-        study = next
-        return true
-      }
-      const publish = (next) => {
-        if (!isStudy(next)) throw new Error('未知的主题：' + String(next))
-        writeStudy(next)
-        applyStudy(next)
-        for (const listener of [...listeners]) {
-          try { listener(study) } catch (_listener) {}
-        }
-        return study
-      }
-      ctx.provide('aurafolioTheme', {
-        studies: STUDIES.map((item) => ({ ...item })),
-        getStudy: () => study,
-        setStudy: publish,
-        subscribe(listener) {
-          if (typeof listener !== 'function') return () => {}
-          listeners.add(listener)
-          return () => listeners.delete(listener)
-        },
-      })
-      applyStudy(study)
-      ctx.effect(() => {
-        const onStorage = (event) => {
-          if (event.key !== AESTHETIC_STORAGE_KEY) return
-          const next = isStudy(event.newValue) ? event.newValue : STUDY_REDFIELD
-          if (next !== study) { applyStudy(next); for (const listener of [...listeners]) { try { listener(study) } catch (_listener) {} } }
-        }
-        window.addEventListener('storage', onStorage)
-        return () => {
-          window.removeEventListener('storage', onStorage)
-          listeners.clear()
-          const current = ownStyle()
-          if (current) current.remove()
-        }
+      // The retired three-study switch saved its selection on this device.
+      // North Light is now the only look, so drop that stale preference rather
+      // than carrying a meaningless skin id forward. Storage can be unavailable
+      // in hardened browsers; that never blocks the stylesheet.
+      try { window.localStorage.removeItem(RETIRED_STUDY_KEY) } catch (_noStorage) {}
+
+      const previous = ownStyle()
+      if (previous) previous.remove()
+      const style = document.createElement('style')
+      style.id = AESTHETIC_STYLE_ID
+      style.dataset.owner = 'aurafolio-theme'
+      style.textContent = NORTHLIGHT_CSS
+      document.head.appendChild(style)
+      ctx.effect(() => () => {
+        const current = ownStyle()
+        if (current) current.remove()
       })
     }
 
     /**
      * AuraFolio's 轻动效 preference is owned by core (`aurafolio.prefs`) and is
-     * optional for this package. While `motion === false`, mark <html> so both
-     * skin stylesheets turn off only the transitions they introduce; removing
+     * optional for this package. While `motion === false`, mark <html> so the
+     * theme CSS turns off only the transitions it introduces; removing
      * the marker restores them. The subscription lives in an injected scope so
      * unloading or HMR tears it down together with the marker, and a missing
      * core service simply leaves the theme's default motion untouched.
@@ -1586,9 +1075,9 @@ body [role='dialog'] {
         // `theme.setTheme` is the only entry point and it persists through the
         // Host settings scope — the same field the official Appearance row
         // writes. Replaying a localStorage copy on load is what reverted that
-        // choice on the next refresh, so no restore loop runs here. The
-        // AuraFolio skin choice is separate and writes `auraf.aesthetic.study`
-        // in installAesthetic; core owns the display prefs in `aurafolio.prefs`.
+        // choice on the next refresh, so no restore loop runs here. North Light
+        // is the only AuraFolio look; installAesthetic clears the retired study
+        // key and never replays it. Core owns the display prefs in `aurafolio.prefs`.
       },
     }
   },

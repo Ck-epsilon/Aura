@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "AuraFolio theme",
-    "description": "Three original reading-desk studies for DSH Web: Vermilion Drive by default, Stone Order, and the North Light prototype. Official token overrides and theme styles alter the interface; the selected study is kept locally, separately from official light/dark appearance.",
+    "description": "North Light is the single theme: warm porcelain paper, cool north sky, four-pane window and a serif reading measure, following only official light/dark and extending into settings and main-page subpages. Official token overrides and theme styles alter DSH Web; it never writes official colour or font preferences and clears the retired skin choice.",
     "detail": "docs/DETAIL.md"
   }
 }

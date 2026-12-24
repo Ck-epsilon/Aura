@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "AuraFolio settings",
-    "description": "AuraFolio section in Settings: choose Vermilion Drive, Stone Order, or North Light, adjust motion and project-stack thickness, view phone-access guidance and open workspace handoff documents, and inspect version details and diagnostics.",
+    "description": "AuraFolio section in Settings: see the single North Light theme (following official light/dark), adjust motion, project-stack thickness and cue sounds, view phone-access guidance and open workspace handoff documents, and inspect version details and diagnostics.",
     "detail": "docs/DETAIL.md"
   }
 }

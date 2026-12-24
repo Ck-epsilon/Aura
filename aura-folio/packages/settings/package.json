@@ -6,7 +6,7 @@
   },
   "private": true,
   "type": "module",
-  "description": "AuraFolio settings section: study selection, local motion and project-stack thickness preferences, phone-access guidance, workspace handoff entry, and version diagnostics.",
+  "description": "AuraFolio settings section: one static North Light identity card, local motion, project-stack thickness and sound preferences, phone-access guidance, workspace handoff entry, and version diagnostics.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

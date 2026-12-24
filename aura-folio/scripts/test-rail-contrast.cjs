@@ -1,5 +1,6 @@
-// Contrast and disabled-motion contract for the rail's semantic colours.
-// This checks the palette and CSS source, not a rendered WebView screenshot.
+// Rail palette and disabled-motion contract for the single North Light theme.
+// This checks the actual emitted light/dark tokens and source guards, not a
+// rendered WebView screenshot.
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -7,10 +8,32 @@ const path = require('node:path')
 const root = path.resolve(__dirname, '..')
 const theme = fs.readFileSync(path.join(root, 'packages/theme/client.js'), 'utf8')
 const rail = fs.readFileSync(path.join(root, 'packages/rail/client.js'), 'utf8')
+const settings = fs.readFileSync(path.join(root, 'packages/settings/client.js'), 'utf8')
 
-function luminance(hex) {
-  const channels = [1, 3, 5]
-    .map((offset) => parseInt(hex.slice(offset, offset + 2), 16) / 255)
+const start = theme.indexOf('const NORTHLIGHT_CSS = NORTHLIGHT_FOUNDATION_CSS + `')
+assert.notEqual(start, -1, 'missing the sole North Light stylesheet')
+const css = theme.slice(theme.indexOf('`', start) + 1, theme.indexOf('\n`', start))
+function variables(selector) {
+  const at = css.indexOf(selector)
+  assert.notEqual(at, -1, `missing CSS selector ${selector}`)
+  const open = css.indexOf('{', at)
+  const close = css.indexOf('\n}', open)
+  assert.ok(open >= 0 && close > open, `unterminated CSS block ${selector}`)
+  return Object.fromEntries([...css.slice(open + 1, close).matchAll(/--([\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].replace(/\s*!important\s*$/, '').trim()]))
+}
+function parseColor(value) {
+  if (value.startsWith('#')) {
+    let hex = value.slice(1)
+    if (hex.length === 3) hex = [...hex].map((x) => x + x).join('')
+    assert.match(hex, /^[0-9a-fA-F]{6}$/, `unexpected hex colour ${value}`)
+    return { r: parseInt(hex.slice(0, 2), 16), g: parseInt(hex.slice(2, 4), 16), b: parseInt(hex.slice(4, 6), 16), a: 1 }
+  }
+  const match = value.match(/^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/)
+  assert.ok(match, `unexpected colour ${value}`)
+  return { r: +match[1], g: +match[2], b: +match[3], a: match[4] === undefined ? 1 : +match[4] }
+}
+function luminance(color) {
+  const channels = [color.r, color.g, color.b].map((value) => value / 255)
     .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4))
   return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
 }
@@ -19,93 +42,48 @@ function contrast(foreground, background) {
   const b = luminance(background)
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
 }
-function pair(name) {
-  const match = theme.match(new RegExp(`'--${name}':\\s*\\{\\s*light:\\s*'(#[0-9a-fA-F]{6})',\\s*dark:\\s*'(#[0-9a-fA-F]{6})'`))
-  assert.ok(match, `missing light/dark token --${name}`)
-  return { light: match[1].toLowerCase(), dark: match[2].toLowerCase() }
-}
-function stoneOverrides(name) {
-  // Scope the Stone regression checks to STONE_CSS. NORTHLIGHT_CSS inherits
-  // REDFIELD_CSS and adds its own palette, so it must not inflate these counts.
-  const stoneStart = theme.indexOf('const STONE_CSS = `')
-  assert.notEqual(stoneStart, -1, 'missing STONE_CSS')
-  const stoneSource = theme.slice(stoneStart, theme.indexOf('\n`', stoneStart))
-  const found = [...stoneSource.matchAll(new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{6})\\s*!important`, 'g'))]
-  return found.map((match) => match[1].toLowerCase())
-}
 
-const accent = pair('auraf-accent-text')
-const onError = pair('auraf-on-error')
-const errorFill = pair('dsw-alias-state-error-primary')
-const accentFill = pair('auraf-accent')
-const onAccent = pair('auraf-on-accent')
-const running = pair('auraf-state-run')
-const asking = pair('auraf-state-ask')
-const stoneAccent = stoneOverrides('auraf-accent-text')
-const stoneRunning = stoneOverrides('auraf-state-run')
-const stoneAsking = stoneOverrides('auraf-state-ask')
-assert.equal(stoneAccent.length, 2, 'Stone must tune accent text for both schemes')
-assert.equal(stoneRunning.length, 1, 'Stone light needs its own running ink')
-assert.equal(stoneAsking.length, 1, 'Stone light needs its own ask ink')
-
-// The three reading surfaces (base, layer 1, layer 2) from the refined studies.
-// Keep these values in step with the material tokens in packages/theme/client.js.
-const surfaces = {
-  'vermilion-light': ['#f5eee2', '#fffaf1', '#eadfcf'],
-  'vermilion-dark': ['#181412', '#211b19', '#2c2420'],
-  'stone-light': ['#e8e2d5', '#f3eee3', '#dbd4c5'],
-  'stone-dark': ['#141a1a', '#1e2726', '#293331'],
-}
-const modes = [
-  { name: 'vermilion-light', text: accent.light, backgrounds: surfaces['vermilion-light'] },
-  { name: 'vermilion-dark', text: accent.dark, backgrounds: surfaces['vermilion-dark'] },
-  { name: 'stone-light', text: stoneAccent[0], backgrounds: surfaces['stone-light'] },
-  { name: 'stone-dark', text: stoneAccent[1], backgrounds: surfaces['stone-dark'] },
-]
-const smallStateModes = [
-  { name: 'run/vermilion-light', text: running.light, backgrounds: surfaces['vermilion-light'] },
-  { name: 'run/vermilion-dark', text: running.dark, backgrounds: surfaces['vermilion-dark'] },
-  { name: 'run/stone-light', text: stoneRunning[0], backgrounds: surfaces['stone-light'] },
-  { name: 'run/stone-dark', text: running.dark, backgrounds: surfaces['stone-dark'] },
-  { name: 'ask/vermilion-light', text: asking.light, backgrounds: surfaces['vermilion-light'] },
-  { name: 'ask/vermilion-dark', text: asking.dark, backgrounds: surfaces['vermilion-dark'] },
-  { name: 'ask/stone-light', text: stoneAsking[0], backgrounds: surfaces['stone-light'] },
-  { name: 'ask/stone-dark', text: asking.dark, backgrounds: surfaces['stone-dark'] },
-]
-for (const { name, text, backgrounds } of [...modes, ...smallStateModes]) {
-  for (const background of backgrounds) {
-    const ratio = contrast(text, background)
-    assert.ok(ratio >= 4.5, `${name}: ${text} on ${background} is ${ratio.toFixed(2)}:1, below 4.5:1`)
-  }
-}
-
-for (const { name, text, backgrounds } of [
-  { name: 'red and stone/light error action', text: onError.light, backgrounds: [errorFill.light] },
-  { name: 'red and stone/dark error action', text: onError.dark, backgrounds: [errorFill.dark] },
-  { name: 'vermilion-light primary action', text: onAccent.light, backgrounds: [accentFill.light] },
-  { name: 'vermilion-dark primary action', text: onAccent.dark, backgrounds: [accentFill.dark] },
-  { name: 'stone-light primary action', text: stoneOverrides('auraf-on-accent')[0], backgrounds: [stoneOverrides('auraf-accent')[0]] },
-  { name: 'stone-dark primary action', text: stoneOverrides('auraf-on-accent')[1], backgrounds: [stoneOverrides('auraf-accent')[1]] },
+let checks = 0
+for (const [mode, tokens] of [
+  ['light', variables('body:not([data-ds-dark-theme])')],
+  ['dark', variables('body[data-ds-dark-theme]')],
 ]) {
-  assert.ok(text && backgrounds[0], `${name}: missing action tokens`)
-  const ratio = contrast(text, backgrounds[0])
-  assert.ok(ratio >= 4.5, `${name} button is ${ratio.toFixed(2)}:1`)
+  const color = (name) => {
+    assert.ok(tokens[name], `${mode}: missing --${name}`)
+    return parseColor(tokens[name])
+  }
+  const pair = (label, foreground, background, minimum) => {
+    const ratio = contrast(color(foreground), color(background))
+    assert.ok(ratio >= minimum, `${mode} ${label}: ${tokens[foreground]} on ${tokens[background]} is ${ratio.toFixed(2)}:1, below ${minimum}:1`)
+    checks += 1
+  }
+  for (const surface of ['auraf-paper', 'auraf-paper-face', 'auraf-drawer', 'dsw-specific-sidebar-fill']) {
+    pair('rail paper ink / ' + surface, 'auraf-ink', surface, 7)
+    pair('rail soft ink / ' + surface, 'auraf-ink-soft', surface, 4.5)
+    pair('rail accent text / ' + surface, 'auraf-accent-text', surface, 4.5)
+  }
+  for (const state of ['auraf-state-run', 'auraf-state-new', 'auraf-state-ask']) {
+    pair(state + ' / rail paper', state, 'auraf-paper', 4.5)
+  }
+  pair('on-accent / accent', 'auraf-on-accent', 'auraf-accent', 4.5)
+  pair('on-accent / action hover', 'auraf-on-accent', 'auraf-action-hover', 4.5)
+  pair('on-error / error fill', 'auraf-on-error', 'dsw-alias-state-error-primary', 4.5)
 }
 
 // Settings and menu controls reserve the accent for active focal points. These
 // guards keep disabled controls visibly quieter without making their labels vanish.
-const settings = fs.readFileSync(path.join(root, 'packages/settings/client.js'), 'utf8')
-assert.match(settings, /\.auraf-set-btn:disabled, \.auraf-study:disabled \{ opacity:\.48; cursor:not-allowed;/)
+assert.match(settings, /\.auraf-set-btn:disabled \{ opacity:\.48; cursor:not-allowed;/)
 assert.match(settings, /\.auraf-switch:disabled \{ opacity:\.45; cursor:not-allowed; \}/)
 assert.match(settings, /\.auraf-set-kicker \{[^\n]+color:var\(--auraf-accent-text,/)
-assert.match(settings, /\.auraf-set-btn\[aria-pressed="true"\] \{[^\n]+color:var\(--auraf-on-accent,/)
 assert.match(settings, /\.auraf-study-mark \{[^\n]+color:var\(--auraf-on-accent,/)
 assert.doesNotMatch(settings, /skewX\(-11deg\)/)
+assert.doesNotMatch(settings, /\.auraf-study[^\n]*(?:cursor:pointer|:hover|aria-pressed|:disabled)/, 'the single theme identity card has no interactive states')
+assert.doesNotMatch(settings, /auraf-study-red|auraf-study-stone|\bstudio\b|aurafolioTheme/, 'settings still references a removed study switcher')
 assert.match(theme, /'  font-weight: 700 !important;'/)
 assert.match(theme, /'  font-weight: 600 !important;'/)
 assert.doesNotMatch(theme, /'  font-weight: 800 !important;'/)
 
-// Regression guards for the three literals that caused the audit findings.
+// Regression guards for the literals that caused the audit findings.
 assert.match(rail, /color: sessionIdOf\(session\) === latestId \? PAPER\.accentText/)
 assert.doesNotMatch(rail, /color: sessionIdOf\(session\) === latestId \? PAPER\.accentSoft/)
 assert.doesNotMatch(rail, /color:\s*#fff3e2/i)
@@ -117,4 +95,4 @@ assert.match(rail, /openSessionFn\(id\)\s*\n\s*return/)
 assert.match(rail, /\.auraf-thread:focus-visible \{ opacity:1; outline:2px solid ' \+ PAPER\.accentText/)
 assert.doesNotMatch(rail, /\.auraf-thread:focus-visible \{ opacity:1; outline:none/)
 assert.doesNotMatch(rail, /\.auraf-thread:focus-visible \.auraf-thread-bar \{ height:40px; background:#f4f9ff/)
-console.log(`PASS rail palette: ${modes.length + smallStateModes.length + 6} contrast checks; focus, disabled and type guards present`)
+console.log(`PASS rail palette: ${checks} final-token contrast checks across light/dark North Light; single-card interaction and disabled-motion guards present`)

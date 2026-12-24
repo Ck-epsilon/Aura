@@ -532,14 +532,6 @@ function loadSettings(env) {
       register(meta, component) { slot = meta; Component = component },
     },
     aurafolio: { prefs: env.prefs, sounds: env.sounds, version: '0.3.3' },
-    aurafolioTheme: {
-      getStudy: () => 'redfield',
-      studies: [
-        { id: 'redfield', name: '朱砂动势', latin: 'Redfield', note: '' },
-        { id: 'stone', name: '石序', latin: 'Stone', note: '' },
-      ],
-      subscribe: () => () => {}, setStudy() {},
-    },
   })
   assert.equal(typeof Component, 'function')
   const payload = slot.inject()
@@ -1254,7 +1246,7 @@ function railTests() {
 // Source-level UI contract: the controls exist with stable hooks and the
 // service wiring exposes both gates. settingsTests() exercises the real
 // settings event handlers with a tiny hook/renderer stub.
-assert.ok(settingsCode.includes("inject: () => ({ prefs: ctx.aurafolio.prefs, studio: ctx.aurafolioTheme, sounds: ctx.aurafolio.sounds"))
+assert.ok(settingsCode.includes("inject: () => ({ prefs: ctx.aurafolio.prefs, sounds: ctx.aurafolio.sounds, version: ctx.aurafolio.version })"))
 assert.ok(settingsCode.includes("data-sound-preview': 'decision'"))
 assert.ok(settingsCode.includes("data-sound-preview': 'complete'"))
 assert.ok(settingsCode.includes("'aria-label': '提示音音量'"))
