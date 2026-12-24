@@ -29,4 +29,4 @@
 
 ## 范围
 
-本次只卸载 live `dsh-pstack`。本机已安装的 `@aurafolio/bundle` 仍是 0.1.4，未安装工作树中的 `@aurafolio/terminologize`；本轮未构建、签名、发布或安装该新功能，也未把 `terminologize-folio` 分支合入 main。因此卸载后本机 live 不会自动获得新的术语化发送开关或按钮。
+本次只卸载 live `dsh-pstack`。本机已安装的 `@aurafolio/bundle` 仍是 0.1.4，未安装工作树中的 `@aurafolio/terminologize`；本轮未构建、签名、发布或安装该新功能，当时也未把 `terminologize-folio` 分支合入 main。**后续状态：** 用户随后明确要求“先合入main”，main 于 2026-12-24 20:34:41 +08:00 通过合并提交 `6917cfa6aadbfdfd9e8930e35ca19b6213ccb09b` 合入 `terminologize-folio`（并保留此前 `folio-sound-cues` 的合并）；合入不是安装或发布。因此卸载后本机 live 不会自动获得新的术语化发送开关或按钮。
