@@ -1472,9 +1472,343 @@ const titleStyle = {
      * in a click handler, is what makes the green go away from the deck, the
      * official sidebar, a deep link or the phone alike.
      */
+    // Sound cues follow the Session UI's own status table, not the visual state
+    // of the rail: `running` is the Host-backed execution state and
+    // `pendingInteraction` is the same blocking request the ask indicator reads.
+    // Only ordinary Session rows cue. The table also contains subagent catalog
+    // children; a child's own running→idle is not the user's completed turn and
+    // must not sound while its parent is still working. `cueStatusFor` keeps
+    // rows from the Session list whose durable origin is not `subagent`.
+    // A fresh page holds sound for two seconds. Its first ready snapshot is the
+    // pending baseline, so reconnecting never replays old results; a distinct
+    // request still live at the boundary gets its one delayed decision there.
+    // Warm-up cannot expire before a ready baseline, and its boundary snapshot
+    // starts running-state detection without backfilling turns already settled.
+    // After that:
+    //   · a new pendingInteraction (question, plan review, approval, …) → decision;
+    //   · running true→false, held for two seconds and still free of a pending
+    //     request → complete. Only an explicit false is a stop; an absent
+    //     running field or an entire missing status table is unknown, so it
+    //     cancels a due cue without replacing the last observed state. A pending
+    //     request on that Session wins and cancels its completion; quickly
+    //     resuming also cancels it.
+    //   · known failed completions (`completionFailed`) do not get the resolving
+    //     completion cue. Once a settling candidate is seen failed, that fact is
+    //     latched: reading the turn can clear the official field before the
+    //     timer fires, but this candidate remains suppressed. A completion that
+    //     never becomes unread (the page was focused on that Session) can still
+    //     sound; it is a turn-end cue, not a second unread indicator.
+    // A new pending key that arrives inside the decision cooldown is rechecked
+    // when the cooldown ends: if that request is still live it gets one delayed
+    // cue, otherwise it is dropped without backfill. Several new requests in
+    // the same cooldown share that delayed cue. Decision may replace a very
+    // recent completion, but completion never talks over a decision; a ready
+    // completion waits for the cooldown to end and is checked again against the
+    // live state. A cue starts the cooldown only when the player accepts it.
+    // The sound service is optional here so an older core cannot break the
+    // attention watcher.
+    /**
+     * Keep only ordinary Session rows. The official status table also indexes
+     * subagent catalog children; those rows carry `origin: 'subagent'`. A
+     * missing table or Session metadata stays unknown (null/undefined) so its
+     * cancellations still work; a known table with no eligible rows is an
+     * empty Map.
+     */
+    function cueStatusFor(statusMap, byId) {
+      if (!statusMap || typeof statusMap.forEach !== 'function') return statusMap
+      if (!byId || typeof byId !== 'object') return null
+      const out = new Map()
+      statusMap.forEach((status, id) => {
+        const key = String(id)
+        const row = Object.prototype.hasOwnProperty.call(byId, key) ? byId[key] : null
+        if (!row || row.origin === 'subagent') return
+        out.set(key, status)
+      })
+      return out
+    }
+    const CUE_ARM_MS = 2000
+    const CUE_SETTLE_MS = 2000
+    const CUE_COOLDOWN_MS = 900
+
+    /**
+     * Pure-ish clocked coordinator for the two cues. It owns only the rules
+     * above; the AudioContext and preference checks belong to core's service.
+     * Tests inject timers/clock and inspect the emitted kinds.
+     */
+    function createCueTracker(options) {
+      const opts = options || {}
+      const play = typeof opts.play === 'function' ? opts.play : () => true
+      const setTimer = typeof opts.setTimeout === 'function' ? opts.setTimeout : (fn, ms) => setTimeout(fn, ms)
+      const clearTimer = typeof opts.clearTimeout === 'function' ? opts.clearTimeout : (timer) => clearTimeout(timer)
+      // Wall-clock rollback must not stretch a cooldown or settling window.
+      const clock = typeof opts.now === 'function' ? opts.now
+        : (typeof performance !== 'undefined' && typeof performance.now === 'function'
+          ? () => performance.now()
+          : () => Date.now())
+      const armMs = Number.isFinite(opts.armMs) ? opts.armMs : CUE_ARM_MS
+      const settleMs = Number.isFinite(opts.settleMs) ? opts.settleMs : CUE_SETTLE_MS
+      const cooldownMs = Number.isFinite(opts.cooldownMs) ? opts.cooldownMs : CUE_COOLDOWN_MS
+      const seenRunning = new Map()
+      const seenPending = new Map()
+      const due = new Map() // id → { at, failed } — failure stays latched for this candidate
+      const decisionDue = new Map()
+      let latest = new Map()
+      let pendingBaseline = null
+      let armed = false
+      let disposed = false
+      let listReady = true
+      let armElapsed = false
+      let armTimer = null
+      let flushTimer = null
+      let decisionTimer = null
+      let lastCueAt = -Infinity
+      let lastCueKind = ''
+
+      function pendingId(interaction) {
+        if (!interaction) return null
+        if (typeof interaction.key === 'string' && interaction.key !== '') return 'key:' + interaction.key
+        return interaction
+      }
+
+      function readSnapshot(statusMap) {
+        const out = new Map()
+        if (!statusMap || typeof statusMap.forEach !== 'function') return out
+        statusMap.forEach((status, id) => {
+          if (!status || typeof status !== 'object') return
+          out.set(String(id), {
+            running: status.running,
+            pendingInteraction: status.pendingInteraction,
+            completionFailed: status.completionFailed === true,
+          })
+        })
+        return out
+      }
+
+      function pendingOf(statuses) {
+        const out = new Map()
+        for (const [id, status] of statuses) {
+          const pending = pendingId(status.pendingInteraction)
+          if (pending !== null) out.set(id, pending)
+        }
+        return out
+      }
+
+      function arm() {
+        if (disposed) return
+        armed = true
+        const baseline = pendingBaseline
+        seenRunning.clear()
+        seenPending.clear()
+        for (const [id, status] of latest) {
+          seenRunning.set(id, status.running === true)
+          const pending = pendingId(status.pendingInteraction)
+          if (pending !== null) {
+            seenPending.set(id, pending)
+            if (baseline !== null && pending !== baseline.get(id)) decisionDue.set(id, pending)
+          }
+        }
+        pendingBaseline = null
+        if (decisionDue.size > 0) scheduleDecision()
+      }
+
+      function maybeArm() {
+        if (disposed || armed || !armElapsed || !listReady || pendingBaseline === null) return
+        arm()
+      }
+
+      function coolingFor(kind, at) {
+        if (kind === 'decision' && lastCueKind !== 'decision') return 0
+        const since = at - lastCueAt
+        return since < cooldownMs ? cooldownMs - Math.max(0, since) : 0
+      }
+
+      function emit(kind) {
+        if (disposed) return false
+        const at = clock()
+        if (coolingFor(kind, at) > 0) return false
+        let accepted = false
+        try { accepted = play(kind) === true } catch (_play) {}
+        if (!accepted) return false
+        lastCueAt = at
+        lastCueKind = kind
+        return true
+      }
+
+      function dropDecision(id) {
+        if (!decisionDue.delete(id)) return
+        if (decisionDue.size === 0 && decisionTimer !== null) {
+          clearTimer(decisionTimer)
+          decisionTimer = null
+        }
+      }
+
+      function flushDecision() {
+        decisionTimer = null
+        if (disposed || decisionDue.size === 0) return
+        const at = clock()
+        const remaining = coolingFor('decision', at)
+        if (remaining > 0) {
+          decisionTimer = setTimer(flushDecision, remaining)
+          return
+        }
+        let live = false
+        for (const [id, pending] of decisionDue) {
+          const status = latest.get(id)
+          if (status && pendingId(status.pendingInteraction) === pending) {
+            live = true
+            break
+          }
+        }
+        decisionDue.clear()
+        if (live) emit('decision')
+      }
+
+      function scheduleDecision() {
+        if (disposed || decisionDue.size === 0) return
+        const remaining = coolingFor('decision', clock())
+        if (remaining > 0) {
+          if (decisionTimer === null) decisionTimer = setTimer(flushDecision, remaining)
+          return
+        }
+        if (decisionTimer !== null) {
+          clearTimer(decisionTimer)
+          decisionTimer = null
+        }
+        flushDecision()
+      }
+
+      function scheduleFlush() {
+        if (flushTimer !== null || due.size === 0) return
+        let earliest = Infinity
+        for (const entry of due.values()) if (entry.at < earliest) earliest = entry.at
+        flushTimer = setTimer(() => {
+          flushTimer = null
+          if (disposed) return
+          const at = clock()
+          const ready = []
+          for (const [id, entry] of [...due]) {
+            if (entry.at > at) continue
+            due.delete(id)
+            const status = latest.get(id)
+            if (!status || status.running !== false) continue
+            if (pendingId(status.pendingInteraction) !== null) continue
+            if (entry.failed || status.completionFailed) continue
+            ready.push(id)
+          }
+          if (ready.length > 0) {
+            const remaining = coolingFor('complete', at)
+            if (remaining > 0) {
+              for (const id of ready) due.set(id, { at: at + remaining, failed: false })
+            } else {
+              emit('complete')
+            }
+          }
+          scheduleFlush()
+        }, Math.max(0, earliest - clock()))
+      }
+
+      function cancelDue(id) {
+        if (!due.delete(id)) return
+        if (due.size === 0 && flushTimer !== null) {
+          clearTimer(flushTimer)
+          flushTimer = null
+        }
+      }
+
+      function observe(statusMap, isListReady) {
+        const hasSnapshot = Boolean(statusMap && typeof statusMap.forEach === 'function')
+        if (hasSnapshot) latest = readSnapshot(statusMap)
+        else if (!armed && pendingBaseline !== null) pendingBaseline = pendingOf(latest)
+        listReady = isListReady !== false
+        if (!armed && hasSnapshot && listReady && pendingBaseline === null) pendingBaseline = pendingOf(latest)
+        maybeArm()
+        if (disposed || !armed) return
+        if (!hasSnapshot) {
+          for (const id of [...due.keys()]) cancelDue(id)
+          for (const id of [...decisionDue.keys()]) dropDecision(id)
+          return
+        }
+        const live = new Set()
+        for (const [id, status] of latest) {
+          live.add(id)
+          const wasRunning = seenRunning.get(id) === true
+          const isRunning = status.running === true
+          if (typeof status.running === 'boolean') seenRunning.set(id, isRunning)
+          const pending = pendingId(status.pendingInteraction)
+          const previousPending = seenPending.has(id) ? seenPending.get(id) : null
+          if (pending !== null) {
+            seenPending.set(id, pending)
+            if (pending !== previousPending) decisionDue.set(id, pending)
+          } else {
+            seenPending.delete(id)
+            dropDecision(id)
+          }
+          const entry = due.get(id)
+          if (pending !== null || status.running !== false) {
+            cancelDue(id)
+          } else if (wasRunning && !entry) {
+            due.set(id, { at: clock() + settleMs, failed: status.completionFailed })
+            scheduleFlush()
+          } else if (entry && status.completionFailed) {
+            entry.failed = true
+          }
+        }
+        const tracked = new Set([
+          ...seenRunning.keys(), ...seenPending.keys(), ...due.keys(), ...decisionDue.keys(),
+        ])
+        for (const id of tracked) {
+          if (live.has(id)) continue
+          cancelDue(id)
+          seenRunning.delete(id)
+          seenPending.delete(id)
+          dropDecision(id)
+        }
+        if (decisionDue.size > 0) scheduleDecision()
+      }
+
+      return {
+        start() {
+          if (disposed || armed || armTimer !== null) return
+          armTimer = setTimer(() => {
+            armTimer = null
+            armElapsed = true
+            maybeArm()
+          }, armMs)
+        },
+        observe,
+        dispose() {
+          if (disposed) return
+          disposed = true
+          if (armTimer !== null) clearTimer(armTimer)
+          if (flushTimer !== null) clearTimer(flushTimer)
+          if (decisionTimer !== null) clearTimer(decisionTimer)
+          armTimer = null
+          flushTimer = null
+          decisionTimer = null
+          due.clear()
+          decisionDue.clear()
+          pendingBaseline = null
+        },
+        state() {
+          return {
+            armed,
+            due: [...due.keys()],
+            queuedDecision: [...decisionDue.keys()],
+            pending: [...seenPending.keys()],
+            running: [...seenRunning].filter(([, on]) => on).map(([id]) => id),
+          }
+        },
+      }
+    }
+
     function AttentionWatcher(props) {
       const useSessions = props && props.useSessions
       const byId = typeof useSessions === 'function' ? useSessions((state) => state && state.byId) : null
+      const listPhase = typeof useSessions === 'function' ? useSessions((state) => state && state.phase) : null
+      const listReady = listPhase !== 'pending' && Boolean(byId) && typeof byId === 'object'
+      const useSessionStatus = props && props.useSessionStatus
+      const sessionStatus = typeof useSessionStatus === 'function' ? useSessionStatus((state) => state || null) : null
+      const cueStatus = React.useMemo(() => cueStatusFor(sessionStatus, byId), [sessionStatus, byId])
       const runningRef = React.useRef(new Set())
       // Watch history per session: { running: boolean, first: ms, last: ms }. A state
       // must hold for LONG (>= 2s) before it counts as evidence — the session list
@@ -1483,6 +1817,25 @@ const titleStyle = {
       const clockSeenRef = React.useRef(new Map())
       const byIdRef = React.useRef(null)
       const pendingStopsRef = React.useRef(new Map())
+      const cueTrackerRef = React.useRef(null)
+      const playCueRef = React.useRef(null)
+      playCueRef.current = (kind) => {
+        const sounds = props && props.sounds
+        if (!sounds || typeof sounds.play !== 'function') return false
+        try { return sounds.play(kind) === true } catch (_sound) { return false }
+      }
+      React.useEffect(() => {
+        const tracker = createCueTracker({ play: (kind) => playCueRef.current(kind) })
+        cueTrackerRef.current = tracker
+        tracker.start()
+        return () => {
+          tracker.dispose()
+          if (cueTrackerRef.current === tracker) cueTrackerRef.current = null
+        }
+      }, [])
+      React.useEffect(() => {
+        if (cueTrackerRef.current) cueTrackerRef.current.observe(cueStatus, listReady)
+      }, [cueStatus, listReady])
       React.useEffect(() => {
         if (!byId || typeof byId !== 'object') return
         const now = new Set()
@@ -1775,6 +2128,13 @@ const titleStyle = {
         },
       }
       window.__aurafStopsToCheck = stopsToCheck
+      window.__aurafCues = {
+        createTracker: createCueTracker,
+        statusFor: cueStatusFor,
+        armMs: CUE_ARM_MS,
+        settleMs: CUE_SETTLE_MS,
+        cooldownMs: CUE_COOLDOWN_MS,
+      }
       window.__aurafRunningSubagentCount = runningSubagentCount
       window.__aurafArchiveRefusal = archiveRefusalActivity
       window.__aurafDescribeArchiveActivity = describeArchiveActivity
@@ -6288,7 +6648,10 @@ const titleStyle = {
         // even when the stack panel and the conversation are both off-screen.
         ctx.slots.inject('shell.overlay', () => {
           try {
-            return ctx.slots.register({ name: 'shell.overlay', id: 'aurafolio-attn', order: 1000 }, AttentionWatcher)
+            return ctx.slots.register({
+              name: 'shell.overlay', id: 'aurafolio-attn', order: 1000,
+              inject: () => ({ sounds: ctx.aurafolio && ctx.aurafolio.sounds }),
+            }, AttentionWatcher)
           } catch (err) {
             console.error('[aurafolio] attention watcher registration failed', err)
             return () => {}
