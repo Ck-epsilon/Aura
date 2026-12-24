@@ -1,10 +1,11 @@
 /**
  * AuraFolio core — Client half.
  *
- * Provides the `aurafolio` client service: version facts, formatting helpers and
- * the display-preference store that every other AuraFolio package reads through.
- * Preferences are browser-local (localStorage) on purpose: they change how the
- * app looks, never what the Host does, so they cost no protocol surface.
+ * Provides the `aurafolio` client service: version facts, formatting helpers,
+ * the browser-local preference store every other AuraFolio package reads, and
+ * the synthesized sound cues that Rail and Settings share.
+ * Preferences and audio stay in this browser on purpose: they never change what
+ * the Host does, so they cost no protocol surface.
  */
 window.__ModuleLoader__.load({
   id: '@aurafolio/core',
@@ -16,12 +17,14 @@ window.__ModuleLoader__.load({
     const MAX_DATE_MS = 8640000000000000
     const PREFS_KEY = 'aurafolio.prefs'
 // railLayers caps the deck's physical thickness (3..8); six is the default.
-// Only two browser-local presentation choices remain: paper thickness and motion.
+// sound/soundVolume gate and scale the two synthesized cues (0..100, 60 default).
 // Theme lives in the theme service; workspace documents live in @aurafolio/handoff.
 // Unknown keys in an older localStorage snapshot are deliberately ignored.
 const DEFAULTS = {
   railLayers: 6,
   motion: true,
+  sound: true,
+  soundVolume: 60,
 }
 
     /**
@@ -67,7 +70,7 @@ const DEFAULTS = {
      */
     function createPrefs() {
       const listeners = new Set()
-      let stored = { motion: true, railLayers: DEFAULTS.railLayers }
+      let stored = { motion: true, railLayers: DEFAULTS.railLayers, sound: DEFAULTS.sound, soundVolume: DEFAULTS.soundVolume }
       try {
         const raw = window.localStorage.getItem(PREFS_KEY)
         const parsed = raw ? JSON.parse(raw) : null
@@ -75,6 +78,9 @@ const DEFAULTS = {
           if (typeof parsed.motion === 'boolean') stored.motion = parsed.motion
           const layers = Number(parsed.railLayers)
           if (Number.isInteger(layers) && layers >= 3 && layers <= 8) stored.railLayers = layers
+          if (typeof parsed.sound === 'boolean') stored.sound = parsed.sound
+          const volume = Number(parsed.soundVolume)
+          if (Number.isInteger(volume) && volume >= 0 && volume <= 100) stored.soundVolume = volume
         }
       } catch (_read) { /* unavailable or malformed storage: defaults */ }
       const snapshot = () => ({ ...stored })
@@ -85,6 +91,9 @@ const DEFAULTS = {
           if (typeof patch.motion === 'boolean') stored.motion = patch.motion
           const layers = Number(patch.railLayers)
           if (Number.isInteger(layers) && layers >= 3 && layers <= 8) stored.railLayers = layers
+          if (typeof patch.sound === 'boolean') stored.sound = patch.sound
+          const volume = Number(patch.soundVolume)
+          if (Number.isInteger(volume) && volume >= 0 && volume <= 100) stored.soundVolume = volume
           try { window.localStorage.setItem(PREFS_KEY, JSON.stringify(stored)) } catch (_write) {}
           const next = snapshot()
           for (const listener of [...listeners]) { try { listener(next) } catch (_listener) {} }
@@ -95,6 +104,297 @@ const DEFAULTS = {
           listeners.add(listener)
           return () => listeners.delete(listener)
         },
+      }
+    }
+
+    // ---- 提示音：两组木槌式三音，全部在浏览器里合成 -----------------------------
+    // Apple 的 “Tri-tone” 是上行 1–5–8 的分解三音（Kelly Jacklin 为 SoundJam MP
+    // 写的马林巴素材），不是乐理里的增四度。这里借它的三件事：三个音、敲击后的
+    // 自然衰减、用简单频率比例构建两种不同的张力。不采样，不加载文件，不联网。
+    //
+    //   complete  D4–A4–D5  1–5–8。中音是根音与八度频率的算术中点
+    //                        (1+2)/2 = 3/2，两段比例是 3:2 与 4:3，最后
+    //                        落在根音的八度；节奏较松弛，余韵更长，是“尘埃落定”。
+    //   decision  D4–G♯4–D5 1–♯4–8。首尾同上，中间降半音：D–G♯ 是三全音，
+    //                        G♯–D 又跨一个三全音。中音改为几何中点 √2，
+    //                        把八度正好均分为两个 600 音分的张力。更短、更干的余韵和略多的
+    //                        4 倍/9.2 倍非谐分音，给出“还差你一句”的悬停感，
+    //                        而不是刺耳报警。它与完成音共享根音、轮廓和音色，
+    //                        把“确定”的五度改成“未定”的三全音，同族又绝不混淆。
+    //
+    // 每个音用正弦基波加非谐分音（约 3.94× 与 9.2×，参考被调校的木槌／
+    // 马林巴棒高次模态；是合成近似，不是采样或声学复刻，高次分音衰减更快）。
+    // 软起音 4 ms 防咔哒，指数衰减后线性收尾；每音基波
+    // 峰值 0.23–0.27，即使三音叠响、音量 100 也离满刻度留有余量。音量是线性
+    // 振幅系数，不是经过校准的“响度”承诺；默认 60，可调到静音。
+    const CUE_SPECS = {
+      complete: {
+        notes: [
+          { ratio: 1, at: 0, gain: 0.24, tau: 0.22, ring: 0.95 },
+          { ratio: 1.5, at: 0.125, gain: 0.23, tau: 0.22, ring: 0.95 },
+          { ratio: 2, at: 0.245, gain: 0.27, tau: 0.25, ring: 1.10 },
+        ],
+        partials: [
+          { ratio: 1, gain: 1, tauScale: 1 },
+          { ratio: 3.94, gain: 0.15, tauScale: 0.42 },
+          { ratio: 9.2, gain: 0.035, tauScale: 0.20 },
+        ],
+      },
+      decision: {
+        notes: [
+          { ratio: 1, at: 0, gain: 0.24, tau: 0.10, ring: 0.48 },
+          { ratio: Math.SQRT2, at: 0.090, gain: 0.23, tau: 0.09, ring: 0.48 },
+          { ratio: 2, at: 0.190, gain: 0.26, tau: 0.15, ring: 0.68 },
+        ],
+        partials: [
+          { ratio: 1, gain: 1, tauScale: 1 },
+          { ratio: 3.94, gain: 0.22, tauScale: 0.42 },
+          { ratio: 9.2, gain: 0.060, tauScale: 0.20 },
+        ],
+      },
+    }
+    const CUE_ATTACK = 0.004
+    const CUE_RELEASE = 0.02
+
+    function midiFrequency(midi) {
+      return 440 * Math.pow(2, (midi - 69) / 12)
+    }
+
+    // D4 in the A4=440 equal-tempered reference. The three frequencies are
+    // built relative to this root: exact 1 : 3/2 : 2 and 1 : √2 : 2. That keeps
+    // the arithmetic/geometric-midpoint contrast audible and verifiable; the
+    // completion's "A4" is 440.50 Hz, two cents above the piano's A4.
+    const CUE_ROOT_HZ = midiFrequency(62)
+
+    function cueSpec(kind) {
+      return typeof kind === 'string' && Object.prototype.hasOwnProperty.call(CUE_SPECS, kind) ? CUE_SPECS[kind] : null
+    }
+
+    function cueVolume(snapshot) {
+      const value = Number(snapshot && snapshot.soundVolume)
+      if (!Number.isFinite(value)) return 0.6
+      return Math.max(0, Math.min(1, value / 100))
+    }
+
+    /**
+     * The shared lazy AudioContext. `play` is for automatic events and never
+     * queues a cue for a later gesture; `preview` is called from Settings inside
+     * a click, where it may resume the context and then sound. One master gain
+     * scales both; turning sound off fades anything still ringing.
+     */
+    function createSoundService(prefs) {
+      let context = null
+      let master = null
+      let active = null
+      let disposed = false
+      let unavailable = false
+
+      function audioContextClass() {
+        if (typeof window === 'undefined') return null
+        const Ctor = window.AudioContext || window.webkitAudioContext
+        return typeof Ctor === 'function' ? Ctor : null
+      }
+
+      function ensureContext() {
+        if (disposed || unavailable) return null
+        if (context) return context
+        const Ctor = audioContextClass()
+        if (!Ctor) { unavailable = true; return null }
+        let created = null
+        try { created = new Ctor({ latencyHint: 'interactive' }) }
+        catch (_options) { try { created = new Ctor() } catch (_unsupported) {} }
+        if (!created) { unavailable = true; return null }
+        try {
+          master = created.createGain()
+          master.gain.value = cueVolume(prefs.get())
+          master.connect(created.destination)
+          context = created
+          return context
+        } catch (_graph) {
+          unavailable = true
+          try { created.close() } catch (_close) {}
+          master = null
+          return null
+        }
+      }
+
+      function stopVoice(voice, now) {
+        if (!voice) return
+        try {
+          voice.output.gain.cancelScheduledValues(now)
+          voice.output.gain.setTargetAtTime(0, now, 0.012)
+        } catch (_fade) {}
+        for (const osc of voice.oscillators) {
+          try { osc.stop(now + 0.06) } catch (_stop) {}
+        }
+      }
+
+      function cutActive() {
+        if (!context || !active) return
+        const voice = active
+        active = null
+        stopVoice(voice, context.currentTime)
+      }
+
+      function setMasterVolume() {
+        if (!context || !master) return
+        const now = context.currentTime
+        const value = cueVolume(prefs.get())
+        try {
+          master.gain.cancelScheduledValues(now)
+          master.gain.setValueAtTime(value, now)
+        } catch (_set) {
+          try { master.gain.value = value } catch (_value) {}
+        }
+      }
+
+      function schedule(kind) {
+        if (disposed || !context || !master || context.state !== 'running') return false
+        const spec = cueSpec(kind)
+        if (!spec) return false
+        setMasterVolume()
+        cutActive()
+        const ctx = context
+        const start = ctx.currentTime + 0.012
+        let output = null
+        try {
+          output = ctx.createGain()
+          output.gain.setValueAtTime(1, start)
+          output.connect(master)
+        } catch (_cueGain) { return false }
+        const voice = { output, oscillators: [], remaining: 0 }
+        for (const note of spec.notes) {
+          for (const partial of spec.partials) {
+            try {
+              const osc = ctx.createOscillator()
+              const gain = ctx.createGain()
+              const at = start + note.at
+              const peak = note.gain * partial.gain
+              const tau = note.tau * partial.tauScale
+              const releaseAt = at + note.ring
+              osc.type = 'sine'
+              osc.frequency.setValueAtTime(CUE_ROOT_HZ * note.ratio * partial.ratio, at)
+              gain.gain.setValueAtTime(0, at)
+              gain.gain.linearRampToValueAtTime(peak, at + CUE_ATTACK)
+              gain.gain.setTargetAtTime(0, at + CUE_ATTACK, tau)
+              // setTargetAtTime never reaches zero. Cut at the known envelope
+              // value and release linearly; this also lets the oscillator stop.
+              gain.gain.setValueAtTime(peak * Math.exp(-(note.ring - CUE_ATTACK) / tau), releaseAt)
+              gain.gain.linearRampToValueAtTime(0, releaseAt + CUE_RELEASE)
+              osc.connect(gain)
+              gain.connect(output)
+              osc.start(at)
+              osc.stop(releaseAt + CUE_RELEASE + 0.02)
+              voice.remaining += 1
+              voice.oscillators.push(osc)
+              osc.onended = () => {
+                try { osc.disconnect() } catch (_oscDisconnect) {}
+                try { gain.disconnect() } catch (_gainDisconnect) {}
+                voice.remaining -= 1
+                if (voice.remaining <= 0) {
+                  try { voice.output.disconnect() } catch (_outDisconnect) {}
+                  if (active === voice) active = null
+                }
+              }
+            } catch (_partial) { /* a limited Web Audio implementation loses one partial, not the cue */ }
+          }
+        }
+        if (voice.remaining > 0) active = voice
+        return voice.remaining > 0
+      }
+
+      const stopWatching = prefs.subscribe((next) => {
+        if (!context || !master) return
+        const target = cueVolume(next)
+        try { master.gain.setTargetAtTime(target, context.currentTime, 0.015) } catch (_fade) {}
+        if (next.sound === false) cutActive()
+      })
+
+      return {
+        play(kind) {
+          if (disposed || !cueSpec(kind)) return false
+          const current = prefs.get()
+          if (current.sound === false || cueVolume(current) <= 0) return false
+          if (!context) return false
+          // If the tab was suspended, ask the browser to resume but do NOT store
+          // this event. A cue that arrives after the gesture is worse than none.
+          if (context.state !== 'running') {
+            try {
+              const resumed = context.resume()
+              if (resumed && typeof resumed.catch === 'function') resumed.catch(() => {})
+            } catch (_resume) {}
+            return false
+          }
+          return schedule(kind)
+        },
+        preview(kind) {
+          if (disposed || !cueSpec(kind) || cueVolume(prefs.get()) <= 0) return false
+          // Preview is allowed while sound is already off. If it was on, turning
+          // it off (or reaching zero volume) before a pending resume settles
+          // withdraws this preview instead of starting a voice behind the switch.
+          const allowedWhileOff = prefs.get().sound === false
+          const ctx = ensureContext()
+          if (!ctx) return false
+          if (ctx.state === 'running') return schedule(kind)
+          try {
+            const resumed = ctx.resume()
+            if (resumed && typeof resumed.then === 'function') {
+              resumed.then(() => {
+                const current = prefs.get()
+                if (!disposed && context === ctx && ctx.state === 'running'
+                  && (allowedWhileOff || current.sound !== false) && cueVolume(current) > 0) schedule(kind)
+              }, () => {})
+            }
+          } catch (_resume) { return false }
+          return true
+        },
+        unlock() {
+          if (disposed) return false
+          const current = prefs.get()
+          if (current.sound === false || cueVolume(current) <= 0) return false
+          const ctx = ensureContext()
+          if (!ctx) return false
+          if (ctx.state !== 'running') {
+            try {
+              const resumed = ctx.resume()
+              if (resumed && typeof resumed.catch === 'function') resumed.catch(() => {})
+            } catch (_resume) {}
+          }
+          return true
+        },
+        supported() {
+          if (disposed || unavailable) return false
+          return Boolean(audioContextClass())
+        },
+        dispose() {
+          if (disposed) return
+          disposed = true
+          try { stopWatching() } catch (_unsubscribe) {}
+          cutActive()
+          const old = context
+          context = null
+          master = null
+          if (old && typeof old.close === 'function') {
+            try {
+              const closing = old.close()
+              if (closing && typeof closing.catch === 'function') closing.catch(() => {})
+            } catch (_close) {}
+          }
+        },
+      }
+    }
+
+    /** Browsers need one user gesture before the shared AudioContext may make sound. */
+    function installSoundUnlock(sounds) {
+      if (typeof document === 'undefined') return () => {}
+      const unlock = () => {
+        try { sounds.unlock() } catch (_unlock) {}
+      }
+      document.addEventListener('pointerdown', unlock, true)
+      document.addEventListener('keydown', unlock, true)
+      return () => {
+        document.removeEventListener('pointerdown', unlock, true)
+        document.removeEventListener('keydown', unlock, true)
       }
     }
 
@@ -184,14 +484,19 @@ const DEFAULTS = {
 
     return {
       apply(ctx) {
+        const prefs = createPrefs()
+        const sounds = createSoundService(prefs)
         ctx.provide('aurafolio', {
           version: VERSION,
           formatRelative,
           shortPath,
-          prefs: createPrefs(),
+          prefs,
+          sounds,
         })
         // 手机一打开页面就要生效（core 是 immediately 层），不必等任何面板。
         ctx.effect(() => installMobileComposerEnter())
+        ctx.effect(() => installSoundUnlock(sounds))
+        ctx.effect(() => () => sounds.dispose())
       },
     }
   },
