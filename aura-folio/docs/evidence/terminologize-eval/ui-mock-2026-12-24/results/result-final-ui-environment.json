@@ -1,0 +1,17 @@
+{
+  "capturedAt": "2026-12-23T19:14:09.103Z",
+  "origin": "http://127.0.0.1:16976",
+  "title": "MOCK_ASSISTANT_REPLY — DeepSeek Harness",
+  "models": [
+    "Deterministic Loopback"
+  ],
+  "bundles": [
+    "@deepseek-ai/dsh-base",
+    "@deepseek-ai/dsh-web-app",
+    "@aurafolio/bundle"
+  ],
+  "pstackButtonLabels": [],
+  "toggle": "true",
+  "stored": "1",
+  "profileHasPstackBundle": false
+}

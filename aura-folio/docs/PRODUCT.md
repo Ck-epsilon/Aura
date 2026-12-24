@@ -18,7 +18,7 @@
 **AuraFolio 不是另一个 harness。** 它不实现模型调用、工具、权限、会话存储；这些全部由 DSH Host 提供，AuraFolio 只替换"怎么启动、怎么显示"。
 
 - **当前桌面应用**：Folio Desktop 0.3.3（`folio-desktop/`）是 Tauri 2 + React + Rust 外壳。正常启动先探测已有官方 Host；发现则停在只读提示页，不接管、修改或重启，也不向它加载本次增强。默认构建不读取并发 Host 测试覆盖；显式 `folio-test-harness` 特性仅用于测试构建。没有已有 Host 时才通过官方 `dsh plugin --profile web add` 核对并链接随包插件，再由 Folio 启动和监管自己的官方 `dsh web` Host。对话、工具、权限、会话、模型与插件加载仍由官方 Host 负责；本地 React 页只呈现检查、准备、启动与恢复状态，探测、准备、启动和监管由 Rust 启动器执行。Folio 另外提供无边框原生窗、托盘、手机远程和手动签名更新；0.2.0 的独立任务／依据／SQLite 账本已归档，不是当前运行层。详见[Folio Desktop 说明](../folio-desktop/README.md)与[设计说明](../folio-desktop/DESIGN.md)。
-- **随包增强**：安装资源包括 `@aurafolio/bundle` 及其声明的八个插件 `rail`、`cardea`、`tools`、`theme`、`settings`、`core`、`loop`、`handoff`；由官方 Host 通过官方插件机制加载。`handoff` 提供工作区根 `HANDOFF.md`／`AGENTS.md` 的显式编辑面板，官方 `agent-instructions` 负责读取；没有跨会话记忆采集、账本、召回或记忆工具。试验性的 `@aurafolio/folio` 总体层 mock 不在这些安装资源内。
+- **随包增强（当前未发布工作树）**：当前源码的安装资源包括 `@aurafolio/bundle` 及其声明的九个插件 `rail`、`cardea`、`tools`、`theme`、`settings`、`core`、`loop`、`handoff`、`terminologize`；由官方 Host 通过官方插件机制加载。`handoff` 提供工作区根 `HANDOFF.md`／`AGENTS.md` 的显式编辑面板，官方 `agent-instructions` 负责读取。`terminologize` 在输入区工具栏提供默认关闭的「术语化」开关：开启后发送前询问，确认后用本包内置的 `reframe → sharpen` 改写并把最终稿写回输入框，不自动发送；`Esc` 或 3 秒无操作原样发送。它不读取或依赖已安装的 pstack 技能。没有跨会话记忆采集、账本、召回或记忆工具。试验性的 `@aurafolio/folio` 总体层 mock 不在这些安装资源内。术语化的[预注册真实模型对照评测](evidence/2026-12-24-folio-terminologize-real-eval.md)与[无 pstack 隔离 UI 复核](evidence/2026-12-24-folio-terminologize-ui.md)分别记录内部质量评测和交互边界；评测的 §2.1 说明 rubric 与候选提示同源，独立效度仍未解决。**已发布并签名的 0.3.3 仍是 bundle 加八个增强，不含本轮未发布的 terminologize；见 [RELEASE-0.3.3.md](../folio-desktop/RELEASE-0.3.3.md)。**
 - **共用官方环境**：默认沿用当前用户的 `~/.dsh`，显式 `DSH_HOME` 优先；使用共享的 `web` profile，由官方 CLI 增补 Folio 的引用，不改用旧外壳的私有 home，也不把 0.2.0 的旧账本当作当前数据。安装版的日志、手机远程偏好以及启动器读取的 `settings.json` 位于 `%APPDATA%\dev.aurafolio.folio`；官方 Host 的会话与凭据仍由 DSH 数据目录管理，而随包插件的动效、纸叠厚度、皮肤等界面偏好保存在 WebView 的 `localStorage`，不属于上述启动器状态目录。
 - **兼容与历史边界**：兼容范围取随包 bundle 的 `engines.dsh`（当前 `>=0.3.0-rc.1 <0.4.0`），`known-good.json` 只是推荐基线。当前 `folio-desktop` 启动器对官方 DSH 只探测、分类和读取支持范围：区间内直接使用，缺失、不兼容或无法读取时明确阻断，不代装或强升。这份 Rust 壳已移除一键安装／降级、备份 shim、`npm rebuild`、pnpm 安装及失败回滚 helper；历史实验 `launcher-tauri/` 仍保留自己的旧实现，但当前应用不编译也不调用它，不能算作 0.3.3 的能力。旧的 Electron 启动器、`launcher-tauri/` 与 `preview/` 不再是 0.3.3 的入口、数据所有者或更新通道；`launcher/known-good.json` 仍被映射为随包资源、`launcher/assets/` 下的 Caddy 与 cloudflared 仍是随包资源与发布构建输入，但当前启动器不读取随包 known-good。当前更新端点在 `folio-desktop` 的配置中，指向 `folio-desktop-feed`，不使用这些旧外壳的 feed。
 
@@ -26,9 +26,11 @@
 
 当前 Folio Desktop 0.3.3 面向 Windows x64（[说明](../folio-desktop/README.md)）。[Tauri 打包配置](../folio-desktop/src-tauri/tauri.conf.json)只声明 `nsis` 目标，按当前用户安装，语言为简体中文和英文，WebView 运行时配置为静默下载引导（`downloadBootstrapper`）。0.3.3 的 CI 在精确标签上以项目生产 Tauri minisign 密钥签名，独立验签，经不可变上传与公开 readback 发布到 `folio-desktop-feed`；公开资产包括安装器、`.sig`、`latest.json`、`SHA256SUMS.txt` 和 `release-receipt.json`。这是更新签名，不是 Authenticode，也不能替代用户机器上的实际安装验收。0.3.1 是上一版仅本地签名、安装与回退演练的历史产物，没有上传公开 feed 或生成发布收据。旧 Electron/Tauri 实验外壳的包不是当前发布配置或随包资源。
 
+**未发布变更的发布边界：** 下文资源清单取自当前工作树，已加入 `terminologize`；它不代表已发布 0.3.3 的收据或签名安装包内容。已发布 0.3.3 仍是 bundle 加八个增强。本分支没有重建、签名或发布，实际操作前须按项目发布流程重新构建并验收。
+
 [Tauri 配置的 `bundle.resources`](../folio-desktop/src-tauri/tauri.conf.json#L49-L62)列出的全部随包资源如下（左侧为源，右侧为映射到的资源名）：
 
-- `packages/bundle`、`packages/cardea`、`packages/core`、`packages/handoff`、`packages/loop`、`packages/rail`、`packages/settings`、`packages/theme`、`packages/tools` → 同名资源目录。共 `@aurafolio/bundle` 与八个声明插件，不含试验性的 `@aurafolio/folio`。
+- `packages/bundle`、`packages/cardea`、`packages/core`、`packages/handoff`、`packages/loop`、`packages/rail`、`packages/settings`、`packages/terminologize`、`packages/theme`、`packages/tools` → 同名资源目录。共 `@aurafolio/bundle` 与九个声明插件，不含试验性的 `@aurafolio/folio`。
 - `launcher/known-good.json` → `known-good.json`；`launcher/assets/caddy` → `caddy`；`launcher/assets/cloudflared` → `cloudflared`。Caddy 与 cloudflared 仍是当前随包资源；源路径位于旧 `launcher/` 不代表旧 Electron 外壳仍是当前入口。发布装配前缺少这两个 Windows x64 二进制会拒绝继续。
 
 Folio 不随包分发官方 DSH、Node、pnpm 或模型凭据，也不把 DSH 或 `@aurafolio/folio` 列为安装资源。手机远程如何使用随包工具、缓存与下载回退，见上文[手机远程能力](PRODUCT.md#L13)及其所链详情；许可证与来源见 [THIRD-PARTY.md](THIRD-PARTY.md)。

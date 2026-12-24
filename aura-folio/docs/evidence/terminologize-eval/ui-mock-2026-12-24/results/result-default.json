@@ -1,0 +1,46 @@
+{
+  "before": {
+    "draft": "",
+    "toggle": "false",
+    "notice": null,
+    "prompt": null,
+    "promptText": null,
+    "send": {
+      "x": 1096.5,
+      "y": 847,
+      "disabled": true
+    },
+    "bodyTail": "新会话\nCtrl\n+\nAlt\n+\nN\n插件\n自动化任务\n项目栈\n手机远程\n交接\n更多\n工作区\nHandoff Fixture\n默认工作区\nHandoff Regression A\nMOCK_ASSISTANT_REPLY\n刚刚\nMOCK_ASSISTANT_REPLY\n4小时\nHandoff Regression B\nepsilon\nMOCK_ASSISTANT_REPLY\n标准模式\nHandoff Regression A\nHandoff Fixture\n2e61e8\n会话面板\n对话\n轨迹\nESC_DRAFT_原样发送这个草稿并立即开始，不要术语化。\n12月23日 22:31\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:31\nESC_DRAFT_原样发送这个草稿并立即开始，不要术语化。\n12月23日 22:31\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:31\nESC_WORKING_DRAFT_生成过程中按 Esc 立即原样发送，不等最终稿。\n12月23日 22:33\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:33\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n12月23日 22:34\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:34\n请解释异步竞态，并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n5s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n发消息或创建任务, / 调用指令, @ 文件或对话\n工作区内修改\n术语化\nDeterministic Loopback\n5 轮 5 步·2500 tok/s\n70 tok·缓存命中 0%\n0%",
+    "origin": "http://127.0.0.1:16976"
+  },
+  "afterClick": {
+    "draft": "",
+    "toggle": "false",
+    "notice": null,
+    "prompt": null,
+    "promptText": null,
+    "send": null,
+    "bodyTail": "新会话\nCtrl\n+\nAlt\n+\nN\n插件\n自动化任务\n项目栈\n手机远程\n交接\n更多\n工作区\nHandoff Fixture\n默认工作区\nHandoff Regression A\n进行中\nMOCK_ASSISTANT_REPLY\n刚刚\nMOCK_ASSISTANT_REPLY\n4小时\nHandoff Regression B\nepsilon\nMOCK_ASSISTANT_REPLY\n标准模式\nHandoff Regression A\nHandoff Fixture\n2e61e8\n会话面板\n对话\n轨迹\nESC_DRAFT_原样发送这个草稿并立即开始，不要术语化。\n12月23日 22:31\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:31\nESC_DRAFT_原样发送这个草稿并立即开始，不要术语化。\n12月23日 22:31\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:31\nESC_WORKING_DRAFT_生成过程中按 Esc 立即原样发送，不等最终稿。\n12月23日 22:33\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:33\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n12月23日 22:34\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:34\n请解释异步竞态，并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n5s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n默认关闭复验_1798052907184_请解释异步竞态并说明怎样避免覆盖新草稿。\n03:08\n正在分析请求\n<1s\n深度求索中\n深度求索中，用时 1秒 ···\n发消息或创建任务, / 调用指令, @ 文件或对话\n工作区内修改\n术语化\nDeterministic Loopback\n5 轮 5 步·2500 tok/s\n70 tok·缓存命中 0%\n0%",
+    "origin": "http://127.0.0.1:16976"
+  },
+  "after": {
+    "draft": "",
+    "toggle": "false",
+    "notice": null,
+    "prompt": null,
+    "promptText": null,
+    "send": {
+      "x": 1096.5,
+      "y": 847,
+      "disabled": true
+    },
+    "bodyTail": "新会话\nCtrl\n+\nAlt\n+\nN\n插件\n自动化任务\n项目栈\n手机远程\n交接\n更多\n工作区\nHandoff Fixture\n默认工作区\nHandoff Regression A\nMOCK_ASSISTANT_REPLY\n刚刚\nMOCK_ASSISTANT_REPLY\n4小时\nHandoff Regression B\nepsilon\nMOCK_ASSISTANT_REPLY\n标准模式\nHandoff Regression A\nHandoff Fixture\n2e61e8\n会话面板\n对话\n轨迹\nESC_DRAFT_原样发送这个草稿并立即开始，不要术语化。\n12月23日 22:31\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:31\nESC_DRAFT_原样发送这个草稿并立即开始，不要术语化。\n12月23日 22:31\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:31\nESC_WORKING_DRAFT_生成过程中按 Esc 立即原样发送，不等最终稿。\n12月23日 22:33\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:33\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n12月23日 22:34\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:34\n请解释异步竞态，并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n5s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n默认关闭复验_1798052907184_请解释异步竞态并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n发消息或创建任务, / 调用指令, @ 文件或对话\n工作区内修改\n术语化\nDeterministic Loopback\n6 轮 6 步·2571 tok/s\n84 tok·缓存命中 0%\n0%",
+    "origin": "http://127.0.0.1:16976"
+  },
+  "countsBefore": {
+    "ordinary": 1
+  },
+  "countsAfter": {
+    "ordinary": 2
+  }
+}

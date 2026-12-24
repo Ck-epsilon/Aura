@@ -1,0 +1,64 @@
+{
+  "prompt": {
+    "draft": "CLICK_DRAFT_用鼠标第一次点发送只询问，第二次点发送才确认术语化。",
+    "toggle": "true",
+    "notice": null,
+    "prompt": "confirm",
+    "promptText": "是否术语化？\n3 秒后原样发送\n再次点发送或按当前发送手势确认；Esc 放弃术语化并原样发送。\n原样发送\n术语化",
+    "send": {
+      "x": 1096.5,
+      "y": 847,
+      "disabled": false
+    },
+    "bodyTail": "成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:33\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n12月23日 22:34\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:34\n请解释异步竞态，并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n5s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n默认关闭复验_1798052907184_请解释异步竞态并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nTIMEOUT_DRAFT_请解释信号量以及它的使用边界。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n\nCLICK_DRAFT_用鼠标第一次点发送只询问，第二次点发送才确认术语化。\n\n工作区内修改\n术语化\nDeterministic Loopback\n8 轮 8 步·2667 tok/s\n112 tok·缓存命中 0%\n0%\n是否术语化？\n3 秒后原样发送\n再次点发送或按当前发送手势确认；Esc 放弃术语化并原样发送。\n原样发送\n术语化"
+  },
+  "working": {
+    "draft": "CLICK_DRAFT_用鼠标第一次点发送只询问，第二次点发送才确认术语化。",
+    "toggle": "true",
+    "notice": null,
+    "prompt": "working",
+    "promptText": "正在按 reframe 重写术语…\nreframe → sharpen；完成后只写回输入框，不自动发送。\n原样发送",
+    "send": {
+      "x": 1096.5,
+      "y": 847,
+      "disabled": false
+    },
+    "bodyTail": "，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:33\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n12月23日 22:34\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:34\n请解释异步竞态，并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n5s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n默认关闭复验_1798052907184_请解释异步竞态并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nTIMEOUT_DRAFT_请解释信号量以及它的使用边界。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n\nCLICK_DRAFT_用鼠标第一次点发送只询问，第二次点发送才确认术语化。\n\n工作区内修改\n术语化\nDeterministic Loopback\n8 轮 8 步·2667 tok/s\n112 tok·缓存命中 0%\n0%\n正在按 reframe 重写术语…\nreframe → sharpen；完成后只写回输入框，不自动发送。\n原样发送"
+  },
+  "returned": {
+    "draft": "CLICK_FINAL_术语化后的最终稿只留在输入框中等待人工发送。",
+    "toggle": "true",
+    "notice": "已写回术语化后的最终稿，未发送。请检查后自行发送。",
+    "prompt": null,
+    "promptText": null,
+    "send": {
+      "x": 1096.5,
+      "y": 847,
+      "disabled": false
+    },
+    "bodyTail": " 立即原样发送，不等最终稿。\n12月23日 22:33\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:33\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n12月23日 22:34\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:34\n请解释异步竞态，并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n5s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n默认关闭复验_1798052907184_请解释异步竞态并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nTIMEOUT_DRAFT_请解释信号量以及它的使用边界。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n\nCLICK_FINAL_术语化后的最终稿只留在输入框中等待人工发送。\n\n工作区内修改\n术语化\nDeterministic Loopback\n8 轮 8 步·2667 tok/s\n112 tok·缓存命中 0%\n0%\n发送消息\n已写回术语化后的最终稿，未发送。请检查后自行发送。"
+  },
+  "settled": {
+    "draft": "CLICK_FINAL_术语化后的最终稿只留在输入框中等待人工发送。",
+    "toggle": "true",
+    "notice": "已写回术语化后的最终稿，未发送。请检查后自行发送。",
+    "prompt": null,
+    "promptText": null,
+    "send": {
+      "x": 1096.5,
+      "y": 847,
+      "disabled": false
+    },
+    "bodyTail": " 立即原样发送，不等最终稿。\n12月23日 22:33\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:33\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n12月23日 22:34\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:34\n请解释异步竞态，并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n5s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n默认关闭复验_1798052907184_请解释异步竞态并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nTIMEOUT_DRAFT_请解释信号量以及它的使用边界。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n\nCLICK_FINAL_术语化后的最终稿只留在输入框中等待人工发送。\n\n工作区内修改\n术语化\nDeterministic Loopback\n8 轮 8 步·2667 tok/s\n112 tok·缓存命中 0%\n0%\n发送消息\n已写回术语化后的最终稿，未发送。请检查后自行发送。"
+  },
+  "countsBefore": {
+    "ordinary": 4,
+    "reframe": 1,
+    "sharpen": 1
+  },
+  "countsAfter": {
+    "ordinary": 4,
+    "reframe": 2,
+    "sharpen": 2
+  }
+}

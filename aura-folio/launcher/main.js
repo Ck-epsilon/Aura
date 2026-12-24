@@ -92,7 +92,7 @@ const PACKAGE_NAMES = (() => {
       .map((entry) => entry.name)
       .sort()
   } catch (_unreadablePackages) {
-    return ['bundle', 'cardea', 'core', 'handoff', 'loop', 'rail', 'settings', 'theme', 'tools']
+    return ['bundle', 'cardea', 'core', 'handoff', 'loop', 'rail', 'settings', 'terminologize', 'theme', 'tools']
   }
 })()
 

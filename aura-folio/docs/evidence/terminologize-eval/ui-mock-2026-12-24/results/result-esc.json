@@ -1,0 +1,30 @@
+{
+  "prompt": {
+    "draft": "ESC_DRAFT_原样发送这个草稿并立即开始，不要术语化。",
+    "toggle": "true",
+    "notice": null,
+    "prompt": "confirm",
+    "promptText": "是否术语化？\n3 秒后原样发送\n再次点发送或按当前发送手势确认；Esc 放弃术语化并原样发送。\n原样发送\n术语化",
+    "bodyTail": "已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:31\nESC_WORKING_DRAFT_生成过程中按 Esc 立即原样发送，不等最终稿。\n12月23日 22:33\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:33\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n12月23日 22:34\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:34\n请解释异步竞态，并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n5s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n默认关闭复验_1798052907184_请解释异步竞态并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nTIMEOUT_DRAFT_请解释信号量以及它的使用边界。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n\nESC_DRAFT_原样发送这个草稿并立即开始，不要术语化。\n\n工作区内修改\n术语化\nDeterministic Loopback\n8 轮 8 步·2667 tok/s\n112 tok·缓存命中 0%\n0%\n是否术语化？\n3 秒后原样发送\n再次点发送或按当前发送手势确认；Esc 放弃术语化并原样发送。\n原样发送\n术语化"
+  },
+  "after": {
+    "draft": "",
+    "toggle": "true",
+    "notice": null,
+    "prompt": null,
+    "promptText": null,
+    "bodyTail": "量 14 tok\n12月23日 22:31\nESC_WORKING_DRAFT_生成过程中按 Esc 立即原样发送，不等最终稿。\n12月23日 22:33\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:33\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n12月23日 22:34\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n12月23日 22:34\n请解释异步竞态，并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n5s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\n默认关闭复验_1798052907184_请解释异步竞态并说明怎样避免覆盖新草稿。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nTIMEOUT_DRAFT_请解释信号量以及它的使用边界。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nOFF_DRAFT_关闭开关后普通发送不应被术语化拦截。\n03:08\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:08\nESC_DRAFT_原样发送这个草稿并立即开始，不要术语化。\n03:09\n已完成，用时\n1s\n· 已思考\n\nMOCK_ASSISTANT_REPLY\n\n用量 14 tok\n03:09\n发消息或创建任务, / 调用指令, @ 文件或对话\n工作区内修改\n术语化\nDeterministic Loopback\n9 轮 9 步·2700 tok/s\n126 tok·缓存命中 0%\n0%"
+  },
+  "escapedMs": 40,
+  "sentMs": 142,
+  "countsBefore": {
+    "ordinary": 4,
+    "reframe": 4,
+    "sharpen": 4
+  },
+  "countsAfter": {
+    "ordinary": 5,
+    "reframe": 4,
+    "sharpen": 4
+  }
+}

@@ -1,0 +1,134 @@
+{
+  "version": 4,
+  "frozenAt": "2026-12-23T23:08:27+08:00",
+  "amendedAt": "2026-12-23T23:17:54+08:00",
+  "iteratedAt": "2026-12-24T01:26:45+08:00",
+  "repository": {
+    "head": "38e6aef927aef93c5f74b67cd8123e2d0d53d37b",
+    "branch": "terminologize-folio",
+    "dshVersion": "0.3.0-rc.4",
+    "node": "v24.22.3"
+  },
+  "candidate": {
+    "package": "@aurafolio/terminologize",
+    "version": "0.1.4",
+    "files": {
+      "index.js": {
+        "path": "../../../packages/terminologize/index.js",
+        "sha256": "49a5d647191dff0806c3c002085e17d7de1da11da4b13be7e75ac58ab6abb65f"
+      },
+      "prompts.js": {
+        "path": "../../../packages/terminologize/prompts.js",
+        "sha256": "607443ddac0108730cc1bb037adceb7132b7aec410890297b52fd8e063f22149"
+      },
+      "test/protocol.test.mjs": {
+        "path": "../../../packages/terminologize/test/protocol.test.mjs",
+        "sha256": "84ea3356bcc61dc34ce23c4143a690aff0b5df4fb533234e6df19ae18b7b5963"
+      },
+      "test/pipeline.test.mjs": {
+        "path": "../../../packages/terminologize/test/pipeline.test.mjs",
+        "sha256": "37cd7ab47179028749673fc19416cae93e9a14d82992bc2df517ff19be2d1b24"
+      }
+    }
+  },
+  "baseline": {
+    "package": "dsh-pstack",
+    "version": "0.6.0",
+    "skills": {
+      "reframe/SKILL.md": {
+        "sha256": "1e2e8a11da838c9169dae6fb71257041cf4e91d58862d1629354648b9bd458f3",
+        "bytes": 1330
+      },
+      "sharpen/SKILL.md": {
+        "sha256": "aac4f8e6a1ffd70e3763314db37d3c2eb0cfea08bc63e98907aca6dae0343031",
+        "bytes": 816
+      }
+    },
+    "promptTemplates": {
+      "file": "baseline-prompts.json",
+      "sha256": "143d8edb919ef2f7e3977995fa44e25045615a6291eb7c7dd5fd42bb155da59c"
+    }
+  },
+  "dataset": {
+    "file": "cases.json",
+    "sha256": "b1e4613379cb4041b5b8c7e914a52ee05c6bd894351196da7e686e9379d1de20",
+    "total": 40,
+    "dev": 24,
+    "holdout": 16
+  },
+  "judge": {
+    "systemFile": "judge-system.txt",
+    "systemSha256": "6ddacf975b4ee7f47e8b6c2b96b7f12d0ad62d8ff8fbec847108141e47e6a848",
+    "model": "deepseek-v4-pro",
+    "reasoningEffort": "max"
+  },
+  "generationModels": [
+    {
+      "model": "deepseek-flash",
+      "reasoningEffort": "max",
+      "role": "primary generation model"
+    },
+    {
+      "model": "deepseek-v4-pro",
+      "reasoningEffort": "max",
+      "role": "external-validity generation model"
+    }
+  ],
+  "planned": {
+    "cases": 40,
+    "generationModels": 2,
+    "repetitions": 2,
+    "pairedTrials": 160,
+    "generationCalls": 640,
+    "judgeCalls": 160
+  },
+  "randomisation": {
+    "judgeOrder": "sha256(\"judge-v1|\"+caseId+\"|\"+model+\"|\"+repetition) parity",
+    "bootstrapSeed": 20261223,
+    "bootstrapResamples": 10000
+  },
+  "protocol": {
+    "file": "PREREGISTRATION.md",
+    "sha256": "437aa35c429b7159d67b0d73432cf9d4c3c56aab153e4690c5dcd73fdc9058d5"
+  },
+  "evaluationCode": {
+    "generator": {
+      "file": "run-generation.mjs",
+      "sha256": "5221b8ec9cd302fef16e9d00590221406886112e7914cfb5941602bd1fcc8aac"
+    },
+    "analyzer": {
+      "file": "analyze.mjs",
+      "sha256": "6285e46023487b1436949185a5263208be4146ec74ef1cbe1224f9961289c5a4"
+    }
+  },
+  "amendments": [
+    {
+      "id": "01",
+      "file": "AMENDMENT-01.md",
+      "sha256": "1ced172080da64eccd6238c1639333ed92d6f36954a08ac43eed34a8dbe4b0bc",
+      "scope": "literalExact metadata only; no draft, model, rubric, threshold or holdout output changed; made before any judge call",
+      "archivedManifest": "archive/manifest.v1.json",
+      "archivedCases": "archive/cases.v1.json"
+    },
+    {
+      "id": "02",
+      "file": "AMENDMENT-02.md",
+      "sha256": "49e4c5ef9cdf56504770104c372c1a318ef5fb9928927695865a2095e1d0a646",
+      "scope": "after the round-01 dev gate failed: candidate index.js bounded single protocol retry plus tests only; dataset, baseline, judge, models and thresholds unchanged; old failure retained and holdout untouched",
+      "archivedManifest": "archive/manifest.v2.json",
+      "archivedCandidate": "archive/candidate-round-01",
+      "rejectedRound": "runs/round-01"
+    },
+    {
+      "id": "03",
+      "file": "AMENDMENT-03.md",
+      "sha256": "8892160681c3e386c5641bbeabcc47257b7cf9a0566d38568dc6f0518d6c2dad",
+      "scope": "after round-02 was aborted with two observed candidate delivery failures: fix the v3 retry boundary so empty text is actually retried, implement preregistered generation infrastructure retries with all attempts retained, correct auto_by_delivery completeness accounting and allow historical manifests when re-analyzing; thresholds/data/prompts/judge unchanged; old failures retained and holdout untouched",
+      "archivedManifest": "archive/manifest.v3.json",
+      "archivedCandidate": "archive/candidate-round-02",
+      "rejectedRound": "runs/round-02",
+      "supersededAnalyzer": "archive/analyze-before-completeness-fix.mjs",
+      "supersededRound01Analysis": "archive/round-01-analysis-before-completeness-fix.json"
+    }
+  ]
+}

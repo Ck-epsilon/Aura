@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "startedAt": "2026-12-23T15:10:42.894Z",
+  "finishedAt": "2026-12-23T15:10:58.464Z",
+  "model": "deepseek-flash",
+  "split": "dev",
+  "repeat": 1,
+  "concurrency": 1,
+  "requestedCases": [
+    "dev-01"
+  ],
+  "outFile": "E:\\workspaces\\Aura-repo\\.agents\\worktrees\\terminologize-folio\\aura-folio\\docs\\evidence\\terminologize-eval\\runs\\preflight\\generation-deepseek-flash-dev-dev-01-r1.jsonl",
+  "rows": 2
+}

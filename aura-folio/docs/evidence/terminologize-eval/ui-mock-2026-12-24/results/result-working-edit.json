@@ -1,0 +1,31 @@
+{
+  "working": {
+    "draft": "WORKING_EDIT_DRAFT_生成期间修改草稿应中止术语化并保留当前输入。",
+    "prompt": "working",
+    "promptText": "正在按 reframe 重写术语…\nreframe → sharpen；完成后只写回输入框，不自动发送。\n原样发送",
+    "notice": null
+  },
+  "afterEdit": {
+    "draft": "WORKING_EDIT_DRAFT_生成期间修改草稿应中止术语化并保留当前输入。 当前输入被人工修改。",
+    "prompt": null,
+    "promptText": null,
+    "notice": null
+  },
+  "settled": {
+    "draft": "WORKING_EDIT_DRAFT_生成期间修改草稿应中止术语化并保留当前输入。 当前输入被人工修改。",
+    "prompt": null,
+    "promptText": null,
+    "notice": null
+  },
+  "countsBefore": {
+    "ordinary": 6,
+    "reframe": 5,
+    "sharpen": 4
+  },
+  "countsAfter": {
+    "ordinary": 6,
+    "reframe": 6,
+    "sharpen": 4
+  },
+  "waitedMs": 3400
+}

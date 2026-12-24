@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "startedAt": "2026-12-23T18:33:57.586Z",
+  "finishedAt": "2026-12-23T18:41:16.399Z",
+  "model": "deepseek-v4-pro",
+  "split": "holdout",
+  "repeat": 1,
+  "concurrency": 2,
+  "requestedCases": [
+    "hold-01",
+    "hold-02",
+    "hold-03",
+    "hold-04",
+    "hold-05",
+    "hold-06",
+    "hold-07",
+    "hold-08",
+    "hold-09",
+    "hold-10",
+    "hold-11",
+    "hold-12",
+    "hold-13",
+    "hold-14",
+    "hold-15",
+    "hold-16"
+  ],
+  "outFile": "E:\\workspaces\\Aura-repo\\.agents\\worktrees\\terminologize-folio\\aura-folio\\docs\\evidence\\terminologize-eval\\runs\\holdout-01\\generation-deepseek-v4-pro-holdout-r1.jsonl",
+  "rows": 32
+}

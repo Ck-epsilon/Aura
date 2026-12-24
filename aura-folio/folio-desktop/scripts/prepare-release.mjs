@@ -82,7 +82,7 @@ function allDeclaredFiles(projectRoot) {
         : `Missing required release input ${relative}`);
     }
   }
-  for (const plugin of ['bundle', 'cardea', 'core', 'handoff', 'loop', 'rail', 'settings', 'theme', 'tools']) {
+  for (const plugin of ['bundle', 'cardea', 'core', 'handoff', 'loop', 'rail', 'settings', 'terminologize', 'theme', 'tools']) {
     if (!existsSync(path.join(projectRoot, '..', 'packages', plugin, 'package.json'))) {
       throw new Error(`Missing bundled plugin ${plugin}`);
     }

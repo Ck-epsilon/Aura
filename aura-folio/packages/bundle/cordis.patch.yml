@@ -27,6 +27,11 @@
     - id: aurafolio-handoff
       name: '@aurafolio/handoff'
 
+    # 输入区工具栏的“术语化”开关。默认关闭；开启后发送先问是否术语化，
+    # 确认才经 reframe → sharpen 改写并把最终稿写回，不自动发送。
+    - id: aurafolio-terminologize
+      name: '@aurafolio/terminologize'
+
 
 # 手机扫码登录用官方 token 会话；默认 30 天，手机远程原先是一年有效。
 # 这里只延长会话，不改变官方校验与设备管理。

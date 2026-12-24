@@ -3,9 +3,9 @@
 维护规则：每次开工前用 `cordis_inspect_query` 取真实契约；dsh 升级时按此表定位
 `docs/upgrade-guide/v<旧版本>/` 条目。
 
-> 这张表按**代码实际注册的槽位**维护，不按设计文档。2026-12-14 复核：**8 个不同槽位**
-> （共 10 个注册点，`main` 与 `sidebar.panellist`、`conversation.session.header.actions`
-> 各注册两次）。旧表写的 `conversation.composer.dock` **从未注册**（只留在 theme 的
+> 这张表按**代码实际注册的槽位**维护，不按设计文档。2026-12-23 加入 `terminologize` 后为
+> **9 个不同槽位**（共 11 个注册点，`main` 与 `sidebar.panellist`、`conversation.session.header.actions`
+> 各注册两次）；其余槽位仍是 2026-12-14 的校验。旧表写的 `conversation.composer.dock` **从未注册**（只留在 theme 的
 > DETAIL.md 文案里）；旧表把 `openSession` / `formatRelative` 当成标准 prop，实际
 > `openSession` 来自 `ctx.uiWorkspace.openSession`、`formatRelative` 来自
 > `ctx.aurafolio.formatRelative`，都是 rail 自己组装的 props，不是槽位契约。
@@ -21,6 +21,7 @@
 | 会话头左侧 | `conversation.header.leading`（**single**，0.3 契约） | `@aurafolio/rail` | 中（单座；与其它占位者冲突会抛错，当前官方无占位） | ✅ 会话头 chip 正常；长期自有座位或与官方协调策略待定 |
 | 会话头动作 | `conversation.session.header.actions`（list；`auraf-prev` order -6、`auraf-chip` order -4） | `@aurafolio/rail` | 中（窄行会被 `.titleCluster` 裁剪） | ✅ 窄屏已改 |
 | Chat 节点 | `conversation.chat.node`（keyed `turn-process`，`priority:-1`；读 `usePresentation`） | `@aurafolio/cardea` | 高（占位即替换） | ✅ 0.3.0-rc.1：四模式折叠语义接入；完全展开无隐藏规则、官方过程行与程序调用可见；台账用 `turnProcess.open`；Cardea 无独立折叠开关，官方策略让位时仍保留只读台账头。程序子调用纯逻辑通过，真实 `run_code` 浏览器回归待补；空闲 rAF 151→0（见 `evidence/2026-12-15-cardea-v2.md`） |
+| 输入区工具栏 | `conversation.input.left`（list；`auraf-terminologize` order -5；消费 `useInput` / `inputActions` / `sessionId`） | `@aurafolio/terminologize` | 中（拦截依赖真实发送按钮、编辑器 DOM 与输入快照；官方 UI 结构变化会使其退回原生发送） | ✅ 2026-12-24 无 pstack 隔离 UI 复核通过；内部预注册真实模型对照全门槛通过，但 rubric 与候选提示同源，不是独立效度证明（[评测](evidence/2026-12-24-folio-terminologize-real-eval.md) · [UI](evidence/2026-12-24-folio-terminologize-ui.md)） |
 
 ## 标准 prop 依赖（不是槽位，但同样会变）
 
@@ -56,7 +57,7 @@
   package '@aurafolio/theme'`。
 - 因此 `@aurafolio/bundle` 的子包声明必须放在 `peerDependencies`（+ 本地 `devDependencies`
   用 `link:`），让行从 profile 解析。正确配方（一条命令）：
-  `dsh plugin --profile web add <core> <rail> <tools> <theme> <settings> <cardea> <loop> <handoff> <bundle>`
+  `dsh plugin --profile web add <core> <rail> <tools> <theme> <settings> <cardea> <loop> <handoff> <terminologize> <bundle>`
 - bundle 的 `link:` 依赖**不会**被自动装进 profile 根 → 必须显式 add 每个子包；
   子包不声明 `dsh.bundle` 时 CLI 会提示按普通依赖安装，不会被当作 profile 层。
 
