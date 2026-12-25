@@ -13,6 +13,14 @@ import {
   progressFor,
   stageMeta,
 } from '../src/updater.js';
+import {
+  BADGE_FILL,
+  BADGE_RING,
+  addUpdateDot,
+  badgedIcon,
+  decodePng,
+  readIco,
+} from '../scripts/make-update-badge.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (...parts) => readFileSync(path.join(root, ...parts), 'utf8');
@@ -125,4 +133,104 @@ test('the update window capability cannot touch files, processes, dialogs, or th
   assert.deepEqual(capability.windows, ['folio-updater']);
   assert.deepEqual(capability.permissions, ['core:event:default', 'core:window:allow-start-dragging']);
   assert.doesNotMatch(JSON.stringify(capability), /plugin:dialog|plugin:fs|plugin:shell|launcher_|main/);
+});
+
+test('the update badge ICO stays a six-size derivative of the shipped icon', () => {
+  const source = readFileSync(path.join(root, 'src-tauri', 'icons', 'folio.ico'));
+  const generated = readFileSync(path.join(root, 'src-tauri', 'icons', 'folio-update-badge.ico'));
+  const original = readIco(source);
+  const badge = readIco(generated);
+  const expected = readIco(badgedIcon(source));
+  assert.deepEqual(
+    badge.map(({ width, height }) => [width, height]),
+    original.map(({ width, height }) => [width, height]),
+  );
+  assert.deepEqual(
+    badge.map(({ width, height }) => [width, height]),
+    expected.map(({ width, height }) => [width, height]),
+  );
+
+  for (let index = 0; index < original.length; index += 1) {
+    const before = decodePng(original[index].png);
+    const after = decodePng(badge[index].png);
+    const derived = decodePng(expected[index].png);
+    assert.equal(after.width, before.width);
+    assert.equal(after.height, before.height);
+    assert.ok(after.rgba.equals(derived.rgba), `size ${before.width} matches the current generator`);
+    let changed = 0;
+    for (let offset = 0; offset < before.rgba.length; offset += 4) {
+      if (!before.rgba.subarray(offset, offset + 4).equals(after.rgba.subarray(offset, offset + 4))) {
+        changed += 1;
+      }
+    }
+    assert.ok(changed > 0, `size ${before.width} has a notification dot`);
+    assert.ok(changed / (before.width * before.height) < 0.2, `size ${before.width} keeps the rest of the icon`);
+    const x = Math.round(before.width * 0.84);
+    const y = Math.round(before.height * 0.16);
+    const offset = (y * before.width + x) * 4;
+    assert.ok(after.rgba[offset] > 230 && after.rgba[offset + 1] < 100 && after.rgba[offset + 2] < 100);
+  }
+});
+
+test('badge edge pixels stay vivid over transparent straight-alpha pixels', () => {
+  const width = 32;
+  const height = 32;
+  const painted = addUpdateDot(width, height, Buffer.alloc(width * height * 4));
+  let translucentEdges = 0;
+  for (let offset = 0; offset < painted.length; offset += 4) {
+    if (painted[offset + 3] === 0) continue;
+    assert.equal(painted[offset], 255, 'red stays straight-alpha red at every coverage level');
+    if (painted[offset + 3] < 255) translucentEdges += 1;
+  }
+  assert.ok(translucentEdges > 0, 'the sampled dot has partially covered edge pixels');
+});
+
+test('badge compositing keeps translucent source colors in straight alpha', () => {
+  const width = 32;
+  const height = 32;
+  const source = Buffer.alloc(width * height * 4);
+  for (let offset = 0; offset < source.length; offset += 4) {
+    source.set([183, 47, 41, 39], offset);
+  }
+  const painted = addUpdateDot(width, height, source);
+  const size = Math.min(width, height);
+  const centerX = width * 0.84;
+  const centerY = height * 0.16;
+  const outerRadius = size * 0.135;
+  const innerRadius = outerRadius - Math.max(0.75, size * 0.027);
+  const samples = size <= 32 ? 8 : 4;
+  let checked = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      let fill = 0;
+      let ring = 0;
+      for (let sy = 0; sy < samples; sy += 1) {
+        for (let sx = 0; sx < samples; sx += 1) {
+          const dx = x + (sx + 0.5) / samples - centerX;
+          const dy = y + (sy + 0.5) / samples - centerY;
+          const distance = Math.hypot(dx, dy);
+          if (distance <= outerRadius) {
+            if (distance <= innerRadius) fill += 1;
+            else ring += 1;
+          }
+        }
+      }
+      const covered = fill + ring;
+      if (covered === 0 || covered === samples * samples) continue;
+      const offset = (y * width + x) * 4;
+      const alpha = covered / (samples * samples);
+      const sourceAlpha = source[offset + 3] / 255;
+      const outputAlpha = alpha + sourceAlpha * (1 - alpha);
+      for (let channel = 0; channel < 3; channel += 1) {
+        const overlay = (BADGE_FILL[channel] * fill + BADGE_RING[channel] * ring) / covered;
+        const expected = Math.round(
+          (overlay * alpha + source[offset + channel] * sourceAlpha * (1 - alpha)) / outputAlpha,
+        );
+        assert.equal(painted[offset + channel], expected, `straight-alpha channel ${channel} at ${x},${y}`);
+      }
+      assert.equal(painted[offset + 3], Math.round(255 * outputAlpha));
+      checked += 1;
+    }
+  }
+  assert.ok(checked > 0, 'checked at least one partially covered translucent edge');
 });

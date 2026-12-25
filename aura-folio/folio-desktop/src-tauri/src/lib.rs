@@ -24,6 +24,7 @@ mod remote;
 mod settings;
 mod store;
 mod test_harness;
+mod update_badge;
 mod update_window;
 mod updater;
 mod window_chrome;
@@ -413,6 +414,11 @@ pub fn run() {
             let window = window_builder.build()?;
             bridge.attach(window);
             let preferences = Arc::new(Preferences::load(app_data.clone()));
+            let update_badge = update_badge::UpdateBadge::load(
+                &app_data,
+                env!("CARGO_PKG_VERSION"),
+                updater::is_installed(),
+            );
             let launcher = Arc::new(Launcher::new(
                 app.handle().clone(),
                 &bridge,
@@ -422,9 +428,11 @@ pub fn run() {
                 remote,
             ));
             app.manage(preferences.clone());
+            app.manage(update_badge);
             app.manage(launcher.clone());
             updater::cleanup_update_dirs(app.handle(), "startup");
             setup_tray(app, &launcher, &preferences, &log_dir)?;
+            update_badge::sync(app.handle());
             launcher.start();
             Ok(())
         })

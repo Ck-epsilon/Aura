@@ -297,6 +297,7 @@ fn run_update_flow(app: &AppHandle, launcher: &Arc<Launcher>, id: &str) {
                 "elapsed_ms": started.elapsed().as_millis() as u64
             }),
         );
+        crate::update_badge::clear(app, "up-to-date check");
         let _ = decide(app, up_to_date_view(&current));
         return;
     };
@@ -315,6 +316,7 @@ fn run_update_flow(app: &AppHandle, launcher: &Arc<Launcher>, id: &str) {
             "elapsed_ms": started.elapsed().as_millis() as u64
         }),
     );
+    crate::update_badge::set_available(app, &update.version);
     let notes = notes_preview(update.body.as_deref().unwrap_or(""));
     let choice = decide(app, available_view(&current, &update.version, &notes));
     if choice.as_deref() != Some(ACTION_DOWNLOAD) {
