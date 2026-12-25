@@ -39,7 +39,7 @@ window.__ModuleLoader__.load({
  * registration turns "did my change load?" into a single console line instead of
  * a guess: bump this whenever the bundle changes.
  */
-const BUILD = '2026-12-25T21:34'
+const BUILD = '2026-12-25T23:36'
 
 const BODY_LIMIT = 4000
 const ITEM_LIMIT = 25
@@ -1551,16 +1551,15 @@ function ItemRow(props) {
 	if (!showMeta) time = ''
 	const clock = props.showClock === true ? formatClock(item.startedAt) : ''
 	const hasOrdinal = typeof item.ordinal === 'number' && isFinite(item.ordinal)
-	const ordinal = props.showOrdinal !== true
+	const ordinal = props.showOrdinal !== true || !hasOrdinal
 		? null
 		: React.createElement(
 			'span',
 			{
 				className: 'dcg-item-ord',
-				'data-untimed': hasOrdinal ? undefined : '',
-				title: hasOrdinal ? '本轮时间次序：数字越小越早，同号时间相同' : '本轮时间未记录，无法编号',
+				title: '本轮时间次序：数字越小越早，同号时间相同',
 			},
-			hasOrdinal ? '#' + item.ordinal : '未记时',
+			'#' + item.ordinal,
 		)
 	const preview = props.showPreview === false || typeof item.preview !== 'string' ? '' : item.preview
 	const parentTitle = item.depth > 0 && typeof item.parentName === 'string' && item.parentName !== '' ? '来自 ' + item.parentName : undefined
@@ -1708,29 +1707,34 @@ function categoryTimingOf(group, now) {
 			}
 			continue
 		}
-		// Event-only process rows keep the duration slot, but do not invent a timer.
+		// Event-only process rows have no measured interval and no display text.
 		known = false
 	}
 	const live = activeItems > 0
-	if (!known) return { live, known: false, elapsedMs: undefined, text: '未记时' }
+	if (!known) return { live, known: false, elapsedMs: undefined, text: '' }
 	return { live, known: true, elapsedMs, text: formatDuration(elapsedMs) }
 }
 
-/** One category header: label, live timer or total duration, range, count and stats. */
+/** One category header: label, measured duration (when available), range, count and stats. */
 function CategoryRow(props) {
 	const group = props.group
 	const open = props.open
 	const now = typeof props.now === 'number' ? props.now : Date.now()
 	const timing = categoryTimingOf(group, now)
 	const live = timing.live
-	const timingState = timing.known ? (live ? 'running' : 'total') : 'unavailable'
 	const rangeTitle = props.showRanges === true && timeNumberOf(group.firstAt) !== undefined && timeNumberOf(group.lastAt) !== undefined
 		? formatClock(group.firstAt) + ' → ' + formatClock(group.lastAt)
 		: undefined
-	const durationTitle = (timing.known
-		? live ? '本组运行计时（各次运行耗时累计）' : '本组运行总时长（各次运行耗时累计）'
-		: live ? '本组正在运行，但有成员缺少可用的耗时数据' : '本组未记录到可用的耗时数据')
-		+ (rangeTitle === undefined ? '' : ' · ' + rangeTitle)
+	const duration = timing.known
+		? React.createElement('span', {
+			className: 'dcg-cat-duration',
+			'data-timing': live ? 'running' : 'total',
+			title: (live ? '本组运行计时（各次运行耗时累计）' : '本组运行总时长（各次运行耗时累计）')
+				+ (rangeTitle === undefined ? '' : ' · ' + rangeTitle),
+			'aria-label': (live ? '本组运行计时 ' : '本组运行总时长 ') + timing.text,
+		}, timing.text)
+		: null
+	const labelTitle = !timing.known && rangeTitle !== undefined ? rangeTitle : undefined
 	const orderLabel = categoryOrderLabel(group.items)
 	return React.createElement('button', {
 		type: 'button',
@@ -1744,15 +1748,8 @@ function CategoryRow(props) {
 	},
 		chevron(open),
 		live ? React.createElement('span', { className: 'dcg-live-dot', 'aria-hidden': 'true' }) : null,
-		React.createElement('span', { className: 'dcg-cat-label' }, group.label),
-		React.createElement('span', {
-			className: 'dcg-cat-duration',
-			'data-timing': timingState,
-			title: durationTitle,
-			'aria-label': timing.known
-				? (live ? '本组运行计时 ' : '本组运行总时长 ') + timing.text
-				: live ? '本组运行计时未记时' : '本组运行总时长未记时',
-		}, timing.text),
+		React.createElement('span', { className: 'dcg-cat-label', title: labelTitle }, group.label),
+		duration,
 		orderLabel === '' ? null : React.createElement('span', { className: 'dcg-cat-order', title: '本轮时间序号范围：数字越小越早，同号时间相同' }, orderLabel),
 		React.createElement('span', { className: 'dcg-cat-count' }, '×' + group.count),
 		group.ok > 0 ? React.createElement('span', { className: 'dcg-stats' }, React.createElement('span', { className: 'dcg-ok' }, '✓' + group.ok)) : null,
