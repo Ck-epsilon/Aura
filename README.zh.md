@@ -1,6 +1,6 @@
 # Aura
 
-[![license: MIT](https://img.shields.io/badge/license-MIT-2ea44f)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 
 [English](README.md)
 
@@ -43,4 +43,4 @@ Folio 默认沿用官方 `~/.dsh`（或显式 `DSH_HOME`）与官方 `web` profi
 
 ## 许可
 
-[MIT](LICENSE)。AuraFolio 不是 DeepSeek 官方项目；DSH 和相关插件按其自身条款分发。
+[MITNC-1.0](LICENSE)（MIT + NO CLAUDE，源代码可用，非 OSI 开源）。向许可证定义的排除方（Anthropic, PBC、其关联方及代表其行事者）以外的所有人提供 MIT 式许可。AuraFolio 不是 DeepSeek 官方项目；DSH 和相关插件按其自身条款分发。

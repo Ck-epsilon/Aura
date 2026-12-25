@@ -1,6 +1,6 @@
 # Aura
 
-[![license: MIT](https://img.shields.io/badge/license-MIT-2ea44f)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 
 [中文](README.zh.md)
 
@@ -43,4 +43,4 @@ The packages under [`aura-folio/packages`](aura-folio/packages) are maintained a
 
 ## License
 
-[MIT](LICENSE). AuraFolio is not an official DeepSeek project; DSH and its plugins retain their own terms.
+[MITNC-1.0](LICENSE) (MIT + NO CLAUDE), a source-available license (not OSI open source). It grants MIT-style rights to everyone outside the defined Excluded Party: Anthropic, PBC, its affiliates, and parties acting for them. AuraFolio is not an official DeepSeek project; DSH and its plugins retain their own terms.
