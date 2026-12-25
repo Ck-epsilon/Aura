@@ -6,726 +6,890 @@ window.__ModuleLoader__.load({
     const { Button } = require('@deepseek-ai/dsh-client-ui-primitives/client')
     const h = React.createElement
 
-    const ENABLED_KEY = 'auraf.terminologize.enabled'
     const ROUTE = '/auraf-terminologize'
-    const PROMPT_WIDTH = 480
-    const CONFIRM_MS = 3000
+    const STAGES = [
+      { id: 'reframe', name: '整理术语' },
+      { id: 'sharpen', name: '深化请求' },
+    ]
+    const TITLE_ID = 'auraf-terminologize-title'
+    const DESCRIPTION_ID = 'auraf-terminologize-description'
+    const HINT_ID = 'auraf-terminologize-hint'
+    const FOCUSABLE = [
+      'button:not([disabled])',
+      'textarea:not([disabled])',
+      'input:not([disabled])',
+      'select:not([disabled])',
+      'a[href]',
+      '[tabindex]:not([tabindex="-1"])',
+    ].join(',')
 
-    let enabled = false
-    try {
-      enabled = window.localStorage.getItem(ENABLED_KEY) === '1'
-    } catch {
-      enabled = false
+    function inputEligibility(input) {
+      if (!input) return '输入框尚未就绪'
+      if (input.phase !== 'plain' || input.claim) return '输入框正在处理其他操作'
+      if (typeof input.draft !== 'string' || !input.draft.trim()) return '请先写好提示词'
+      if (input.draft.trimStart().startsWith('/')) return 'slash 命令不经过术语化'
+      if (input.attachmentIds?.length) return '带附件的消息暂不术语化'
+      if (input.occurrences?.length) return '带引用或文件引用的草稿暂不术语化'
+      return ''
     }
 
-    let pending = null
-    let notice = null
-    let noticeTimer = null
-    let nextId = 0
-    let active = null
-    let bypass = null
-    let disposed = false
-    const subscribers = new Set()
-
-    function emit() {
-      for (const subscriber of [...subscribers]) {
-        try {
-          subscriber()
-        } catch {
-          // One stale slot must not prevent the others from refreshing.
-        }
-      }
-    }
-
-    function subscribe(subscriber) {
-      subscribers.add(subscriber)
-      return () => subscribers.delete(subscriber)
-    }
-
-    function clearNotice() {
-      if (noticeTimer !== null) clearTimeout(noticeTimer)
-      noticeTimer = null
-      notice = null
-      emit()
-    }
-
-    function showNotice(text) {
-      if (disposed) return
-      if (noticeTimer !== null) clearTimeout(noticeTimer)
-      notice = { id: ++nextId, text }
-      const id = notice.id
-      noticeTimer = setTimeout(() => {
-        if (notice?.id === id) {
-          notice = null
-          noticeTimer = null
-          emit()
-        }
-      }, 6500)
-      emit()
-    }
-
-    function clearPending(candidate, abort = true) {
-      if (!candidate || pending !== candidate) return false
-      pending = null
-      if (candidate.timer !== null) {
-        clearTimeout(candidate.timer)
-        candidate.timer = null
-      }
-      if (abort && candidate.abort) {
-        try {
-          candidate.abort.abort()
-        } catch {
-          // The request may already have completed.
-        }
-      }
-      emit()
-      return true
-    }
-
-    function getActiveCard() {
-      try {
-        return active?.getCard() ?? null
-      } catch {
-        return null
-      }
-    }
-
-    function getActiveInput() {
-      try {
-        return active?.getState()?.input ?? null
-      } catch {
-        return null
-      }
-    }
-
-    function getEditor(card) {
-      if (!card) return null
-      return card.querySelector("[contenteditable='true']")
-    }
-
-    function isVisible(element) {
-      if (!(element instanceof Element)) return false
-      const rect = element.getBoundingClientRect()
-      if (rect.width === 0 || rect.height === 0) return false
-      const style = window.getComputedStyle(element)
-      return style.display !== 'none' && style.visibility !== 'hidden'
-    }
-
-    function hasOpenComposerMenu(card) {
-      const local = card.querySelector('[data-menu-popup], [role="listbox"], [role="menu"], [aria-activedescendant]')
-      if (local && isVisible(local)) return true
-      const menus = document.querySelectorAll('[data-menu-popup], [role="listbox"], [role="menu"], [role="combobox"][aria-expanded="true"]')
-      for (const menu of menus) {
-        if (isVisible(menu)) return true
-      }
-      return false
-    }
-
-    // The composer's primary send action is the button carrying aria-busy.
-    // It can become a stop/retry action; those variants must stay native.
-    function findSendButton(card) {
-      if (!card) return null
-      const buttons = [...card.querySelectorAll('button[aria-busy]')].filter(isVisible)
-      const button = buttons[buttons.length - 1]
-      if (!button || button.disabled || button.hasAttribute('data-sending')) return null
-      const label = button.getAttribute('aria-label') ?? ''
-      if (/stop|停止|中止|取消/i.test(label)) return null
-      if (button.querySelector('svg rect') && !button.querySelector('svg path')) return null
-      return button
-    }
-
-    function canIntercept(input, card, editor) {
-      if (!enabled || !input || !card || !editor) return false
-      if (input.phase !== 'plain' || input.claim) return false
-      if (editor.getAttribute('contenteditable') !== 'true') return false
-      if (typeof input.draft !== 'string' || !input.draft.trim()) return false
-      if (input.draft.trimStart().startsWith('/')) return false
-      if (input.attachmentIds?.length) return false
-      if (input.occurrences?.length) return false
-      if (!findSendButton(card)) return false
-      if (hasOpenComposerMenu(card)) return false
-      return true
-    }
-
-    function isStillValid(candidate) {
-      if (!active || !candidate) return false
-      let state
-      try {
-        state = active.getState()
-      } catch {
-        return false
-      }
-      if (!state || state.sessionId !== candidate.sessionId) return false
-      const input = state.input
-      return Boolean(input)
-        && input.phase === 'plain'
-        && input.draft === candidate.draft
-        && input.draftRev === candidate.draftRev
+    function snapshotIsCurrent(entry, input, sessionId) {
+      return Boolean(entry)
+        && entry.sessionId === sessionId
+        && Boolean(input)
+        && !inputEligibility(input)
+        && input.draft === entry.originalDraft
+        && input.draftRev === entry.originalDraftRev
     }
 
     function classifySendKey(event) {
-      if (event.key !== 'Enter' && event.code !== 'Enter') return null
-      if (event.altKey || event.shiftKey || (event.ctrlKey && event.metaKey)) return null
-      if (event.isComposing || event.keyCode === 229) return null
-      if (typeof event.getModifierState === 'function' && event.getModifierState('AltGraph')) return null
-      return { ctrlKey: event.ctrlKey, metaKey: event.metaKey }
+      if (!event || (event.key !== 'Enter' && event.code !== 'Enter')) return false
+      if (event.isComposing || event.keyCode === 229) return false
+      if (event.nativeEvent && event.nativeEvent.isComposing) return false
+      if (event.altKey || event.shiftKey || (event.ctrlKey && event.metaKey)) return false
+      if (typeof event.getModifierState === 'function' && event.getModifierState('AltGraph')) return false
+      return true
     }
 
-    function isModifierOnly(event) {
-      return event.key === 'Control' || event.key === 'Shift' || event.key === 'Alt'
-        || event.key === 'Meta' || event.key === 'AltGraph' || event.key === 'CapsLock'
+    function stagesFor(status, stage) {
+      const current = Math.max(0, STAGES.findIndex((item) => item.id === stage))
+      return STAGES.map((item, index) => {
+        let state = 'pending'
+        if (status === 'done') state = 'done'
+        else if (status === 'error') state = index < current ? 'done' : index === current ? 'error' : 'pending'
+        else state = index < current ? 'done' : index === current ? 'active' : 'pending'
+        return { ...item, state }
+      })
     }
 
-    function beginPrompt(gesture, input, triggerTarget) {
-      const candidate = {
-        id: ++nextId,
-        sessionId: active.getState().sessionId,
-        draft: input.draft,
-        draftRev: input.draftRev,
-        phase: 'prompt',
-        stage: 'reframe',
-        deadline: Date.now() + CONFIRM_MS,
-        gesture,
-        triggerTarget,
-        timer: null,
-        abort: null,
-      }
-      pending = candidate
-      candidate.timer = setTimeout(() => {
-        if (pending !== candidate) return
-        if (isStillValid(candidate)) sendOriginal(candidate)
-        else clearPending(candidate)
-      }, CONFIRM_MS)
-      emit()
+    function errorText(error) {
+      if (error && typeof error.message === 'string' && error.message.trim()) return error.message
+      return '未知错误'
     }
 
-    function confirmPending(candidate) {
-      if (pending !== candidate || candidate.phase !== 'prompt') return
-      if (!isStillValid(candidate)) {
-        clearPending(candidate)
-        return
-      }
-      if (candidate.timer !== null) {
-        clearTimeout(candidate.timer)
-        candidate.timer = null
-      }
-      candidate.phase = 'working'
-      candidate.stage = 'reframe'
-      candidate.deadline = 0
-      candidate.abort = new AbortController()
-      emit()
-      void runGeneration(candidate)
-    }
-
-    function replayGesture(candidate) {
-      const gesture = candidate.gesture
-      if (gesture.kind === 'click') {
-        const card = getActiveCard()
-        let button = gesture.button
-        if (!button || !button.isConnected || button.disabled) button = findSendButton(card)
-        if (button) {
-          bypass = gesture
-          try {
-            button.click()
-          } finally {
-            bypass = null
-          }
-          return
-        }
-      } else {
-        const card = getActiveCard()
-        const editor = getEditor(card)
-        let target = gesture.target
-        if (!target || !target.isConnected || !editor?.contains(target)) target = editor
-        if (target) {
-          bypass = gesture
-          try {
-            target.dispatchEvent(new KeyboardEvent('keydown', {
-              key: 'Enter',
-              code: 'Enter',
-              keyCode: 13,
-              which: 13,
-              ctrlKey: gesture.ctrlKey,
-              metaKey: gesture.metaKey,
-              shiftKey: false,
-              altKey: false,
-              bubbles: true,
-              cancelable: true,
-              composed: true,
-              view: window,
-            }))
-          } finally {
-            bypass = null
-          }
-          return
-        }
-      }
-      try {
-        active?.getState()?.actions?.submit?.()
-      } catch {
-        // No replayable control remained. Leave the draft in place.
-      }
-    }
-
-    function sendOriginal(candidate) {
-      if (pending !== candidate) return
-      if (!isStillValid(candidate)) {
-        clearPending(candidate)
-        return
-      }
-      clearPending(candidate)
-      replayGesture(candidate)
-    }
-
-    async function runGeneration(candidate) {
-      try {
-        const response = await fetch(ROUTE, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'same-origin',
-          body: JSON.stringify({ text: candidate.draft }),
-          signal: candidate.abort.signal,
-        })
-        if (!response.ok) {
-          let detail = ''
-          try {
-            const value = await response.json()
-            if (typeof value?.error === 'string') detail = value.error
-          } catch {
-            // The status code is enough to report a useful failure.
-          }
-          throw new Error(detail || `本地服务返回 ${response.status}`)
-        }
-        if (!response.body) throw new Error('本地服务没有返回内容')
-
-        const reader = response.body.getReader()
-        const decoder = new TextDecoder()
-        let buffer = ''
-        let finalText = null
-        let serverError = null
-
-        for (;;) {
-          const { done, value } = await reader.read()
-          if (done) break
-          buffer += decoder.decode(value, { stream: true })
-          let newline
-          while ((newline = buffer.indexOf('\n')) >= 0) {
-            const line = buffer.slice(0, newline).trim()
-            buffer = buffer.slice(newline + 1)
-            if (!line) continue
-            let event
-            try {
-              event = JSON.parse(line)
-            } catch {
-              throw new Error('本地服务返回了无法解析的进度')
-            }
-            if (pending !== candidate) return
-            if (event.type === 'phase') {
-              if (event.phase === 'reframe' || event.phase === 'sharpen') {
-                candidate.stage = event.phase
-                emit()
-              }
-            } else if (event.type === 'result') {
-              if (typeof event.text !== 'string' || !event.text.trim()) throw new Error('本地服务没有返回最终稿')
-              finalText = event.text
-            } else if (event.type === 'error') {
-              serverError = typeof event.message === 'string' && event.message ? event.message : '术语化失败'
-            }
-          }
-        }
-
-        if (pending !== candidate) return
-        if (serverError) throw new Error(serverError)
-        if (finalText === null) throw new Error('本地服务没有返回最终稿')
-        if (!isStillValid(candidate)) {
-          clearPending(candidate)
-          showNotice('术语化结果未写回：草稿已变化或当前输入不可用；你的当前草稿仍保留。')
-          return
-        }
-
-        const state = active.getState()
-        if (candidate.timer !== null) {
-          clearTimeout(candidate.timer)
-          candidate.timer = null
-        }
-        pending = null
-        emit()
-
-        let inserted = false
+    async function consumeProgress(response, onPhase) {
+      if (!response.ok) {
+        let detail = ''
         try {
-          inserted = state.actions.insertText(finalText, {
-            start: 0,
-            end: candidate.draft.length,
-            draftRev: candidate.draftRev,
-          })
+          const value = await response.json()
+          if (typeof value?.error === 'string') detail = value.error
         } catch {
-          inserted = false
+          // The status code is enough to report a useful failure.
         }
+        throw new Error(detail || `本地服务返回 ${response.status}`)
+      }
+      if (!response.body) throw new Error('本地服务没有返回内容')
 
-        if (!inserted) {
-          showNotice('术语化结果未写回：输入框已变化；你的当前草稿仍保留，未被发送。')
-          return
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      let finalText = null
+      let serverError = null
+
+      const consumeLine = (raw) => {
+        const line = raw.trim()
+        if (!line) return
+        let event
+        try {
+          event = JSON.parse(line)
+        } catch {
+          throw new Error('本地服务返回了无法解析的进度')
         }
-        showNotice(finalText === candidate.draft
-          ? '术语化完成，内容未变；最终稿仍在输入框，未发送。'
-          : '已写回术语化后的最终稿，未发送。请检查后自行发送。')
-      } catch (error) {
-        if (pending !== candidate) return
-        clearPending(candidate)
-        if (error?.name === 'AbortError') return
-        showNotice(`术语化失败，原稿仍保留且未发送：${error?.message || '未知错误'}`)
-      }
-    }
-
-    function setEnabled(next) {
-      next = Boolean(next)
-      if (enabled === next) return
-      enabled = next
-      try {
-        window.localStorage.setItem(ENABLED_KEY, next ? '1' : '0')
-      } catch {
-        // Privacy modes may deny storage; the in-page switch still works.
-      }
-      const hadPending = Boolean(pending)
-      if (!next && pending) clearPending(pending)
-      else emit()
-      if (hadPending) showNotice('已关闭术语化，未发送；草稿保留。')
-    }
-
-    function onStorage(event) {
-      if (event.key !== ENABLED_KEY) return
-      const next = event.newValue === '1'
-      if (enabled === next) return
-      enabled = next
-      if (!next && pending) clearPending(pending)
-      else emit()
-    }
-
-    function removePendingForEdit(event) {
-      if (bypass || !pending) return
-      const card = getActiveCard()
-      const editor = getEditor(card)
-      if (!editor) return
-      if (event.target === editor || editor.contains(event.target)) clearPending(pending)
-    }
-
-    function onClick(event) {
-      if (bypass || disposed) return
-      if (!enabled && !pending) return
-      const target = event.target instanceof Element ? event.target : null
-      if (!target) return
-      if (target.closest('[data-auraf-terminologize-toggle]') || target.closest('[data-auraf-terminologize-prompt]')) return
-
-      const card = getActiveCard()
-      if (!card) return
-      const sendButton = findSendButton(card)
-      if (sendButton && (target === sendButton || sendButton.contains(target))) {
-        if (pending) {
-          event.preventDefault()
-          event.stopImmediatePropagation()
-          if (!isStillValid(pending)) {
-            clearPending(pending)
-            return
-          }
-          if (pending.phase === 'prompt') confirmPending(pending)
-          return
+        if (event?.type === 'phase') {
+          if ((event.phase === 'reframe' || event.phase === 'sharpen') && onPhase) onPhase(event.phase)
+        } else if (event?.type === 'result') {
+          if (typeof event.text !== 'string' || !event.text.trim()) throw new Error('本地服务没有返回最终稿')
+          finalText = event.text
+        } else if (event?.type === 'error') {
+          serverError = typeof event.message === 'string' && event.message ? event.message : '术语化失败'
         }
-        if (!enabled) return
-        const editor = getEditor(card)
-        const input = getActiveInput()
-        if (!canIntercept(input, card, editor)) return
-        event.preventDefault()
-        event.stopImmediatePropagation()
-        beginPrompt({ kind: 'click', button: sendButton }, input, sendButton)
-        return
       }
 
-      if (pending) clearPending(pending)
-    }
-
-    function onKeyDown(event) {
-      if (bypass || disposed) return
-      if (event.isComposing || event.keyCode === 229) return
-      const card = getActiveCard()
-      if (!card) return
-      const editor = getEditor(card)
-      const inEditor = Boolean(editor) && (event.target === editor || editor.contains(event.target))
-      const sendKey = classifySendKey(event)
-
-      if (pending) {
-        if (event.key === 'Escape' && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
-          event.preventDefault()
-          event.stopImmediatePropagation()
-          sendOriginal(pending)
-          return
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        let newline
+        while ((newline = buffer.indexOf('\n')) >= 0) {
+          consumeLine(buffer.slice(0, newline))
+          buffer = buffer.slice(newline + 1)
         }
-        if (sendKey && inEditor) {
-          event.preventDefault()
-          event.stopImmediatePropagation()
-          if (event.repeat) return
-          if (!isStillValid(pending)) {
-            clearPending(pending)
-            return
-          }
-          if (pending.phase === 'prompt') confirmPending(pending)
-          return
-        }
-        if (isModifierOnly(event)) return
-        if (inEditor) {
-          clearPending(pending)
-          return
-        }
-        return
       }
+      buffer += decoder.decode()
+      if (buffer.trim()) consumeLine(buffer)
 
-      if (!enabled) return
-      if (!sendKey || !inEditor || event.repeat) return
-      const input = getActiveInput()
-      if (!canIntercept(input, card, editor)) return
-      event.preventDefault()
-      event.stopImmediatePropagation()
-      beginPrompt({
-        kind: 'key',
-        ctrlKey: sendKey.ctrlKey,
-        metaKey: sendKey.metaKey,
-        target: event.target instanceof Element ? event.target : editor,
-      }, input, event.target)
+      if (serverError) throw new Error(serverError)
+      if (finalText === null) throw new Error('本地服务没有返回最终稿')
+      return finalText
     }
 
-    function onBeforeInput(event) {
-      removePendingForEdit(event)
+    async function requestTerminologize(text, signal, onPhase) {
+      const response = await fetch(ROUTE, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ text }),
+        signal,
+      })
+      return consumeProgress(response, onPhase)
     }
 
-    function onViewportChange() {
-      if (pending || notice) emit()
-    }
+    const MODAL_CSS = `
+.auraf-term-trigger:hover:not(:disabled) {
+  color: var(--auraf-accent-text, var(--dsw-alias-brand-primary)) !important;
+  background: var(--auraf-accent-soft, var(--dsw-alias-interactive-bg-hover)) !important;
+}
+.auraf-term-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: var(--dsw-alias-bg-mask-1, rgba(16, 30, 52, 0.4));
+}
+.auraf-term-dialog {
+  box-sizing: border-box;
+  width: min(680px, 100%);
+  max-height: min(820px, calc(100dvh - 40px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(23, 43, 68, 0.14));
+  border-radius: var(--auraf-r-card, 16px);
+  background-color: var(--dsw-alias-bg-overlay, #fcfbf7);
+  color: var(--dsw-alias-label-primary, #152337);
+  box-shadow: var(--auraf-shadow-pop, 0 20px 58px -22px rgba(16, 32, 56, 0.35));
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.55;
+  text-align: left;
+}
+.auraf-term-dialog:focus { outline: none; }
+.auraf-term-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  padding: 22px 26px 15px;
+}
+.auraf-term-heading { flex: 1 1 auto; min-width: 0; }
+.auraf-term-title {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--dsw-alias-label-primary, #152337);
+  font-family: var(--nl-serif, "Noto Serif SC", "Source Han Serif SC", serif);
+  font-size: 24px;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: 0.03em;
+}
+.auraf-term-title::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 3px;
+  height: 0.9em;
+  border-radius: 2px;
+  background: var(--auraf-accent, #2a5b91);
+}
+.auraf-term-subtitle {
+  margin: 7px 0 0;
+  color: var(--dsw-alias-label-secondary, #3f5065);
+  font-size: 13px;
+  line-height: 1.65;
+}
+.auraf-term-close {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin: -3px -6px 0 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--auraf-r-pill, 999px);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, #3f5065);
+  font: inherit;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color var(--auraf-dur-1, 120ms) ease, color var(--auraf-dur-1, 120ms) ease;
+}
+.auraf-term-close:hover {
+  background: var(--auraf-accent-soft, rgba(42, 91, 145, 0.1));
+  color: var(--dsw-alias-label-primary, #152337);
+}
+.auraf-term-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+  padding: 0 26px 20px;
+}
+.auraf-term-steps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(23, 43, 68, 0.14));
+  border-radius: var(--auraf-r-control, 9px);
+  background: var(--dsw-alias-bg-layer-3, #f6f3ec);
+}
+.auraf-term-step { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.auraf-term-step-mark {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  box-sizing: border-box;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(23, 43, 68, 0.27));
+  border-radius: 50%;
+  color: var(--dsw-alias-label-tertiary, #516175);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.auraf-term-step[data-state='active'] .auraf-term-step-mark {
+  border-color: var(--auraf-accent, #2a5b91);
+  color: var(--auraf-accent-text, #1d446d);
+  box-shadow: 0 0 0 3px var(--auraf-accent-soft, rgba(42, 91, 145, 0.1));
+}
+.auraf-term-step[data-state='done'] .auraf-term-step-mark {
+  border-color: var(--dsw-alias-state-success-primary, #1f6470);
+  background: var(--dsw-alias-state-success-primary, #1f6470);
+  color: var(--dsw-alias-label-primary-inverted, #fafcff);
+}
+.auraf-term-step[data-state='error'] .auraf-term-step-mark {
+  border-color: var(--dsw-alias-state-error-primary, #973d49);
+  color: var(--dsw-alias-state-error-primary, #973d49);
+}
+.auraf-term-step-copy { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.auraf-term-step-name {
+  color: var(--dsw-alias-label-primary, #152337);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.auraf-term-step[data-state='pending'] .auraf-term-step-name { color: var(--dsw-alias-label-secondary, #3f5065); font-weight: 500; }
+.auraf-term-step-code {
+  margin-left: 4px;
+  color: var(--dsw-alias-label-tertiary, #516175);
+  font-family: var(--ds-font-family-code, ui-monospace, monospace);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+.auraf-term-step-status { color: var(--dsw-alias-label-secondary, #3f5065); font-size: 11px; line-height: 1.45; }
+.auraf-term-step[data-state='active'] .auraf-term-step-status { color: var(--auraf-accent-text, #1d446d); }
+.auraf-term-step[data-state='error'] .auraf-term-step-status { color: var(--dsw-alias-state-error-primary, #973d49); }
+.auraf-term-step-arrow { color: var(--dsw-alias-label-tertiary, #516175); font-size: 16px; line-height: 1; }
+.auraf-term-spinner {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  box-sizing: border-box;
+  border: 2px solid var(--dsw-alias-border-l2, rgba(23, 43, 68, 0.27));
+  border-top-color: var(--auraf-accent, #2a5b91);
+  border-radius: 50%;
+  animation: auraf-term-spin 0.8s linear infinite;
+}
+@keyframes auraf-term-spin { to { transform: rotate(360deg); } }
+.auraf-term-result { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.auraf-term-result-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.auraf-term-label {
+  margin: 0;
+  color: var(--dsw-alias-label-primary, #152337);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.auraf-term-meta { color: var(--dsw-alias-label-secondary, #3f5065); font-size: 12px; }
+.auraf-term-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 188px;
+  max-height: 46vh;
+  margin: 0;
+  padding: 13px 14px;
+  resize: vertical;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(23, 43, 68, 0.27));
+  border-radius: var(--auraf-r-control, 9px);
+  background: var(--dsw-alias-bg-layer-1, #fcfaf4);
+  color: var(--dsw-alias-label-primary, #152337);
+  caret-color: var(--auraf-accent, #2a5b91);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.75;
+}
+.auraf-term-input:hover { border-color: var(--dsw-alias-border-l4, rgba(23, 43, 68, 0.38)); }
+.auraf-term-input::placeholder { color: var(--dsw-alias-label-tertiary, #516175); opacity: 1; }
+.auraf-term-placeholder {
+  min-height: 164px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  padding: 22px 18px;
+  border: 1px dashed var(--dsw-alias-border-l2, rgba(23, 43, 68, 0.27));
+  border-radius: var(--auraf-r-control, 9px);
+  background: var(--dsw-alias-bg-layer-3, #f6f3ec);
+  color: var(--dsw-alias-label-secondary, #3f5065);
+}
+.auraf-term-placeholder-title { margin: 0; color: var(--dsw-alias-label-primary, #152337); font-size: 13px; font-weight: 600; }
+.auraf-term-placeholder-copy { margin: 0; font-size: 12px; line-height: 1.7; }
+.auraf-term-error, .auraf-term-notice {
+  padding: 13px 15px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(23, 43, 68, 0.14));
+  border-left: 3px solid var(--dsw-alias-state-error-primary, #973d49);
+  border-radius: var(--auraf-r-control, 9px);
+  background: var(--dsw-alias-bg-layer-3, #f6f3ec);
+}
+.auraf-term-notice { border-left-color: var(--dsw-alias-state-warn-primary, #805511); }
+.auraf-term-error-title { margin: 0 0 3px; color: var(--dsw-alias-state-error-primary, #973d49); font-size: 13px; font-weight: 600; }
+.auraf-term-error-copy { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; color: var(--dsw-alias-label-primary, #152337); font-size: 12px; line-height: 1.65; }
+.auraf-term-notice { color: var(--dsw-alias-state-warn-primary, #805511); font-size: 12px; line-height: 1.65; }
+.auraf-term-footer {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 26px 18px;
+  border-top: 1px solid var(--dsw-alias-border-l1, rgba(23, 43, 68, 0.14));
+}
+.auraf-term-footer-hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  color: var(--dsw-alias-label-secondary, #3f5065);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.auraf-term-footer-hint[data-tone='warning'] { color: var(--dsw-alias-state-warn-primary, #805511); }
+.auraf-term-footer-hint[data-tone='error'] { color: var(--dsw-alias-state-error-primary, #973d49); }
+.auraf-term-actions { flex: 0 0 auto; display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.auraf-term-button {
+  box-sizing: border-box;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 14px;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: var(--auraf-r-control, 9px);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  letter-spacing: 0.015em;
+  cursor: pointer;
+  transition: background-color var(--auraf-dur-1, 120ms) ease, border-color var(--auraf-dur-1, 120ms) ease, color var(--auraf-dur-1, 120ms) ease;
+}
+.auraf-term-button:disabled { cursor: not-allowed; }
+.auraf-term-quiet {
+  border-color: var(--dsw-alias-border-l1, rgba(23, 43, 68, 0.14));
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, #3f5065);
+}
+.auraf-term-quiet:hover:not(:disabled) {
+  border-color: var(--dsw-alias-border-l2, rgba(23, 43, 68, 0.27));
+  background: var(--auraf-layer-hover, rgba(23, 42, 66, 0.055));
+  color: var(--dsw-alias-label-primary, #152337);
+}
+.auraf-term-send {
+  min-width: 78px;
+  background: var(--dsw-alias-button-primary-fill, #2a5b91);
+  color: var(--dsw-alias-label-primary-inverted, #fafcff);
+}
+.auraf-term-send:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover, #21466f); }
+.auraf-term-send:disabled {
+  background: var(--dsw-alias-button-primary-dimmed, #d5e1ee);
+  color: var(--auraf-ink-soft, var(--dsw-alias-label-secondary, #3f5065));
+  opacity: 1;
+}
+.auraf-term-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+html[data-auraf-theme-motion='off'] .auraf-term-button,
+html[data-auraf-theme-motion='off'] .auraf-term-close { transition: none !important; }
+html[data-auraf-theme-motion='off'] .auraf-term-spinner { animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .auraf-term-button, .auraf-term-close { transition: none !important; }
+  .auraf-term-spinner { animation: none !important; }
+}
+@media (max-width: 520px) {
+  .auraf-term-backdrop { padding: 12px; }
+  .auraf-term-dialog { max-height: calc(100dvh - 24px); }
+  .auraf-term-header { padding: 18px 18px 13px; gap: 10px; }
+  .auraf-term-body { padding: 0 18px 16px; }
+  .auraf-term-steps { grid-template-columns: 1fr; gap: 10px; padding: 12px; }
+  .auraf-term-step-arrow { display: none; }
+  .auraf-term-step-code { display: none; }
+  .auraf-term-footer { flex-wrap: wrap; gap: 10px; padding: 12px 18px 14px; }
+  .auraf-term-footer-hint { flex-basis: 100%; }
+  .auraf-term-actions { width: 100%; }
+}
+`
 
-    function registerActive(registration) {
-      active = registration
-      if (pending && pending.sessionId !== registration.sessionId) clearPending(pending)
-      return () => {
-        if (active !== registration) return
-        active = null
-        if (pending) clearPending(pending)
-      }
-    }
-
-    function portalPosition(card, width) {
-      if (!card || !card.isConnected) return null
-      try {
-        const rect = card.getBoundingClientRect()
-        if (rect.width === 0 || rect.height === 0) return null
-        const viewportWidth = window.innerWidth
-        const viewportHeight = window.innerHeight
-        const actualWidth = Math.min(width, Math.max(260, viewportWidth - 24))
-        let left = rect.left + rect.width / 2 - actualWidth / 2
-        left = Math.max(12, Math.min(left, viewportWidth - actualWidth - 12))
-        const above = rect.top > 170
-        return {
-          left,
-          width: actualWidth,
-          above,
-          ...(above
-            ? { bottom: Math.max(12, viewportHeight - rect.top + 10) }
-            : { top: Math.min(viewportHeight - 12, rect.bottom + 10) }),
-        }
-      } catch {
-        return null
-      }
-    }
-
-    const panelBase = {
-      position: 'fixed',
-      zIndex: 100000,
-      boxSizing: 'border-box',
-      padding: '12px 14px',
-      borderRadius: '12px',
-      background: 'var(--dsw-alias-bg-layer-1, #ffffff)',
-      color: 'var(--dsw-alias-label-primary, #202124)',
-      border: '1px solid var(--dsw-alias-border-l4, rgba(120, 120, 128, .38))',
-      boxShadow: '0 12px 36px rgba(0, 0, 0, .22)',
-      fontFamily: 'inherit',
-      fontSize: 13,
-      lineHeight: 1.5,
-      textAlign: 'left',
-    }
-
-    function Prompt({ candidate, position, input }) {
-      const prompt = candidate.phase === 'prompt'
-      const remaining = prompt ? Math.max(1, Math.ceil((candidate.deadline - Date.now()) / 1000)) : 0
-      const arrow = position.above
-        ? { bottom: -6, borderRight: '1px solid var(--dsw-alias-border-l4, rgba(120,120,128,.38))', borderBottom: '1px solid var(--dsw-alias-border-l4, rgba(120,120,128,.38))' }
-        : { top: -6, borderLeft: '1px solid var(--dsw-alias-border-l4, rgba(120,120,128,.38))', borderTop: '1px solid var(--dsw-alias-border-l4, rgba(120,120,128,.38))' }
-
-      const stageLabel = candidate.stage === 'sharpen' ? '正在 sharpen 最终稿…' : '正在按 reframe 重写术语…'
-      const confirmFromButton = () => {
-        if (pending === candidate) confirmPending(candidate)
-      }
-      const sendFromButton = () => {
-        if (pending === candidate) sendOriginal(candidate)
-      }
-
-      return h('div', {
-        'data-auraf-terminologize-prompt': prompt ? 'confirm' : 'working',
-        role: 'dialog',
-        'aria-modal': 'false',
-        'aria-label': prompt ? '是否术语化？' : '正在术语化',
-        style: {
-          ...panelBase,
-          left: `${position.left}px`,
-          width: `${position.width}px`,
-          ...(position.above ? { bottom: `${position.bottom}px` } : { top: `${position.top}px` }),
-        },
-      },
-        h('span', {
-          'aria-hidden': 'true',
-          style: { position: 'absolute', width: 10, height: 10, left: '50%', marginLeft: -5, transform: 'rotate(45deg)', background: 'var(--dsw-alias-bg-layer-1, #ffffff)', ...arrow },
-        }),
-        prompt
-          ? h(React.Fragment, null,
-              h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 12 } },
-                h('div', { style: { fontSize: 14, fontWeight: 650 } }, '是否术语化？'),
-                h('div', { style: { marginLeft: 'auto', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', color: 'var(--dsw-alias-label-secondary, #666)' } }, `${remaining} 秒后原样发送`),
-              ),
-              h('div', { style: { marginTop: 3, color: 'var(--dsw-alias-label-secondary, #666)' } }, '再次点发送或按当前发送手势确认；Esc 放弃术语化并原样发送。'),
-              h('div', { style: { display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 10 } },
-                h(Button, { variant: 'ghost', size: 'sm', onClick: sendFromButton, 'data-auraf-terminologize-action': 'send' }, '原样发送'),
-                h(Button, { variant: 'primary', size: 'sm', onClick: confirmFromButton, 'data-auraf-terminologize-action': 'confirm' }, '术语化'),
-              ),
-            )
-          : h(React.Fragment, null,
-              h('div', { style: { display: 'flex', alignItems: 'center', gap: 9 } },
-                h('span', { 'aria-hidden': 'true', style: { display: 'inline-block', width: 11, height: 11, borderRadius: '50%', border: '2px solid var(--dsw-alias-border-l3, #bbb)', borderTopColor: 'var(--dsw-alias-button-primary-fill, #4f6ef7)', animation: 'auraf-terminologize-spin .8s linear infinite' } }),
-                h('div', { style: { fontSize: 14, fontWeight: 650 } }, stageLabel),
-              ),
-              h('div', { style: { marginTop: 3, color: 'var(--dsw-alias-label-secondary, #666)' } }, 'reframe → sharpen；完成后只写回输入框，不自动发送。'),
-              h('div', { style: { display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 10 } },
-                h(Button, { variant: 'ghost', size: 'sm', onClick: sendFromButton, 'data-auraf-terminologize-action': 'send' }, '原样发送'),
-              ),
-            ),
-        h('style', null, '@keyframes auraf-terminologize-spin { to { transform: rotate(360deg); } }'),
-      )
-    }
-
-    function Notice({ value, position }) {
-      return h('div', {
-        role: 'status',
-        'aria-live': 'polite',
-        'data-auraf-terminologize-notice': '',
-        style: {
-          ...panelBase,
-          padding: '8px 12px',
-          left: `${position.left}px`,
-          width: `${position.width}px`,
-          ...(position.above ? { bottom: `${position.bottom}px` } : { top: `${position.top}px` }),
-          color: 'var(--dsw-alias-label-secondary, #666)',
-        },
-      }, value.text)
+    function stageStateLabel(state, status) {
+      if (state === 'done') return '已完成'
+      if (state === 'active') return '进行中'
+      if (state === 'error') return '未完成'
+      return status === 'error' ? '未开始' : '等待'
     }
 
     function TerminologizeControl(props) {
       const { useInput, inputActions, sessionId } = props
       const input = useInput((state) => state)
-      const [, forceRender] = React.useReducer((value) => value + 1, 0)
-      const rootRef = React.useRef(null)
-      const live = React.useRef(null)
-      live.current = { input, actions: inputActions, sessionId }
+      const [dialog, setDialog] = React.useState(null)
+      const dialogRef = React.useRef(null)
+      const inputRef = React.useRef(input)
+      const actionsRef = React.useRef(inputActions)
+      const sessionRef = React.useRef(sessionId)
+      const runRef = React.useRef(null)
+      const sequenceRef = React.useRef(0)
+      const sendingRef = React.useRef(false)
+      const triggerRef = React.useRef(null)
+      const modalRef = React.useRef(null)
+      const restoreFocusRef = React.useRef(false)
+      const wasOpenRef = React.useRef(false)
+      dialogRef.current = dialog
+      inputRef.current = input
+      actionsRef.current = inputActions
+      sessionRef.current = sessionId
 
-      React.useEffect(() => subscribe(forceRender), [])
-      React.useEffect(() => registerActive({
-        sessionId,
-        getState: () => live.current,
-        getCard: () => rootRef.current?.closest('[data-composer-card]') ?? null,
-      }), [sessionId])
-
-      React.useEffect(() => {
-        if (!pending || pending.sessionId !== sessionId) return
-        if (!isStillValid(pending)) clearPending(pending)
-      }, [input?.draftRev, input?.draft, input?.phase, sessionId])
-
-      const promptActive = pending && pending.sessionId === sessionId && pending.phase === 'prompt'
-      React.useEffect(() => {
-        if (!promptActive) return undefined
-        const interval = setInterval(forceRender, 100)
-        return () => clearInterval(interval)
-      }, [promptActive, pending?.id])
-
-      const card = rootRef.current?.closest('[data-composer-card]') ?? null
-      let promptPortal = null
-      const candidate = pending && pending.sessionId === sessionId ? pending : null
-      if (candidate) {
-        const position = portalPosition(card, PROMPT_WIDTH)
-        if (position) promptPortal = ReactDOM.createPortal(h(Prompt, { candidate, position, input }), document.body)
-      }
-      let noticePortal = null
-      if (!candidate && notice) {
-        const position = portalPosition(card, PROMPT_WIDTH)
-        if (position) noticePortal = ReactDOM.createPortal(h(Notice, { value: notice, position }), document.body)
+      function abortRun() {
+        const run = runRef.current
+        runRef.current = null
+        if (run) {
+          try {
+            run.controller.abort()
+          } catch {
+            // The request may already have completed.
+          }
+        }
       }
 
-      const toggle = h(Button, {
-        ref: rootRef,
+      async function runFlow(attempt, text) {
+        try {
+          const finalText = await requestTerminologize(text, attempt.controller.signal, (stage) => {
+            if (runRef.current !== attempt) return
+            setDialog((current) => current && current.id === attempt.id && current.status === 'working'
+              ? { ...current, stage }
+              : current)
+          })
+          if (runRef.current !== attempt) return
+          runRef.current = null
+          setDialog((current) => current && current.id === attempt.id
+            ? { ...current, status: 'done', stage: 'sharpen', result: finalText, edited: finalText, error: '', sendError: '' }
+            : current)
+        } catch (error) {
+          if (runRef.current !== attempt) return
+          runRef.current = null
+          if (attempt.controller.signal.aborted || error?.name === 'AbortError') return
+          setDialog((current) => current && current.id === attempt.id
+            ? { ...current, status: 'error', error: errorText(error) }
+            : current)
+        }
+      }
+
+      function startAttempt(snapshot) {
+        abortRun()
+        sendingRef.current = false
+        const attempt = { id: snapshot.id, controller: new AbortController() }
+        runRef.current = attempt
+        setDialog({
+          ...snapshot,
+          status: 'working',
+          stage: 'reframe',
+          result: '',
+          edited: '',
+          error: '',
+          sendError: '',
+        })
+        void runFlow(attempt, snapshot.originalDraft)
+      }
+
+      function openFlow() {
+        if (dialogRef.current) return
+        const currentInput = inputRef.current
+        if (!sessionRef.current || inputEligibility(currentInput)) return
+        sendingRef.current = false
+        startAttempt({
+          id: ++sequenceRef.current,
+          sessionId: sessionRef.current,
+          originalDraft: currentInput.draft,
+          originalDraftRev: currentInput.draftRev,
+        })
+      }
+
+      function retryFlow() {
+        const current = dialogRef.current
+        if (!current || !snapshotIsCurrent(current, inputRef.current, sessionRef.current)) return
+        startAttempt({
+          id: ++sequenceRef.current,
+          sessionId: current.sessionId,
+          originalDraft: current.originalDraft,
+          originalDraftRev: current.originalDraftRev,
+        })
+      }
+
+      function dismiss(restoreFocus) {
+        abortRun()
+        sendingRef.current = false
+        if (restoreFocus) restoreFocusRef.current = true
+        setDialog(null)
+      }
+
+      function sendResult() {
+        const current = dialogRef.current
+        if (!current || current.status !== 'done' || sendingRef.current) return
+        if (!current.edited.trim()) return
+        if (!snapshotIsCurrent(current, inputRef.current, sessionRef.current)) return
+        sendingRef.current = true
+        const actions = actionsRef.current
+        try {
+          actions.setDraft(current.edited)
+          actions.submit()
+        } catch (error) {
+          sendingRef.current = false
+          setDialog((previous) => previous && previous.id === current.id
+            ? { ...previous, sendError: `无法发送到当前会话：${errorText(error)}。` }
+            : previous)
+          return
+        }
+        restoreFocusRef.current = true
+        setDialog(null)
+      }
+
+      React.useEffect(() => {
+        return () => {
+          abortRun()
+          sendingRef.current = false
+        }
+      }, [])
+
+      React.useEffect(() => {
+        const current = dialogRef.current
+        if (current && current.sessionId !== sessionId) dismiss(false)
+      }, [sessionId])
+
+      React.useEffect(() => {
+        const current = dialogRef.current
+        if (!current || current.status !== 'working' || current.sessionId !== sessionId) return
+        if (snapshotIsCurrent(current, input, sessionId)) return
+        abortRun()
+        setDialog((previous) => previous && previous.id === current.id
+          ? { ...previous, status: 'error', error: '输入框中的原稿已变化，本次术语化已取消；当前草稿未被改写，也未发送。' }
+          : previous)
+      }, [input, sessionId])
+
+      React.useEffect(() => {
+        if (!dialog) return
+        const root = modalRef.current
+        if (!root) return
+        if (dialog.status === 'done') {
+          const editor = root.querySelector('[data-auraf-terminologize-editor]')
+          if (editor) {
+            editor.focus({ preventScroll: true })
+            try {
+              editor.setSelectionRange(editor.value.length, editor.value.length)
+            } catch {
+              // The textarea is always text-selectable; a focus host may restrict selection.
+            }
+          }
+        } else {
+          root.focus({ preventScroll: true })
+        }
+      }, [dialog?.id, dialog?.status])
+
+      React.useEffect(() => {
+        if (wasOpenRef.current && !dialog && restoreFocusRef.current) {
+          restoreFocusRef.current = false
+          const trigger = triggerRef.current
+          if (trigger && !trigger.disabled) {
+            trigger.focus({ preventScroll: true })
+          } else {
+            const composer = document.querySelector('[data-composer-input][contenteditable="true"]')
+              || document.querySelector('[data-composer-input]')
+            if (composer && typeof composer.focus === 'function') composer.focus({ preventScroll: true })
+          }
+        }
+        wasOpenRef.current = Boolean(dialog)
+      }, [dialog])
+
+      React.useEffect(() => {
+        if (!dialog) return undefined
+        const onKeyDown = (event) => {
+          if (event.isComposing || event.keyCode === 229) return
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            event.stopPropagation()
+            dismiss(true)
+            return
+          }
+          if (event.key !== 'Tab') return
+          const root = modalRef.current
+          if (!root) return
+          const nodes = [...root.querySelectorAll(FOCUSABLE)].filter((node) => node.getClientRects().length > 0)
+          if (nodes.length === 0) {
+            event.preventDefault()
+            event.stopPropagation()
+            root.focus({ preventScroll: true })
+            return
+          }
+          const first = nodes[0]
+          const last = nodes[nodes.length - 1]
+          const active = document.activeElement
+          if (event.shiftKey && (active === first || active === root || !root.contains(active))) {
+            event.preventDefault()
+            event.stopPropagation()
+            last.focus({ preventScroll: true })
+          } else if (!event.shiftKey && (active === last || !root.contains(active))) {
+            event.preventDefault()
+            event.stopPropagation()
+            first.focus({ preventScroll: true })
+          } else {
+            event.stopPropagation()
+          }
+        }
+        document.addEventListener('keydown', onKeyDown, true)
+        return () => document.removeEventListener('keydown', onKeyDown, true)
+      }, [dialog?.id])
+
+      const reason = dialog ? '术语化弹窗已打开' : !sessionId ? '当前会话尚未就绪' : inputEligibility(input)
+      const canOpen = !reason
+      const snapshotOkay = !dialog || snapshotIsCurrent(dialog, input, sessionId)
+      const canSend = Boolean(dialog) && dialog.status === 'done' && Boolean(dialog.edited.trim()) && snapshotOkay
+
+      const trigger = h(Button, {
+        ref: triggerRef,
         variant: 'ghost',
         size: 'sm',
-        role: 'switch',
-        'aria-checked': enabled,
-        'aria-label': `术语化：${enabled ? '已开启' : '已关闭'}`,
-        'data-auraf-terminologize-toggle': '',
-        title: enabled
-          ? '术语化已开启：发送前先询问是否用 reframe → sharpen 改写；点击关闭'
-          : '术语化已关闭：发送按原生方式执行；点击开启',
-        onClick: () => setEnabled(!enabled),
+        className: 'auraf-term-trigger',
+        disabled: !canOpen,
+        'aria-label': canOpen ? '术语化' : `术语化，不可用：${reason}`,
+        'aria-haspopup': 'dialog',
+        title: canOpen ? '打开术语化窗口，查看流程并编辑最终稿' : reason,
+        'data-auraf-terminologize-button': '',
+        onClick: openFlow,
         style: {
           gap: 6,
-          padding: '0 8px',
-          color: enabled ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
+          padding: '0 9px',
+          color: canOpen ? 'var(--auraf-accent-text, var(--dsw-alias-label-secondary))' : undefined,
+          fontWeight: 500,
         },
-      },
-        h('span', { 'aria-hidden': 'true', style: { display: 'inline-flex', alignItems: 'center', boxSizing: 'border-box', width: 24, height: 14, padding: 2, borderRadius: 999, background: enabled ? 'var(--dsw-alias-button-primary-fill, #4f6ef7)' : 'var(--dsw-alias-border-l3, #aaa)', transition: 'background .15s ease' } },
-          h('span', { style: { width: 10, height: 10, borderRadius: 999, background: 'var(--dsw-alias-bg-layer-1, #ffffff)', transform: enabled ? 'translateX(10px)' : 'translateX(0)', transition: 'transform .15s ease' } }),
-        ),
-        h('span', null, '术语化'),
+      }, '术语化')
+
+      if (!dialog) {
+        return h(React.Fragment, null, h('style', { 'data-auraf-terminologize-style': '' }, MODAL_CSS), trigger)
+      }
+
+      const stages = stagesFor(dialog.status, dialog.stage)
+      const editorId = `auraf-terminologize-editor-${dialog.id}`
+      const stageLive = dialog.status === 'working'
+        ? dialog.stage === 'sharpen' ? '正在深化请求。' : '正在整理术语。'
+        : dialog.status === 'done' ? '术语化完成。最终稿可以编辑，右下角的发送按钮已可用。' : ''
+      const stale = !snapshotOkay
+      let hint = ''
+      let hintTone = ''
+      if (dialog.status === 'working') {
+        hint = '关闭弹窗会取消本次生成，原稿不会被修改。'
+      } else if (dialog.status === 'error') {
+        hint = stale ? '原稿已变化，请关闭弹窗后重新开始。' : '本次没有改写或发送；可以重试。'
+        if (stale) hintTone = 'warning'
+      } else if (stale) {
+        hint = '当前输入框的原稿或会话已变化，不能发送这份结果；可以复制文本后关闭弹窗。'
+        hintTone = 'warning'
+      } else if (!dialog.edited.trim()) {
+        hint = '最终稿不能为空。'
+        hintTone = 'warning'
+      } else {
+        hint = /Mac|iPod|iPhone|iPad/.test(navigator.platform || '')
+          ? 'Enter 或 ⌘+Enter 发送 · Shift+Enter 换行'
+          : 'Enter 或 Ctrl+Enter 发送 · Shift+Enter 换行'
+      }
+
+      const stepChildren = []
+      stages.forEach((stage, index) => {
+        if (index > 0) {
+          stepChildren.push(h('span', {
+            key: `arrow-${stage.id}`,
+            className: 'auraf-term-step-arrow',
+            'aria-hidden': 'true',
+          }, '→'))
+        }
+        const mark = stage.state === 'active'
+          ? h('span', { className: 'auraf-term-spinner' })
+          : stage.state === 'done' ? '✓' : stage.state === 'error' ? '!' : index + 1
+        stepChildren.push(h('div', {
+          key: stage.id,
+          className: 'auraf-term-step',
+          role: 'listitem',
+          'data-stage': stage.id,
+          'data-state': stage.state,
+          'aria-current': stage.state === 'active' ? 'step' : undefined,
+        },
+          h('span', { className: 'auraf-term-step-mark', 'aria-hidden': 'true' }, mark),
+          h('span', { className: 'auraf-term-step-copy' },
+            h('span', { className: 'auraf-term-step-name' }, stage.name,
+              h('span', { className: 'auraf-term-step-code' }, stage.id)),
+            h('span', { className: 'auraf-term-step-status' }, stageStateLabel(stage.state, dialog.status)))
+        ))
+      })
+      const steps = h('div', {
+        className: 'auraf-term-steps',
+        role: 'list',
+        'aria-label': '术语化流程',
+      }, stepChildren)
+
+      let bodyContent
+      if (dialog.status === 'done') {
+        bodyContent = h('div', { className: 'auraf-term-result' },
+          h('div', { className: 'auraf-term-result-head' },
+            h('label', { className: 'auraf-term-label', htmlFor: editorId }, '术语化结果'),
+            h('span', { className: 'auraf-term-meta' }, '可手动修改')),
+          h('textarea', {
+            id: editorId,
+            ref: undefined,
+            className: 'auraf-term-input',
+            'data-auraf-terminologize-editor': '',
+            value: dialog.edited,
+            rows: 8,
+            spellCheck: false,
+            'aria-describedby': HINT_ID,
+            onChange: (event) => {
+              const value = event.target.value
+              setDialog((current) => current && current.id === dialog.id
+                ? { ...current, edited: value, sendError: '' }
+                : current)
+            },
+            onKeyDown: (event) => {
+              if (!classifySendKey(event)) return
+              event.preventDefault()
+              if (event.repeat) return
+              event.stopPropagation()
+              sendResult()
+            },
+          }),
+          stale ? h('div', { className: 'auraf-term-notice', role: 'status' }, '当前输入框的原稿或会话已变化。为免覆盖新草稿，发送已停用；你仍可复制结果。') : null,
+          dialog.sendError ? h('div', { className: 'auraf-term-notice', role: 'alert' }, dialog.sendError) : null
+        )
+      } else if (dialog.status === 'error') {
+        bodyContent = h('div', { className: 'auraf-term-error', role: 'alert' },
+          h('p', { className: 'auraf-term-error-title' }, '术语化没有完成'),
+          h('p', { className: 'auraf-term-error-copy' }, dialog.error || '术语化失败'))
+      } else {
+        bodyContent = h('div', { className: 'auraf-term-placeholder', 'aria-busy': 'true' },
+          h('p', { className: 'auraf-term-placeholder-title' }, '最终稿会显示在这里'),
+          h('p', { className: 'auraf-term-placeholder-copy' }, '完成后可以逐字检查、手动修改，再发送到当前会话。'))
+      }
+
+      const actions = h('div', { className: 'auraf-term-actions' },
+        dialog.status === 'error' && snapshotOkay
+          ? h('button', {
+              type: 'button',
+              className: 'auraf-term-button auraf-term-quiet',
+              'data-auraf-terminologize-action': 'retry',
+              onClick: retryFlow,
+            }, '重试')
+          : null,
+        h('button', {
+          type: 'button',
+          className: 'auraf-term-button auraf-term-quiet',
+          'data-auraf-terminologize-action': 'close',
+          onClick: () => dismiss(true),
+        }, dialog.status === 'working' ? '取消' : '关闭'),
+        h('button', {
+          type: 'button',
+          className: 'auraf-term-button auraf-term-send',
+          'data-auraf-terminologize-action': 'send',
+          'aria-label': '发送到当前会话',
+          'aria-describedby': HINT_ID,
+          title: canSend ? '发送到当前会话（Enter）' : dialog.status === 'working' ? '术语化完成后才可发送' : stale ? '原稿已变化，不能发送' : '请先输入结果',
+          disabled: !canSend,
+          onClick: sendResult,
+        }, '发送')
       )
 
-      return h(React.Fragment, null, toggle, promptPortal, noticePortal)
+      const modal = h('div', {
+        className: 'auraf-term-backdrop',
+        'data-auraf-terminologize-modal': '',
+        'data-status': dialog.status,
+        'data-stage': dialog.status === 'done' ? 'done' : dialog.stage,
+      },
+        h('div', {
+          ref: modalRef,
+          className: 'auraf-term-dialog',
+          role: 'dialog',
+          'aria-modal': 'true',
+          'aria-labelledby': TITLE_ID,
+          'aria-describedby': DESCRIPTION_ID,
+          'aria-busy': dialog.status === 'working',
+          tabIndex: -1,
+          onKeyDown: (event) => event.stopPropagation(),
+          onClick: (event) => event.stopPropagation(),
+        },
+          h('div', { className: 'auraf-term-sr', role: 'status', 'aria-live': 'polite' }, stageLive),
+          h('div', { className: 'auraf-term-header' },
+            h('div', { className: 'auraf-term-heading' },
+              h('h2', { id: TITLE_ID, className: 'auraf-term-title' }, '术语化'),
+              h('p', { id: DESCRIPTION_ID, className: 'auraf-term-subtitle' }, '把含糊说法换成准确术语，再在原意内补清边界与交付。')),
+            h('button', {
+              type: 'button',
+              className: 'auraf-term-close',
+              'aria-label': '关闭术语化弹窗',
+              title: '关闭（Esc）',
+              'data-auraf-terminologize-action': 'dismiss',
+              onClick: () => dismiss(true),
+            }, '×')),
+          h('div', { className: 'auraf-term-body' }, steps, bodyContent),
+          h('div', { className: 'auraf-term-footer' },
+            h('p', {
+              id: HINT_ID,
+              className: 'auraf-term-footer-hint',
+              'data-tone': hintTone || undefined,
+              role: hintTone === 'warning' ? 'status' : undefined,
+            }, hint),
+            actions)
+        )
+      )
+
+      return h(React.Fragment, null,
+        h('style', { 'data-auraf-terminologize-style': '' }, MODAL_CSS),
+        trigger,
+        ReactDOM.createPortal(modal, document.body))
     }
 
     function apply(ctx) {
-      disposed = false
       ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
         name: 'conversation.input.left',
         id: 'auraf-terminologize',
         order: -5,
       }, TerminologizeControl))
-
-      ctx.effect(() => {
-        const listeners = [
-          ['keydown', onKeyDown],
-          ['click', onClick],
-          ['beforeinput', onBeforeInput],
-          ['storage', onStorage],
-          ['resize', onViewportChange],
-          ['scroll', onViewportChange],
-        ]
-        for (const [name, listener] of listeners) {
-          window.addEventListener(name, listener, name === 'keydown' || name === 'click' || name === 'beforeinput' ? true : name === 'scroll' ? true : false)
-        }
-        return () => {
-          for (const [name, listener] of listeners) {
-            window.removeEventListener(name, listener, name === 'keydown' || name === 'click' || name === 'beforeinput' ? true : name === 'scroll' ? true : false)
-          }
-          if (pending) clearPending(pending)
-          if (noticeTimer !== null) {
-            clearTimeout(noticeTimer)
-            noticeTimer = null
-          }
-          notice = null
-          disposed = true
-          active = null
-        }
-      }, [])
     }
 
-    return { inject: ['slots'], apply }
+    return { inject: ['slots'], apply, __test: { classifySendKey, consumeProgress, inputEligibility, snapshotIsCurrent, stagesFor } }
   },
 })

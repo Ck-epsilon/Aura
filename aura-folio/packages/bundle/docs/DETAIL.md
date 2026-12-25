@@ -23,7 +23,7 @@
 | `aurafolio-settings` | `@aurafolio/settings` | 官方设置中的 AuraFolio 分区、外观偏好、诊断及交接入口。 |
 | `aurafolio-loop` | `@aurafolio/loop` | Host 侧会话循环提示词投递。 |
 | `aurafolio-handoff` | `@aurafolio/handoff` | 「交接」面板：读取、编辑并显式保存当前工作区根目录的 `HANDOFF.md` 与 `AGENTS.md`。不采集会话、不建索引、不注册记忆工具。 |
-| `aurafolio-terminologize` | `@aurafolio/terminologize` | 输入区「术语化」开关：默认关闭；开启后拦截发送先问是否术语化，确认才运行本包内置的 `reframe → sharpen` 并把最终稿写回输入框，不依赖 pstack 技能。`Esc`/3 秒无操作原样发送，失败不自动发送。 |
+| `aurafolio-terminologize` | `@aurafolio/terminologize` | 输入区工具栏的「术语化」按钮：点开独立弹窗，查看本包内置的 `reframe → sharpen` 两步状态，手动检查、修改结果，再显式发送。不拦截原生发送，没有开关、二次确认或超时，不依赖 pstack 技能。 |
 
 根补丁还配置两类官方已有行：
 

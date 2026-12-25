@@ -6,7 +6,7 @@
   },
   "private": true,
   "type": "module",
-  "description": "AuraFolio composer terminology send: an opt-in switch intercepts a send, then runs its built-in reframe and sharpen prompts and writes only the final draft back.",
+  "description": "AuraFolio terminology dialog: a composer toolbar button opens a dedicated reframe-to-sharpen flow for manual review, editing, and deliberate sending.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

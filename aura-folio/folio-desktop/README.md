@@ -12,7 +12,7 @@ Folio 是 Windows x64 上官方 DeepSeek Harness（DSH）Web 的桌面入口。�
 
 1. **先看有没有官方 Host 在运行。** 若已有一个，Folio 停在只读提示页，显示它的回环端口，不停止、重启或改写它，也不会向它注入本次增强。若没有，Folio 检查当前用户可用的官方 `dsh`，再让官方 CLI 把随包插件链接到共用的 `web` profile，最后由 Folio 启动并监管一个属于自己的 `dsh web` Host。正常启动不会同时拉起第二个 Host。
 2. **启动页是 Folio 自己的 React 界面。** 它只显示检查、准备、启动、等待或失败恢复；准备完成后，同一个 WebView 导航到刚才那个官方 Host 的回环地址。正在用或可重试的失败会在本地界面说明原因，环境缺失或不兼容不会偷偷安装或升级官方组件。
-3. **看到的是官方界面，加上随包增强。** 官方 Host 加载 `@aurafolio/bundle` 及清单里的九个包：`rail`、`cardea`、`tools`、`theme`、`settings`、`core`、`loop`、`handoff`、`terminologize`。`handoff` 在 Folio「交接」面板中显式编辑工作区根的 `HANDOFF.md` 与 `AGENTS.md`，官方指令加载器负责读取。`terminologize` 在输入区工具栏提供默认关闭的「术语化」开关，开启后先确认再运行本包内置的 `reframe → sharpen`，只把最终稿写回输入框；它不读取或依赖 pstack 技能。聊天、模型循环、权限、会话与插件插槽仍由官方实现。另一个试验目录 `@aurafolio/folio` 不在安装资源内。
+3. **看到的是官方界面，加上随包增强。** 官方 Host 加载 `@aurafolio/bundle` 及清单里的九个包：`rail`、`cardea`、`tools`、`theme`、`settings`、`core`、`loop`、`handoff`、`terminologize`。`handoff` 在 Folio「交接」面板中显式编辑工作区根的 `HANDOFF.md` 与 `AGENTS.md`，官方指令加载器负责读取。当前源码中的 `terminologize` 在输入区工具栏提供「术语化」按钮，点开独立弹窗查看本包内置的 `reframe → sharpen` 两步状态，手动修改后显式发送；不拦截原生发送，也不读取或依赖 pstack 技能。这套弹窗流程尚未随签名安装包发布，0.3.4 的发布记录见 [RELEASE-0.3.4.md](RELEASE-0.3.4.md)。聊天、模型循环、权限、会话与插件插槽仍由官方实现。另一个试验目录 `@aurafolio/folio` 不在安装资源内。
 4. **无边框窗口由 Folio 接管窗框。** 本地启动/恢复页和官方页面右上角都有最小化、最大化/还原、关闭三个真实按钮。拖动官方 Host 顶栏的空白区可移动窗口，双击可切换最大化，拖边缘仍交给 Windows 调整大小。Folio 给官方顶栏预留右侧空间，右侧边栏展开时的操作组也会让位，不替换官方按钮。官方页面尚未画出顶栏时，只在顶部提供隐形拖动条。外观和权限边界见[设计说明](DESIGN.md)。
 
 ## 托盘、手机与更新

@@ -21,7 +21,7 @@
 | 会话头左侧 | `conversation.header.leading`（**single**，0.3 契约） | `@aurafolio/rail` | 中（单座；与其它占位者冲突会抛错，当前官方无占位） | ✅ 会话头 chip 正常；长期自有座位或与官方协调策略待定 |
 | 会话头动作 | `conversation.session.header.actions`（list；`auraf-prev` order -6、`auraf-chip` order -4） | `@aurafolio/rail` | 中（窄行会被 `.titleCluster` 裁剪） | ✅ 窄屏已改 |
 | Chat 节点 | `conversation.chat.node`（keyed `turn-process`，`priority:-1`；读 `usePresentation`） | `@aurafolio/cardea` | 高（占位即替换） | ✅ 0.3.0-rc.1：四模式折叠语义接入；完全展开无隐藏规则、官方过程行与程序调用可见；台账用 `turnProcess.open`；Cardea 无独立折叠开关，官方策略让位时仍保留只读台账头。程序子调用纯逻辑通过，真实 `run_code` 浏览器回归待补；空闲 rAF 151→0（见 `evidence/2026-12-15-cardea-v2.md`） |
-| 输入区工具栏 | `conversation.input.left`（list；`auraf-terminologize` order -5；消费 `useInput` / `inputActions` / `sessionId`） | `@aurafolio/terminologize` | 中（拦截依赖真实发送按钮、编辑器 DOM 与输入快照；官方 UI 结构变化会使其退回原生发送） | ✅ 2026-12-24 无 pstack 隔离 UI 复核通过；内部预注册真实模型对照全门槛通过，但 rubric 与候选提示同源，不是独立效度证明（[评测](evidence/2026-12-24-folio-terminologize-real-eval.md) · [UI](evidence/2026-12-24-folio-terminologize-ui.md)） |
+| 输入区工具栏 | `conversation.input.left`（list；`auraf-terminologize` order -5；消费 `useInput` / `inputActions` / `sessionId`） | `@aurafolio/terminologize` | 中（弹窗依赖官方输入状态、快照与草稿/提交动作；不走原生发送按钮路径，样式挂在 portal 与主题 token 上） | ✅ 2026-12-25 隔离 UI 复核通过（[记录](evidence/2026-12-25-folio-terminologize-dialog-ui.md)）；提示词对照评测早于这次弹窗改版，rubric 与候选提示同源，不是独立效度证明（[评测](evidence/2026-12-24-folio-terminologize-real-eval.md)） |
 
 ## 标准 prop 依赖（不是槽位，但同样会变）
 

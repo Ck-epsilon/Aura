@@ -27,8 +27,8 @@
     - id: aurafolio-handoff
       name: '@aurafolio/handoff'
 
-    # 输入区工具栏的“术语化”开关。默认关闭；开启后发送先问是否术语化，
-    # 确认才经 reframe → sharpen 改写并把最终稿写回，不自动发送。
+    # 输入区工具栏的“术语化”按钮。点开独立弹窗查看 reframe → sharpen
+    # 两步结果，手动修改后再发送；不拦截原生发送。
     - id: aurafolio-terminologize
       name: '@aurafolio/terminologize'
 
