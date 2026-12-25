@@ -119,4 +119,4 @@ node scripts/test-cardea-rows.cjs
 
 ## License
 
-MIT
+[MITNC-1.0](LICENSE)

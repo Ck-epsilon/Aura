@@ -33,6 +33,6 @@ The embedded updater public key is in `src-tauri/tauri.conf.json`. The updater i
 
 ## Project and release handling
 
-Repository: <https://github.com/Ck-epsilon/Aura> — MIT license; source, issue tracker and CI history are public. Maintainer: [Ck-epsilon](https://github.com/Ck-epsilon). Releases come from the reviewed source commit, pinned dependencies and tag-gated production run; do not present an ad-hoc local build as if it were that run.
+Repository: <https://github.com/Ck-epsilon/Aura> — [MITNC-1.0](../LICENSE) source-available license (not OSI open source); source, issue tracker and CI history are public. Maintainer: [Ck-epsilon](https://github.com/Ck-epsilon). Releases come from the reviewed source commit, pinned dependencies and tag-gated production run; do not present an ad-hoc local build as if it were that run.
 
 [Privacy policy](PRIVACY.md) · [Download guide](DOWNLOAD.md) · [Current release notes](../folio-desktop/RELEASE-0.3.4.md).

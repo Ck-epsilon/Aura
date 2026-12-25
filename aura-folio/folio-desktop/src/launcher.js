@@ -13,6 +13,7 @@ export const INITIAL_STATUS = {
   canRetry: false,
   existingHost: false,
   shellVersion: '0.3.4',
+  upgrade: null,
 }
 
 export const STEP_LABELS = ['核对官方 DSH', '装载 Folio 增强', '启动并连接 Host']
@@ -23,6 +24,8 @@ export function progressFor(status) {
   if (phase === 'existingHost') {
     return ['done', 'paused', 'paused']
   }
+  if (phase === 'upgrade') return ['paused', 'pending', 'pending']
+  if (phase === 'upgrading') return ['active', 'pending', 'pending']
   if (phase === 'preparing') return ['done', 'active', 'pending']
   if (phase === 'starting') return ['done', 'done', 'active']
   if (phase === 'ready') return ['done', 'done', 'done']
@@ -40,13 +43,15 @@ export function phaseNote(status) {
   switch (status?.phase) {
     case 'existingHost': return 'PAUSED · 没有动现有的 Host'
     case 'error': return 'INTERRUPTED · 没有接管其他进程'
+    case 'upgrade': return 'UPDATE READY · 还没有改动安装'
+    case 'upgrading': return 'PROTECTED UPDATE · 先备份，再安装'
     case 'ready': return 'CONNECTED · 正在进入官方界面'
     default: return 'IN PROGRESS · 所有步骤都在本机'
   }
 }
 
 /**
- * Only the four bounded invoke calls used by App.jsx are exposed here.
+ * Only the bounded invoke calls used by App.jsx are exposed here.
  * The official Host page never receives this module or the Tauri IPC bridge.
  */
 export function createLauncherClient(invoke, pageUrl) {
@@ -55,6 +60,7 @@ export function createLauncherClient(invoke, pageUrl) {
     status: () => invoke('launcher_status'),
     retry: () => invoke('launcher_retry'),
     openExisting: () => invoke('launcher_open_existing'),
+    startUpgrade: () => invoke('launcher_start_upgrade'),
   }
 }
 

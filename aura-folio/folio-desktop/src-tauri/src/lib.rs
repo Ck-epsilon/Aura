@@ -13,10 +13,12 @@ mod close_prompt;
 mod diagnostics;
 mod download_progress;
 mod dsh_setup;
+mod dsh_upgrade;
 mod host;
 mod ipv6;
 mod launcher;
 mod owned_process;
+mod profile_defaults;
 mod profile_migration;
 mod remote;
 mod settings;
@@ -91,6 +93,11 @@ fn launcher_shell_ready(state: State<'_, Arc<Launcher>>, url: String) -> Result<
 #[tauri::command]
 fn launcher_retry(state: State<'_, Arc<Launcher>>) -> Result<(), String> {
     state.retry()
+}
+
+#[tauri::command]
+fn launcher_start_upgrade(state: State<'_, Arc<Launcher>>) -> Result<(), String> {
+    state.begin_upgrade()
 }
 
 #[tauri::command]
@@ -425,6 +432,7 @@ pub fn run() {
             launcher_status,
             launcher_shell_ready,
             launcher_retry,
+            launcher_start_upgrade,
             launcher_open_existing,
             update_window::updater_state,
             update_window::updater_action

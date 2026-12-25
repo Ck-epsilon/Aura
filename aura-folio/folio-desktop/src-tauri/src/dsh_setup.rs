@@ -10,7 +10,6 @@
 // or modify DSH or the user's home.
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 use semver::{Comparator, Op, Version, VersionReq};
 use serde_json::Value;
@@ -19,9 +18,6 @@ use crate::bootstrap;
 
 const DSH_COMMAND: &str = "dsh";
 const BUNDLE_MANIFEST: &str = include_str!("../../../packages/bundle/package.json");
-
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 // ---------------------------------------------------------------------------
 // The shipped support range
@@ -330,75 +326,46 @@ pub(crate) fn classify(probe: &Probe, support_range: &str) -> Result<Compatibili
 // Read-only DSH probe
 // ---------------------------------------------------------------------------
 
-#[cfg(windows)]
-fn where_paths(name: &str) -> Vec<PathBuf> {
-    use std::os::windows::process::CommandExt;
-    let mut command = Command::new("where.exe");
-    command
-        .arg(name)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW);
-    let output = match command.output() {
-        Ok(output) if output.status.success() => output,
-        _ => return Vec::new(),
-    };
-    String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(PathBuf::from)
-        .collect()
-}
-
-#[cfg(not(windows))]
-fn where_paths(name: &str) -> Vec<PathBuf> {
-    let Some(path) = std::env::var_os("PATH") else {
-        return Vec::new();
-    };
-    let mut found = Vec::new();
-    for dir in std::env::split_paths(&path) {
-        let candidate = dir.join(name);
-        if candidate.is_file() {
-            found.push(candidate);
-        }
-    }
-    found
-}
-
-fn extension_matches(path: &Path, extension: &str) -> bool {
-    path.extension()
-        .and_then(|value| value.to_str())
-        .map(|value| value.eq_ignore_ascii_case(extension))
-        .unwrap_or(false)
-}
-
-/// `where.exe` lists `dsh`, `dsh.bat`, `dsh.cmd`, `dsh.exe` in one directory,
-/// not in the order `cmd` actually resolves them. Group by directory and use
-/// cmd's PATHEXT order for executable types we can launch. The extensionless
-/// npm sh is a POSIX shell shim and must not win on Windows.
-fn pick_executable(candidates: &[PathBuf]) -> Option<PathBuf> {
-    let mut groups: Vec<(PathBuf, Vec<PathBuf>)> = Vec::new();
-    for candidate in candidates {
-        let parent = candidate
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_default();
-        if let Some((_, paths)) = groups.iter_mut().find(|(dir, _)| *dir == parent) {
-            paths.push(candidate.clone());
-        } else {
-            groups.push((parent, vec![candidate.clone()]));
-        }
-    }
-    for (_, paths) in groups {
+/// Resolve a command directly from PATH in cmd's order: directories from first
+/// to last, and within each directory the usual COM/EXE/BAT/CMD extension
+/// precedence. The extensionless npm sh is a POSIX shell shim and must not win
+/// on Windows. Scanning the inherited PATH avoids relying on whether a child
+/// `where.exe` happens to inherit a usable environment.
+fn find_executable(name: &str, path: &std::ffi::OsStr) -> Option<PathBuf> {
+    #[cfg(windows)]
+    if let Ok(current) = std::env::current_dir() {
         for extension in ["com", "exe", "bat", "cmd"] {
-            if let Some(path) = paths.iter().find(|path| extension_matches(path, extension)) {
-                return Some(path.clone());
+            let candidate = current.join(format!("{name}.{extension}"));
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    for dir in std::env::split_paths(path) {
+        #[cfg(windows)]
+        {
+            for extension in ["com", "exe", "bat", "cmd"] {
+                let candidate = dir.join(format!("{name}.{extension}"));
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
             }
         }
     }
     None
+}
+
+/// Package-manager work must use the executable in the user's current PATH,
+/// never an assumed default install prefix.
+pub(crate) fn which(name: &str) -> Option<PathBuf> {
+    find_executable(name, &std::env::var_os("PATH")?)
 }
 
 fn truncate(text: &str, max: usize) -> String {
@@ -412,7 +379,7 @@ fn truncate(text: &str, max: usize) -> String {
 /// Probe the installed DSH. `home` is only used for `dsh --version`, exactly as
 /// the Host will use it, so custom home configuration is reflected here.
 pub(crate) fn probe(home: &Path) -> Probe {
-    let shim = pick_executable(&where_paths(DSH_COMMAND));
+    let shim = which(DSH_COMMAND);
     let (version, version_error) = match bootstrap::run_dsh(&["--version"], home) {
         Ok(text) => {
             let version = version_from_text(&text);
@@ -532,5 +499,41 @@ mod tests {
             Compatibility::Broken("exited 1".into())
         );
         assert!(classify(&base, "not a range").is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn executable_lookup_prefers_directories_then_cmd_extension_order() {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join("folio-dsh-setup-tests");
+        fs::create_dir_all(&base).unwrap();
+        let temp = tempfile::Builder::new()
+            .prefix("lookup-")
+            .tempdir_in(&base)
+            .unwrap();
+        let first = temp.path().join("first");
+        let second = temp.path().join("second");
+        fs::create_dir_all(&first).unwrap();
+        fs::create_dir_all(&second).unwrap();
+        fs::write(first.join("tool.exe"), b"").unwrap();
+        fs::write(first.join("tool.cmd"), b"").unwrap();
+        fs::write(second.join("tool.bat"), b"").unwrap();
+        let path = format!("{};{}", first.display(), second.display());
+        assert_eq!(
+            find_executable("tool", std::ffi::OsStr::new(&path)).unwrap(),
+            first.join("tool.exe")
+        );
+        fs::remove_file(first.join("tool.exe")).unwrap();
+        assert_eq!(
+            find_executable("tool", std::ffi::OsStr::new(&path)).unwrap(),
+            first.join("tool.cmd")
+        );
+        fs::remove_file(first.join("tool.cmd")).unwrap();
+        assert_eq!(
+            find_executable("tool", std::ffi::OsStr::new(&path)).unwrap(),
+            second.join("tool.bat")
+        );
+        assert!(find_executable("missing", std::ffi::OsStr::new(&path)).is_none());
     }
 }
