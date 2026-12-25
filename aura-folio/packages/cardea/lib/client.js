@@ -39,7 +39,7 @@ window.__ModuleLoader__.load({
  * registration turns "did my change load?" into a single console line instead of
  * a guess: bump this whenever the bundle changes.
  */
-const BUILD = '2026-12-22T22:30'
+const BUILD = '2026-12-25T21:34'
 
 const BODY_LIMIT = 4000
 const ITEM_LIMIT = 25
@@ -81,7 +81,8 @@ const CSS = [
 	'.dcg-cat-count{flex:none;font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary)}',
 	'.dcg-cat-order{flex:none;font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-caption)}',
 	'.dcg-cat-error{flex:0 1 auto;min-width:0;max-width:30%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-state-error-primary);font-size:var(--dsh-content-font-size-secondary,13px);opacity:.9}',
-	'.dcg-cat-duration{flex:none;margin-left:auto;font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-caption)}',
+	'.dcg-cat-duration{flex:none;min-width:8ch;text-align:right;font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-caption)}',
+	'.dcg-cat-duration[data-timing="running"]{color:var(--dsw-alias-label-tertiary)}',
 	'.dcg-stats{display:inline-flex;align-items:center;gap:4px;flex:none;font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);font-variant-numeric:tabular-nums}',
 	'.dcg-ok{color:var(--dsw-alias-state-success-primary)}',
 	'.dcg-fail{color:var(--dsw-alias-state-error-primary)}',
@@ -489,29 +490,35 @@ function argsSummary(root) {
 	return raw.replace(/\s+/g, ' ').trim().slice(0, 160)
 }
 
-/** Display duration of one settled call. */
+/** Display duration of one settled call. Empty means DSH supplied no valid interval. */
 function durationOf(root) {
-	if (root === undefined || root === null) return ''
-	if (root.kind === 'tool-result') {
-		if (typeof root.callTime !== 'number' || typeof root.time !== 'number') return ''
-		return formatDuration(root.time - root.callTime)
-	}
-	return ''
+	const ms = durationMsOf(root)
+	return ms === undefined ? '' : formatDuration(ms)
 }
-
-/** Duration of one settled call in milliseconds. */
-function durationMsOf(root) {
-	if (root === undefined || root === null || root.kind !== 'tool-result') return 0
-	if (typeof root.callTime !== 'number' || typeof root.time !== 'number') return 0
-	const delta = root.time - root.callTime
-	return isFinite(delta) && delta > 0 ? delta : 0
-}
-
-const timeNumberOf = (value) => typeof value === 'number' && isFinite(value) ? value : undefined
 
 /**
- * Timing boundary of an assistant-step's reasoning, according to the DSH
- * projection. The durable timing is step-wide; it is a boundary, not a claim
+ * Measured duration of one settled call, or undefined when the projection lacks
+ * a usable interval. A finite zero is a measurement; missing anchors are not.
+ */
+function durationMsOf(root) {
+	if (root === undefined || root === null || root.kind !== 'tool-result') return undefined
+	const start = timeNumberOf(root.callTime)
+	const end = timeNumberOf(root.time)
+	if (start === undefined || end === undefined) return undefined
+	const delta = end - start
+	return delta >= 0 ? delta : undefined
+}
+
+// DSH event timestamps are non-negative epoch milliseconds. Keeping anchors in
+// the valid Date range prevents a finite negative value from being differenced
+// into a real-looking duration, or an oversized epoch from turning a clock
+// tooltip into `NaN:NaN:NaN`. Both bounds are exact integers within safe range.
+const MAX_TIME_MS = 8640000000000000
+const timeNumberOf = (value) => typeof value === 'number' && isFinite(value) && value >= 0 && value <= MAX_TIME_MS ? value : undefined
+
+/**
+ * `#` ordering anchor of an assistant-step's reasoning. This is separate from
+ * its duration boundary. The durable Step timing is approximate, not a claim
  * that the first reasoning token was generated at exactly this instant.
  */
 function reasoningStartOf(node) {
@@ -521,15 +528,88 @@ function reasoningStartOf(node) {
 	const timing = finalNode === undefined ? undefined : finalNode.timing
 	if (timing !== undefined && timing !== null) {
 		// Prefer the step/start boundary. If it fell outside the loaded event window,
-		// the first visible token is the next recorded boundary available.
+		// use the first token-delta boundary, which may come from invisible whitespace.
 		const fromStep = timeNumberOf(timing.stepStartTime)
 		if (fromStep !== undefined) return fromStep
 		const fromToken = timeNumberOf(timing.firstTokenTime)
 		if (fromToken !== undefined) return fromToken
 	}
-	// A running projection's time is its first visible output, not a completion.
+	// A running projection's data.time is its first visible output, not a completion.
 	// A settled projection's time is the landing time and is never a start.
 	return data.status === 'running' ? timeNumberOf(data.time) : undefined
+}
+
+/**
+ * Boundary used to time reasoning. Both states use the same optional Step
+ * location's start event time, so the value cannot change anchor at landing.
+ * A model retry resets the same assistant-step and keeps its original
+ * step.start; its retry attempt.time is the scheduling boundary before backoff,
+ * not the replacement attempt's start. The retried step has no shared durable
+ * boundary, so only its running projection may use first-visible data.time and
+ * it is untimed after settling.
+ *
+ * Without a usable shared start, only a running projection has a boundary. The
+ * settled projection's firstTokenTime may come from an earlier invisible
+ * whitespace delta, and its stepStartTime may include Step setup that was not
+ * the running boundary used here. Neither is a shared replacement; data.time
+ * has become the landing time.
+ */
+function reasoningTimingStartOf(node, retriedStep) {
+	const data = dataOf(node)
+	if (data === null || node.kind !== 'assistant-step') return undefined
+	const location = node.location
+	if (retriedStep !== true && location !== undefined && location !== null && location.kind === 'step') {
+		const fromStepEvent = timeNumberOf(location.step === undefined || location.step === null || location.step.start === undefined || location.step.start === null ? undefined : location.step.start.time)
+		if (fromStepEvent !== undefined) return fromStepEvent
+	}
+	if (data.status === 'running') return timeNumberOf(data.time)
+	return undefined
+}
+
+/** Step identities reset by a model retry, read from the retry projections. */
+function retriedStepKeys(order, store) {
+	const keys = new Set()
+	for (const key of order) {
+		const node = store.get(key)
+		if (node === undefined || node === null || node.kind !== 'model-retry') continue
+		const data = dataOf(node)
+		const attempts = data !== null && Array.isArray(data.attempts) ? data.attempts : []
+		for (const attempt of attempts) {
+			if (attempt === undefined || attempt === null || typeof attempt !== 'object') continue
+			if (typeof attempt.turn !== 'number' || !isFinite(attempt.turn) || typeof attempt.step !== 'number' || !isFinite(attempt.step)) continue
+			keys.add(attempt.turn + ':' + attempt.step)
+		}
+	}
+	return keys
+}
+
+/** Whether the loaded retry projections show this assistant-step was reset. */
+function reasoningStepWasRetried(node, retriedSteps) {
+	const data = dataOf(node)
+	return data !== null && typeof data.turn === 'number' && isFinite(data.turn) && typeof data.step === 'number' && isFinite(data.step) && retriedSteps.has(data.turn + ':' + data.step)
+}
+
+/**
+ * Whether the assistant Step's whole content is still only reasoning.
+ *
+ * DSH has no per-block timestamp or a reasoning-only completion boundary. Its
+ * `completedTime` is when the final assistant message lands. That can bound
+ * reasoning only when no later text, tool-call, image or other block exists.
+ * Once another block appears, the reasoning end is not measurable; treating the
+ * message completion as that end would count answer/tool-argument generation as
+ * thinking. Empty text after reasoning is already a later block and matters.
+ */
+function reasoningIsOnlyOutput(node) {
+	const blocks = blocksOf(node)
+	if (blocks === null || blocks.length === 0) return false
+	let hasReasoning = false
+	for (const block of blocks) {
+		if (block === null || block === undefined) continue
+		const kind = block.kind !== undefined ? block.kind : block.type
+		if (kind !== 'reasoning') return false
+		hasReasoning = true
+	}
+	return hasReasoning
 }
 
 /** Landing time of a settled or interrupted assistant-step, not its start. */
@@ -611,38 +691,36 @@ function reasonTitle(reasons) {
 
 /** Clock label `22:40:12` for one epoch millisecond value, else empty. */
 function formatClock(ms) {
-	if (typeof ms !== 'number' || !isFinite(ms)) return ''
-	const date = new Date(ms)
+	const usable = timeNumberOf(ms)
+	if (usable === undefined) return ''
+	const date = new Date(usable)
 	const pad = (value) => String(value).padStart(2, '0')
 	return pad(date.getHours()) + ':' + pad(date.getMinutes()) + ':' + pad(date.getSeconds())
 }
 
 /**
- * Compact duration ladder (s → m → h → d → mo).
+ * Compact duration ladder (ms → s → min → h → d → mo).
  *
- * One ladder serves both running and settled values. The previous live clock
- * printed milliseconds and forced a 60 Hz redraw for digits nobody can read in a
- * fold; a second is the finest resolution the ledger needs, so live rows tick once
- * per second through the same formatter as settled rows.
+ * Keep the two largest applicable units and truncate the rest: `999ms`,
+ * `1s234ms`, `3min05s`, `2h07min`. The smaller unit is padded so a live value
+ * does not jump sideways when it crosses a digit boundary. A non-finite or
+ * negative value has no duration; zero is a real, printable duration.
  */
 function formatDuration(ms) {
 	if (typeof ms !== 'number' || !isFinite(ms) || ms < 0) return ''
 	const pad = (value) => String(value).padStart(2, '0')
-	if (ms < 1000) return '<1s'
-	if (ms < 60000) return Math.floor(ms / 1000) + 's'
-	const whole = Math.floor(ms / 1000)
-	const minutes = Math.floor(whole / 60)
-	const seconds = whole % 60
-	if (minutes < 60) return minutes + 'm' + pad(seconds) + 's'
+	const wholeMs = Math.floor(ms)
+	if (wholeMs < 1000) return wholeMs + 'ms'
+	const wholeSeconds = Math.floor(wholeMs / 1000)
+	if (wholeSeconds < 60) return wholeSeconds + 's' + String(wholeMs % 1000).padStart(3, '0') + 'ms'
+	const minutes = Math.floor(wholeSeconds / 60)
+	if (minutes < 60) return minutes + 'min' + pad(wholeSeconds % 60) + 's'
 	const hours = Math.floor(minutes / 60)
-	const restMinutes = minutes % 60
-	if (hours < 24) return hours + 'h' + (restMinutes === 0 ? '' : pad(restMinutes) + 'm')
+	if (hours < 24) return hours + 'h' + pad(minutes % 60) + 'min'
 	const days = Math.floor(hours / 24)
-	const restHours = hours % 24
-	if (days < 30) return days + 'd' + (restHours === 0 ? '' : pad(restHours) + 'h')
+	if (days < 30) return days + 'd' + pad(hours % 24) + 'h'
 	const months = Math.floor(days / 30)
-	const restDays = days % 30
-	return months + 'mo' + (restDays === 0 ? '' : pad(restDays) + 'd')
+	return months + 'mo' + pad(days % 30) + 'd'
 }
 
 /**
@@ -872,6 +950,9 @@ if (typeof globalThis !== 'undefined') {
 	}
 	globalThis.__cardeaCategoryToolbar = (props) => CategoryToolbar(props)
 	globalThis.__cardeaCategoryOrderLabel = categoryOrderLabel
+	globalThis.__cardeaCategoryRow = (props) => CategoryRow(props)
+	globalThis.__cardeaCategoryTiming = categoryTimingOf
+	globalThis.__cardeaFormatDuration = formatDuration
 	globalThis.__cardeaTurnStatusView = (props) => TurnStatusView(props)
 }
 
@@ -958,15 +1039,19 @@ function collectProcess(spec, order, store, t, live, streamingReasoning) {
 		const toolFailed = !running && block !== undefined && block !== null && block.isError === true
 		const failed = toolFailed || exitFailed
 		// A settled result's `time` is its completion; only callTime is its start.
-		// A running tool has no callTime yet: for it, `time` is the timestamp of
-		// the preparing/start phase (which becomes callTime when it settles).
-		const startedAt = block === null || block === undefined
-			? undefined
-			: typeof block.callTime === 'number'
-				? block.callTime
-				: running && typeof block.time === 'number' ? block.time : undefined
+		// A running tool has no callTime yet: for an actually started phase, `time`
+		// is its start. Preparing is the model still emitting arguments and is not
+		// execution time; it keeps its rank timestamp but not a running clock.
+		const callTime = block === null || block === undefined ? undefined : timeNumberOf(block.callTime)
+		const phaseTime = block === null || block === undefined ? undefined : timeNumberOf(block.time)
+		const startedAt = callTime !== undefined ? callTime : running ? phaseTime : undefined
+		const preparing = running && block !== undefined && block !== null && block.phase === 'preparing'
+		const measuredMs = durationMsOf(block)
+		const timingStartAt = measuredMs !== undefined
+			? callTime
+			: running && !preparing ? phaseTime : undefined
 		category.count += 1
-		category.durationMs += durationMsOf(block)
+		if (measuredMs !== undefined) category.durationMs += measuredMs
 		if (startedAt !== undefined) {
 			// First and last call of the category, for the hover range on Σ.
 			if (category.firstAt === undefined || startedAt < category.firstAt) category.firstAt = startedAt
@@ -1007,8 +1092,11 @@ function collectProcess(spec, order, store, t, live, streamingReasoning) {
 			state: running ? 'running' : exitUnknown ? 'unknown' : failed ? 'error' : 'ok',
 			exitLabel: exitFailed ? exitLabelOf(exit) : '',
 			startedAt,
+			timingStartAt,
+			preparing,
+			durationMs: measuredMs,
 			duration: durationOf(block),
-			since: running && startedAt !== undefined ? startedAt : undefined,
+			since: running && timingStartAt !== undefined ? timingStartAt : undefined,
 			body: toolBodyOf(block),
 			images: imagesFromBlocks(content),
 			depth,
@@ -1021,37 +1109,10 @@ function collectProcess(spec, order, store, t, live, streamingReasoning) {
 			walkTool(child, nodeKey, path + '::' + childKey, depth + 1, name, false)
 		}
 	}
-	const hasRunningTool = (block) => {
-		if (block === undefined || block === null) return false
-		if (toolRunning(block)) return true
-		const children = Array.isArray(block.subCalls) ? block.subCalls : []
-		for (const child of children) if (hasRunningTool(child)) return true
-		return false
-	}
-
 	// The row with the highest anchor is the one still unfolding, so it is the one
 	// that gets a live clock. Everything above it has settled and shows a fixed span.
 	const lastKey = order.length > 0 ? order[order.length - 1] : undefined
-	// A step is not finished while its Tool calls are still running, and its reasoning
-	// row belongs to that same step. So a running Tool call also keeps the Turn's
-	// latest reasoning row alive: thinking and Tool work can both be in flight at once,
-	// and showing only one moving row would misstate what the machine is doing.
-	let turnHasRunningTool = false
-	// The newest reasoning row is the one the running Tool belongs to; older reasoning
-	// rows in the same Turn settled long before it. Lighting every one of them would
-	// claim twenty things are running when one step is.
-	let lastReasoningKey = undefined
-	if (live === true) {
-		for (const candidate of order) {
-			const candidateNode = store.get(candidate)
-			if (candidateNode === undefined || candidateNode === null) continue
-			if (candidateNode.kind === 'assistant-step' && reasoningTextOf(candidateNode) !== '') lastReasoningKey = candidate
-			if (candidateNode.kind !== 'tool-call') continue
-			const candidateData = dataOf(candidateNode)
-			const candidateRoot = candidateData === null ? null : candidateData.root
-			if (hasRunningTool(candidateRoot)) turnHasRunningTool = true
-		}
-	}
+	const retriedSteps = retriedStepKeys(order, store)
 	for (const key of order) {
 		const node = store.get(key)
 		if (node === undefined || node === null) continue
@@ -1066,28 +1127,29 @@ function collectProcess(spec, order, store, t, live, streamingReasoning) {
 			const think = ensure('think', tr(t, 'message.think', undefined, FALLBACK.think), true)
 			think.count += 1
 			arrival += 1
-			// The projection's step timing is a real recorded boundary. Never substitute
-			// the landing time, the previous row's narrower end, or a traversal order.
-			const thinkEnd = reasoningEndOf(node)
+			// completedTime is the final assistant message boundary, not a
+			// reasoning-specific end. It caps this category only when the Step has no
+			// later text/tool/image output; otherwise the end is genuinely unknown.
+			const reasoningOnly = reasoningIsOnlyOutput(node)
+			const thinkEnd = reasoningOnly ? reasoningEndOf(node) : undefined
 			const thinkStart = reasoningStartOf(node)
+			const thinkTimingStart = reasoningTimingStartOf(node, reasoningStepWasRetried(node, retriedSteps))
 			if (thinkStart !== undefined) {
 				if (think.firstAt === undefined || thinkStart < think.firstAt) think.firstAt = thinkStart
 				if (think.lastAt === undefined || thinkStart > think.lastAt) think.lastAt = thinkStart
 			}
-			// Three things keep reasoning alive: it is the newest row, a Tool call of the
-			// same step is still running, or the assistant is streaming reasoning right
-			// now (partial output). The last one is the only direct evidence that the
-			// model is thinking, and it can coexist with a running Tool call.
-			const thinkLive =
-				live === true &&
-				(key === lastKey || streamingReasoning === true || (turnHasRunningTool === true && key === lastReasoningKey))
+			const nodeData = dataOf(node)
+			// Only an actually running Step whose entire emitted output is still
+			// reasoning has a live clock. Do not borrow a step timing or a "newest"
+			// heuristic after a later block has appeared.
+			const thinkLive = live === true && reasoningOnly && nodeData !== null && nodeData.status === 'running'
 			if (thinkLive) {
-				think.liveSince = thinkStart !== undefined ? thinkStart : thinkEnd
+				think.liveSince = thinkTimingStart !== undefined ? thinkTimingStart : thinkEnd
 				// The keys render off `running`, and reasoning carries no `running` count
 				// of its own — without this the row showed a moving clock but no keys.
 				think.running += 1
 			}
-			think.items.push({ type: 'text', arrival, key: key + ':think', name: think.label, preview: reasoning.replace(/\s+/g, ' ').slice(0, 200), body: clip(reasoning), images: [], startedAt: thinkStart, endedAt: thinkEnd, live: thinkLive, since: thinkLive ? think.liveSince : undefined })
+			think.items.push({ type: 'think', arrival, key: key + ':think', name: think.label, preview: reasoning.replace(/\s+/g, ' ').slice(0, 200), body: clip(reasoning), images: [], startedAt: thinkStart, timingStartAt: thinkTimingStart, endedAt: thinkEnd, timingActive: thinkLive, live: thinkLive, since: thinkLive ? think.liveSince : undefined })
 			// The Chat flow renders one Node as one row per `groupPart`, and only the
 			// plain (or `response`) part keeps the Node key: a reasoning part is keyed
 			// `JSON.stringify([key, "reasoning"])`. Hide that row by its real key.
@@ -1174,31 +1236,23 @@ function collectProcess(spec, order, store, t, live, streamingReasoning) {
 	const hidden = []
 	for (const category of categories) {
 		category.errorShort = summarizeReasons(category.reasons)
-		// Kinds without a settled call (thinking, context injection, retry, …) have
-		// no duration of their own; give the category the span of its rows, and each
-		// row the gap it occupied, so Σ is present for every kind that has timing.
-		if (category.durationMs === 0) {
-			let fromItems = 0
-			for (const item of category.items) {
-				if (item.live === true) {
-					// Live rows must not get a fixed duration, or the renderer would show
-					// the frozen number instead of the running one.
-					fromItems += 0
-					continue
-				}
-				if (typeof item.startedAt === 'number' && typeof item.endedAt === 'number' && item.endedAt > item.startedAt) {
-					const delta = item.endedAt - item.startedAt
-					item.duration = formatDuration(delta)
-					fromItems += delta
-				} else if (typeof item.startedAt === 'number' && item.endedAt === undefined) {
-					item.since = item.startedAt
-				}
-			}
-			if (fromItems > 0) category.durationMs = fromItems
-			else if (category.firstAt !== undefined && category.lastAt !== undefined && category.lastAt > category.firstAt) {
-				category.durationMs = category.lastAt - category.firstAt
-			}
+		// Tools carry measured call durations. An ended reasoning interval is final
+		// even while its step still participates in live work. It is timed from the
+		// same boundary used while it runs, not from the ordering anchor (which may
+		// include Step setup). Ordinary process records have event timestamps only:
+		// there is no defensible end boundary, so neither their first/last spread nor
+		// "latest row" is promoted to a duration.
+		let recordedThinkMs = 0
+		for (const item of category.items) {
+			if (item.type !== 'think') continue
+			const start = timeNumberOf(item.timingStartAt)
+			const end = timeNumberOf(item.endedAt)
+			if (start === undefined || end === undefined || end < start) continue
+			item.durationMs = end - start
+			item.duration = formatDuration(item.durationMs)
+			recordedThinkMs += item.durationMs
 		}
+		if (category.key === 'think') category.durationMs = recordedThinkMs
 		shown.push(category)
 		for (const key of category.nodes) hidden.push(key)
 	}
@@ -1258,7 +1312,7 @@ function turnTimingOf(node, live, now) {
 	let elapsedMs
 	if (start !== undefined) {
 		if (live) elapsedMs = Math.max(0, now - start)
-		else if (typeof end === 'number') elapsedMs = Math.max(1000, end - start)
+		else if (typeof end === 'number') elapsedMs = Math.max(0, end - start)
 	}
 	return { elapsedMs, stopped, failed, closed: turn.status === 'closed' }
 }
@@ -1603,38 +1657,102 @@ function CategoryBody(props) {
 	}, rows)
 }
 
-/** One category header: label, count, stats, total duration, running marker. */
+/**
+ * One category's accumulated run time. Only evidence-backed intervals count:
+ * measured settled tool calls, a tool after its start phase, and reasoning with
+ * an open or recorded boundary. Parallel items are added separately. Event-only
+ * categories (context, commands without completion timing, etc.) have no
+ * defensible duration and return known=false instead of fabricating a number.
+ */
+function categoryTimingOf(group, now) {
+	const at = typeof now === 'number' && isFinite(now) ? now : Date.now()
+	const items = Array.isArray(group.items) ? group.items : []
+	let activeItems = 0
+	let elapsedMs = 0
+	let known = true
+	for (const item of items) {
+		if (item.type === 'tool') {
+			if (item.state === 'running') {
+				// Preparing is DSH's running state without a measured execution
+				// interval yet. It makes this group unknown, not a measured zero or
+				// total. Other actually-started items may still keep the group live.
+				if (item.preparing === true) {
+					known = false
+					continue
+				}
+				activeItems += 1
+				const start = timeNumberOf(item.timingStartAt)
+				if (start === undefined || at < start) known = false
+				else elapsedMs += at - start
+			} else if (typeof item.durationMs === 'number' && isFinite(item.durationMs) && item.durationMs >= 0) {
+				elapsedMs += item.durationMs
+			} else {
+				known = false
+			}
+			continue
+		}
+		if (item.type === 'think') {
+			const start = timeNumberOf(item.timingStartAt)
+			if (item.endedAt !== undefined) {
+				const end = timeNumberOf(item.endedAt)
+				if (start === undefined || end === undefined || end < start) known = false
+				else elapsedMs += end - start
+			} else if (item.timingActive === true) {
+				activeItems += 1
+				if (start === undefined || at < start) known = false
+				else elapsedMs += at - start
+			} else {
+				// An unsettled-looking row in a closed/static collection has no
+				// running ticker and no recorded end. Do not invent a frozen span.
+				known = false
+			}
+			continue
+		}
+		// Event-only process rows keep the duration slot, but do not invent a timer.
+		known = false
+	}
+	const live = activeItems > 0
+	if (!known) return { live, known: false, elapsedMs: undefined, text: '未记时' }
+	return { live, known: true, elapsedMs, text: formatDuration(elapsedMs) }
+}
+
+/** One category header: label, live timer or total duration, range, count and stats. */
 function CategoryRow(props) {
 	const group = props.group
 	const open = props.open
 	const now = typeof props.now === 'number' ? props.now : Date.now()
-	// The category total ticks while its row is live. `runningSince` is the fallback:
-	// a category can be running without ever having carried `liveSince`.
-	const liveStart =
-		typeof group.liveSince === 'number'
-			? group.liveSince
-			: group.running > 0 && typeof group.runningSince === 'number'
-				? group.runningSince
-				: undefined
-	const liveTail = typeof liveStart === 'number' ? Math.max(0, now - liveStart) : 0
-	const duration = props.showMeta === true ? formatDuration(group.durationMs + liveTail) : ''
-	const rangeTitle = props.showRanges === true && typeof group.firstAt === 'number' && typeof group.lastAt === 'number'
+	const timing = categoryTimingOf(group, now)
+	const live = timing.live
+	const timingState = timing.known ? (live ? 'running' : 'total') : 'unavailable'
+	const rangeTitle = props.showRanges === true && timeNumberOf(group.firstAt) !== undefined && timeNumberOf(group.lastAt) !== undefined
 		? formatClock(group.firstAt) + ' → ' + formatClock(group.lastAt)
 		: undefined
+	const durationTitle = (timing.known
+		? live ? '本组运行计时（各次运行耗时累计）' : '本组运行总时长（各次运行耗时累计）'
+		: live ? '本组正在运行，但有成员缺少可用的耗时数据' : '本组未记录到可用的耗时数据')
+		+ (rangeTitle === undefined ? '' : ' · ' + rangeTitle)
 	const orderLabel = categoryOrderLabel(group.items)
 	return React.createElement('button', {
 		type: 'button',
 		className: 'dcg-cat',
 		'data-open': open ? '' : undefined,
-		'data-running': group.running > 0 ? '' : undefined,
+		'data-running': live ? '' : undefined,
 		'data-category': group.key,
 		'data-cardea-motion': props.motion === false ? 'off' : undefined,
 		'aria-expanded': open,
 		onClick: props.onToggle,
 	},
 		chevron(open),
-		group.running > 0 ? React.createElement('span', { className: 'dcg-live-dot', 'aria-hidden': 'true' }) : null,
+		live ? React.createElement('span', { className: 'dcg-live-dot', 'aria-hidden': 'true' }) : null,
 		React.createElement('span', { className: 'dcg-cat-label' }, group.label),
+		React.createElement('span', {
+			className: 'dcg-cat-duration',
+			'data-timing': timingState,
+			title: durationTitle,
+			'aria-label': timing.known
+				? (live ? '本组运行计时 ' : '本组运行总时长 ') + timing.text
+				: live ? '本组运行计时未记时' : '本组运行总时长未记时',
+		}, timing.text),
 		orderLabel === '' ? null : React.createElement('span', { className: 'dcg-cat-order', title: '本轮时间序号范围：数字越小越早，同号时间相同' }, orderLabel),
 		React.createElement('span', { className: 'dcg-cat-count' }, '×' + group.count),
 		group.ok > 0 ? React.createElement('span', { className: 'dcg-stats' }, React.createElement('span', { className: 'dcg-ok' }, '✓' + group.ok)) : null,
@@ -1642,9 +1760,6 @@ function CategoryRow(props) {
 		props.showMeta === true && group.errorShort !== ''
 			? React.createElement('span', { className: 'dcg-cat-error', title: reasonTitle(group.reasons) }, group.errorShort)
 			: null,
-		duration === ''
-			? null
-			: React.createElement('span', { className: 'dcg-cat-duration', title: rangeTitle }, 'Σ ' + duration),
 	)
 }
 
@@ -1925,11 +2040,10 @@ function TurnStatusView(props) {
 	const collected = live ? collectProcess(spec, order, store, props.t, true, streamingReasoning) : collectedBase
 	React.useEffect(() => {
 		if (!live) return undefined
-		// One second is the resolution the duration ladder prints. The old 60 Hz
-		// animation frame kept scheduling after every Turn had settled and was only
-		// there to race a millisecond digit; this timer disappears the moment no
-		// call or Turn is live.
-		const id = setInterval(() => setNow(Date.now()), 1000)
+		// The shared ticker feeds every live category timer. Ten updates a second
+		// keeps the printed millisecond field honest without the old 60 Hz loop,
+		// and it disappears the moment no call or Turn is live.
+		const id = setInterval(() => setNow(Date.now()), 100)
 		return () => clearInterval(id)
 	}, [live])
 	React.useEffect(() => {

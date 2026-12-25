@@ -38,6 +38,10 @@ const visibleItems = sandbox.__cardeaVisibleCategoryItems
 if (typeof visibleItems !== 'function') throw new Error('visible-items hook missing')
 const categoryOrderLabel = sandbox.__cardeaCategoryOrderLabel
 if (typeof categoryOrderLabel !== 'function') throw new Error('category-order-label hook missing')
+const formatDuration = sandbox.__cardeaFormatDuration
+if (typeof formatDuration !== 'function') throw new Error('duration formatter hook missing')
+const categoryTiming = sandbox.__cardeaCategoryTiming
+if (typeof categoryTiming !== 'function') throw new Error('category-timing hook missing')
 const expansion = sandbox.__cardeaCategoryExpansion
 if (expansion === undefined || typeof expansion.expandAll !== 'function' || typeof expansion.toggle !== 'function') {
 	throw new Error('category expansion hook missing')
@@ -276,9 +280,10 @@ for (const live of [true, false]) {
 // (settled/interrupted) or a first-visible time while running. The settled
 // data.time is the landing time and is never promoted to a reasoning start.
 const closedReasoningLocation = { kind: 'turn', turn: { turn: 1, status: 'closed' } }
+const reasoningTimingLocation = { kind: 'step', turn: { turn: 1, status: 'closed' }, step: { turn: 1, step: 1, status: 'closed', start: { time: 2500 } } }
 const priorToolNode = { kind: 'tool-call', anchorSeq: 10, location: closedReasoningLocation, data: { root: result('before-think', 'pwsh', 1000, 2000) } }
 const reasoningNode = {
-  kind: 'assistant-step', anchorSeq: 11, location: closedReasoningLocation,
+  kind: 'assistant-step', anchorSeq: 11, location: reasoningTimingLocation,
   data: {
     status: 'settled', turn: 1, step: 1, time: 5000,
     blocks: [{ kind: 'reasoning', text: 'recorded step timing probe' }],
@@ -320,7 +325,7 @@ const firstReasoning = collect({
 const firstThinkItem = firstReasoning.categories.find((category) => category.key === 'think').items[0]
 check('leading reasoning uses recorded timing without needing a previous row or Turn boundary', firstThinkItem.startedAt === 2500 && firstThinkItem.endedAt === 5000 && firstThinkItem.ordinal === 1, JSON.stringify(firstThinkItem))
 
-const olderLandingOnlyReasoning = { ...reasoningNode, data: { status: 'settled', turn: 1, step: 1, time: 5000, blocks: [{ kind: 'reasoning', text: 'no timing in projection' }] } }
+const olderLandingOnlyReasoning = { ...reasoningNode, location: closedReasoningLocation, data: { status: 'settled', turn: 1, step: 1, time: 5000, blocks: [{ kind: 'reasoning', text: 'no timing in projection' }] } }
 const landingOnly = collect({ spec: { turn: 1 }, order: ['older-thinking'], store: new Map([['older-thinking', olderLandingOnlyReasoning]]), t: undefined, live: false, streamingReasoning: false }).categories.find((category) => category.key === 'think').items[0]
 check('a settled reasoning row with no timing stays unnumbered instead of claiming its landing time as a start', landingOnly.startedAt === undefined && landingOnly.ordinal === undefined && landingOnly.endedAt === 5000, JSON.stringify(landingOnly))
 
@@ -329,7 +334,7 @@ const runningThought = collect({ spec: { turn: 1 }, order: ['running-thinking'],
 const runningThinkItem = runningThought.categories.find((category) => category.key === 'think').items[0]
 check('running reasoning uses its first-visible boundary without inventing an end', runningThinkItem.startedAt === 1200 && runningThinkItem.endedAt === undefined && runningThinkItem.ordinal === 1 && runningThinkItem.live === true, JSON.stringify(runningThinkItem))
 
-const noStepStart = { ...reasoningNode, anchorSeq: 21, data: { ...reasoningNode.data, finalNode: { ...reasoningNode.data.finalNode, timing: { stepStartTime: null, firstTokenTime: 2600, completedTime: 5000 } } } }
+const noStepStart = { ...reasoningNode, anchorSeq: 21, location: closedReasoningLocation, data: { ...reasoningNode.data, finalNode: { ...reasoningNode.data.finalNode, timing: { stepStartTime: null, firstTokenTime: 2600, completedTime: 5000 } } } }
 const tokenBoundary = collect({ spec: { turn: 1 }, order: ['token-thinking'], store: new Map([['token-thinking', noStepStart]]), t: undefined, live: false, streamingReasoning: false }).categories.find((category) => category.key === 'think').items[0]
 check('missing step/start falls back to the recorded first-token boundary, not the completion', tokenBoundary.startedAt === 2600 && tokenBoundary.endedAt === 5000 && tokenBoundary.ordinal === 1, JSON.stringify(tokenBoundary))
 
@@ -338,7 +343,7 @@ check('missing step/start falls back to the recorded first-token boundary, not t
 const parallelLong = { kind: 'tool-call', anchorSeq: 30, location: closedReasoningLocation, data: { root: result('parallel-long', 'pwsh', 1000, 5000) } }
 const parallelShort = { kind: 'tool-call', anchorSeq: 31, location: closedReasoningLocation, data: { root: result('parallel-short', 'pwsh', 3500, 3600) } }
 const parallelContext = { kind: 'context', anchorSeq: 32, location: closedReasoningLocation, data: { time: 4000, text: 'context during the parallel calls' } }
-const parallelReasoning = { ...reasoningNode, anchorSeq: 33, data: { ...reasoningNode.data, time: 6000, finalNode: { ...reasoningNode.data.finalNode, time: 6000, timing: { stepStartTime: 5500, firstTokenTime: 5600, completedTime: 6000 } } } }
+const parallelReasoning = { ...reasoningNode, anchorSeq: 33, location: { kind: 'step', turn: { turn: 1, status: 'closed' }, step: { turn: 1, step: 1, status: 'closed', start: { time: 5500 } } }, data: { ...reasoningNode.data, time: 6000, finalNode: { ...reasoningNode.data.finalNode, time: 6000, timing: { stepStartTime: 5500, firstTokenTime: 5600, completedTime: 6000 } } } }
 const parallel = collect({ spec: { turn: 1 }, order: ['parallel-long-key', 'parallel-short-key', 'parallel-context-key', 'parallel-thinking-key'], store: new Map([['parallel-long-key', parallelLong], ['parallel-short-key', parallelShort], ['parallel-context-key', parallelContext], ['parallel-thinking-key', parallelReasoning]]), t: undefined, live: false, streamingReasoning: false })
 const parallelItems = Object.fromEntries(parallel.categories.flatMap((category) => category.items.map((item) => [item.key, item])))
 check('reasoning after parallel calls follows its recorded step start and neither shorter call can pull its time backwards', parallelItems['parallel-long-key'].startedAt === 1000 && parallelItems['parallel-long-key'].ordinal === 1 && parallelItems['parallel-short-key'].ordinal === 2 && parallelItems['parallel-context-key'].ordinal === 3 && parallelItems['parallel-thinking-key:think'].startedAt === 5500 && parallelItems['parallel-thinking-key:think'].endedAt === 6000 && parallelItems['parallel-thinking-key:think'].ordinal === 4, JSON.stringify({ long: parallelItems['parallel-long-key'], short: parallelItems['parallel-short-key'], context: parallelItems['parallel-context-key'], think: parallelItems['parallel-thinking-key:think'] }))
@@ -351,6 +356,26 @@ const contextEarly = { kind: 'context', anchorSeq: 40, location: closedReasoning
 const retryTimeline = collect({ spec: { turn: 1 }, order: ['early-context', 'retry-chain'], store: new Map([['early-context', contextEarly], ['retry-chain', retryNode]]), t: undefined, live: false, streamingReasoning: false })
 const retryItems = Object.fromEntries(retryTimeline.categories.flatMap((category) => category.items.map((item) => [item.key, item])))
 check('a projected retry chain uses its attempt event time rather than data.time or a neighbour', retryItems['retry-chain'].startedAt === 5000 && retryItems['retry-chain'].endedAt === undefined && retryItems['retry-chain'].ordinal === 2 && retryItems['early-context'].ordinal === 1, JSON.stringify({ context: retryItems['early-context'], retry: retryItems['retry-chain'] }))
+
+// DSH resets the same assistant-step on llm/retry but keeps its original
+// step.start; the retry event is scheduled before backoff, not when the new
+// attempt starts. A retried pure-reasoning step must not bill that earlier
+// attempt and its backoff to the new attempt. Its running row may use the
+// current attempt's first visible data.time, but after settling there is no
+// durable boundary shared with that live value.
+const retriedStepLocation = { kind: 'step', turn: { turn: 1, status: 'open' }, step: { turn: 1, step: 2, status: 'open', start: { time: 1000 } } }
+const retryResetNode = { kind: 'model-retry', anchorSeq: 90, location: retriedStepLocation, data: { attempts: [{ kind: 'model-retry', seq: 90, time: 1500, turn: 1, step: 2, retryId: 'retry-after-failure', retry: 1, delayMs: 2500, retryState: 'started' }], current: { retry: 1, retryState: 'started' }, inFlight: true, failed: false } }
+const retriedRunningNode = { kind: 'assistant-step', anchorSeq: 91, location: retriedStepLocation, data: { status: 'running', turn: 1, step: 2, time: 4000, blocks: [{ kind: 'reasoning', text: 'visible reasoning from the replacement attempt' }] } }
+const retriedRunning = collect({ spec: { turn: 1 }, order: ['retry-reset', 'replacement-thinking'], store: new Map([['retry-reset', retryResetNode], ['replacement-thinking', retriedRunningNode]]), t: undefined, live: true, streamingReasoning: true }).categories.find((category) => category.key === 'think')
+const retriedRunningTiming = categoryTiming(retriedRunning, 4500)
+check('a retried running reasoning row starts at the new attempt first visible output instead of the retained old step.start', retriedRunning.items[0].timingStartAt === 4000 && retriedRunningTiming.live === true && retriedRunningTiming.known === true && retriedRunningTiming.elapsedMs === 500 && retriedRunningTiming.text === '500ms', JSON.stringify({ item: retriedRunning.items[0], timing: retriedRunningTiming }))
+const retriedAtOldNowTiming = categoryTiming(retriedRunning, 3999)
+check('a retried reasoning row whose observed time precedes its new visible boundary is live but not a fabricated zero', retriedRunning.items[0].timingStartAt === 4000 && retriedAtOldNowTiming.live === true && retriedAtOldNowTiming.known === false && retriedAtOldNowTiming.elapsedMs === undefined && retriedAtOldNowTiming.text === '未记时', JSON.stringify(retriedAtOldNowTiming))
+const retriedClosedLocation = { ...retriedStepLocation, turn: { turn: 1, status: 'closed' }, step: { ...retriedStepLocation.step, status: 'closed' } }
+const retriedSettledNode = { kind: 'assistant-step', anchorSeq: 91, location: retriedClosedLocation, data: { status: 'settled', turn: 1, step: 2, time: 5000, blocks: [{ kind: 'reasoning', text: 'final reasoning after a retry reset' }], finalNode: { kind: 'assistant', seq: 91, time: 5000, turn: 1, step: 2, blocks: [{ kind: 'reasoning', text: 'final reasoning after a retry reset' }], timing: { stepStartTime: 1000, firstTokenTime: 1100, completedTime: 5000 } } } }
+const retriedSettled = collect({ spec: { turn: 1 }, order: ['retry-reset', 'replacement-thinking'], store: new Map([['retry-reset', retryResetNode], ['replacement-thinking', retriedSettledNode]]), t: undefined, live: false, streamingReasoning: false }).categories.find((category) => category.key === 'think')
+const retriedSettledTiming = categoryTiming(retriedSettled, 99999)
+check('settling a retried reasoning step becomes untimed instead of billing the discarded attempt and backoff', retriedSettled.items[0].timingStartAt === undefined && retriedSettled.items[0].startedAt === 1000 && retriedSettled.items[0].endedAt === 5000 && retriedSettled.items[0].ordinal === 1 && retriedSettledTiming.live === false && retriedSettledTiming.known === false && retriedSettledTiming.elapsedMs === undefined && retriedSettledTiming.text === '未记时', JSON.stringify({ item: retriedSettled.items[0], timing: retriedSettledTiming }))
 
 // /goal projects both the generic command run and a separate visible input row.
 // The input row copies the exact command/run time; it is not an untimed kind.
@@ -445,6 +470,189 @@ check('categories arriving after collapse all default closed', collapsed['tool:r
 const storedTurn = { turn: 1, keys: { 'tool:read': true } }
 check('turn-scoped memory applies only to its own turn', expansion.forTurn(storedTurn, 1)['tool:read'] === true)
 check('a different turn starts without the previous turn expansions', expansion.forTurn(storedTurn, 2)['tool:read'] !== true && expansion.summary(expansion.forTurn(storedTurn, 2), currentGroups).anyExpanded === false)
+
+// One duration ladder serves every Cardea timing value. It keeps at most two
+// units, prints real milliseconds under a second, and never rounds across a
+// promoted unit boundary.
+const durationCases = [
+	[0, '0ms'],
+	[1, '1ms'],
+	[999, '999ms'],
+	[1000, '1s000ms'],
+	[1001, '1s001ms'],
+	[1234, '1s234ms'],
+	[59999, '59s999ms'],
+	[60000, '1min00s'],
+	[61001, '1min01s'],
+	[3599999, '59min59s'],
+	[3600000, '1h00min'],
+	[3660000, '1h01min'],
+	[86399999, '23h59min'],
+	[86400000, '1d00h'],
+	[90000000, '1d01h'],
+	[2592000000, '1mo00d'],
+	[2678400000, '1mo01d'],
+]
+for (const [input, expected] of durationCases) {
+	const actual = formatDuration(input)
+	check('duration ' + input + ' formats as ' + expected, actual === expected, JSON.stringify(actual))
+	const units = actual.match(/\d+(?:mo|min|ms|s|h|d)/g) || []
+	check('duration ' + input + ' keeps at most two units', units.length >= 1 && units.length <= 2, actual)
+}
+check('duration rejects non-finite and negative values', formatDuration(undefined) === '' && formatDuration(null) === '' && formatDuration(NaN) === '' && formatDuration(Infinity) === '' && formatDuration(-1) === '')
+check('the old floor-to-one-second copy is gone', durationCases.every(([input]) => formatDuration(input) !== '<1s'))
+
+const settledTiming = categoryTiming({
+	items: [
+		{ type: 'tool', state: 'ok', startedAt: 0, durationMs: 1200 },
+		{ type: 'tool', state: 'ok', startedAt: 1, durationMs: 1450 },
+	],
+}, 999999)
+check('a settled category shows its frozen total duration', settledTiming.live === false && settledTiming.known === true && settledTiming.elapsedMs === 2650 && settledTiming.text === '2s650ms', JSON.stringify(settledTiming))
+
+const parallelTiming = categoryTiming({
+	items: [
+		{ type: 'tool', state: 'ok', startedAt: 1000, durationMs: 1000 },
+		{ type: 'tool', state: 'running', startedAt: 10000, timingStartAt: 10000 },
+		{ type: 'tool', state: 'running', startedAt: 12000, timingStartAt: 12000 },
+	],
+}, 13000)
+check('a live category adds every running item separately', parallelTiming.live === true && parallelTiming.known === true && parallelTiming.elapsedMs === 5000 && parallelTiming.text === '5s000ms', JSON.stringify(parallelTiming))
+
+const justStarted = categoryTiming({ items: [{ type: 'tool', state: 'running', startedAt: 13000, timingStartAt: 13000 }] }, 13000)
+check('a just-started timer is live at zero without inventing elapsed time', justStarted.live === true && justStarted.known === true && justStarted.elapsedMs === 0 && justStarted.text === '0ms', JSON.stringify(justStarted))
+const noStart = categoryTiming({ items: [{ type: 'tool', state: 'running', startedAt: undefined, timingStartAt: undefined }, { type: 'tool', state: 'ok', startedAt: 0, durationMs: 300 }] }, 99999)
+check('a running call without a recorded start is untimed, not a zero or borrowed value', noStart.live === true && noStart.known === false && noStart.elapsedMs === undefined && noStart.text === '未记时', JSON.stringify(noStart))
+const undatedTiming = categoryTiming({ items: [{ type: 'tool', state: 'ok', startedAt: undefined, duration: '' }] }, 99999)
+check('an undated settled call is untimed, not measured zero', undatedTiming.live === false && undatedTiming.known === false && undatedTiming.elapsedMs === undefined && undatedTiming.text === '未记时', JSON.stringify(undatedTiming))
+
+const runningA = { phase: 'start', callId: 'parallel-a', name: 'pwsh', time: 1000, argsRaw: '{}', subCalls: [] }
+const runningB = { phase: 'start', callId: 'parallel-b', name: 'pwsh', time: 1500, argsRaw: '{}', subCalls: [] }
+const parallelRunningGroup = collectTools([runningA, runningB], true).categories.find((category) => category.key === 'tool:pwsh')
+const collectedParallelTimer = categoryTiming(parallelRunningGroup, 2500)
+check('collected parallel running calls accumulate both elapsed intervals, not only the earliest start', collectedParallelTimer.live === true && collectedParallelTimer.elapsedMs === 2500 && collectedParallelTimer.text === '2s500ms', JSON.stringify(collectedParallelTimer))
+const parallelSettledGroup = collectTools([result('parallel-a', 'pwsh', 1000, 2500), result('parallel-b', 'pwsh', 1500, 2500)], false).categories.find((category) => category.key === 'tool:pwsh')
+const collectedSettledTimer = categoryTiming(parallelSettledGroup, 99999)
+check('parallel settled totals match the live timer at completion without a jump', collectedSettledTimer.live === false && collectedSettledTimer.elapsedMs === 2500 && collectedSettledTimer.text === '2s500ms', JSON.stringify(collectedSettledTimer))
+
+const instantCall = collectTools([result('instant', 'pwsh', 1000, 1000)], false)
+const instantItem = instantCall.categories[0].items[0]
+check('a settled zero-ms call stays settled with a printed zero instead of a fabricated live clock', instantItem.since === undefined && instantItem.duration === '0ms' && instantCall.categories[0].durationMs === 0 && categoryTiming(instantCall.categories[0], 99999).text === '0ms')
+
+const runningThinkCategory = runningThought.categories.find((category) => category.key === 'think')
+const runningThinkTiming = categoryTiming(runningThinkCategory, 2200)
+check('a running reasoning step counts from its recorded first-visible boundary', runningThinkTiming.live === true && runningThinkTiming.elapsedMs === 1000 && runningThinkTiming.text === '1s000ms', JSON.stringify(runningThinkTiming))
+const settledThinkCategory = withReasoning.categories.find((category) => category.key === 'think')
+const settledThinkTiming = categoryTiming(settledThinkCategory, 99999)
+check('a shared recorded Step start makes settled reasoning-only timing continuous', settledThinkCategory.durationMs === 2500 && settledThinkTiming.live === false && settledThinkTiming.elapsedMs === 2500 && settledThinkTiming.text === '2s500ms', JSON.stringify({ category: settledThinkCategory.durationMs, timing: settledThinkTiming }))
+
+const runningThinkProbeNode = { kind: 'tool-call', anchorSeq: 61, location: closedReasoningLocation, data: { root: { phase: 'start', callId: 'running-think-probe', name: 'pwsh', time: 6000, argsRaw: '{}', subCalls: [] } } }
+const thinkAlongsideTool = collect({
+	spec: { turn: 1 },
+	order: ['thinking-probe', 'running-think-probe'],
+	store: new Map([['thinking-probe', reasoningNode], ['running-think-probe', runningThinkProbeNode]]),
+	t: undefined,
+	live: true,
+	streamingReasoning: false,
+})
+const thinkProbeCategory = thinkAlongsideTool.categories.find((category) => category.key === 'think')
+const thinkProbeTiming = categoryTiming(thinkProbeCategory, 6500)
+check('a settled reasoning-only total is not kept live by a neighbouring running tool', thinkProbeCategory.running === 0 && thinkProbeCategory.items[0].live === false && thinkProbeCategory.durationMs === 2500 && thinkProbeTiming.live === false && thinkProbeTiming.known === true && thinkProbeTiming.elapsedMs === 2500 && thinkProbeTiming.text === '2s500ms', JSON.stringify({ running: thinkProbeCategory.running, live: thinkProbeCategory.items[0].live, durationMs: thinkProbeCategory.durationMs, timing: thinkProbeTiming }))
+const toolAlongsideThink = categoryTiming(thinkAlongsideTool.categories.find((category) => category.key === 'tool:pwsh'), 6500)
+check('the running tool beside that reasoning still has its own live timer', toolAlongsideThink.live === true && toolAlongsideThink.elapsedMs === 500 && toolAlongsideThink.text === '500ms', JSON.stringify(toolAlongsideThink))
+
+// Regression: an event-only process row is not "running" just because it is
+// newest. Its timestamp is an arrival, not a start/end interval, so neither a
+// live timer nor an invented first-to-last span may appear before or after close.
+const openProcessLocation = { kind: 'turn', turn: { turn: 7, status: 'open' } }
+const closedProcessLocation = { kind: 'turn', turn: { turn: 7, status: 'closed' } }
+const contextProbe = (key, at) => ({ kind: 'context', anchorSeq: 70, location: openProcessLocation, data: { time: at, text: 'context at ' + at } })
+const oneContext = new Map([['only-context', contextProbe('only-context', 1000)]])
+const oneContextOpen = collect({ spec: { turn: 7 }, order: ['only-context'], store: oneContext, t: undefined, live: true, streamingReasoning: false })
+const oneContextGroup = oneContextOpen.categories.find((category) => category.key === 'context')
+const oneContextTiming = categoryTiming(oneContextGroup, 6000)
+check('the newest context row is not promoted to a running timer', oneContextGroup.running === 1 && oneContextTiming.live === false && oneContextTiming.known === false && oneContextTiming.text === '未记时', JSON.stringify({ running: oneContextGroup.running, timing: oneContextTiming }))
+const oneContextClosed = collect({ spec: { turn: 7 }, order: ['only-context'], store: new Map([['only-context', { ...oneContext.get('only-context'), location: closedProcessLocation }]]), t: undefined, live: false, streamingReasoning: false }).categories.find((category) => category.key === 'context')
+check('closing a context-only turn leaves the same untimed display rather than dropping to zero', categoryTiming(oneContextClosed, 6000).text === '未记时' && categoryTiming(oneContextClosed, 6000).known === false && oneContextGroup.durationMs === 0, JSON.stringify({ open: oneContextGroup.durationMs, closed: categoryTiming(oneContextClosed, 6000) }))
+const twoContextStore = new Map([['context-a', contextProbe('context-a', 1000)], ['context-b', contextProbe('context-b', 5500)]])
+const twoContexts = collect({ spec: { turn: 7 }, order: ['context-a', 'context-b'], store: twoContextStore, t: undefined, live: true, streamingReasoning: false }).categories.find((category) => category.key === 'context')
+const twoContextsTiming = categoryTiming(twoContexts, 6000)
+check('several context arrivals do not turn their first-to-last spread into a total', twoContextsTiming.live === false && twoContextsTiming.known === false && twoContextsTiming.elapsedMs === undefined && twoContextsTiming.text === '未记时' && twoContexts.durationMs === 0, JSON.stringify({ durationMs: twoContexts.durationMs, timing: twoContextsTiming }))
+
+// Regression: a completed tool with no callTime is untimed. A measured
+// zero-length call above remains a real zero; missing evidence is different.
+const noAnchorCall = collectTools([result('no-anchor', 'pwsh', undefined, 5000)], false).categories[0]
+const noAnchorTiming = categoryTiming(noAnchorCall, 99999)
+check('a completed call with no start anchor stays untimed instead of showing measured zero', noAnchorCall.items[0].duration === '' && noAnchorCall.items[0].durationMs === undefined && noAnchorTiming.live === false && noAnchorTiming.known === false && noAnchorTiming.text === '未记时', JSON.stringify({ item: noAnchorCall.items[0], timing: noAnchorTiming }))
+const badAnchorsCall = collectTools([result('nan-start', 'pwsh', NaN, 5000), result('infinite-start', 'pwsh', Infinity, 5000)], false).categories[0]
+check('non-finite call anchors are ignored for both duration and detailed range metadata', badAnchorsCall.firstAt === undefined && badAnchorsCall.lastAt === undefined && badAnchorsCall.items.every((item) => item.startedAt === undefined && item.durationMs === undefined) && categoryOrderLabel(badAnchorsCall.items) === '' && categoryTiming(badAnchorsCall, 99999).text === '未记时', JSON.stringify({ firstAt: badAnchorsCall.firstAt, lastAt: badAnchorsCall.lastAt, items: badAnchorsCall.items }))
+const outOfDomainCall = collectTools([result('negative-time', 'pwsh', -1000, 500), result('outside-clock', 'pwsh', 8700000000000000, 8700000000001000)], false).categories[0]
+check('negative and outside-Date anchors cannot fabricate duration or NaN range clocks', outOfDomainCall.firstAt === undefined && outOfDomainCall.lastAt === undefined && outOfDomainCall.items.every((item) => item.startedAt === undefined && item.durationMs === undefined) && categoryTiming(outOfDomainCall, 99999).text === '未记时', JSON.stringify({ firstAt: outOfDomainCall.firstAt, lastAt: outOfDomainCall.lastAt, items: outOfDomainCall.items }))
+const negativeRunningNode = { phase: 'start', callId: 'negative-running', name: 'pwsh', time: -60000, argsRaw: '{}', subCalls: [] }
+const negativeRunningCall = collectTools([negativeRunningNode], true).categories[0]
+const negativeRunningTiming = categoryTiming(negativeRunningCall, 1000)
+check('a running call with an invalid negative phase time stays untimed rather than reporting 1min01s', negativeRunningCall.items[0].startedAt === undefined && negativeRunningCall.items[0].timingStartAt === undefined && negativeRunningTiming.live === true && negativeRunningTiming.known === false && negativeRunningTiming.elapsedMs === undefined && negativeRunningTiming.text === '未记时', JSON.stringify({ item: negativeRunningCall.items[0], timing: negativeRunningTiming }))
+
+// Regression: a running projection only exposes firstVisibleTime. firstTokenTime
+// can be earlier because a whitespace-only reasoning delta is invisible. When
+// the optional StepLocation.start is absent, that token time is not a safe
+// settled replacement for the running anchor: it adds elapsed time at landing.
+const stepWithoutStartLocation = { kind: 'step', turn: { turn: 1, status: 'open' }, step: { turn: 1, step: 1, status: 'unknown' } }
+const runningBoundaryNode = { kind: 'assistant-step', anchorSeq: 82, location: stepWithoutStartLocation, data: { status: 'running', turn: 1, step: 1, time: 2000, blocks: [{ kind: 'reasoning', text: 'boundary probe' }] } }
+const settledBoundaryNode = { kind: 'assistant-step', anchorSeq: 82, location: stepWithoutStartLocation, data: { status: 'settled', turn: 1, step: 1, time: 5000, blocks: [{ kind: 'reasoning', text: 'boundary probe' }], finalNode: { kind: 'assistant', seq: 82, time: 5000, turn: 1, step: 1, blocks: [{ kind: 'reasoning', text: 'boundary probe' }], timing: { stepStartTime: 1500, firstTokenTime: 1500, completedTime: 5000 } } } }
+const boundaryRunning = collect({ spec: { turn: 1 }, order: ['boundary'], store: new Map([['boundary', runningBoundaryNode]]), t: undefined, live: true, streamingReasoning: true }).categories.find((category) => category.key === 'think')
+const boundarySettled = collect({ spec: { turn: 1 }, order: ['boundary'], store: new Map([['boundary', settledBoundaryNode]]), t: undefined, live: false, streamingReasoning: false }).categories.find((category) => category.key === 'think')
+const boundaryLiveTiming = categoryTiming(boundaryRunning, 4999)
+const boundaryTotalTiming = categoryTiming(boundarySettled, 5000)
+check('running pure reasoning without a shared Step start ticks from first visible output', boundaryLiveTiming.live === true && boundaryLiveTiming.known === true && boundaryLiveTiming.elapsedMs === 2999 && boundaryLiveTiming.text === '2s999ms' && boundaryRunning.items[0].timingStartAt === 2000, JSON.stringify({ running: boundaryRunning.items[0], live: boundaryLiveTiming }))
+check('settled reasoning without a shared Step start becomes unknown instead of adding first-token time', boundaryTotalTiming.live === false && boundaryTotalTiming.known === false && boundaryTotalTiming.elapsedMs === undefined && boundaryTotalTiming.text === '未记时' && boundarySettled.items[0].timingStartAt === undefined && boundarySettled.items[0].endedAt === 5000 && boundarySettled.durationMs === 0, JSON.stringify({ settled: boundarySettled.items[0], total: boundaryTotalTiming }))
+const boundaryBaseline = collect({ spec: { turn: 1 }, order: ['boundary'], store: new Map([['boundary', runningBoundaryNode]]), t: undefined, live: false, streamingReasoning: false }).categories.find((category) => category.key === 'think')
+const boundaryBaselineTiming = categoryTiming(boundaryBaseline, 4999)
+check('an unsettled-looking reasoning row in a closed static collection has no ticker or invented span', boundaryBaseline.items[0].timingActive === false && boundaryBaselineTiming.live === false && boundaryBaselineTiming.known === false && boundaryBaselineTiming.text === '未记时', JSON.stringify({ item: boundaryBaseline.items[0], timing: boundaryBaselineTiming }))
+
+// Regression: completedTime is the whole assistant message landing time, not a
+// reasoning-only end. Once text/tool-call output follows reasoning, the whole
+// step span would count answer generation as thinking; that end is unavailable.
+const mixedBlocks = [{ kind: 'reasoning', text: 'mixed boundary probe' }, { kind: 'text', text: 'answer output has started' }]
+const mixedRunningNode = { kind: 'assistant-step', anchorSeq: 83, location: closedReasoningLocation, data: { status: 'running', turn: 1, step: 1, time: 2000, blocks: mixedBlocks } }
+const mixedSettledNode = { kind: 'assistant-step', anchorSeq: 83, location: closedReasoningLocation, data: { status: 'settled', turn: 1, step: 1, time: 60000, blocks: mixedBlocks, finalNode: { kind: 'assistant', seq: 83, time: 60000, turn: 1, step: 1, blocks: mixedBlocks, timing: { stepStartTime: 1000, firstTokenTime: 2000, completedTime: 60000 } } } }
+const mixedRunningGroup = collect({ spec: { turn: 1 }, order: ['mixed-running'], store: new Map([['mixed-running', mixedRunningNode]]), t: undefined, live: true, streamingReasoning: true }).categories.find((category) => category.key === 'think')
+const mixedSettledGroup = collect({ spec: { turn: 1 }, order: ['mixed-settled'], store: new Map([['mixed-settled', mixedSettledNode]]), t: undefined, live: false, streamingReasoning: false }).categories.find((category) => category.key === 'think')
+const mixedRunningTiming = categoryTiming(mixedRunningGroup, 60000)
+const mixedSettledTiming = categoryTiming(mixedSettledGroup, 60000)
+check('reasoning followed by answer text is not kept live or timed to message completion', mixedRunningGroup.items[0].timingActive === false && mixedRunningGroup.items[0].live === false && mixedRunningTiming.live === false && mixedRunningTiming.known === false && mixedRunningTiming.text === '未记时' && mixedSettledGroup.items[0].endedAt === undefined && mixedSettledGroup.items[0].durationMs === undefined && mixedSettledGroup.durationMs === 0 && mixedSettledTiming.live === false && mixedSettledTiming.known === false && mixedSettledTiming.text === '未记时', JSON.stringify({ running: mixedRunningGroup.items[0], runningTiming: mixedRunningTiming, settled: mixedSettledGroup.items[0], settledTiming: mixedSettledTiming }))
+
+const stepBoundaryLocation = { kind: 'step', turn: { turn: 1, status: 'open' }, step: { turn: 1, step: 1, status: 'open', start: { time: 1500 } } }
+const stepRunning = { ...runningBoundaryNode, location: stepBoundaryLocation }
+const stepSettled = { ...settledBoundaryNode, location: stepBoundaryLocation }
+const stepRunningGroup = collect({ spec: { turn: 1 }, order: ['boundary'], store: new Map([['boundary', stepRunning]]), t: undefined, live: true, streamingReasoning: true }).categories.find((category) => category.key === 'think')
+const stepSettledGroup = collect({ spec: { turn: 1 }, order: ['boundary'], store: new Map([['boundary', stepSettled]]), t: undefined, live: false, streamingReasoning: false }).categories.find((category) => category.key === 'think')
+check('a running reasoning Step uses the same recorded Step start that settles it', categoryTiming(stepRunningGroup, 4999).elapsedMs === 3499 && categoryTiming(stepSettledGroup, 5000).elapsedMs === 3500 && stepRunningGroup.items[0].timingStartAt === 1500 && stepSettledGroup.items[0].timingStartAt === 1500, JSON.stringify({ running: stepRunningGroup.items[0], settled: stepSettledGroup.items[0] }))
+const futureThinkTiming = categoryTiming(stepRunningGroup, 1499)
+check('a running reasoning clock observed before its Step start stays live and untimed rather than clamped to zero', stepRunningGroup.items[0].timingStartAt === 1500 && stepRunningGroup.running === 1 && futureThinkTiming.live === true && futureThinkTiming.known === false && futureThinkTiming.elapsedMs === undefined && futureThinkTiming.text === '未记时', JSON.stringify(futureThinkTiming))
+
+// Regression: DSH swaps a tool's preparing root for a start root with a later
+// time. Preparing belongs to the running state but has no measured execution
+// interval. It must make the group unknown, not a zero total or a partial total.
+const preparingCall = { phase: 'preparing', callId: 'prep-regression', name: 'pwsh', time: 1000, argsRaw: '', subCalls: [] }
+const preparingGroup = collectTools([preparingCall], true).categories.find((category) => category.key === 'tool:pwsh')
+const preparingItem = preparingGroup.items[0]
+const preparingTiming = categoryTiming(preparingGroup, 5000)
+check('tool preparing alone has no measured interval and is not a zero total', preparingItem.state === 'running' && preparingItem.preparing === true && preparingItem.timingStartAt === undefined && preparingItem.since === undefined && preparingItem.ordinal === 1 && preparingTiming.live === false && preparingTiming.known === false && preparingTiming.elapsedMs === undefined && preparingTiming.text === '未记时', JSON.stringify({ item: preparingItem, timing: preparingTiming }))
+const startedCall = { phase: 'start', callId: 'prep-regression', name: 'pwsh', time: 3000, argsRaw: '{}', subCalls: [] }
+const startedGroup = collectTools([startedCall], true).categories.find((category) => category.key === 'tool:pwsh')
+check('the actual tool start begins a measured live zero instead of counting preparing', categoryTiming(startedGroup, 3000).live === true && categoryTiming(startedGroup, 3000).known === true && categoryTiming(startedGroup, 3000).elapsedMs === 0 && categoryTiming(startedGroup, 5000).elapsedMs === 2000 && categoryTiming(startedGroup, 5000).text === '2s000ms', JSON.stringify({ item: startedGroup.items[0], atStart: categoryTiming(startedGroup, 3000), later: categoryTiming(startedGroup, 5000) }))
+const preparedSettled = collectTools([result('prep-regression', 'pwsh', 3000, 5000)], false).categories.find((category) => category.key === 'tool:pwsh')
+check('the settled total excludes preparing and freezes at the last live elapsed value', categoryTiming(preparedSettled, 99999).live === false && categoryTiming(preparedSettled, 99999).elapsedMs === 2000 && categoryTiming(preparedSettled, 99999).text === '2s000ms' && preparedSettled.items[0].duration === '2s000ms', JSON.stringify({ item: preparedSettled.items[0], timing: categoryTiming(preparedSettled, 99999) }))
+const measuredBeforePreparing = collectTools([result('measured-before-preparing', 'pwsh', 1000, 2000), preparingCall], true).categories.find((category) => category.key === 'tool:pwsh')
+const measuredBeforePreparingTiming = categoryTiming(measuredBeforePreparing, 5000)
+check('a preparing member makes an otherwise measured group unknown instead of a partial total', measuredBeforePreparing.count === 2 && measuredBeforePreparingTiming.live === false && measuredBeforePreparingTiming.known === false && measuredBeforePreparingTiming.elapsedMs === undefined && measuredBeforePreparingTiming.text === '未记时', JSON.stringify({ timing: measuredBeforePreparingTiming, items: measuredBeforePreparing.items }))
+const activeBesidePreparingCall = { phase: 'start', callId: 'active-beside-preparing', name: 'pwsh', time: 4000, argsRaw: '{}', subCalls: [] }
+const activeBesidePreparing = collectTools([preparingCall, activeBesidePreparingCall], true).categories.find((category) => category.key === 'tool:pwsh')
+const activeBesidePreparingTiming = categoryTiming(activeBesidePreparing, 5000)
+check('an actually-started sibling stays live while preparing keeps the group total unknown', activeBesidePreparing.items.some((item) => item.preparing === true) && activeBesidePreparing.items.some((item) => item.state === 'running' && item.preparing !== true) && activeBesidePreparingTiming.live === true && activeBesidePreparingTiming.known === false && activeBesidePreparingTiming.elapsedMs === undefined && activeBesidePreparingTiming.text === '未记时', JSON.stringify({ timing: activeBesidePreparingTiming, items: activeBesidePreparing.items }))
+const futureToolTiming = categoryTiming(startedGroup, 2999)
+check('a running tool clock observed before its actual start stays live and untimed rather than clamped to zero', startedGroup.items[0].timingStartAt === 3000 && categoryTiming(startedGroup, 3000).elapsedMs === 0 && futureToolTiming.live === true && futureToolTiming.known === false && futureToolTiming.elapsedMs === undefined && futureToolTiming.text === '未记时', JSON.stringify(futureToolTiming))
 
 if (failures.length > 0) {
 	console.error('FAIL\n' + failures.join('\n'))
