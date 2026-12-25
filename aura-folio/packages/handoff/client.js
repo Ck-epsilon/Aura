@@ -17,6 +17,7 @@ window.__ModuleLoader__.load({
       { key: 'handoff', file: 'HANDOFF.md', label: '交接', hint: '写给下一次会话：现在做到哪里、已经定下什么、还差什么。' },
       { key: 'agents', file: 'AGENTS.md', label: '工作区规则', hint: '这个工作区长期生效的约定：路径、命令、约束。只有点击保存才会改动它。' },
     ]
+    const HANDOFF_PROMPT = '请先阅读本工作区的 HANDOFF.md，核对当前进度、已定决定与下一步，然后接着上次的工作继续。开始前先确认交接内容与当前工作区一致。'
     const CSS = `
 .auraf-handoff { min-height:100%; background:var(--dsw-alias-bg-base); color:var(--dsw-alias-label-primary); padding:30px clamp(16px,4vw,54px) 64px; }
 .auraf-handoff * { box-sizing:border-box; }
@@ -57,6 +58,12 @@ window.__ModuleLoader__.load({
 .auraf-handoff-empty { padding:44px 22px; text-align:center; color:var(--dsw-alias-label-secondary); font-size:13px; line-height:1.8; }
 .auraf-handoff-empty strong { display:block; color:var(--dsw-alias-label-primary); font-size:15px; margin-bottom:3px; }
 .auraf-handoff-foot { margin-top:14px; color:var(--dsw-alias-label-secondary); font-size:11px; line-height:1.7; }
+.auraf-handoff-go { display:flex; align-items:center; gap:12px 18px; flex-wrap:wrap; margin:0 0 13px; padding:14px 16px; border:1px solid var(--dsw-alias-border-l1); border-radius:var(--auraf-r-card,12px); background:var(--dsw-alias-bg-layer-1); }
+.auraf-handoff-go-copy { flex:1; min-width:220px; }
+.auraf-handoff-go-title { font-size:13px; font-weight:650; line-height:1.45; }
+.auraf-handoff-go-hint { color:var(--dsw-alias-label-secondary); font-size:12px; line-height:1.65; margin-top:2px; }
+.auraf-handoff-go-action { display:flex; flex-direction:column; align-items:flex-end; gap:4px; }
+.auraf-handoff-go-state { color:var(--dsw-alias-label-secondary); font-size:11px; line-height:1.5; max-width:360px; text-align:right; }
 @media (max-width:640px) { .auraf-handoff { padding:22px 14px 48px; } .auraf-handoff-editor { padding:14px; height:50vh; } .auraf-handoff-file small { display:block; margin:3px 0 0; } }
 @media (prefers-reduced-motion:reduce) { .auraf-handoff * { animation:none !important; transition:none !important; } }
 `
@@ -72,6 +79,29 @@ window.__ModuleLoader__.load({
     function cacheKey(ws, doc) { return ws + '|' + doc }
     function fileNameOf(key) { const entry = DOCS.find((item) => item.key === key); return entry ? entry.file : '' }
     function hasDraft(doc) { return Boolean(doc) && (doc.error ? Boolean(doc.draftPreserved) : doc.content !== doc.saved) }
+
+    // Use the official public navigation promise and the same draft-init
+    // contract startSession uses internally. Awaiting this lets the panel keep
+    // its busy state until navigation succeeds and recover on a real rejection.
+    function handoffStarter(uiWorkspace, sessions, conversation) {
+      if (!uiWorkspace || typeof uiWorkspace.openWorkspace !== 'function') return undefined
+      return (workspaceId, options) => {
+        if (!sessions || typeof sessions.binding !== 'function') {
+          return Promise.reject(new Error('当前窗口没有可用的官方会话状态。'))
+        }
+        if (!conversation || !conversation.input || typeof conversation.input.requestDraftInitialization !== 'function') {
+          return Promise.reject(new Error('当前窗口没有可用的官方输入框入口。'))
+        }
+        return uiWorkspace.openWorkspace(workspaceId, (sessionId) => {
+          const binding = sessions.binding(sessionId)
+          if (!binding) throw new Error('新会话还没有可写入的输入框。')
+          const result = conversation.input.requestDraftInitialization(binding, options)
+          if (result === 'blocked') throw new Error('新会话的输入框现在不能写入（可能正在提交），请稍后重试。')
+        })
+      }
+    }
+    try { window.__aurafHandoffStarter = handoffStarter } catch (_noWindow) {}
+
     let unloadGuarded = false
     function protectUnload(event) { event.preventDefault(); event.returnValue = ''; return '' }
     function syncUnloadGuard() {
@@ -152,6 +182,7 @@ window.__ModuleLoader__.load({
       const [pendingWs, setPendingWs] = React.useState('')
       const [confirmReload, setConfirmReload] = React.useState('')
       const [reloadNonce, setReloadNonce] = React.useState(0)
+      const [handoffing, setHandoffing] = React.useState(false)
       const wsRef = React.useRef(wsId)
       const requestSeq = React.useRef(0)
       wsRef.current = wsId
@@ -240,7 +271,7 @@ window.__ModuleLoader__.load({
         setWsId(next)
       }
       const pickWorkspace = (next) => {
-        if (next === wsId || saving) return
+        if (next === wsId || saving || handoffing) return
         if (dirty) setPendingWs(next)
         else switchNow(next)
       }
@@ -253,6 +284,18 @@ window.__ModuleLoader__.load({
         })
         setNotice('')
         setReloadNonce((n) => n + 1)
+      }
+      const startHandoff = async () => {
+        if (handoffing || !goReady) return
+        setError(''); setNotice('')
+        setHandoffing(true)
+        try {
+          await props.startSession(wsId, { prompt: HANDOFF_PROMPT, whenDraftExists: 'append' })
+          setHandoffing(false)
+        } catch (failure) {
+          setHandoffing(false)
+          setError('没能打开新会话：' + String((failure && failure.message) || failure))
+        }
       }
       const askReload = () => {
         if (saving) return
@@ -383,6 +426,17 @@ window.__ModuleLoader__.load({
       }
 
       const savedBytes = docs ? DOCS.reduce((sum, meta) => sum + (docs[meta.key] && !docs[meta.key].error && docs[meta.key].exists ? documentBytes(docs[meta.key].saved, docs[meta.key].eol) : 0), 0) : 0
+      let goBlocked = ''
+      if (!wsId) goBlocked = '先选择一个工作区。'
+      else if (saving) goBlocked = '正在保存，保存完成后再交接。'
+      else if (loading || !docs) goBlocked = '正在读取这个工作区的交接文件…'
+      else if (removed) goBlocked = '这个工作区已从官方列表移除，暂时不能在这里开新会话。'
+      else if (Object.keys(conflicts).length > 0) goBlocked = '先处理文件冲突，再用磁盘上的最新版本交接。'
+      else if (dirty) goBlocked = '当前有未保存修改。先保存或放弃它们，再用已保存的 HANDOFF.md 交接。'
+      else if (!docs.handoff || docs.handoff.error) goBlocked = '先让 HANDOFF.md 可读，再交接。'
+      else if (!docs.handoff.exists || String(docs.handoff.saved || '').trim() === '') goBlocked = '先写好并保存 HANDOFF.md，再交接。'
+      else if (typeof props.startSession !== 'function') goBlocked = '当前窗口没有可用的官方新会话入口。'
+      const goReady = Boolean(wsId) && !goBlocked && !handoffing
       const pending = workspaces.find((w) => w.id === pendingWs)
       const leaveTarget = pending || workspaces[0] || null
       return h('section', { className: 'auraf-handoff', 'data-auraf-handoff': '1' },
@@ -391,7 +445,7 @@ window.__ModuleLoader__.load({
             h('div', null, h('div', { className: 'auraf-handoff-kicker' }, 'AuraFolio · Workspace desk'), h('h1', null, '交接与规则')),
             h('div', { className: 'auraf-handoff-sub' }, '两份留在项目里的 Markdown。新会话由官方读取，不采集对话。')),
           h('div', { className: 'auraf-handoff-bar' },
-            h('select', { className: 'auraf-handoff-select', 'aria-label': '选择项目', value: wsId, disabled: Boolean(saving), onChange: (event) => pickWorkspace(event.target.value) },
+            h('select', { className: 'auraf-handoff-select', 'aria-label': '选择项目', value: wsId, disabled: Boolean(saving) || handoffing, onChange: (event) => pickWorkspace(event.target.value) },
               choices.map((w) => h('option', { key: w.id, value: w.id }, w.title))),
             h('span', { className: 'auraf-handoff-path', title: currentWs ? currentWs.path : '' }, currentWs ? currentWs.path : '')),
           notice ? h('div', { className: 'auraf-handoff-notice', role: 'status', 'aria-live': 'polite' }, notice) : null,
@@ -411,13 +465,27 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', className: 'auraf-handoff-btn', onClick: () => setConfirmReload('') }, '继续编辑'),
               h('button', { type: 'button', className: 'auraf-handoff-btn', onClick: () => reloadNow(confirmReload) }, '丢弃草稿并重读'))) : null,
           savedBytes > BUDGET ? h('div', { className: 'auraf-handoff-notice' }, '这两份文件已保存的合计为 ' + savedBytes.toLocaleString() + ' 字节，已超过官方每条指令链的 65,536 字节预算；官方还会计入自己的框架文本和同链其他文件，并可能截断或略过部分内容。把交接写得短一些，长期规则留在 AGENTS.md。') : null,
+          wsId ? h('div', { className: 'auraf-handoff-go', 'data-auraf-handoff-go': 'true' },
+            h('div', { className: 'auraf-handoff-go-copy' },
+              h('div', { className: 'auraf-handoff-go-title' }, '交接到新会话'),
+              h('div', { className: 'auraf-handoff-go-hint', id: 'auraf-handoff-go-hint' },
+                '目标工作区是上方选中的「' + (currentWs ? currentWs.title : '当前工作区') + '」。由官方打开一个新会话，并把阅读已保存 HANDOFF.md 的开场提示放进输入框；发送前仍可修改。')),
+            h('div', { className: 'auraf-handoff-go-action' },
+              h('button', {
+                type: 'button', className: 'auraf-handoff-btn primary', 'data-auraf-handoff-go-button': 'true',
+                disabled: !goReady, 'aria-describedby': 'auraf-handoff-go-hint',
+                title: goBlocked || '打开目标工作区的新会话，填入交接开场提示',
+                onClick: startHandoff,
+              }, handoffing ? '正在打开新会话…' : '交接到新会话'),
+              h('span', { className: 'auraf-handoff-go-state', role: 'status' },
+                goBlocked || (handoffing ? '正在打开…' : '保留新会话已有的输入或附件，不覆盖草稿；不会自动发送。')))) : null,
           body,
           h('div', { className: 'auraf-handoff-foot' }, '只有点击保存才写入工作区根目录。支持 UTF-8 Markdown，Folio 单文件上限 1 MiB；没有索引、自动总结或后台采集。未保存草稿只留在这个页面，离开前会提醒。'),
         ))
     }
 
     return {
-      inject: ['slots', 'layout'],
+      inject: ['slots', 'layout', 'uiWorkspace', 'sessions', 'conversation'],
       apply(ctx) {
         let style = document.getElementById(STYLE_ID)
         if (!style) { style = document.createElement('style'); style.id = STYLE_ID; style.textContent = CSS; document.head.appendChild(style) }
@@ -425,7 +493,13 @@ window.__ModuleLoader__.load({
         const onOpen = () => open()
         document.addEventListener('auraf:open-handoff', onOpen)
         ctx.effect(() => () => { document.removeEventListener('auraf:open-handoff', onOpen); const own = document.getElementById(STYLE_ID); if (own) own.remove() })
-        ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID }, HandoffPanel))
+        const conversation = ctx.conversation || (typeof ctx.get === 'function' ? ctx.get('conversation') : undefined)
+        const sessions = ctx.sessions || (typeof ctx.get === 'function' ? ctx.get('sessions') : undefined)
+        const startSession = handoffStarter(ctx.uiWorkspace, sessions, conversation)
+        ctx.slots.inject('main', () => ctx.slots.register({
+          name: 'main', key: PANEL_ID,
+          inject: () => ({ startSession }),
+        }, HandoffPanel))
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 32, label: () => '交接' }, DocIcon))
       },
     }

@@ -2096,6 +2096,517 @@ const titleStyle = {
       return count
     }
 
+    // ── 回来概览 ────────────────────────────────────────────────────────────────
+    // The home page reads only facts the client already has: session summaries,
+    // their Timeline projection, and two small local timestamps. It never asks a
+    // model to write a progress summary and never presents updatedAt as "opened".
+    const HOME_LAST_VISIT_KEY = 'auraf.home.last-visit.v1'
+    const HOME_OPENED_KEY = 'auraf.home.opened.v1'
+    const HOME_VISIT_STATE_KEY = '__aurafHomeVisitV1'
+
+    function readHomeReturnGap(now) {
+      // The record lives with this window, not this module instance: an HMR
+      // re-apply must keep the gap captured at page load, while a real reload
+      // gets a new window and records its own visit here.
+      try {
+        const visit = window[HOME_VISIT_STATE_KEY]
+        if (visit && typeof visit === 'object') {
+          const gap = visit.away
+          return typeof gap === 'number' && Number.isFinite(gap) && gap >= 0 ? gap : null
+        }
+      } catch (_noWindowState) {}
+      let gap = null
+      try {
+        const previous = Number(window.localStorage.getItem(HOME_LAST_VISIT_KEY))
+        if (Number.isFinite(previous) && previous > 0 && previous <= now) gap = now - previous
+        window.localStorage.setItem(HOME_LAST_VISIT_KEY, String(now))
+      } catch (_noStorage) {}
+      try {
+        window[HOME_VISIT_STATE_KEY] = { away: gap }
+      } catch (_noWindowState) {}
+      return gap
+    }
+
+    function readOpenedSessions() {
+      const opened = {}
+      try {
+        const parsed = JSON.parse(window.localStorage.getItem(HOME_OPENED_KEY) || 'null')
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return opened
+        for (const id of Object.keys(parsed)) {
+          const at = Number(parsed[id])
+          if (id && Number.isFinite(at) && at > 0) opened[id] = at
+        }
+      } catch (_noStorageOrBadJson) {}
+      return opened
+    }
+
+    function rememberSessionOpened(sessionId, now) {
+      const id = String(sessionId || '')
+      if (!id) return
+      try {
+        const opened = readOpenedSessions()
+        opened[id] = typeof now === 'number' ? now : Date.now()
+        const recent = Object.keys(opened).sort((a, b) => opened[b] - opened[a]).slice(0, 200)
+        const kept = {}
+        for (const key of recent) kept[key] = opened[key]
+        window.localStorage.setItem(HOME_OPENED_KEY, JSON.stringify(kept))
+      } catch (_noStorage) {}
+    }
+
+    // Unlike updatedAt, this is elapsed time since the user last opened the page
+    // on this device. Round down so "2 小时" never means 1h59m.
+    function homeDurationText(ms) {
+      const minutes = Math.max(0, Math.floor((Number(ms) || 0) / 60000))
+      if (minutes < 1) return '不到 1 分钟'
+      if (minutes < 60) return minutes + ' 分钟'
+      const hours = Math.floor(minutes / 60)
+      if (hours < 24) {
+        const rest = minutes % 60
+        return hours + ' 小时' + (rest ? ' ' + rest + ' 分钟' : '')
+      }
+      const days = Math.floor(hours / 24)
+      if (days < 365) {
+        const rest = hours % 24
+        return days + ' 天' + (rest ? ' ' + rest + ' 小时' : '')
+      }
+      const years = Math.floor(days / 365)
+      const rest = days % 365
+      return years + ' 年' + (rest ? ' ' + rest + ' 天' : '')
+    }
+
+    /**
+     * The same weighted roll-up as the official Timeline task shelf: retired
+     * tasks are absent, a leaf is done or done[0]/done[1], and a parent weights
+     * children by their relative timeShare. A tree can only show 100% when all
+     * of its leaves are done. No projection means no invented progress.
+     */
+    // Match the official next-work queue: a user priority covers its whole
+    // subtree unless a child sets its own; only active/pending leaves without
+    // a live child are eligible, in stable priority order.
+    function prioritizedTimelineEntries(tasks, limit) {
+      const all = Array.isArray(tasks)
+        ? tasks.filter((task) => task && task.id !== undefined && task.id !== null)
+        : []
+      const byId = new Map(all.map((task) => [task.id, task]))
+      const priorities = new Map()
+      const effectivePriority = (task) => {
+        if (priorities.has(task.id)) return priorities.get(task.id)
+        const parent = task.parent === null || task.parent === undefined ? undefined : byId.get(task.parent)
+        const priority = task.priority ?? (parent === undefined ? null : effectivePriority(parent))
+        priorities.set(task.id, priority)
+        return priority
+      }
+      for (const task of all) effectivePriority(task)
+      const parents = new Set(all.filter((task) => task.status !== 'retired').map((task) => task.parent))
+      return all
+        .filter((task) =>
+          !parents.has(task.id) &&
+          (task.status === 'active' || task.status === 'pending') &&
+          (priorities.get(task.id) ?? null) !== null)
+        .map((task) => ({ task, priority: priorities.get(task.id) }))
+        .sort((left, right) => String(left.priority).localeCompare(String(right.priority)))
+        .slice(0, limit === undefined ? 12 : limit)
+    }
+
+    function prioritizedTimelineTasks(tasks, limit) {
+      return prioritizedTimelineEntries(tasks, limit).map((entry) => entry.task)
+    }
+
+    // Official prioritizedTasks() orders the candidates from every tree
+    // together, not just view.activeTreeId. Choosing each tree's first item
+    // and comparing by priority preserves that order, including ties.
+    function nextTimelineTask(trees) {
+      let best = null
+      for (const tree of trees) {
+        const entry = prioritizedTimelineEntries(tree.tasks, 1)[0]
+        if (entry && (!best || String(entry.priority).localeCompare(String(best.priority)) < 0)) {
+          best = { ...entry, tree }
+        }
+      }
+      return best
+    }
+
+    function timelineBrief(session, fallbackValues) {
+      const raw = session && session.projectionValues ? session.projectionValues.timeline : null
+      const view = raw && Array.isArray(raw.trees) ? raw : fallbackValues ? fallbackValues.timeline : null
+      if (!view || !Array.isArray(view.trees)) return null
+      const trees = view.trees.filter((tree) => tree && Array.isArray(tree.tasks))
+      let tree = trees.find((item) => item.id === view.activeTreeId)
+      if (!tree) {
+        tree = trees.find((item) =>
+          item.tasks.some((task) => task && (task.status === 'active' || task.status === 'blocked' || task.status === 'paused' || task.status === 'pending')),
+        )
+      }
+      if (!tree) tree = trees[trees.length - 1]
+      if (!tree) return null
+      const tasks = tree.tasks.filter((task) => task && task.status !== 'retired' && task.id !== undefined && task.id !== null)
+      if (tasks.length === 0) return null
+
+      const children = new Map()
+      for (const task of tasks) {
+        const parent = task.parent === undefined ? null : task.parent
+        if (!children.has(parent)) children.set(parent, [])
+        children.get(parent).push(task)
+      }
+      const measure = (id) => {
+        const rows = children.get(id)
+        if (!rows || rows.length === 0) return null
+        let largest = 0
+        for (const task of rows) {
+          const share = Number(task.timeShare)
+          if (Number.isFinite(share) && share > largest) largest = share
+        }
+        if (!(largest > 0)) largest = 1
+        let total = 0
+        let weighted = 0
+        const statuses = []
+        for (const task of rows) {
+          const nested = measure(task.id)
+          const share = Number(task.timeShare)
+          const weight = (Number.isFinite(share) && share > 0 ? share : 1) / largest
+          const done = Array.isArray(task.done) ? task.done : []
+          const parts = Number(done[1])
+          const completed = Number(done[0])
+          const leafProgress =
+            task.status === 'done'
+              ? 1
+              : parts > 0 && Number.isFinite(completed)
+                ? Math.max(0, Math.min(1, completed / parts))
+                : 0
+          const progress = nested ? nested.progress : leafProgress
+          const status = nested ? nested.status : task.status
+          total += weight
+          weighted += weight * progress
+          statuses.push(status)
+        }
+        let status = 'pending'
+        if (statuses.every((value) => value === 'done')) status = 'done'
+        else if (statuses.includes('active')) status = 'active'
+        else if (statuses.includes('blocked')) status = 'blocked'
+        else if (statuses.includes('paused')) status = 'paused'
+        return { progress: status === 'done' ? 1 : Math.min(0.9999, weighted / total), status }
+      }
+      const root = measure(null)
+      if (!root) return null
+      const nextEntry = nextTimelineTask(trees)
+      const next = nextEntry && nextEntry.task ? nextEntry.task : null
+      const treeId = tree.id === undefined || tree.id === null ? '' : String(tree.id)
+      const nextTreeId = nextEntry && nextEntry.tree.id !== undefined && nextEntry.tree.id !== null
+        ? String(nextEntry.tree.id)
+        : ''
+      const labels = { done: '已完成', active: '进行中', blocked: '受阻', paused: '已暂停', pending: '待开始' }
+      return {
+        title: String(tree.title || '未命名任务树'),
+        status: root.status,
+        statusLabel: labels[root.status] || '进行中',
+        progress: root.progress,
+        percent: Math.floor(root.progress * 100),
+        next: next && next.title ? String(next.title) : '',
+        nextStatus: next ? next.status : '',
+        nextTree: nextEntry ? String(nextEntry.tree.title || '未命名任务树') : '',
+        nextFromOtherTree: Boolean(nextEntry && nextTreeId !== treeId),
+      }
+    }
+
+    function goalBrief(session, fallbackValues) {
+      const raw = session && session.projectionValues ? session.projectionValues.goal : null
+      const fallbackRaw = fallbackValues ? fallbackValues.goal : null
+      const value = raw || fallbackRaw
+      const goal = value && value.goal ? value.goal : value
+      if (!goal || typeof goal.objective !== 'string' || !goal.objective.trim()) return null
+      const labels = { active: '进行中', paused: '已暂停', blocked: '受阻', complete: '已完成' }
+      return {
+        title: goal.objective.trim(),
+        status: goal.phase,
+        statusLabel: labels[goal.phase] || '目标',
+      }
+    }
+
+    function homeSpotlightRows(groups, statusMap, opened, limit, projections) {
+      const rows = []
+      const seen = new Set()
+      for (const group of groups || []) {
+        for (const session of group.sessions || []) {
+          const id = sessionIdOf(session)
+          if (!id || seen.has(id)) continue
+          seen.add(id)
+          const status = statusMap && typeof statusMap.get === 'function' ? statusMap.get(id) : undefined
+          const lastOpenedAt = Math.max(0, Number(opened && opened[id]) || 0)
+          const fallback = projections && projections[id] && projections[id].values
+          const timeline = timelineBrief(session, fallback)
+          rows.push({
+            id,
+            session,
+            project: projectLabel(group.workspace),
+            updatedAt: updatedAtMs(session),
+            lastOpenedAt,
+            pending: Boolean(status && status.pendingInteraction),
+            running: session.running === true || Boolean(status && status.running === true),
+            timeline,
+            goal: timeline ? null : goalBrief(session, fallback),
+          })
+        }
+      }
+      rows.sort((a, b) => Math.max(b.updatedAt, b.lastOpenedAt) - Math.max(a.updatedAt, a.lastOpenedAt))
+      return rows.slice(0, limit === undefined ? 3 : limit)
+    }
+
+    // An empty result is not still loading just because its workspace lists a
+    // blank session. Only a summary the client has not received is unresolved.
+    function stackGroupCount(total, unresolved) {
+      return total ? total + ' 个会话' : unresolved ? '载入中…' : '空'
+    }
+
+    function stackGroupEmpty(unresolved) {
+      return unresolved ? '载入中…' : '这个项目还没有会话'
+    }
+
+    const HOME_AUTO_STATE_KEY = '__aurafHomeAutoDocumentV1'
+    const HOME_MAIN_BINDING_WAIT_MS = 10000
+
+    // One document gets one automatic try at the overview. A real browser
+    // reload creates a new window state, while an HMR re-apply shares this
+    // document and therefore cannot yank a panel the user has already chosen.
+    function armHomeAuto(win, layout, panelId, timers, mainBinding) {
+      const clock = timers || {
+        setTimeout: (fn, delay) => setTimeout(fn, delay),
+        clearTimeout: (handle) => clearTimeout(handle),
+      }
+      let state
+      try {
+        state = win[HOME_AUTO_STATE_KEY]
+        if (!state || typeof state !== 'object') {
+          state = { claimed: false, settled: false }
+          win[HOME_AUTO_STATE_KEY] = state
+        }
+      } catch (_noWindowState) {
+        return () => {}
+      }
+      if (state.claimed || state.settled) return () => {}
+      state.claimed = true
+      let timer = null
+      let cleaned = false
+      let locallySettled = false
+      let listening = false
+      let stopMainBinding = null
+      let mainWaitExpired = false
+      const settled = () => state.settled || locallySettled
+      const stopWaitingForMain = () => {
+        if (stopMainBinding === null) return
+        try {
+          stopMainBinding()
+        } catch (_noMainBindingCleanup) {}
+        stopMainBinding = null
+      }
+      const settle = () => {
+        locallySettled = true
+        state.settled = true
+        state.claimed = true
+        stopWaitingForMain()
+      }
+      const onIntent = () => {
+        settle()
+        if (timer !== null) {
+          clock.clearTimeout(timer)
+          timer = null
+        }
+      }
+      try {
+        for (const type of ['pointerdown', 'keydown', 'touchstart', 'click']) {
+          win.addEventListener(type, onIntent, true)
+        }
+        listening = true
+      } catch (_noEvents) {}
+      const mainBindingReady = () => {
+        try {
+          const snapshot = mainBinding && mainBinding.getSnapshot()
+          return Boolean(snapshot && typeof snapshot.key === 'string' && snapshot.key)
+        } catch (_noMainBinding) {
+          return false
+        }
+      }
+      const waitForMainBinding = () => {
+        if (stopMainBinding !== null) return true
+        if (!mainBinding || typeof mainBinding.subscribe !== 'function') return false
+        try {
+          stopMainBinding = mainBinding.subscribe(() => {
+            // Retain publishes the current binding synchronously before
+            // replaceMain() returns and checks its navigation signal. Never
+            // select a panel inside that callback: defer past official restore's
+            // current work so selectPanel cannot abort it re-entrantly.
+            // A not-yet-assigned binding can also notify (a Session source
+            // rebuild replaces the absent object). Keep the original deadline
+            // instead of treating that notification as a settled attempt.
+            if (!mainBindingReady()) return
+            if (timer !== null) clock.clearTimeout(timer)
+            timer = clock.setTimeout(openHome, 0)
+          })
+          return true
+        } catch (_noMainBindingWatch) {
+          stopMainBinding = null
+          return false
+        }
+      }
+      const openHome = () => {
+        timer = null
+        if (settled()) return
+        try {
+          if (!layout || typeof layout.selectPanel !== 'function') {
+            settle()
+            return
+          }
+          // ctx.layout.panelInfo is a HostObservable (getSnapshot), not a
+          // getter-style preference store. A missing official snapshot means
+          // we cannot prove the main slot is free, so leave the current UI alone.
+          const panelInfo = layout.panelInfo
+          if (!panelInfo || typeof panelInfo.getSnapshot !== 'function') {
+            settle()
+            return
+          }
+          const info = panelInfo.getSnapshot()
+          const active = info && info.activePanelId
+          if (active) {
+            settle()
+            return
+          }
+          // The official startup restore may still be in flight with no active
+          // panel (blank Selection restore and first-run creation are async).
+          // selectPanel() aborts that navigation, so wait until the official
+          // main-session binding proves the restore has produced its target.
+          if (!mainBindingReady() && !mainWaitExpired) {
+            if (!waitForMainBinding()) {
+              settle()
+              return
+            }
+            // A successful official startup need not create a Session (for
+            // example no restorable workspaces after default initialization was
+            // refused), so waiting for a binding forever would hide the overview
+            // permanently. Keep ordinary restores from being aborted, but bound
+            // the wait and then treat the startup as having nothing to restore.
+            timer = clock.setTimeout(() => {
+              mainWaitExpired = true
+              openHome()
+            }, HOME_MAIN_BINDING_WAIT_MS)
+            return
+          }
+          layout.selectPanel(panelId)
+          settle()
+        } catch (error) {
+          settle()
+          try {
+            console.warn('[aurafolio] 默认首页未能打开项目栈:', (error && error.message) || error)
+          } catch (_noConsole) {}
+        }
+      }
+      timer = clock.setTimeout(openHome, 600)
+      return () => {
+        if (cleaned) return
+        cleaned = true
+        if (timer !== null) {
+          clock.clearTimeout(timer)
+          timer = null
+        }
+        stopWaitingForMain()
+        if (listening) {
+          try {
+            for (const type of ['pointerdown', 'keydown', 'touchstart', 'click']) {
+              win.removeEventListener(type, onIntent, true)
+            }
+          } catch (_noEvents) {}
+        }
+        if (!settled()) state.claimed = false
+      }
+    }
+
+    const HOME_PROJECTION_RETRY_MS = [1500, 5000, 15000]
+
+    // A projection read can end in `error` without rejecting (official
+    // remote-failure contract). Keep at most one refresh per session in flight,
+    // retry a bounded number of times, and let the next home mount try anew.
+    function createHomeProjectionRefresher(refresh, timers) {
+      const clock = timers || {
+        setTimeout: (fn, delay) => setTimeout(fn, delay),
+        clearTimeout: (handle) => clearTimeout(handle),
+      }
+      let currentRefresh = refresh
+      let disposed = false
+      const attempts = new Map()
+      const pending = new Map()
+      let active = new Set()
+      const clearPending = (id) => {
+        if (!pending.has(id)) return
+        clock.clearTimeout(pending.get(id))
+        pending.delete(id)
+      }
+      const schedule = (id) => {
+        if (disposed || !active.has(id) || pending.has(id)) return
+        const count = attempts.get(id) || 0
+        const delay = HOME_PROJECTION_RETRY_MS[count - 1]
+        if (delay === undefined) return
+        const handle = clock.setTimeout(() => {
+          pending.delete(id)
+          request(id)
+        }, delay)
+        pending.set(id, handle)
+      }
+      const request = (id) => {
+        if (disposed || !active.has(id) || typeof currentRefresh !== 'function') return
+        clearPending(id)
+        attempts.set(id, (attempts.get(id) || 0) + 1)
+        try {
+          const result = currentRefresh(id)
+          if (result && typeof result.then === 'function') {
+            Promise.resolve(result).then(undefined, () => schedule(id))
+          }
+        } catch (_refreshFailed) {
+          schedule(id)
+        }
+      }
+      return {
+        sync(rows, projections) {
+          if (disposed) return
+          const next = new Set()
+          for (const row of rows || []) {
+            if (row && row.id && !row.timeline) next.add(String(row.id))
+          }
+          for (const id of attempts.keys()) {
+            if (!next.has(id)) attempts.delete(id)
+          }
+          for (const id of pending.keys()) {
+            if (!next.has(id)) clearPending(id)
+          }
+          active = next
+          if (typeof currentRefresh !== 'function') return
+          for (const id of active) {
+            const snapshot = projections && projections[id]
+            const state = snapshot && snapshot.state
+            if (state === 'ready') {
+              clearPending(id)
+              attempts.delete(id)
+              continue
+            }
+            if (state === 'loading') continue
+            const count = attempts.get(id) || 0
+            if (state === 'idle' || state === undefined) {
+              if (count === 0) request(id)
+              continue
+            }
+            if (state === 'error' || state === 'migration-required') {
+              if (count === 0) request(id)
+              else schedule(id)
+            }
+          }
+        },
+        dispose() {
+          if (disposed) return
+          disposed = true
+          for (const id of Array.from(pending.keys())) clearPending(id)
+          attempts.clear()
+          active = new Set()
+        },
+      }
+    }
+
     try {
       // Assertion hooks: the indicator is a pure function, so the launcher can
       // exercise it on a fixture and read the three states back as data.
@@ -2153,6 +2664,32 @@ const titleStyle = {
         badgeInfo: loopBadgeInfo,
         bandInfo: loopBandInfo,
       }
+      window.__aurafHome = {
+        durationText: homeDurationText,
+        timelineBrief,
+        prioritizedTimelineTasks,
+        armHomeAuto,
+        projectionRefresher: createHomeProjectionRefresher,
+        projectionRetryDelays: HOME_PROJECTION_RETRY_MS.slice(),
+        goalBrief,
+        spotlightRows: homeSpotlightRows,
+        stackGroupCount,
+        stackGroupEmpty,
+        readOpenedSessions,
+        rememberSessionOpened,
+        readReturnGap: readHomeReturnGap,
+        resetReturnGap: () => {
+          try {
+            delete window[HOME_VISIT_STATE_KEY]
+          } catch (_noWindowState) {}
+        },
+        overview: HomeOverview,
+        keys: { lastVisit: HOME_LAST_VISIT_KEY, opened: HOME_OPENED_KEY },
+      }
+      // Record the visit at module load, not when the overview first mounts:
+      // even a page where the user enters a conversation before 600 ms counts
+      // as having opened Folio, so the next return gap starts from here.
+      readHomeReturnGap(Date.now())
     } catch (_noWindow) {
       /* non-browser harness */
     }
@@ -2975,6 +3512,7 @@ const titleStyle = {
         unreadIds,
         motion,
         variant,
+        unresolved = false,
       } = props
       // Lifecycle lives where the objects are: the slot knows which workspace it is
       // and which session is on top, so archiving and eviction need no trip to the
@@ -3124,7 +3662,7 @@ const titleStyle = {
           h(
             'span',
             null,
-            total ? total + ' 个会话' : (workspace.sessionIds || []).length > 0 ? '载入中…' : '空',
+            stackGroupCount(total, unresolved),
           ),
           // The newest timestamp lives in the drawer label, so "which one is the
           // latest" is answerable even when an older file is on top.
@@ -3399,7 +3937,7 @@ const titleStyle = {
             ? h(
                 'div',
                 { style: { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px', marginTop: '8px' } },
-                (workspace.sessionIds || []).length > 0 ? '载入中…' : '这个项目还没有会话',
+                stackGroupEmpty(unresolved),
               )
             : h(SessionList, {
                 sessions: sorted,
@@ -3427,7 +3965,7 @@ const titleStyle = {
           ? h(
               'div',
               { style: { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px', marginTop: '8px' } },
-              (workspace.sessionIds || []).length > 0 ? '载入中…' : '这个项目还没有会话',
+              stackGroupEmpty(unresolved),
             )
           : // The stack rises *above* the folder, so its height is reserved here as
             // padding: the header keeps its place and the papers never cover it.
@@ -4657,6 +5195,135 @@ const titleStyle = {
       }
     }
 
+    function HomeOverview(props) {
+      const rows = Array.isArray(props.rows) ? props.rows : []
+      const away = props.awayMs === null || props.awayMs === undefined
+        ? '第一次打开这里'
+        : '距上次打开：' + homeDurationText(props.awayMs)
+      const now = typeof props.now === 'number' ? props.now : Date.now()
+      const columns = props.narrow ? '1fr' : 'repeat(' + Math.min(rows.length, 3) + ', minmax(0, 1fr))'
+      return h(
+        'section',
+        {
+          className: 'auraf-home',
+          'data-auraf-home': 'true',
+          'aria-labelledby': 'auraf-home-title',
+        },
+        h(
+          'div',
+          { className: 'auraf-home-head' },
+          h(
+            'div',
+            { className: 'auraf-home-copy' },
+            h('div', { className: 'auraf-home-kicker' }, '回到工作台'),
+            h('h3', { id: 'auraf-home-title', className: 'auraf-home-title' }, rows.length ? '回来接着做' : '从这里开始'),
+            h(
+              'p',
+              { className: 'auraf-home-sub' },
+              h('span', { 'data-auraf-home-away': 'true' }, away),
+              rows.length ? ' · 下面是最近有动静的会话和它们的任务进度。' : ' · 还没有可继续的会话。',
+            ),
+          ),
+          rows.length === 0 && typeof props.onWelcome === 'function'
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'auraf-ghost',
+                  'data-auraf-home-welcome': 'true',
+                  onClick: props.onWelcome,
+                },
+                '去官方首页开始',
+              )
+            : null,
+        ),
+        rows.length
+          ? h(
+              'div',
+              { className: 'auraf-home-grid', style: { gridTemplateColumns: columns } },
+              rows.map((row) => {
+                const session = row.session
+                const title = titleOf(session)
+                const state = row.pending ? '等你回应' : row.running ? '正在运行' : ''
+                const lastOpened =
+                  row.lastOpenedAt > 0
+                    ? '上次打开 ' + homeDurationText(Math.max(0, now - row.lastOpenedAt)) + '前'
+                    : ''
+                const activity = fmtTime(session.updatedAt, props.formatRelative) || ''
+                const meta = [lastOpened, activity ? '最后活动 ' + activity : ''].filter(Boolean).join(' · ')
+                const timeline = row.timeline
+                const goal = row.goal
+                const nextPrefix = timeline && timeline.nextStatus === 'active' ? '进行中：' : '下一步：'
+                const nextLabel = timeline && timeline.next
+                  ? timeline.nextFromOtherTree
+                    ? timeline.nextTree + ' · ' + timeline.next
+                    : timeline.next
+                  : ''
+                return h(
+                  'button',
+                  {
+                    key: row.id,
+                    type: 'button',
+                    className: 'auraf-home-card',
+                    'data-auraf-home-session': row.id,
+                    // No aria-label: the visible title, state, task progress and
+                    // next task must all remain part of the button's accessible name.
+                    title: '打开会话：' + title,
+                    onClick: (event) => props.onOpen(event, session),
+                  },
+                  h(
+                    'span',
+                    { className: 'auraf-home-card-top' },
+                    h('span', { className: 'auraf-home-project' }, row.project),
+                    state
+                      ? h('span', { className: 'auraf-home-now', 'data-auraf-home-state': state }, state)
+                      : null,
+                  ),
+                  h('span', { className: 'auraf-home-session-title' }, title),
+                  timeline
+                    ? h(
+                        'span',
+                        { className: 'auraf-home-task' },
+                        h(
+                          'span',
+                          { className: 'auraf-home-task-line' },
+                          h('span', { className: 'auraf-home-task-title' }, timeline.title),
+                          h(
+                            'span',
+                            { className: 'auraf-home-percent' },
+                            timeline.statusLabel + ' · ' + String(timeline.percent) + '%',
+                          ),
+                        ),
+                        h(
+                          'span',
+                          { className: 'auraf-home-track', 'aria-hidden': 'true' },
+                          h('span', { className: 'auraf-home-fill', style: { width: String(timeline.percent) + '%' } }),
+                        ),
+                        nextLabel
+                          ? h('span', { className: 'auraf-home-next' }, nextPrefix + nextLabel)
+                          : null,
+                      )
+                    : goal
+                      ? h(
+                          'span',
+                          { className: 'auraf-home-task' },
+                          h(
+                            'span',
+                            { className: 'auraf-home-task-line' },
+                            h('span', { className: 'auraf-home-task-title' }, '目标 · ' + goal.title),
+                            h('span', { className: 'auraf-home-percent' }, goal.statusLabel),
+                          ),
+                        )
+                      : null,
+                  h('span', { className: 'auraf-home-meta' }, meta || '时间未记录'),
+                  h('span', { className: 'auraf-home-cta' }, '打开会话 →'),
+                )
+              }),
+            )
+          : null,
+      )
+    }
+
     function StackPanel(props) {
       const { useWorkspaces, useSessions, openSession, formatRelative, prefs } = props
       const archive = props.archiveSession
@@ -4674,6 +5341,9 @@ const titleStyle = {
       // thing the stack could not do, and hunting a session across slots by eye is
       // exactly the case where flipping does not work.
       const [globalQuery, setGlobalQuery] = React.useState('')
+      // Capture the previous visit once per page load, not once per render or
+      // panel switch: the ordinary 30s clock tick must not reset "刚刚".
+      const [homeAway] = React.useState(() => readHomeReturnGap(Date.now()))
       const searchRef = React.useRef(null)
       // `/` 与 Ctrl/Cmd+K 直接落到搜索框：键盘用户要去搜一个会话，眼下得先 Tab 过
       // 整串停靠点（每组 4 个）。正在输入时不抢键，避免把 `/` 从正文里偷走。
@@ -5083,6 +5753,28 @@ const titleStyle = {
       if (workspaceOrder.current === null) {
         workspaceOrder.current = groups.map((group) => group.workspace.workspaceId)
       }
+      const homeNow = Date.now()
+      const homeRows = homeSpotlightRows(groups, statusMap, readOpenedSessions(), 3, projections)
+      // Timeline is not part of the list summary on current DSH. Load the
+      // official projection only for the three rows the overview may show;
+      // absence of that projection still means no percentage, never 0%.
+      // The refresher owns timers so a failed read can retry without changing
+      // this component's render dependencies or duplicating an in-flight read.
+      const homeRefresher = React.useRef(null)
+      React.useEffect(() => {
+        if (!homeRefresher.current && typeof props.refreshProjections === 'function') {
+          homeRefresher.current = createHomeProjectionRefresher(props.refreshProjections)
+        }
+        if (homeRefresher.current) homeRefresher.current.sync(globalNeedle ? [] : homeRows, projections)
+      }, [homeRows, projections, globalNeedle, props.refreshProjections])
+      React.useEffect(() => {
+        return () => {
+          if (homeRefresher.current) {
+            homeRefresher.current.dispose()
+            homeRefresher.current = null
+          }
+        }
+      }, [])
 
       // Each workspace marks its *own* newest file. That is the unit that answers
       // "what is the latest in this project": comparing projects against each other
@@ -5268,21 +5960,6 @@ const titleStyle = {
           label,
         )
 
-      if (groups.length === 0) {
-        return h(
-          'div',
-          { style: panelStyle, 'data-auraf-panel': 'stack' },
-          h('div', { style: narrow ? { ...contentStyle, padding: '0 16px 40px' } : contentStyle },
-          h('h2', { style: titleStyle }, '项目栈'),
-          h(
-            'div',
-            { style: { color: 'var(--dsw-alias-label-secondary)', fontSize: '13px' } },
-            '还没有工作区。',
-          ),
-          ),
-        )
-      }
-
       return h(
         'div',
         { style: panelStyle, 'data-auraf-panel': 'stack' },
@@ -5331,6 +6008,17 @@ const titleStyle = {
               )
             : null,
         ),
+        !globalNeedle
+          ? h(HomeOverview, {
+              rows: homeRows,
+              awayMs: homeAway,
+              now: homeNow,
+              narrow,
+              formatRelative,
+              onOpen: open,
+              onWelcome: props.openWelcome,
+            })
+          : null,
         inboxTotal > 0
           ? h(
               'div',
@@ -5478,6 +6166,13 @@ const titleStyle = {
             width: '100%',
           },
         },
+          groups.length === 0
+            ? h(
+                'div',
+                { style: { color: 'var(--dsw-alias-label-secondary)', fontSize: '13px' } },
+                items.length === 0 ? '还没有工作区。' : '还没有可继续的会话。',
+              )
+            : null,
           groups.map((group) =>
             h(StackGroup, {
               key: group.workspace.workspaceId,
@@ -5501,6 +6196,10 @@ const titleStyle = {
               layers,
               unreadIds: unseen,
               motion: motionEnabled(prefs),
+              // A completed load can still have nothing to show here: a blank
+              // session is not history. Only a summary that has not arrived is
+              // "loading".
+              unresolved: (group.workspace.sessionIds || []).some((id) => byId[String(id)] === undefined),
             }),
           ),
         ),
@@ -5717,7 +6416,7 @@ const titleStyle = {
     return {
       // `layout` is what switches the main panel back; without it in the inject
       // list the service is simply absent from `ctx` and the click did nothing.
-      inject: ['aurafolio', 'slots', 'uiWorkspace', 'workspaces', 'layout', 'remote'],
+      inject: ['aurafolio', 'slots', 'uiWorkspace', 'workspaces', 'layout', 'remote', 'sessions', 'uiSession'],
       apply(ctx) {
         // Optional: the right sidebar is how a subagent is read without leaving the
         // desk. Older compositions do not mount it; the caller falls back to a page.
@@ -6085,6 +6784,31 @@ const titleStyle = {
             '  .auraf-ghost { min-height: 34px; padding: 6px 14px }',
             '  [data-auraf-help] { width: 30px !important; height: 30px !important; font-size: 14px !important }',
             '}',
+            '.auraf-home { margin:16px 0 0; padding:16px 18px 17px; border:1px solid var(--dsw-alias-border-l1); border-radius:var(--auraf-r-card,12px); background:var(--dsw-alias-bg-layer-1) }',
+            '.auraf-home-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap }',
+            '.auraf-home-copy { flex:1 1 240px; min-width:0 }',
+            '.auraf-home-kicker { color:var(--dsw-alias-label-secondary); font-size:10px; font-weight:700; letter-spacing:.09em }',
+            '.auraf-home-title { margin:4px 0 3px; color:var(--dsw-alias-label-primary); font-size:21px; line-height:1.3; font-weight:650 }',
+            '.auraf-home-sub { margin:0; color:var(--dsw-alias-label-secondary); font-size:12px; line-height:1.65 }',
+            '.auraf-home-sub [data-auraf-home-away="true"] { color:var(--dsw-alias-label-primary); font-weight:600 }',
+            '.auraf-home-grid { display:grid; gap:10px; margin-top:14px }',
+            '.auraf-home-card { display:flex; flex-direction:column; align-items:stretch; gap:7px; min-width:0; width:100%; margin:0; padding:13px 14px; text-align:left; font:inherit; color:inherit; cursor:pointer; border:1px solid var(--dsw-alias-border-l1); border-radius:var(--auraf-r-card,12px); background:var(--dsw-alias-bg-base,var(--dsw-alias-bg-layer-1)); transition:border-color .16s ease, background-color .16s ease }',
+            '.auraf-home-card:hover { border-color:var(--auraf-accent,currentColor); background:var(--dsw-alias-bg-layer-2) }',
+            '.auraf-home-card:focus-visible { outline:2px solid var(--auraf-accent,currentColor); outline-offset:2px }',
+            '.auraf-home-card-top { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0 }',
+            '.auraf-home-project { color:var(--dsw-alias-label-secondary); font-size:10px; font-weight:650; letter-spacing:.04em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }',
+            '.auraf-home-now { flex:none; color:var(--auraf-accent-text,var(--dsw-alias-label-primary)); font-size:10px; line-height:1.4 }',
+            '.auraf-home-session-title { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; color:var(--dsw-alias-label-primary); font-size:14px; font-weight:650; line-height:1.5; overflow-wrap:anywhere }',
+            '.auraf-home-task { display:flex; flex-direction:column; gap:5px; min-width:0 }',
+            '.auraf-home-task-line { display:flex; align-items:baseline; justify-content:space-between; gap:8px; min-width:0 }',
+            '.auraf-home-task-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--dsw-alias-label-secondary); font-size:11.5px }',
+            '.auraf-home-percent { flex:none; color:var(--dsw-alias-label-primary); font-size:11px; font-variant-numeric:tabular-nums }',
+            '.auraf-home-track { display:block; height:4px; overflow:hidden; border-radius:99px; background:var(--dsw-alias-bg-layer-3,var(--dsw-alias-bg-layer-2)) }',
+            '.auraf-home-fill { display:block; height:100%; border-radius:inherit; background:var(--auraf-accent,#c0491f) }',
+            '.auraf-home-next { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--dsw-alias-label-secondary); font-size:11px; line-height:1.55 }',
+            '.auraf-home-meta { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--dsw-alias-label-secondary); font-size:10.5px; line-height:1.5 }',
+            '.auraf-home-cta { margin-top:auto; color:var(--auraf-accent-text,var(--dsw-alias-label-primary)); font-size:11.5px; font-weight:600; line-height:1.5 }',
+            '@media (max-width:720px) { .auraf-home { padding:14px 14px 15px } .auraf-home-title { font-size:19px } }',
           ].join('\n')
           document.head.appendChild(style)
           ctx.effect(() => () => style.remove())
@@ -6093,6 +6817,7 @@ const titleStyle = {
         const openSession = (sessionId) => {
           // Opening a session is the acknowledgement; focus alone keeps the dot lit.
           if (attentionPending) notifyAttention('clear', 0)
+          rememberSessionOpened(sessionId)
           return ctx.uiWorkspace.openSession(sessionId)
         }
 
@@ -6164,6 +6889,23 @@ const titleStyle = {
           }
         }, 'aurafolio: 崩溃记录')
 
+        // The official sidebar, restore and our cards all change this same
+        // current binding. Keep the local "last opened" fact independent of
+        // which door the user entered through.
+        if (ctx.uiSession && ctx.uiSession.adapter && ctx.uiSession.adapter.current) {
+          const currentBinding = ctx.uiSession.adapter.current
+          const rememberCurrentSession = () => {
+            try {
+              const key = currentBinding.getSnapshot().key
+              if (typeof key === 'string' && key) rememberSessionOpened(key)
+            } catch (_noBinding) {}
+          }
+          ctx.effect(() => {
+            rememberCurrentSession()
+            return currentBinding.subscribe(rememberCurrentSession)
+          }, 'aurafolio: 记录实际打开的会话')
+        }
+
         ctx.slots.inject('main', () => {
           const disposers = []
           window.__aurafSlots = { stack: 'pending', remote: 'pending', ipv6: 'pending' }
@@ -6173,35 +6915,40 @@ const titleStyle = {
                 {
                   name: 'main',
                   key: PANEL_ID,
-                inject: () => ({
-                  openSession,
-                  formatRelative,
-                  prefs: ctx.aurafolio.prefs,
-                  archiveSession: (sessionId, options) => ctx.uiWorkspace.archiveSession(sessionId, options),
-                  unarchiveSession:
-                    typeof ctx.uiWorkspace.unarchiveSession === 'function'
-                      ? (sessionId) => ctx.uiWorkspace.unarchiveSession(sessionId)
-                      : undefined,
-                  renameWorkspace: async (workspaceId, title) => {
-                    try {
-                      await ctx.workspaces.rename(workspaceId, title)
-                      return true
-                    } catch (error) {
-                      console.error('[aurafolio] workspace rename failed:', error)
-                      showPathToast('重命名失败：' + String((error && error.message) || error))
-                      return false
-                    }
-                  },
-                  removeWorkspace: (workspaceId) => ctx.workspaces.delete(workspaceId),
-                  startSession: (workspaceId) => startBlankSession(workspaceId, ctx.uiWorkspace),
-                  moveSession: (sessionId, targetWorkspaceId) => ctx.workspaces.insertSessionBefore(targetWorkspaceId, sessionId),
-                  createWorkspace: async () => {
-                    const dir = await ctx.uiWorkspace.pickDirectory()
-                    if (dir) await ctx.workspaces.create({ path: dir })
-                  },
-                  notify: showPathToast,
-                }),
-              },
+                  inject: () => ({
+                    openSession,
+                    openWelcome: () => ctx.layout.selectPanel(null),
+                    refreshProjections:
+                      ctx.sessions && typeof ctx.sessions.refreshProjections === 'function'
+                        ? (sessionId) => ctx.sessions.refreshProjections(sessionId)
+                        : undefined,
+                    formatRelative,
+                    prefs: ctx.aurafolio.prefs,
+                    archiveSession: (sessionId, options) => ctx.uiWorkspace.archiveSession(sessionId, options),
+                    unarchiveSession:
+                      typeof ctx.uiWorkspace.unarchiveSession === 'function'
+                        ? (sessionId) => ctx.uiWorkspace.unarchiveSession(sessionId)
+                        : undefined,
+                    renameWorkspace: async (workspaceId, title) => {
+                      try {
+                        await ctx.workspaces.rename(workspaceId, title)
+                        return true
+                      } catch (error) {
+                        console.error('[aurafolio] workspace rename failed:', error)
+                        showPathToast('重命名失败：' + String((error && error.message) || error))
+                        return false
+                      }
+                    },
+                    removeWorkspace: (workspaceId) => ctx.workspaces.delete(workspaceId),
+                    startSession: (workspaceId) => startBlankSession(workspaceId, ctx.uiWorkspace),
+                    moveSession: (sessionId, targetWorkspaceId) => ctx.workspaces.insertSessionBefore(targetWorkspaceId, sessionId),
+                    createWorkspace: async () => {
+                      const dir = await ctx.uiWorkspace.pickDirectory()
+                      if (dir) await ctx.workspaces.create({ path: dir })
+                    },
+                    notify: showPathToast,
+                  }),
+                },
                 StackPanel,
               ),
             )
@@ -7530,35 +8277,20 @@ menu.addEventListener('mouseenter', () => {
           /* non-browser harness */
         }
 
-        // 手机首屏：DSH 的空白页只有一个空输入框，而「项目栈」入口在收起的侧栏里 ——
-        // 手机用户第一眼是一间没有桌子的房间（真机实测：Galaxy S25 打开远程页只看到
-        // 「探索未至之境 / 选择一个工作区开始」）。没有会话在屏幕上时直接落到项目栈；
-        // 桌面宽窗保持官方行为不变，有会话时也不抢。
-        ctx.effect(() => {
-          // 手机的定位是桌面的远程视图，不是独立客户端：远程页是一个**新**客户端，
-          // 它没有"当前会话"，官方就给一间空房间（真机 S25 实测：只有「探索未至之境」
-          // 和一个空输入框）。第一次打开时先给桌子，每标签页只做一次——之后的导航归用户，
-          // HMR 重跑 apply 也不会再把正在看会话的人拽回面板。
-          //
-          // 不再用 DOM 猜"有没有会话"：空状态本身也渲染在会话容器里，DOM 判不出来。
-          const NARROW_QUERY = '(max-width: 720px)'
-          const DESK_FLAG = 'auraf.desk.auto'
-          const openDeskOnce = () => {
-            try {
-              if (!window.matchMedia || !window.matchMedia(NARROW_QUERY).matches) return
-              if (window.sessionStorage.getItem(DESK_FLAG) === '1') return
-              if (typeof ctx.layout.selectPanel !== 'function') return
-              ctx.layout.selectPanel(PANEL_ID)
-              window.sessionStorage.setItem(DESK_FLAG, '1')
-            } catch (error) {
-              console.warn('[aurafolio] 手机首屏未能打开项目栈:', (error && error.message) || error)
-            }
-          }
-          // Owned by this plugin scope: disposing before the 600ms elapses cancels
-          // the auto-open instead of firing it against a re-applied rail.
-          const timer = setTimeout(openDeskOnce, 600)
-          return () => clearTimeout(timer)
-        }, 'aurafolio: 手机首屏自动打开项目栈')
+        // 默认首页：官方首屏在桌面是一间只有输入框的空房间，在手机连入口都收在侧栏。
+        // 每次真实页面加载/刷新（新的 window）给「项目栈」一次机会；同一文档内
+        // HMR 重跑不再抢，用户先有输入或已选其它主面板时让位。文档级状态由
+        // armHomeAuto 持有，清理发生在定时器未触发时会释放本次认领。
+        ctx.effect(
+          () => armHomeAuto(
+            window,
+            ctx.layout,
+            PANEL_ID,
+            undefined,
+            ctx.uiSession && ctx.uiSession.adapter ? ctx.uiSession.adapter.current : null,
+          ),
+          'aurafolio: 每次页面加载自动打开项目栈首页',
+        )
 
         // 侧栏项目色点已下线（用户：太丑）。侧栏回到官方布局：标题直接占满行，
         // “这条属于哪个项目”改由项目栈面板表达，不再用人盯一排小圆点。

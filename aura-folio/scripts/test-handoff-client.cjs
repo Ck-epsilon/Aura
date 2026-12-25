@@ -126,7 +126,7 @@ function document(key, content, revisionValue, eol = 'lf') {
   return { key, filename: key === 'handoff' ? 'HANDOFF.md' : 'AGENTS.md', path: 'fixture/' + key, exists: true, content, eol, revision: revisionValue, size: Buffer.byteLength(content), modifiedAt: '2026-12-22T00:00:00.000Z' }
 }
 
-function createWorld({ items, documentsFor, save }) {
+function createWorld({ items, documentsFor, save, startSession }) {
   const state = { items: items.map((item) => ({ ...item })) }
   const requests = []
   const windowListeners = new Map()
@@ -160,6 +160,8 @@ function createWorld({ items, documentsFor, save }) {
       throw new Error('unexpected fixture request ' + url)
     },
     TextEncoder,
+    setTimeout,
+    clearTimeout,
     console,
   }
   vm.createContext(sandbox)
@@ -179,8 +181,8 @@ function createWorld({ items, documentsFor, save }) {
     },
   })
   assert.equal(typeof Panel, 'function', 'real handoff panel was registered')
-  const panel = hooks.mount(Panel, { useWorkspaces: () => state.items })
-  return { state, requests, panel, windowListeners, hooks, Panel }
+  const panel = hooks.mount(Panel, { useWorkspaces: () => state.items, ...(startSession ? { startSession } : {}) })
+  return { state, requests, panel, windowListeners, hooks, Panel, sandbox }
 }
 
 async function settle(world) {
@@ -631,6 +633,148 @@ async function main() {
       await settle(world)
       assert.match(textOf(byClass(world.panel.element, 'auraf-handoff-count')[0]), /^65,537 字节/)
       assert.match(textOf(byClass(world.panel.element, 'auraf-handoff-notice')[0]), /每条指令链的 65,536 字节预算/)
+    })
+
+    await check('handoff awaits the public openWorkspace promise and initializes the draft through the official input service', async () => {
+      const world = createWorld({
+        items: [{ workspaceId: 'w', title: '项目' }],
+        documentsFor: () => [document('handoff', 'saved handoff\n', revision('a')), document('agents', null)],
+      })
+      const starter = world.sandbox.window.__aurafHandoffStarter
+      assert.equal(typeof starter, 'function')
+      const opened = []
+      const binding = { id: 'session-new' }
+      const options = { prompt: 'read HANDOFF', whenDraftExists: 'append' }
+      let initialized = null
+      const sessions = { binding(id) { assert.equal(id, 'session-new'); return binding } }
+      const conversation = { input: { requestDraftInitialization(gotBinding, gotOptions) {
+        initialized = { binding: gotBinding, options: gotOptions }
+        return 'applied'
+      } } }
+      const uiWorkspace = { openWorkspace(workspaceId, beforeOpen) {
+        opened.push(workspaceId)
+        return Promise.resolve().then(() => beforeOpen('session-new'))
+      } }
+      await starter(uiWorkspace, sessions, conversation)('wb', options)
+      assert.deepEqual(opened, ['wb'], 'the real official navigation entry is used')
+      assert.equal(initialized.binding, binding)
+      assert.deepEqual(initialized.options, options, 'the prompt and append policy reach the official draft initializer unchanged')
+
+      const blocked = starter(uiWorkspace, sessions, {
+        input: { requestDraftInitialization() { return 'blocked' } },
+      })('wb', options)
+      await assert.rejects(blocked, /输入框现在不能写入/)
+
+      const missingBinding = starter(uiWorkspace, { binding() { return undefined } }, conversation)('wb', options)
+      await assert.rejects(missingBinding, /新会话还没有可写入的输入框/)
+
+      let openedWithoutConversation = 0
+      const missingConversation = starter({
+        openWorkspace() { openedWithoutConversation++; return Promise.resolve() },
+      }, sessions, null)('wb', options)
+      await assert.rejects(missingConversation, /官方输入框入口/)
+      assert.equal(openedWithoutConversation, 0)
+
+      const upstream = starter({
+        openWorkspace() { return Promise.reject(new Error('connect failed')) },
+      }, sessions, conversation)('wb', options)
+      await assert.rejects(upstream, /connect failed/, 'the official navigation rejection reaches the panel')
+      assert.equal(starter({}, sessions, conversation), undefined,
+        'without the public navigation entry the panel has no start function and disables handoff')
+      world.panel.unmount()
+    })
+
+    await check('one-click handoff opens the selected workspace with an editable read-first prompt and never saves or auto-sends', async () => {
+      const calls = []
+      let finishOpening
+      const world = createWorld({
+        items: [{ workspaceId: 'wa', title: '项目 A' }, { workspaceId: 'wb', title: '项目 B' }],
+        documentsFor: (id) => id === 'wb'
+          ? [document('handoff', '# 交接\n\n下一步：验收。', revision('b')), document('agents', null)]
+          : [document('handoff', null), document('agents', null)],
+        startSession: (...args) => {
+          calls.push(args)
+          return new Promise((resolve) => { finishOpening = resolve })
+        },
+      })
+      await settle(world)
+      assert.equal(select(world.panel.element).props.value, 'wa')
+      const blocked = button(world.panel.element, '交接到新会话')
+      assert.equal(blocked.props.disabled, true)
+      assert.match(blocked.props.title, /先写好并保存 HANDOFF\.md/)
+      blocked.props.onClick()
+      world.panel.flush()
+      assert.equal(calls.length, 0, 'a missing HANDOFF.md does not open a new session')
+
+      select(world.panel.element).props.onChange({ target: { value: 'wb' } })
+      await settle(world)
+      const go = button(world.panel.element, '交接到新会话')
+      assert.equal(go.props.disabled, false)
+      go.props.onClick()
+      world.panel.flush()
+      assert.equal(calls.length, 1)
+      assert.equal(calls[0][0], 'wb')
+      assert.match(calls[0][1].prompt, /HANDOFF\.md/)
+      assert.match(calls[0][1].prompt, /接着上次的工作继续/)
+      // The official 'append' mode adds the reminder after an existing draft.
+      // 'keep' would leave it out entirely whenever the blank already has text
+      // or attachments, so the supposed handoff would carry no handoff prompt.
+      assert.equal(calls[0][1].whenDraftExists, 'append')
+      assert.deepEqual(Object.keys(calls[0][1]).sort(), ['prompt', 'whenDraftExists'])
+      assert.equal(world.requests.filter((item) => item.url === '/auraf-handoff/save').length, 0)
+      assert.equal(button(world.panel.element, '正在打开新会话…').props.disabled, true)
+      assert.equal(select(world.panel.element).props.disabled, true)
+      await new Promise((resolve) => setTimeout(resolve, 2600))
+      world.panel.flush()
+      assert.equal(button(world.panel.element, '正在打开新会话…').props.disabled, true,
+        'a slow official navigation is still pending after the old 2.5s timer and cannot be clicked again')
+      assert.equal(calls.length, 1)
+      finishOpening()
+      await settle(world)
+      assert.equal(calls.length, 1)
+      world.panel.unmount()
+    })
+
+    await check('one-click handoff refuses unsaved text and recovers after the official navigation promise rejects', async () => {
+      const calls = []
+      const dirtyWorld = createWorld({
+        items: [{ workspaceId: 'w', title: '项目' }],
+        documentsFor: () => [document('handoff', 'saved handoff\n', revision('a')), document('agents', null)],
+        startSession: (...args) => calls.push(args),
+      })
+      await settle(dirtyWorld)
+      textarea(dirtyWorld.panel.element).props.onChange({ target: { value: 'UNSAVED\n' } })
+      dirtyWorld.panel.flush()
+      const blocked = button(dirtyWorld.panel.element, '交接到新会话')
+      assert.equal(blocked.props.disabled, true)
+      assert.match(blocked.props.title, /未保存修改/)
+      blocked.props.onClick()
+      dirtyWorld.panel.flush()
+      assert.equal(calls.length, 0)
+      dirtyWorld.panel.unmount()
+
+      let rejectOpening
+      const failingWorld = createWorld({
+        items: [{ workspaceId: 'w', title: '项目' }],
+        documentsFor: () => [document('handoff', 'saved handoff\n', revision('a')), document('agents', null)],
+        startSession: () => {
+          calls.push('retry')
+          return new Promise((resolve, reject) => { rejectOpening = reject })
+        },
+      })
+      await settle(failingWorld)
+      button(failingWorld.panel.element, '交接到新会话').props.onClick()
+      failingWorld.panel.flush()
+      assert.equal(button(failingWorld.panel.element, '正在打开新会话…').props.disabled, true)
+      rejectOpening(new Error('official navigation failed'))
+      await settle(failingWorld)
+      assert.match(alertsText(failingWorld.panel.element), /没能打开新会话：official navigation failed/)
+      assert.equal(button(failingWorld.panel.element, '交接到新会话').props.disabled, false)
+      button(failingWorld.panel.element, '交接到新会话').props.onClick()
+      failingWorld.panel.flush()
+      assert.equal(calls.length, 2, 'a failed navigation is retryable exactly once per click')
+      assert.equal(button(failingWorld.panel.element, '正在打开新会话…').props.disabled, true)
+      failingWorld.panel.unmount()
     })
 
     console.log(`\n${passed} client checks passed`)
