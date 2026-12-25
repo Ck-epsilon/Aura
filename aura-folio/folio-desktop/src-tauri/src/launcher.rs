@@ -191,9 +191,29 @@ impl Launcher {
         }
     }
 
+    fn automatic_rollback_gate_from_probe(probe: Result<Vec<u16>, String>) -> Result<(), String> {
+        match probe {
+            Ok(ports) if ports.is_empty() => Ok(()),
+            Ok(ports) => Err(format!(
+                "检测到本机 loopback 端口 {}，可能仍有另一个官方 Host 正在运行",
+                ports[0]
+            )),
+            Err(error) => Err(format!("无法再次确认官方 Host 状态：{error}")),
+        }
+    }
+
+    fn automatic_rollback_gate() -> Result<(), String> {
+        if crate::test_harness::allow_parallel_host() {
+            return Ok(());
+        }
+        Self::automatic_rollback_gate_from_probe(host::try_find_hosts())
+    }
+
     /// A failure after an upgrade must not strand the user with a new DSH
-    /// whose Folio setup failed. Roll back both sides from the verified backup
-    /// and put the concrete outcome in the same error shown to the user.
+    /// whose Folio setup failed. Recheck Host state before changing anything
+    /// back: if another Host is present or cannot be ruled out, leave the new
+    /// files and verified backup intact. Otherwise roll back both sides from
+    /// that backup and put the concrete outcome in the error shown to the user.
     fn fail_with_upgrade_rollback(
         &self,
         generation: u64,
@@ -206,6 +226,14 @@ impl Launcher {
             self.fail(generation, title, detail);
             return;
         };
+        if let Err(blocker) = Self::automatic_rollback_gate() {
+            let detail = format!(
+                "{detail}。{blocker}。为避免覆盖另一个官方 Host 可能正在使用的数据，Folio 没有自动恢复升级前快照。新的 DSH 程序与此前完成的配置准备已经写入；已校验的备份保留在 {}。请确认并关闭任何官方 Host 后重试。",
+                upgrade.receipt.directory.to_string_lossy()
+            );
+            self.fail(generation, "未自动恢复升级前的 DSH", detail);
+            return;
+        }
         self.update(generation, |view| {
             view.phase = "upgrading".into();
             view.title = "正在恢复升级前的官方 DSH".into();
@@ -958,6 +986,7 @@ impl Launcher {
                     view.detail = detail.into();
                 });
             },
+            Self::automatic_rollback_gate,
         );
         match result {
             Ok(receipt) => {
@@ -1272,5 +1301,18 @@ mod tests {
         );
         assert!(!redact_host_output("Authorization: Bearer abc123\n").contains("abc123"));
         assert_eq!(redact_host_output("ordinary failure"), "ordinary failure");
+    }
+
+    #[test]
+    fn automatic_rollback_requires_a_completed_probe_with_no_host() {
+        assert!(Launcher::automatic_rollback_gate_from_probe(Ok(Vec::new())).is_ok());
+        let detected = Launcher::automatic_rollback_gate_from_probe(Ok(vec![3080])).unwrap_err();
+        assert!(detected.contains("loopback 端口 3080"), "{detected}");
+        assert!(detected.contains("另一个官方 Host"), "{detected}");
+        let unknown =
+            Launcher::automatic_rollback_gate_from_probe(Err("host probe was inconclusive".into()))
+                .unwrap_err();
+        assert!(unknown.contains("无法再次确认官方 Host 状态"), "{unknown}");
+        assert!(unknown.contains("host probe was inconclusive"), "{unknown}");
     }
 }

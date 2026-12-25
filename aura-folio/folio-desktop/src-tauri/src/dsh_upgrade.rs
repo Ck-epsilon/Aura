@@ -1412,6 +1412,13 @@ fn after_program_restore(
     }
 }
 
+fn blocked_recovery(detail: &str, blocker: &str, receipt: &BackupReceipt) -> String {
+    format!(
+        "{detail}。{blocker}。为避免覆盖另一个官方 Host 可能正在使用的程序或数据，Folio 没有自动恢复旧 DSH 程序，也没有回滚 DSH 数据。已校验的备份保留在 {}。",
+        plain_string(&receipt.directory)
+    )
+}
+
 fn apply_upgrade_with(
     home: &Path,
     app_data: &Path,
@@ -1420,6 +1427,7 @@ fn apply_upgrade_with(
     mut progress: impl FnMut(&str, &str),
     install: impl FnOnce(&UpgradePlan) -> Result<(bool, Vec<String>), String>,
     probe: impl Fn(&Path) -> Option<Version>,
+    mut recovery_gate: impl FnMut() -> Result<(), String>,
 ) -> Result<BackupReceipt, String> {
     progress("backup", "正在备份 DSH 数据与旧程序，尚未修改安装");
     let receipt = create_backup(
@@ -1435,13 +1443,27 @@ fn apply_upgrade_with(
         Err(error) => {
             let detail = format!("无法完成 npm 安装：{error}");
             record_failure(&receipt.directory, &detail);
-            return Err(after_program_restore(plan, home, &receipt, detail, &probe));
+            return Err(match recovery_gate() {
+                Ok(()) => after_program_restore(plan, home, &receipt, detail, &probe),
+                Err(blocker) => {
+                    let detail = blocked_recovery(&detail, &blocker, &receipt);
+                    record_failure(&receipt.directory, &detail);
+                    detail
+                }
+            });
         }
     };
     if !success {
         let detail = format!("npm 安装目标版本失败：{}", log.join("；"));
         record_failure(&receipt.directory, &detail);
-        return Err(after_program_restore(plan, home, &receipt, detail, &probe));
+        return Err(match recovery_gate() {
+            Ok(()) => after_program_restore(plan, home, &receipt, detail, &probe),
+            Err(blocker) => {
+                let detail = blocked_recovery(&detail, &blocker, &receipt);
+                record_failure(&receipt.directory, &detail);
+                detail
+            }
+        });
     }
     progress("verify", "安装已完成，正在从真实 dsh 入口核对版本");
     let observed = probe(home);
@@ -1456,31 +1478,41 @@ fn apply_upgrade_with(
             log.join("；")
         );
         record_failure(&receipt.directory, &detail);
-        return match rollback_upgrade_with(plan, home, &receipt, &probe, || {}) {
-            Ok(()) => Err(format!(
-                "{detail}。已自动恢复旧的 DSH 程序与数据，并重探确认入口为 {}。备份保留在 {}。",
-                plan.current_version,
-                plain_string(&receipt.directory)
-            )),
-            Err(error) => Err(format!(
-                "{detail}。自动恢复未能完成：{error}。已校验的备份仍保留在 {}。",
-                plain_string(&receipt.directory)
-            )),
+        return match recovery_gate() {
+            Err(blocker) => {
+                let detail = blocked_recovery(&detail, &blocker, &receipt);
+                record_failure(&receipt.directory, &detail);
+                Err(detail)
+            }
+            Ok(()) => match rollback_upgrade_with(plan, home, &receipt, &probe, || {}) {
+                Ok(()) => Err(format!(
+                    "{detail}。已自动恢复旧的 DSH 程序与数据，并重探确认入口为 {}。备份保留在 {}。",
+                    plan.current_version,
+                    plain_string(&receipt.directory)
+                )),
+                Err(error) => Err(format!(
+                    "{detail}。自动恢复未能完成：{error}。已校验的备份仍保留在 {}。",
+                    plain_string(&receipt.directory)
+                )),
+            },
         };
     }
     progress("verified", "新 DSH 版本已通过真实入口确认");
     Ok(receipt)
 }
 
-/// Execute one already-confirmed upgrade. An installation failure restores the
-/// old program; a version-check failure restores both program and DSH state.
-/// The returned backup always remains complete for manual recovery.
+/// Execute one already-confirmed upgrade. Call `recovery_gate` before every
+/// automatic restore; rejection leaves the changed files and backup in place.
+/// When allowed, an installation failure restores the old program, and a
+/// version-check failure restores both program and DSH state. The backup always
+/// remains complete for manual recovery.
 pub(crate) fn apply_upgrade(
     home: &Path,
     app_data: &Path,
     plan: &UpgradePlan,
     support_range: &str,
     progress: impl FnMut(&str, &str),
+    recovery_gate: impl FnMut() -> Result<(), String>,
 ) -> Result<BackupReceipt, String> {
     apply_upgrade_with(
         home,
@@ -1490,6 +1522,7 @@ pub(crate) fn apply_upgrade(
         progress,
         install_target,
         |home| dsh_setup::probe(home).version,
+        recovery_gate,
     )
 }
 
@@ -1733,6 +1766,7 @@ mod tests {
                 Ok((false, vec!["simulated npm failure".to_string()]))
             },
             |home| probe_fixture(home),
+            || Ok(()),
         )
         .unwrap_err();
         assert!(error.contains("已恢复旧的 DSH 程序"), "{error}");
@@ -1756,6 +1790,52 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_install_does_not_restore_when_recovery_is_blocked() {
+        let (_temp, plan, home, app_data) = setup();
+        let package_root = plan.installation.package_root.clone();
+        let error = apply_upgrade_with(
+            &home,
+            &app_data,
+            &plan,
+            &plan.support_range,
+            |_, _| {},
+            |plan| {
+                write_file(
+                    &plan.installation.package_root.join("lib/bin.js"),
+                    "new half",
+                );
+                write_file(&plan.installation.shim, &crlf("@echo new shim"));
+                Ok((false, vec!["simulated npm failure".to_string()]))
+            },
+            |home| probe_fixture(home),
+            || Err("检测到本机 loopback 端口 3080".to_string()),
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("没有自动恢复旧 DSH 程序，也没有回滚 DSH 数据"),
+            "{error}"
+        );
+        assert!(error.contains("检测到本机 loopback 端口 3080"), "{error}");
+        assert_eq!(
+            fs::read_to_string(package_root.join("lib/bin.js")).unwrap(),
+            "new half"
+        );
+        assert_eq!(
+            fs::read_to_string(&plan.installation.shim).unwrap(),
+            crlf("@echo new shim")
+        );
+        assert_eq!(
+            fs::read_to_string(home.join("sessions/existing.json")).unwrap(),
+            "saved session"
+        );
+        let backups = backup_directories(&app_data);
+        assert_eq!(backups.len(), 1);
+        let failure = fs::read_to_string(backups[0].join("failure.txt")).unwrap();
+        assert!(failure.contains("simulated npm failure"), "{failure}");
+        assert!(failure.contains("loopback 端口 3080"), "{failure}");
+    }
+
+    #[test]
     fn a_wrong_post_install_probe_restores_program_and_home_then_reports_the_restore() {
         let (_temp, plan, home, app_data) = setup();
         let old_shim = fs::read(&plan.installation.shim).unwrap();
@@ -1776,6 +1856,7 @@ mod tests {
                 Ok((true, vec![]))
             },
             |home| probe_fixture(home),
+            || Ok(()),
         )
         .unwrap_err();
         assert!(error.contains("已自动恢复旧的 DSH 程序与数据"), "{error}");
@@ -1797,6 +1878,56 @@ mod tests {
     }
 
     #[test]
+    fn a_wrong_post_install_probe_keeps_program_and_home_when_recovery_is_blocked() {
+        let (_temp, plan, home, app_data) = setup();
+        let error = apply_upgrade_with(
+            &home,
+            &app_data,
+            &plan,
+            &plan.support_range,
+            |_, _| {},
+            |plan| {
+                write_file(
+                    &plan.installation.package_root.join("package.json"),
+                    r#"{"name":"@deepseek-ai/dsh","version":"0.3.0-rc.4"}"#,
+                );
+                write_file(&plan.installation.shim, &crlf("@echo new shim"));
+                write_file(&home.join("probe-version.txt"), "0.3.0-rc.2");
+                write_file(&home.join("new-version-only.txt"), "migrated data");
+                Ok((true, vec![]))
+            },
+            |home| probe_fixture(home),
+            || Err("无法再次确认官方 Host 状态：probe unavailable".to_string()),
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("没有自动恢复旧 DSH 程序，也没有回滚 DSH 数据"),
+            "{error}"
+        );
+        assert!(error.contains("probe unavailable"), "{error}");
+        assert_eq!(
+            fs::read_to_string(&plan.installation.package_root.join("package.json")).unwrap(),
+            r#"{"name":"@deepseek-ai/dsh","version":"0.3.0-rc.4"}"#
+        );
+        assert_eq!(
+            fs::read_to_string(&plan.installation.shim).unwrap(),
+            crlf("@echo new shim")
+        );
+        assert_eq!(
+            fs::read_to_string(home.join("probe-version.txt")).unwrap(),
+            "0.3.0-rc.2"
+        );
+        assert_eq!(
+            fs::read_to_string(home.join("new-version-only.txt")).unwrap(),
+            "migrated data"
+        );
+        assert_eq!(
+            fs::read_to_string(home.join("sessions/existing.json")).unwrap(),
+            "saved session"
+        );
+    }
+
+    #[test]
     fn success_requires_the_actual_probe_to_report_the_target_version() {
         let (_temp, plan, home, app_data) = setup();
         let receipt = apply_upgrade_with(
@@ -1811,6 +1942,7 @@ mod tests {
                 Ok((true, vec![]))
             },
             |home| probe_fixture(home),
+            || Ok(()),
         )
         .unwrap();
         assert!(receipt.manifest.complete);

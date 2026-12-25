@@ -65,7 +65,7 @@
 
 - **限制**来自随包 `packages/bundle/package.json` 的 `engines.dsh`：当前 `>=0.3.0-rc.1 <0.4.0`，按 npm `includePrerelease` 规则解释（`0.4.0-rc.*` 按 semver 仍小于 `0.4.0`，会放行）。`engines.dsh` 是判断兼容与否的唯一来源。
 - **推荐**来自 `launcher/known-good.json`：`dsh 0.3.0-rc.4`、Node `^24.22.3 || >=26.13.1`、pnpm `11.22.0`。rc.4 已在隔离的全新 home、复制的现有 web profile 与 fresh Host 上复核，并已于 2026-12-19 在本机 live `:3080` 实机生效（见 [`evidence/2026-12-19-dsh-0.3.0-rc.4.md`](evidence/2026-12-19-dsh-0.3.0-rc.4.md)）。推荐基线不是精确锁：启动器探测当前 `dsh --version`，支持区间内的其他版本（包括 rc.1）直接沿用并只写日志，**不弹窗、不强制升级**；Node/pnpm 字段只为历史实验外壳的旧 helper 保留建议值，当前 `folio-desktop` 不读取该文件（也不校验或安装 Node/pnpm），见下条。
-- 区间外或无法读取版本时才阻断。当前 `folio-desktop` 使用同一支持区间，通过 `dsh_setup::probe` / `classify` / `support_range` 只读探测并给出本地说明或手动修复提示；环境缺失或不兼容时不会安装或升级官方组件。该模块的一键安装/降级、备份 shim 与失败回滚、`npm rebuild` 和 pnpm 安装 helper 已移除；`known-good.json` 未被这份启动器读取，只是仓库推荐基线资料。历史实验性 `launcher-tauri` 的 `main.rs` 仍调用其同目录旧 `dsh_setup.rs` 副本中的安装函数；原设计边界是只操作现有工具链前缀、不随包 Node 或 DSH，也不改 DSH home、profile、会话、凭据、pstack 或模型设置。本轮只清理了当前 `folio-desktop`，没有重跑或改动旧实验路径，不能把它算作当前候选的验证。Electron 当前也只做同一支持区间的阻断与手动修复提示。
+- 区间内直接沿用，区间外或无法读取版本时阻断；当前 `folio-desktop` 通过 `dsh_setup::probe` / `classify` / `support_range` 读取同一支持区间。仅当前版本低于支持范围、入口经确认是 npm 在该前缀管理的全局安装，且只读查询到的官方 `latest` 也在范围内并满足当前 Node 的引擎要求时，启动页才提供“备份并升级 DSH”。它不是自动/静默升级：点击后重新确认无官方 Host 且版本未变，校验持久数据与旧程序快照，在同一前缀安装并真实入口重探；恢复范围与限制见 [0.3.5 发布说明](../folio-desktop/RELEASE-0.3.5.md)，不是降级、跨通道切换或兼容矩阵签名推荐。`known-good.json` 未被当前启动器读取，只是仓库推荐基线资料。历史实验性 `launcher-tauri` 的 `main.rs` 仍调用其同目录旧 `dsh_setup.rs` 副本中的安装函数，不属于当前应用；没有重跑或改动旧实验路径。Electron 当前也只做同一支持区间的阻断与手动修复提示。
 - 会话落盘格式未变（`session.v4.jsonl.zstd`）。
 
 ## 升级流程（每次升级照做）

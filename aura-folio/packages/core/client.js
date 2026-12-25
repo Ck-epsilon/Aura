@@ -10,7 +10,7 @@
 window.__ModuleLoader__.load({
   id: '@aurafolio/core',
   factory() {
-    const VERSION = '0.3.4'
+    const VERSION = '0.3.5'
     const MINUTE = 60000
     const HOUR = 3600000
     const DAY = 86400000

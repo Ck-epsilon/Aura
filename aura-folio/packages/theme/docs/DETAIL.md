@@ -1,6 +1,6 @@
 # AuraFolio 唯一主题：北窗 / North Light
 
-`@aurafolio/theme` 为官方 DSH Web 提供唯一 AuraFolio 阅读台主题 **北窗（North Light）**。它不再有 AuraFolio 自己的皮肤选择、选中态或切换服务：颜色只随官方「浅色 / 深色」切换，轻动效仍由 core 的显示偏好控制。该实现随 Folio Desktop 0.3.4 发布，包版本为 0.1.4；下面的源码与隔离浏览器验证不等同于安装版上的验收。第三轮的交互式北窗原型见[原型记录](../../../docs/evidence/2026-12-24-northlight-prototype.md)，那是历史，不是现在的交互契约；本轮证据见[单一主题实现记录](../../../docs/evidence/2026-12-24-northlight-single-theme.md)。
+`@aurafolio/theme` 为官方 DSH Web 提供唯一 AuraFolio 阅读台主题 **北窗（North Light）**。它不再有 AuraFolio 自己的皮肤选择、选中态或切换服务：颜色只随官方「浅色 / 深色」切换，轻动效仍由 core 的显示偏好控制。该实现随 Folio Desktop 0.3.5 发布，包版本为 0.1.4；下面的源码与隔离浏览器验证不等同于安装版上的验收。第三轮的交互式北窗原型见[原型记录](../../../docs/evidence/2026-12-24-northlight-prototype.md)，那是历史，不是现在的交互契约；本轮证据见[单一主题实现记录](../../../docs/evidence/2026-12-24-northlight-single-theme.md)。
 
 ## 颜色与阅读角色
 

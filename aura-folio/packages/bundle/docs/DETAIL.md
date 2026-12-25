@@ -1,6 +1,6 @@
 # AuraFolio 汇总包
 
-`@aurafolio/bundle` 是 AuraFolio 增强的清单与接入边界，不是主题、设置或工具卡的实现，不启动第二个 Host，也不自带安装器。当前 bundle 是 `0.1.4`，Folio Desktop 是独立的 `0.3.4` 版本序列。本页说明 0.3.4 的随包源码与安装资源，不是某台机器已安装副本的验收记录；签名的 0.3.4 包含 bundle 加九个增强（含 `terminologize`）。
+`@aurafolio/bundle` 是 AuraFolio 增强的清单与接入边界，不是主题、设置或工具卡的实现，不启动第二个 Host，也不自带安装器。当前 bundle 是 `0.1.4`，Folio Desktop 是独立的 `0.3.5` 版本序列。本页说明 0.3.5 的随包源码与安装资源，不是某台机器已安装副本的验收记录；签名的 0.3.5 包含 bundle 加九个增强（含 `terminologize`）。
 
 ## 本包实际交付什么
 
