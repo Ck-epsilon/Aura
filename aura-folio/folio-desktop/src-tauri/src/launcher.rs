@@ -11,7 +11,7 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -22,7 +22,7 @@ use url::Url;
 use crate::bridge::Bridge;
 use crate::owned_process::OwnedChild;
 use crate::remote::RemoteService;
-use crate::{bootstrap, dsh_setup, host};
+use crate::{bootstrap, dsh_setup, dsh_upgrade, host};
 
 pub const WINDOW: &str = "main";
 const HOST_START_TIMEOUT: Duration = Duration::from_secs(90);
@@ -41,6 +41,17 @@ pub struct LauncherView {
     pub can_retry: bool,
     pub existing_host: bool,
     pub shell_version: String,
+    pub upgrade: Option<UpgradeOfferView>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpgradeOfferView {
+    pub current_version: String,
+    pub target_version: String,
+    pub install_label: String,
+    pub prefix: String,
+    pub backup_root: String,
 }
 
 impl LauncherView {
@@ -57,6 +68,7 @@ impl LauncherView {
             can_retry: false,
             existing_host: false,
             shell_version: env!("CARGO_PKG_VERSION").into(),
+            upgrade: None,
         }
     }
 }
@@ -65,17 +77,40 @@ struct HostProcess {
     child: OwnedChild,
 }
 
+struct UpgradeContext {
+    plan: dsh_upgrade::UpgradePlan,
+    receipt: dsh_upgrade::BackupReceipt,
+    defaults_recorded: bool,
+    _generation: UpgradeGenerationGuard,
+}
+
+struct UpgradeGenerationGuard {
+    owner: Arc<Launcher>,
+}
+
+impl Drop for UpgradeGenerationGuard {
+    fn drop(&mut self) {
+        // The guard travels through every preparation step (including early
+        // returns and unwinding) and is dropped once the new Host is ready,
+        // before its long-lived monitor starts.
+        self.owner.finish_upgrade_generation();
+    }
+}
+
 struct Inner {
     generation: u64,
     view: LauncherView,
     host: Option<HostProcess>,
     splash_url: Option<Url>,
     exiting: bool,
+    upgrading: bool,
+    pending_upgrade: Option<dsh_upgrade::UpgradePlan>,
 }
 
 pub struct Launcher {
     app: AppHandle,
     inner: Mutex<Inner>,
+    upgrade_done: Condvar,
     host_origin: Arc<Mutex<Option<String>>>,
     app_data: PathBuf,
     resource_dir: PathBuf,
@@ -101,7 +136,10 @@ impl Launcher {
                 host: None,
                 splash_url: None,
                 exiting: false,
+                upgrading: false,
+                pending_upgrade: None,
             }),
+            upgrade_done: Condvar::new(),
             host_origin,
             app_data,
             resource_dir,
@@ -144,12 +182,72 @@ impl Launcher {
             view.can_retry = true;
             view.existing_host = false;
             view.port = None;
+            view.upgrade = None;
         });
         if changed {
             let detail = self.view().detail;
             crate::log(&format!("launch stopped: {title}: {detail}"));
             self.return_to_shell();
         }
+    }
+
+    /// A failure after an upgrade must not strand the user with a new DSH
+    /// whose Folio setup failed. Roll back both sides from the verified backup
+    /// and put the concrete outcome in the same error shown to the user.
+    fn fail_with_upgrade_rollback(
+        &self,
+        generation: u64,
+        title: &str,
+        detail: impl Into<String>,
+        upgrade: Option<&UpgradeContext>,
+    ) {
+        let detail = detail.into();
+        let Some(upgrade) = upgrade else {
+            self.fail(generation, title, detail);
+            return;
+        };
+        self.update(generation, |view| {
+            view.phase = "upgrading".into();
+            view.title = "正在恢复升级前的官方 DSH".into();
+            view.detail =
+                "升级后的准备步骤失败，正在把已校验的程序与 DSH 数据快照放回原位。".into();
+            view.can_retry = false;
+        });
+        let mut retired_defaults = None;
+        let restored =
+            dsh_upgrade::rollback_upgrade(&upgrade.plan, &self.home, &upgrade.receipt, || {
+                if upgrade.defaults_recorded {
+                    retired_defaults = Some(crate::profile_defaults::retire_once(
+                        &self.home,
+                        &self.app_data,
+                    ));
+                }
+            });
+        let ledger_note = match retired_defaults {
+            Some(Ok(true)) => " 已撤销本次升级写入的默认插件一次性记录。".to_string(),
+            Some(Ok(false)) => String::new(),
+            Some(Err(error)) => format!(
+                " 但本次升级写入的默认插件一次性记录未能撤销（{error}）；下次升级成功后可能不会再次自动启用这两个插件。"
+            ),
+            None => String::new(),
+        };
+        let detail = match &restored {
+            Ok(()) => format!(
+                "{detail}。已自动恢复升级前的 DSH 程序与数据，真实入口重探为 {}。{ledger_note}备份保留在 {}。",
+                upgrade.plan.current_version,
+                upgrade.receipt.directory.to_string_lossy()
+            ),
+            Err(error) => format!(
+                "{detail}。自动恢复未能完成：{error}。{ledger_note}已校验的备份保留在 {}。",
+                upgrade.receipt.directory.to_string_lossy()
+            ),
+        };
+        self.update(generation, |view| {
+            view.dsh_version = restored
+                .is_ok()
+                .then(|| upgrade.plan.current_version.to_string());
+        });
+        self.fail(generation, title, detail);
     }
 
     fn return_to_shell(&self) {
@@ -168,13 +266,14 @@ impl Launcher {
     pub fn start(self: &Arc<Self>) {
         let generation = {
             let mut inner = self.inner.lock().unwrap();
-            if inner.exiting || inner.host.is_some() {
+            if inner.exiting || inner.host.is_some() || inner.upgrading {
                 return;
             }
             inner.generation = inner.generation.wrapping_add(1);
             let mut view = LauncherView::new();
             self.set_home(&mut view);
             inner.view = view;
+            inner.pending_upgrade = None;
             inner.generation
         };
         *self.host_origin.lock().unwrap() = None;
@@ -222,9 +321,120 @@ impl Launcher {
             crate::log("test isolation override active: concurrent Host discovery skipped");
         }
 
-        // Host discovery above found no running Host. Retire only references
-        // created by our own earlier payload before the official CLI links the
-        // current packages. Any backup failure aborts before profile mutation.
+        // Check the installed version before the official CLI can touch the
+        // profile. A lower version may be offered a verified one-click upgrade;
+        // all other outcomes remain read-only until the user acts.
+        let Some(packages_dir) = bootstrap::resolve_packages_dir(&self.resource_dir) else {
+            self.fail(
+                generation,
+                "Folio 资源不完整",
+                "找不到随包的官方 DSH 插件目录。请重新安装 Folio，或从完整仓库运行开发版。",
+            );
+            return;
+        };
+        let support_range = match dsh_setup::support_range(&packages_dir) {
+            Ok(range) => range,
+            Err(err) => {
+                self.fail(generation, "Folio 插件清单不可读", err);
+                return;
+            }
+        };
+        let probe = dsh_setup::probe(&self.home);
+        let compatibility = dsh_setup::classify(&probe, &support_range);
+        let version = match compatibility {
+            Ok(dsh_setup::Compatibility::Supported(version)) => version,
+            Ok(dsh_setup::Compatibility::Unsupported(version)) => {
+                if !self.update(generation, |view| {
+                    view.dsh_version = Some(version.to_string());
+                }) {
+                    return;
+                }
+                match dsh_upgrade::availability(&version, probe.shim.as_deref(), &support_range) {
+                    Ok(dsh_upgrade::UpgradeAvailability::Offer(plan)) => {
+                        let offer = UpgradeOfferView {
+                            current_version: plan.current_version.to_string(),
+                            target_version: plan.target_version.to_string(),
+                            install_label: "npm 全局安装".into(),
+                            prefix: plan.installation.prefix.to_string_lossy().into_owned(),
+                            backup_root: self
+                                .app_data
+                                .join("backups")
+                                .join("dsh-upgrades")
+                                .to_string_lossy()
+                                .into_owned(),
+                        };
+                        let detail = format!(
+                            "当前版本 {version}，Folio 需要 {support_range}。已确认这是 npm 管理的自定义前缀安装。升级会先备份 DSH 持久数据与旧程序，再安装官方 latest {}。快照不包含 DSH_HOME 顶层的缓存、日志与临时目录；若自动恢复，这些排除项不会还原，当前内容会被移除。安装本身失败时只自动恢复旧程序，不回滚 DSH 数据；安装完成后的版本核对，或 Host 就绪前的启动准备失败时，会从已校验的备份恢复旧程序与数据。若发现另一个官方 Host 正在运行或无法确认其状态，为避免干扰它可能正在写入的数据，不会自动恢复，而是保留新程序与备份并停止。Host 就绪后的写入不自动回退。",
+                            plan.target_version
+                        );
+                        let mut inner = self.inner.lock().unwrap();
+                        if inner.generation != generation || inner.exiting {
+                            return;
+                        }
+                        inner.view.phase = "upgrade".into();
+                        inner.view.title = "可以备份并升级官方 DSH".into();
+                        inner.view.detail = detail;
+                        inner.view.can_retry = false;
+                        inner.view.existing_host = false;
+                        inner.view.port = None;
+                        inner.view.upgrade = Some(offer);
+                        inner.pending_upgrade = Some(plan);
+                    }
+                    Ok(dsh_upgrade::UpgradeAvailability::Unavailable(reason)) => {
+                        self.fail(
+                            generation,
+                            "当前官方 DSH 版本不兼容",
+                            format!("检测到 {version}；这包 Folio 需要官方 DSH {support_range}。{reason}"),
+                        );
+                    }
+                    Err(err) => {
+                        self.fail(
+                            generation,
+                            "无法查询可用的 DSH 升级",
+                            format!(
+                                "检测到 {version} 不在 Folio 支持的 {support_range} 内，但读取官方 latest 发布通道失败：{err}。没有改动安装，可以重试。"
+                            ),
+                        );
+                    }
+                }
+                return;
+            }
+            Ok(dsh_setup::Compatibility::Missing) => {
+                self.fail(generation, "没有找到官方 DSH", format!("请先在当前 Windows 用户下安装兼容的官方 DSH（{support_range}），并确认终端中的 dsh 可用，然后重试。"));
+                return;
+            }
+            Ok(dsh_setup::Compatibility::Broken(detail)) => {
+                self.fail(
+                    generation,
+                    "官方 DSH 无法正常运行",
+                    format!("dsh --version 检查失败：{detail}"),
+                );
+                return;
+            }
+            Err(err) => {
+                self.fail(generation, "无法读取兼容范围", err);
+                return;
+            }
+        };
+        let version = version.to_string();
+        if !self.update(generation, |view| view.dsh_version = Some(version.clone())) {
+            return;
+        }
+
+        self.continue_launch(generation, packages_dir, None);
+    }
+
+    /// Everything after the read-only version check: retire old Folio
+    /// references, ask the official CLI to link the bundle, then start Host.
+    fn continue_launch(
+        self: &Arc<Self>,
+        generation: u64,
+        packages_dir: PathBuf,
+        mut upgrade: Option<UpgradeContext>,
+    ) {
+        // Retire only references created by our own earlier payload before the
+        // official CLI links the current packages. Any backup failure aborts
+        // before profile mutation.
         match crate::profile_migration::migrate_retired_profile_entries(&self.home, &self.app_data)
         {
             Ok(report)
@@ -246,7 +456,12 @@ impl Launcher {
                 }
             }
             Err(error) => {
-                self.fail(generation, "无法安全清理旧的 Folio 插件引用", error);
+                self.fail_with_upgrade_rollback(
+                    generation,
+                    "无法安全清理旧的 Folio 插件引用",
+                    error,
+                    upgrade.as_ref(),
+                );
                 return;
             }
         }
@@ -255,71 +470,24 @@ impl Launcher {
             view.phase = "preparing".into();
             view.title = "正在准备 Folio 增强".into();
             view.detail = "通过官方 DSH 插件机制核对并链接 Folio 的界面与工具。".into();
+            view.upgrade = None;
+            view.can_retry = false;
         }) {
             return;
         }
 
-        let Some(packages_dir) = bootstrap::resolve_packages_dir(&self.resource_dir) else {
-            self.fail(
-                generation,
-                "Folio 资源不完整",
-                "找不到随包的官方 DSH 插件目录。请重新安装 Folio，或从完整仓库运行开发版。",
-            );
-            return;
-        };
         let expected_version = env!("CARGO_PKG_VERSION");
-        let compatibility = dsh_setup::classify(
-            &dsh_setup::probe(&self.home),
-            &match dsh_setup::support_range(&packages_dir) {
-                Ok(range) => range,
-                Err(err) => {
-                    self.fail(generation, "Folio 插件清单不可读", err);
-                    return;
-                }
-            },
-        );
-        let version = match compatibility {
-            Ok(dsh_setup::Compatibility::Supported(version)) => version,
-            Ok(dsh_setup::Compatibility::Unsupported(version)) => {
-                self.fail(
-                    generation,
-                    "当前官方 DSH 版本不兼容",
-                    format!("检测到 {version}；这包 Folio 需要官方 DSH >=0.3.0-rc.1 <0.4.0。Folio 没有改动安装或已有 Host。"),
-                );
-                return;
-            }
-            Ok(dsh_setup::Compatibility::Missing) => {
-                self.fail(generation, "没有找到官方 DSH", "请先在当前 Windows 用户下安装兼容的官方 DSH（>=0.3.0-rc.1 <0.4.0），并确认终端中的 dsh 可用，然后重试。");
-                return;
-            }
-            Ok(dsh_setup::Compatibility::Broken(detail)) => {
-                self.fail(
-                    generation,
-                    "官方 DSH 无法正常运行",
-                    format!("dsh --version 检查失败：{detail}"),
-                );
-                return;
-            }
-            Err(err) => {
-                self.fail(generation, "无法读取兼容范围", err);
-                return;
-            }
-        };
-        let version = version.to_string();
-        if !self.update(generation, |view| view.dsh_version = Some(version.clone())) {
-            return;
-        }
-
         let report = match bootstrap::bootstrap(&self.home, &packages_dir, expected_version, &[]) {
             Ok(report) => report,
             Err(err) => {
-                self.fail(
+                self.fail_with_upgrade_rollback(
                     generation,
                     "Folio 插件没有准备好",
                     format!(
                         "官方 DSH 的插件命令未能完成（{}）：{}。未启动 Host。",
                         err.step, err.detail
                     ),
+                    upgrade.as_ref(),
                 );
                 return;
             }
@@ -329,6 +497,30 @@ impl Launcher {
             report.linked.len(),
             report.created_profile
         ));
+        let defaults = match crate::profile_defaults::apply_once(&self.home, &self.app_data) {
+            Ok(defaults) => defaults,
+            Err(error) => {
+                self.fail_with_upgrade_rollback(
+                    generation,
+                    "无法启用 Folio 默认插件",
+                    error,
+                    upgrade.as_ref(),
+                );
+                return;
+            }
+        };
+        if defaults.applied {
+            if let Some(context) = upgrade.as_mut() {
+                context.defaults_recorded = true;
+            }
+            crate::log(&format!(
+                "Folio default official bundles applied once: {} added, {} already selected",
+                defaults.added.len(),
+                crate::profile_defaults::DEFAULT_BUNDLES.len() - defaults.added.len()
+            ));
+        } else {
+            crate::log("Folio default official bundles: one-time choice already recorded");
+        }
         if !self.update(generation, |view| {
             view.phase = "starting".into();
             view.title = "正在启动官方 DSH Host".into();
@@ -345,27 +537,38 @@ impl Launcher {
             match host::try_find_hosts() {
                 Ok(ports) if ports.is_empty() => {}
                 Ok(ports) => {
-                    self.fail(
-                        generation,
-                        "官方 Host 刚刚被另一个入口启动",
-                        format!(
+                    let detail = match upgrade.as_ref() {
+                        Some(upgrade) => format!(
+                            "检测到本机 loopback 端口 {}，Folio 没有启动第二个 Host。新的 DSH 程序与此前完成的配置准备已经写入；为避免覆盖另一个 Host 可能正在使用的数据，Folio 没有自动恢复升级前快照。已校验的备份保留在 {}。请关闭该 Host 后重试。",
+                            ports[0],
+                            upgrade.receipt.directory.to_string_lossy()
+                        ),
+                        None => format!(
                             "检测到本机 loopback 端口 {}，Folio 没有启动第二个 Host。",
                             ports[0]
                         ),
-                    );
+                    };
+                    self.fail(generation, "官方 Host 刚刚被另一个入口启动", detail);
                     return;
                 }
                 Err(err) => {
-                    self.fail(generation, "无法再次确认 Host 状态", err);
+                    let detail = match upgrade.as_ref() {
+                        Some(upgrade) => format!(
+                            "无法再次确认官方 Host 状态：{err}。新的 DSH 程序与此前完成的配置准备已经写入；在不能排除另一个 Host 正在使用数据时，Folio 没有自动恢复升级前快照。已校验的备份保留在 {}。请确认并关闭任何官方 Host 后重试。",
+                            upgrade.receipt.directory.to_string_lossy()
+                        ),
+                        None => err,
+                    };
+                    self.fail(generation, "无法再次确认 Host 状态", detail);
                     return;
                 }
             }
         }
 
-        self.spawn_host(generation);
+        self.spawn_host(generation, upgrade);
     }
 
-    fn spawn_host(self: &Arc<Self>, generation: u64) {
+    fn spawn_host(self: &Arc<Self>, generation: u64, upgrade: Option<UpgradeContext>) {
         // Fence any older phone session before this generation's Host starts.
         // The saved phone-access preference is kept; this only closes a live
         // session attached to the previous Host.
@@ -406,10 +609,11 @@ impl Launcher {
                 Ok(child) => child,
                 Err(err) => {
                     drop(inner);
-                    self.fail(
+                    self.fail_with_upgrade_rollback(
                         generation,
                         "官方 DSH 未能启动",
                         format!("无法创建官方 DSH 进程：{err}"),
+                        upgrade.as_ref(),
                     );
                     return;
                 }
@@ -487,7 +691,12 @@ impl Launcher {
             Ok(url) => url,
             Err(err) => {
                 self.stop_owned_for(generation);
-                self.fail(generation, "官方 Host 未能就绪", err);
+                self.fail_with_upgrade_rollback(
+                    generation,
+                    "官方 Host 未能就绪",
+                    err,
+                    upgrade.as_ref(),
+                );
                 return;
             }
         };
@@ -515,6 +724,9 @@ impl Launcher {
             inner.view.port = Some(port);
             inner.view.can_retry = false;
         }
+        // Once the new Host is ready, later failures are ordinary Host exits.
+        // Do not replace data the user may already be writing in this version.
+        drop(upgrade);
         crate::log(&format!(
             "official Host reported ready on loopback port {port}; opening official UI"
         ));
@@ -635,13 +847,163 @@ impl Launcher {
     pub fn retry(self: &Arc<Self>) -> Result<(), String> {
         let allowed = {
             let inner = self.inner.lock().unwrap();
-            inner.view.can_retry && inner.host.is_none() && !inner.exiting
+            inner.view.can_retry && inner.host.is_none() && !inner.exiting && !inner.upgrading
         };
         if !allowed {
             return Err("当前状态没有可重试的启动".into());
         }
         self.start();
         Ok(())
+    }
+
+    /// This is the only mutating entry point for the official DSH installation.
+    /// The page calls it only after the user presses the upgrade button.
+    pub fn begin_upgrade(self: &Arc<Self>) -> Result<(), String> {
+        let packages_dir = bootstrap::resolve_packages_dir(&self.resource_dir)
+            .ok_or_else(|| "找不到随包的 Folio 插件目录".to_string())?;
+        let (generation, plan) = {
+            let mut inner = self.inner.lock().unwrap();
+            if inner.exiting {
+                return Err("Folio 正在退出".into());
+            }
+            if inner.upgrading {
+                return Err("DSH 升级已经进行中".into());
+            }
+            if inner.host.is_some() || inner.view.phase != "upgrade" {
+                return Err("当前没有可执行的 DSH 升级".into());
+            }
+            let Some(plan) = inner.pending_upgrade.take() else {
+                return Err("当前没有可执行的 DSH 升级".into());
+            };
+            inner.upgrading = true;
+            inner.view.phase = "upgrading".into();
+            inner.view.title = "正在备份并升级官方 DSH".into();
+            inner.view.detail = "先备份 DSH 持久数据与旧程序，尚未修改安装。".into();
+            inner.view.can_retry = false;
+            (inner.generation, plan)
+        };
+        crate::log(&format!(
+            "DSH upgrade requested: {} -> {} via npm prefix {}",
+            plan.current_version,
+            plan.target_version,
+            plan.installation.prefix.to_string_lossy()
+        ));
+        let launcher = self.clone();
+        thread::spawn(move || launcher.run_upgrade(generation, plan, packages_dir));
+        Ok(())
+    }
+
+    fn run_upgrade(
+        self: Arc<Self>,
+        generation: u64,
+        plan: dsh_upgrade::UpgradePlan,
+        packages_dir: PathBuf,
+    ) {
+        let generation_guard = UpgradeGenerationGuard {
+            owner: self.clone(),
+        };
+        // The offer was made after Host discovery. Re-check both facts right
+        // before the first byte is written; anything else is a read-only stop.
+        if !crate::test_harness::allow_parallel_host() {
+            match host::try_find_hosts() {
+                Ok(ports) if ports.is_empty() => {}
+                Ok(ports) => {
+                    self.fail(
+                        generation,
+                        "升级前发现官方 Host 已启动",
+                        format!(
+                            "检测到本机 loopback 端口 {}。Folio 没有备份或修改安装，请关闭该 Host 后重试。",
+                            ports[0]
+                        ),
+                    );
+                    return;
+                }
+                Err(err) => {
+                    self.fail(
+                        generation,
+                        "升级前无法确认 Host 状态",
+                        format!("为免在 DSH 写入数据时备份，Folio 没有修改安装。{err}"),
+                    );
+                    return;
+                }
+            }
+        }
+        let now = dsh_setup::probe(&self.home);
+        if now.version.as_ref() != Some(&plan.current_version) {
+            self.fail(
+                generation,
+                "DSH 版本在确认后发生了变化",
+                format!(
+                    "当前入口报告的版本不是升级前确认的 {}。Folio 没有备份或修改安装，请重新检测。",
+                    plan.current_version
+                ),
+            );
+            return;
+        }
+        let result = dsh_upgrade::apply_upgrade(
+            &self.home,
+            &self.app_data,
+            &plan,
+            &plan.support_range,
+            |stage, detail| {
+                let title = match stage {
+                    "backup" => "正在备份 DSH 数据与旧程序",
+                    "install" => "正在安装官方 DSH 目标版本",
+                    "verify" => "正在核对新 DSH 版本",
+                    _ => "正在完成 DSH 升级",
+                };
+                self.update(generation, |view| {
+                    view.phase = "upgrading".into();
+                    view.title = title.into();
+                    view.detail = detail.into();
+                });
+            },
+        );
+        match result {
+            Ok(receipt) => {
+                crate::log(&format!(
+                    "DSH upgraded {} -> {}; verified backup retained at {} ({} files, {} bytes, sha256 {})",
+                    plan.current_version,
+                    plan.target_version,
+                    receipt.directory.to_string_lossy(),
+                    receipt.manifest.home_summary.files + receipt.manifest.program_summary.files,
+                    receipt.manifest.home_summary.bytes + receipt.manifest.program_summary.bytes,
+                    receipt.manifest.home_summary.sha256
+                ));
+                if !self.update(generation, |view| {
+                    view.dsh_version = Some(plan.target_version.to_string());
+                    view.upgrade = None;
+                }) {
+                    return;
+                }
+                self.continue_launch(
+                    generation,
+                    packages_dir,
+                    // Dropping this context at Host readiness releases the
+                    // upgrade guard before the long-lived monitor begins.
+                    Some(UpgradeContext {
+                        plan,
+                        receipt,
+                        defaults_recorded: false,
+                        _generation: generation_guard,
+                    }),
+                );
+            }
+            Err(error) => {
+                self.fail(generation, "DSH 升级未完成", error);
+            }
+        }
+    }
+
+    fn finish_upgrade_generation(&self) {
+        // Only one upgrade worker can exist while `upgrading` is true, and
+        // beginning another requires this flag to be cleared first. Even when
+        // shutdown has already advanced the generation, the worker must clear
+        // it and wake waiters or window close/updater handoff could wait forever.
+        let mut inner = self.inner.lock().unwrap();
+        inner.upgrading = false;
+        drop(inner);
+        self.upgrade_done.notify_all();
     }
 
     pub fn shell_ready(&self, href: &str) -> Result<(), String> {
@@ -674,12 +1036,20 @@ impl Launcher {
     }
 
     pub fn shutdown(&self) {
-        {
+        let waiting = {
             let mut inner = self.inner.lock().unwrap();
             inner.exiting = true;
             inner.generation = inner.generation.wrapping_add(1);
-        }
+            inner.upgrading
+        };
         self.stop_owned();
+        if waiting {
+            crate::log("waiting for the protected DSH upgrade transaction to finish before exit");
+            let mut inner = self.inner.lock().unwrap();
+            while inner.upgrading {
+                inner = self.upgrade_done.wait(inner).unwrap();
+            }
+        }
         crate::log("Folio launcher exiting; owned Host stopped if present");
     }
 
@@ -688,8 +1058,25 @@ impl Launcher {
     /// by this launcher. The official installer and an existing Host are never
     /// stopped here. Returns whether this call performed the handoff.
     pub fn prepare_update_install(&self) -> bool {
-        {
+        let waiting = {
             let mut inner = self.inner.lock().unwrap();
+            if inner.exiting {
+                return false;
+            }
+            if inner.upgrading {
+                true
+            } else {
+                inner.exiting = true;
+                inner.generation = inner.generation.wrapping_add(1);
+                false
+            }
+        };
+        if waiting {
+            crate::log("updater handoff is waiting for the protected DSH upgrade to finish");
+            let mut inner = self.inner.lock().unwrap();
+            while inner.upgrading {
+                inner = self.upgrade_done.wait(inner).unwrap();
+            }
             if inner.exiting {
                 return false;
             }
