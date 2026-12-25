@@ -45,6 +45,8 @@ const CategoryBody = sandbox.__cardeaCategoryBody
 assert.equal(typeof CategoryBody, 'function')
 const TurnStatusView = sandbox.__cardeaTurnStatusView
 assert.equal(typeof TurnStatusView, 'function')
+const CategoryRow = sandbox.__cardeaCategoryRow
+assert.equal(typeof CategoryRow, 'function')
 
 function render(item, extra) {
   return renderToStaticMarkup(React.createElement(ItemRow, {
@@ -273,9 +275,13 @@ const compactMarkup = renderExpandedWithPolicy(compactPolicy)
 const standardMarkup = renderExpandedWithPolicy(standardPolicy)
 const detailedMarkup = renderExpandedWithPolicy(detailedPolicy)
 const itemOrdinals = (markup) => [...markup.matchAll(/class="dcg-item-ord"[^>]*>([^<]+)</g)].map((match) => match[1])
+const categoryDurations = (markup) => [...markup.matchAll(/class="dcg-cat-duration"[^>]*>([^<]+)</g)].map((match) => match[1])
 for (const [label, markup] of [['compact', compactMarkup], ['standard', standardMarkup], ['detailed', detailedMarkup]]) {
   assert.deepEqual(itemOrdinals(markup), ['#1', '#2'], label + ' Turn rows carry time ordinals through the real renderer')
   assert.equal(markup.includes('dcg-order'), false, label + ' Turn rows keep the ordering legend out of the ledger')
+  assert.deepEqual(categoryDurations(markup), ['1s000ms', '500ms'], label + ' Turn rows show one final duration per category')
+  assert.equal((markup.match(/class="dcg-cat-duration"/g) || []).length, 2, label + ' category timings do not duplicate')
+  assert.equal(markup.includes('Σ'), false, label + ' retired Sigma prefix stays out of the ledger')
 }
 assert.equal(compactMarkup.includes('dcg-item-time'), false, 'compact hides durations')
 assert.equal(compactMarkup.includes('dcg-item-clock'), false, 'compact hides absolute clocks')
@@ -283,6 +289,247 @@ assert.equal(standardMarkup.includes('dcg-item-time'), true, 'standard shows dur
 assert.equal(standardMarkup.includes('dcg-item-clock'), false, 'standard hides absolute clocks')
 assert.equal(detailedMarkup.includes('dcg-item-time'), true, 'detailed shows durations')
 assert.equal(detailedMarkup.includes('dcg-item-clock'), true, 'detailed shows absolute clocks')
+assert.match(openMarkup, /class="dcg-proc-duration">3s200ms</, 'the turn header uses the same millisecond-aware duration ladder')
+
+const finishedTimingGroup = {
+  key: 'tool:pwsh',
+  label: 'pwsh',
+  count: 2,
+  ok: 2,
+  failed: 0,
+  running: 0,
+  durationMs: 2300,
+  errorShort: '',
+  reasons: new Map(),
+  firstAt: 1000,
+  lastAt: 10000,
+  items: [
+    { type: 'tool', state: 'ok', startedAt: 1000, timingStartAt: 1000, durationMs: 1000, ordinal: 1 },
+    { type: 'tool', state: 'ok', startedAt: 10000, timingStartAt: 10000, durationMs: 1300, ordinal: 2 },
+  ],
+}
+const liveTimingGroup = {
+  ...finishedTimingGroup,
+  running: 1,
+  durationMs: 1000,
+  items: [
+    finishedTimingGroup.items[0],
+    { type: 'tool', state: 'running', startedAt: 10000, timingStartAt: 10000, ordinal: 2 },
+  ],
+}
+function renderCategory(group, extra) {
+  return renderToStaticMarkup(React.createElement(CategoryRow, {
+    group,
+    open: false,
+    showMeta: true,
+    showRanges: false,
+    now: 99999,
+    ...extra,
+  }))
+}
+function durationTag(markup) {
+  const match = markup.match(/<span[^>]*class="dcg-cat-duration"[^>]*>[^<]*<\/span>/)
+  assert.ok(match, 'missing category duration span')
+  return match[0]
+}
+
+const compactGroupMarkup = renderCategory(finishedTimingGroup, { showMeta: false })
+const standardGroupMarkup = renderCategory(finishedTimingGroup, { showMeta: true })
+assert.equal(compactGroupMarkup, standardGroupMarkup, 'the group timer is required information in compact too; only item metadata stays hidden')
+assert.deepEqual(categoryDurations(compactGroupMarkup), ['2s300ms'], 'a settled category renders exactly one duration value')
+assert.equal(durationTag(compactGroupMarkup).includes('data-timing="total"'), true)
+assert.match(durationTag(compactGroupMarkup), /aria-label="本组运行总时长 2s300ms"/)
+assert.match(durationTag(compactGroupMarkup), /title="本组运行总时长（各次运行耗时累计）"/)
+assert.equal(compactGroupMarkup.includes('运行计时'), false, 'the settled state does not also render live-timer semantics')
+assert.equal(compactGroupMarkup.includes('Σ'), false)
+assert.ok(compactGroupMarkup.indexOf('class="dcg-cat-label"') < compactGroupMarkup.indexOf('class="dcg-cat-duration"'), 'the group duration follows its label')
+assert.ok(compactGroupMarkup.indexOf('class="dcg-cat-duration"') < compactGroupMarkup.indexOf('class="dcg-cat-order"'), 'the group duration sits before the # range')
+assert.ok(compactGroupMarkup.indexOf('class="dcg-cat-order"') < compactGroupMarkup.indexOf('class="dcg-cat-count"'), 'the # range stays immediately before the count')
+
+const runningAtStartMarkup = renderCategory(liveTimingGroup, { now: 10000, showMeta: false })
+assert.deepEqual(categoryDurations(runningAtStartMarkup), ['1s000ms'], 'a just-started running item adds zero and keeps prior settled time')
+assert.match(durationTag(runningAtStartMarkup), /data-timing="running"/)
+assert.match(durationTag(runningAtStartMarkup), /aria-label="本组运行计时 1s000ms"/)
+assert.match(runningAtStartMarkup, /data-running=""/, 'an open interval also owns the row running highlight')
+assert.match(runningAtStartMarkup, /class="dcg-live-dot"/, 'an open interval also owns the row running dot')
+const runningLaterMarkup = renderCategory(liveTimingGroup, { now: 11300, showMeta: false })
+assert.deepEqual(categoryDurations(runningLaterMarkup), ['2s300ms'], 'the live timer adds the running item elapsed time')
+assert.match(durationTag(runningLaterMarkup), /data-timing="running"/)
+assert.match(durationTag(runningLaterMarkup), /aria-label="本组运行计时 2s300ms"/)
+assert.equal(runningLaterMarkup.includes('运行总时长'), false, 'the running state does not also render total-duration semantics')
+assert.deepEqual(categoryDurations(compactGroupMarkup), categoryDurations(runningLaterMarkup), 'completion shows the same accumulated value as the last live frame and freezes it')
+assert.equal(durationTag(compactGroupMarkup).includes('data-timing="total"'), true)
+
+const atStartGroup = { ...finishedTimingGroup, durationMs: 0, running: 1, ok: 0, items: [{ type: 'tool', state: 'running', startedAt: 10000, timingStartAt: 10000, ordinal: 1 }], count: 1 }
+const atStartMarkup = renderCategory(atStartGroup, { now: 10000, showMeta: false })
+assert.deepEqual(categoryDurations(atStartMarkup), ['0ms'], 'a brand-new category prints a real zero rather than disappearing or <1s')
+assert.match(durationTag(atStartMarkup), /data-timing="running"/)
+const futureToolMarkup = renderCategory(atStartGroup, { now: 9999, showMeta: false })
+assert.deepEqual(categoryDurations(futureToolMarkup), ['未记时'], 'a running clock observed before its anchor must not be clamped to a measured zero')
+assert.match(durationTag(futureToolMarkup), /data-timing="unavailable"/)
+assert.match(durationTag(futureToolMarkup), /aria-label="本组运行计时未记时"/)
+assert.match(durationTag(futureToolMarkup), /title="本组正在运行，但有成员缺少可用的耗时数据"/)
+assert.match(futureToolMarkup, /data-running=""/, 'the future-anchor tool group keeps its live visual state without a number')
+assert.match(futureToolMarkup, /class="dcg-live-dot"/)
+assert.equal(durationTag(futureToolMarkup).includes('0ms'), false)
+const futureThinkGroup = { ...atStartGroup, items: [{ type: 'think', live: true, timingActive: true, startedAt: 10000, timingStartAt: 10000, ordinal: 1 }] }
+const futureThinkMarkup = renderCategory(futureThinkGroup, { now: 9999, showMeta: false })
+assert.deepEqual(categoryDurations(futureThinkMarkup), ['未记时'], 'a running reasoning clock observed before its anchor is not a measured zero either')
+assert.match(durationTag(futureThinkMarkup), /data-timing="unavailable"/)
+assert.match(durationTag(futureThinkMarkup), /aria-label="本组运行计时未记时"/)
+assert.match(futureThinkMarkup, /data-running=""/)
+assert.match(futureThinkMarkup, /class="dcg-live-dot"/)
+assert.equal(durationTag(futureThinkMarkup).includes('0ms'), false)
+
+const retriedRunningThinkGroup = {
+  ...finishedTimingGroup,
+  ok: 0,
+  running: 1,
+  durationMs: 0,
+  items: [{ type: 'think', live: true, timingActive: true, startedAt: 1000, timingStartAt: 4000, ordinal: 1 }],
+}
+const retriedRunningThinkMarkup = renderCategory(retriedRunningThinkGroup, { now: 4500, showMeta: false })
+assert.deepEqual(categoryDurations(retriedRunningThinkMarkup), ['500ms'], 'a retried running reasoning row uses only the current attempt first-visible boundary')
+assert.match(durationTag(retriedRunningThinkMarkup), /data-timing="running"/)
+const retriedSettledThinkGroup = {
+  ...finishedTimingGroup,
+  ok: 0,
+  running: 0,
+  durationMs: 0,
+  items: [{ type: 'think', live: false, timingActive: false, startedAt: 1000, timingStartAt: undefined, endedAt: 5000, ordinal: 1 }],
+}
+const retriedSettledThinkMarkup = renderCategory(retriedSettledThinkGroup, { now: 99999, showMeta: false })
+assert.deepEqual(categoryDurations(retriedSettledThinkMarkup), ['未记时'], 'a retried settled reasoning step is untimed rather than billed to its stale step.start')
+assert.match(durationTag(retriedSettledThinkMarkup), /data-timing="unavailable"/)
+assert.match(durationTag(retriedSettledThinkMarkup), /aria-label="本组运行总时长未记时"/)
+assert.equal(durationTag(retriedSettledThinkMarkup).includes('data-timing="total"'), false)
+
+const endedThinkingGroup = {
+  ...finishedTimingGroup,
+  running: 1,
+  durationMs: 2500,
+  items: [{ type: 'think', live: true, startedAt: 1000, timingStartAt: 1000, endedAt: 3500, ordinal: 1 }],
+}
+const endedThinkingMarkup = renderCategory(endedThinkingGroup, { now: 20000, showMeta: false })
+assert.deepEqual(categoryDurations(endedThinkingMarkup), ['2s500ms'], 'ended reasoning keeps its recorded interval final even if its row heuristic still says running')
+assert.match(durationTag(endedThinkingMarkup), /data-timing="total"/)
+assert.equal(endedThinkingMarkup.includes('运行计时'), false)
+assert.equal(endedThinkingMarkup.includes('data-running='), false, 'a completed reasoning row must not look live while showing its total duration')
+assert.equal(endedThinkingMarkup.includes('class="dcg-live-dot"'), false)
+
+const untimedGroup = { ...finishedTimingGroup, durationMs: 0, count: 1, ok: 1, items: [{ type: 'tool', state: 'ok', startedAt: undefined }] }
+const untimedGroupMarkup = renderCategory(untimedGroup, { showMeta: false })
+assert.deepEqual(categoryDurations(untimedGroupMarkup), ['未记时'], 'every category keeps one slot, but missing anchors are not measured zero')
+assert.match(durationTag(untimedGroupMarkup), /data-timing="unavailable"/)
+assert.match(durationTag(untimedGroupMarkup), /aria-label="本组运行总时长未记时"/)
+assert.match(durationTag(untimedGroupMarkup), /title="本组未记录到可用的耗时数据"/)
+assert.equal(durationTag(untimedGroupMarkup).includes('0ms'), false)
+
+const processTimingGroup = {
+  ...finishedTimingGroup,
+  key: 'context',
+  label: '上下文注入',
+  count: 1,
+  ok: 0,
+  running: 1,
+  durationMs: 0,
+  items: [{ type: 'text', live: true, startedAt: 1000, ordinal: 1 }],
+}
+const processTimingMarkup = renderCategory(processTimingGroup, { now: 6000, showMeta: false })
+assert.deepEqual(categoryDurations(processTimingMarkup), ['未记时'], 'an event-only process group has no timer or invented span')
+assert.match(durationTag(processTimingMarkup), /data-timing="unavailable"/)
+assert.match(durationTag(processTimingMarkup), /aria-label="本组运行总时长未记时"/)
+assert.equal(processTimingMarkup.includes('运行计时'), false, 'the latest context row is not presented as a running timer')
+assert.equal(processTimingMarkup.includes('data-running='), false, 'an event-only process row does not borrow live styling')
+assert.equal(processTimingMarkup.includes('class="dcg-live-dot"'), false)
+
+const mixedThinkingGroup = {
+  ...finishedTimingGroup,
+  running: 1,
+  durationMs: 0,
+  items: [{ type: 'think', live: false, timingActive: false, startedAt: 2000, timingStartAt: 2000, ordinal: 1 }],
+}
+const mixedThinkingMarkup = renderCategory(mixedThinkingGroup, { now: 60000, showMeta: false })
+assert.deepEqual(categoryDurations(mixedThinkingMarkup), ['未记时'], 'reasoning followed by other assistant output has no measurable reasoning-only end')
+assert.match(durationTag(mixedThinkingMarkup), /data-timing="unavailable"/)
+assert.equal(durationTag(mixedThinkingMarkup).includes('59s000ms'), false)
+assert.equal(mixedThinkingMarkup.includes('data-running='), false)
+assert.equal(mixedThinkingMarkup.includes('class="dcg-live-dot"'), false)
+
+const preparingGroup = {
+  ...atStartGroup,
+  durationMs: 0,
+  items: [{ type: 'tool', state: 'running', preparing: true, startedAt: 1000, timingStartAt: undefined, ordinal: 1 }],
+}
+const preparingMarkup = renderCategory(preparingGroup, { now: 5000, showMeta: false })
+assert.deepEqual(categoryDurations(preparingMarkup), ['未记时'], 'preparing has no measured execution interval and must not print a zero total')
+assert.match(durationTag(preparingMarkup), /data-timing="unavailable"/)
+assert.match(durationTag(preparingMarkup), /aria-label="本组运行总时长未记时"/)
+assert.equal(preparingMarkup.includes('0ms'), false, 'an unmeasured preparing member is not a measured zero')
+assert.equal(durationTag(preparingMarkup).includes('运行计时'), false, 'preparing alone has not started execution and must not borrow a running timer label')
+assert.equal(preparingMarkup.includes('data-running='), false, 'preparing gets no group breathing dot or running row style')
+assert.equal(preparingMarkup.includes('class="dcg-live-dot"'), false)
+
+const preparingWithSettledGroup = {
+  ...preparingGroup,
+  items: [
+    ...preparingGroup.items,
+    { type: 'tool', state: 'ok', startedAt: 5000, durationMs: 1000, ordinal: 2 },
+  ],
+}
+const preparingWithSettledMarkup = renderCategory(preparingWithSettledGroup, { now: 10000, showMeta: false })
+assert.deepEqual(categoryDurations(preparingWithSettledMarkup), ['未记时'], 'a measured sibling cannot turn an unmeasured preparing group into a partial total')
+assert.match(durationTag(preparingWithSettledMarkup), /data-timing="unavailable"/)
+assert.match(durationTag(preparingWithSettledMarkup), /aria-label="本组运行总时长未记时"/)
+assert.equal(preparingWithSettledMarkup.includes('1s000ms'), false)
+
+const preparingWithRunningGroup = {
+  ...preparingGroup,
+  items: [
+    ...preparingGroup.items,
+    { type: 'tool', state: 'running', startedAt: 4000, timingStartAt: 4000, ordinal: 2 },
+  ],
+}
+const preparingWithRunningMarkup = renderCategory(preparingWithRunningGroup, { now: 5000, showMeta: false })
+assert.deepEqual(categoryDurations(preparingWithRunningMarkup), ['未记时'], 'the prepared member keeps the total unknown even when an actually-started sibling is live')
+assert.match(durationTag(preparingWithRunningMarkup), /data-timing="unavailable"/)
+assert.match(durationTag(preparingWithRunningMarkup), /aria-label="本组运行计时未记时"/)
+assert.match(durationTag(preparingWithRunningMarkup), /title="本组正在运行，但有成员缺少可用的耗时数据"/)
+assert.match(preparingWithRunningMarkup, /data-running=""/)
+assert.match(preparingWithRunningMarkup, /class="dcg-live-dot"/)
+
+const runningUnknownGroup = {
+  ...atStartGroup,
+  durationMs: 0,
+  items: [{ type: 'tool', state: 'running', startedAt: undefined, timingStartAt: undefined, ordinal: undefined }],
+}
+const runningUnknownMarkup = renderCategory(runningUnknownGroup, { now: 5000, showMeta: false })
+assert.deepEqual(categoryDurations(runningUnknownMarkup), ['未记时'], 'a running call without its start anchor cannot print a numeric elapsed value')
+assert.match(durationTag(runningUnknownMarkup), /data-timing="unavailable"/)
+assert.match(durationTag(runningUnknownMarkup), /aria-label="本组运行计时未记时"/)
+assert.match(runningUnknownMarkup, /data-running=""/, 'the unknown running value still owns the live visual state')
+assert.match(durationTag(runningUnknownMarkup), /title="本组正在运行，但有成员缺少可用的耗时数据"/)
+
+const mixedKnownRunningGroup = {
+  ...atStartGroup,
+  items: [
+    { type: 'tool', state: 'ok', startedAt: 1000, ordinal: 1 },
+    { type: 'tool', state: 'running', startedAt: 5000, timingStartAt: 5000, ordinal: 2 },
+  ],
+}
+const mixedKnownRunningMarkup = renderCategory(mixedKnownRunningGroup, { now: 10000, showMeta: false })
+assert.match(durationTag(mixedKnownRunningMarkup), /data-timing="unavailable"/)
+assert.match(durationTag(mixedKnownRunningMarkup), /aria-label="本组运行计时未记时"/)
+assert.match(durationTag(mixedKnownRunningMarkup), /title="本组正在运行，但有成员缺少可用的耗时数据"/, 'an unknown sibling must not make the tooltip blame the running item for missing its start')
+assert.equal(durationTag(mixedKnownRunningMarkup).includes('开始时间未记录'), false)
+
+const rangedGroupMarkup = renderCategory(finishedTimingGroup, { showRanges: true })
+assert.match(durationTag(rangedGroupMarkup), /title="本组运行总时长（各次运行耗时累计） · \d{2}:\d{2}:\d{2} → \d{2}:\d{2}:\d{2}"/, 'detailed ranges join the total-duration tooltip')
+const invalidRangedMarkup = renderCategory({ ...finishedTimingGroup, firstAt: NaN, lastAt: Infinity }, { showRanges: true })
+assert.equal(durationTag(invalidRangedMarkup).includes(' → '), false, 'non-finite range anchors do not produce an empty arrow range')
+const outOfDomainRangedMarkup = renderCategory({ ...finishedTimingGroup, firstAt: -1000, lastAt: 8640000000000001 }, { showRanges: true })
+assert.equal(durationTag(outOfDomainRangedMarkup).includes(' → '), false, 'negative and outside-Date anchors do not produce an invalid clock range')
+assert.equal(outOfDomainRangedMarkup.includes('NaN:NaN:NaN'), false)
 
 const closedMarkup = renderTurn({ turnProcess: { open: false, setOpen() {} } })
 assert.equal(closedMarkup.includes('role="toolbar"'), false, 'a closed turn shows no bulk toolbar')
