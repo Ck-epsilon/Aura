@@ -70,7 +70,6 @@ const CSS = [
 	'.dcg-bulk-btn:disabled{opacity:.42;cursor:default}',
 	'.dcg-live-dot{display:inline-block;flex:none;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-brand-primary);animation:dcg-breathe 1.8s ease-in-out infinite}',
 	'@keyframes dcg-breathe{0%,100%{opacity:.3}50%{opacity:1}}',
-	'.dcg-order{margin:4px 0 0 22px;color:var(--dsw-alias-label-caption);font-size:var(--dsh-content-font-size-secondary,13px);line-height:18px}',
 	'.dcg-cats{display:flex;flex-direction:column;gap:1px;margin:6px 0 8px;padding:0 0 0 14px;position:relative}',
 	'.dcg-cats::before{content:"";position:absolute;left:4px;top:4px;bottom:4px;width:1px;background:var(--dsw-alias-border-l2)}',
 	'.dcg-cat{box-sizing:border-box;display:flex;align-items:center;gap:5px;width:100%;min-width:0;height:26px;margin:0;padding:0 6px;border:0;border-radius:var(--dsw-radius-sm,6px);background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:var(--dsh-content-font-size-secondary,13px);line-height:26px;text-align:left;cursor:pointer;overflow:hidden}',
@@ -1993,7 +1992,6 @@ function TurnStatusView(props) {
 				onExpandAll: expandAllGroups,
 				onCollapseAll: collapseAllGroups,
 			}))
-			children.push(React.createElement('div', { key: 'order', className: 'dcg-order' }, '按类型分组 · 组内从上到下按时间：新 → 旧 · # 越小越早（同号时间相同；未记时的不编号）'))
 			const rows = []
 			for (const group of groups) {
 				const groupOpen = expanded[group.key] === true
