@@ -29,15 +29,15 @@
 
 ## RC 计数
 
-已用轮次：1 / 2
+已用轮次：2 / 2
 
 | 轮次 | 开始时间 | 构建命令 | 源码哈希 | 结果 | 产物与哈希 | 阻断缺陷 |
 |---|---|---|---|---|---|---|
 | RC1 | 2026-12-26T15:01:33Z | tag push `folio-desktop-v0.3.6` → `folio-desktop-feed.yml` `desktop`（publish=false） | `c087384`（tag commit `59ab727`） | 成功；run 51965034938，desktop 9m19s，publish skipped | artifact `folio-desktop-51965034938` id 17919510149，36,633,577 bytes，sha256:10b98e5eff494c74069e7af4660abaeeaf7bc11196da8aa34b70cee8f863a8c0 | 无 |
-| RC2 | 待运行（RC1 成功后） | tag `folio-desktop-v0.3.6` → `workflow_dispatch` `publish=true` | `c087384` | 待运行 | 待记录 | 待记录 |
+| RC2 | 2026-12-26T15:11:34Z | tag `folio-desktop-v0.3.6` → `workflow_dispatch` `publish=true` | `c087384`（tag commit `59ab727`） | 成功；run 51966241800，desktop + publish 均成功，publish 47s | artifact `folio-desktop-51966241800` id 17919027524，36,623,723 bytes，sha256:53a883a063cc3a0847c2426f90501cd89195ea74c5f0e2cfef15546e6895e05f；公开 `Folio_0.3.6_x64-setup.exe` 36,628,535 bytes，sha256:d0525456bae511af1b36ed573d313363894b9defe7cc18976464908484157208；`latest.json` sha256:4cbcaec193f40425b540b00033071a31b9cb39e25d06525fc20ac7dde32daeaa | 无 |
 
 ## 当前状态
 
-进行中
+已通过
 
-说明：RC1 已通过，第 1 轮完成；即将以同一 tag 手动 dispatch 且 `publish=true` 发起 RC2（同一版本最多两轮）。RC1 无阻断缺陷，尚未发布。
+说明：RC2 发布成功。公开 `folio-desktop-feed/latest.json` 已读回 version `0.3.6`，与 `release-receipt.json` 的 version、installer、sha256、signedVersion `0.3.6` 和 sourceCommit `59ab727832182856487c34f7d9ba5bb6e50de9b0` 一致；SHA256SUMS 与资产 digest 一致。同一交付版本用过 2 / 2 轮，不再发起第三轮。
