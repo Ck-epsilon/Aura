@@ -27,6 +27,7 @@ mod remote;
 mod settings;
 mod store;
 mod test_harness;
+mod update_badge;
 mod update_window;
 mod updater;
 mod window_chrome;
@@ -444,6 +445,11 @@ pub fn run() {
                 dafeiyu::Dafeiyu::new(app_data.join("dafeiyu"), dafeiyu_token.clone())
                     .map_err(|error| format!("无法准备大肥鱼：{error}"))?,
             );
+            let update_badge = update_badge::UpdateBadge::load(
+                &app_data,
+                env!("CARGO_PKG_VERSION"),
+                updater::is_installed(),
+            );
             let launcher = Arc::new(Launcher::new(
                 app.handle().clone(),
                 &bridge,
@@ -455,12 +461,14 @@ pub fn run() {
             ));
             app.manage(preferences.clone());
             app.manage(pet);
+            app.manage(update_badge);
             app.manage(launcher.clone());
             updater::cleanup_update_dirs(app.handle(), "startup");
             setup_tray(app, &launcher, &preferences, &log_dir)?;
             if let Err(error) = dafeiyu::open(app.handle()) {
                 log(&format!("could not open 大肥鱼 at startup: {error}"));
             }
+            update_badge::sync(app.handle());
             launcher.start();
             Ok(())
         })
