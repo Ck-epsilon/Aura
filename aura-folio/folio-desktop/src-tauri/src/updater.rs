@@ -136,11 +136,12 @@ fn manifest_url(route: &FeedRoute) -> String {
     }
 }
 
-/// The updater plugin enables reqwest's shared `rustls-no-provider` feature, so
-/// direct manifest requests must install the same ring provider it uses.
+/// Reqwest is built with its shared `rustls-no-provider` feature. Every direct
+/// reqwest client (updates, the Dafeiyu chat/speech bridge) therefore needs
+/// this process-wide ring provider before constructing its first client.
 /// Idempotent: another part of the process may already have installed one.
 #[allow(deprecated)] // Match the ring provider used by the pinned updater plugin; no new TLS stack.
-fn ensure_tls_provider() {
+pub(crate) fn ensure_tls_provider() {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
@@ -957,6 +958,17 @@ mod tests {
     fn portable_builds_do_not_get_an_enabled_entry() {
         assert_eq!(tray_entry(false), ("检查更新…（仅安装版）", false));
         assert_eq!(tray_entry(true), ("检查更新…", true));
+    }
+
+    #[test]
+    fn reqwest_tls_provider_initialization_is_idempotent() {
+        ensure_tls_provider();
+        assert!(rustls::crypto::CryptoProvider::get_default().is_some());
+        ensure_tls_provider();
+        let _client = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .expect("a direct reqwest client needs the shared TLS provider");
     }
 
     #[test]

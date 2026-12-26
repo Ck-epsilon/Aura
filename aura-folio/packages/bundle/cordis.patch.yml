@@ -33,6 +33,11 @@
     - id: aurafolio-terminologize
       name: '@aurafolio/terminologize'
 
+    # 大肥鱼桌宠的私有对话通道。只有 Folio 创建的 Host 才会拿到
+    # FOLIO_DAFEIYU_TOKEN 并注册这条路由；名字、性格、聊天记忆都在 Folio。
+    - id: aurafolio-dafeiyu
+      name: '@aurafolio/dafeiyu'
+
 
 # 手机扫码登录用官方 token 会话；默认 30 天，手机远程原先是一年有效。
 # 这里只延长会话，不改变官方校验与设备管理。

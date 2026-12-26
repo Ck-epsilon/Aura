@@ -51,7 +51,7 @@ pub(crate) fn app_data_root(default: PathBuf) -> Result<PathBuf, String> {
         if root == default {
             return Err(format!("{APP_DATA_ENV} 不能等于真实应用数据目录"));
         }
-        return Ok(root);
+        return Ok(crate::bootstrap::plain_cli_path(&root));
     }
     #[cfg(not(feature = "folio-test-harness"))]
     {
@@ -95,7 +95,7 @@ pub(crate) fn home_root(_app_data: &Path) -> Result<PathBuf, String> {
                 }
             }
         }
-        return Ok(root);
+        return Ok(crate::bootstrap::plain_cli_path(&root));
     }
     #[cfg(not(feature = "folio-test-harness"))]
     {
@@ -113,7 +113,7 @@ pub(crate) fn webview_data_root() -> Result<Option<PathBuf>, String> {
             .map_err(|error| format!("无法创建隔离 WebView 数据根：{error}"))?;
         let root = std::fs::canonicalize(&root)
             .map_err(|error| format!("无法解析隔离 WebView 数据根：{error}"))?;
-        return Ok(Some(root));
+        return Ok(Some(crate::bootstrap::plain_cli_path(&root)));
     }
     #[cfg(not(feature = "folio-test-harness"))]
     {
@@ -182,11 +182,13 @@ mod tests {
         std::env::set_var(WEBVIEW_DATA_ENV, &webview_root);
         assert_eq!(
             home_root(Path::new("unused")).unwrap(),
-            std::fs::canonicalize(&dsh_root).unwrap()
+            crate::bootstrap::plain_cli_path(&std::fs::canonicalize(&dsh_root).unwrap())
         );
         assert_eq!(
             webview_data_root().unwrap(),
-            Some(std::fs::canonicalize(&webview_root).unwrap())
+            Some(crate::bootstrap::plain_cli_path(
+                &std::fs::canonicalize(&webview_root).unwrap()
+            ))
         );
         let _ = std::fs::remove_dir(&dsh_root);
         let _ = std::fs::remove_dir(&webview_root);

@@ -81,7 +81,7 @@ pub fn resolve_packages_dir(resource_dir: &Path) -> Option<PathBuf> {
 /// Windows verbatim prefix (`\\?\C:\...`). The official CLI hands paths to
 /// pnpm; pnpm does not accept that spelling, so pass the same absolute path
 /// without the verbatim prefix. Non-Windows paths are unchanged.
-fn plain_cli_path(path: &Path) -> PathBuf {
+pub(crate) fn plain_cli_path(path: &Path) -> PathBuf {
     #[cfg(windows)]
     {
         let text = path.as_os_str().to_string_lossy();

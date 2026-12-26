@@ -112,6 +112,7 @@ pub struct Launcher {
     inner: Mutex<Inner>,
     upgrade_done: Condvar,
     host_origin: Arc<Mutex<Option<String>>>,
+    dafeiyu_token: String,
     app_data: PathBuf,
     resource_dir: PathBuf,
     home: PathBuf,
@@ -126,6 +127,7 @@ impl Launcher {
         resource_dir: PathBuf,
         home: PathBuf,
         remote: RemoteService,
+        dafeiyu_token: String,
     ) -> Self {
         let host_origin = bridge.origin_handle();
         Self {
@@ -141,6 +143,7 @@ impl Launcher {
             }),
             upgrade_done: Condvar::new(),
             host_origin,
+            dafeiyu_token,
             app_data,
             resource_dir,
             home,
@@ -150,6 +153,13 @@ impl Launcher {
 
     pub fn view(&self) -> LauncherView {
         self.inner.lock().unwrap().view.clone()
+    }
+
+    /// The loopback origin of the Host this launcher spawned. The existing-Host
+    /// path never writes here, so the pet's token is only ever sent to a Host
+    /// whose environment this process owns.
+    pub fn host_origin(&self) -> Option<String> {
+        self.host_origin.lock().unwrap().clone()
     }
 
     pub fn set_home(&self, view: &mut LauncherView) {
@@ -615,6 +625,7 @@ impl Launcher {
                 "--no-open",
             ])
             .env("DSH_HOME", &self.home)
+            .env("FOLIO_DAFEIYU_TOKEN", &self.dafeiyu_token)
             .env_remove("DSH_PROFILE_DIR")
             .env_remove("DSH_WEB_URL")
             .env_remove("DSH_SESSION_ID")

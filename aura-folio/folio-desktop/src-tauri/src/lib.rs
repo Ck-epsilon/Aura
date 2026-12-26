@@ -10,6 +10,7 @@ mod autostart;
 mod bootstrap;
 mod bridge;
 mod close_prompt;
+mod dafeiyu;
 mod diagnostics;
 mod download_progress;
 mod dsh_setup;
@@ -124,6 +125,8 @@ fn setup_tray(
     log_dir: &Path,
 ) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "显示 Folio", true, None::<&str>)?;
+    let show_dafeiyu =
+        MenuItem::with_id(app, "show-dafeiyu", "显示大肥鱼", true, None::<&str>)?;
     let remote = MenuItem::with_id(app, "remote", "手机远程…", true, None::<&str>)?;
     let startup_available = autostart::available();
     let startup_checked = startup_available
@@ -159,6 +162,7 @@ fn setup_tray(
         app,
         &[
             &show,
+            &show_dafeiyu,
             &remote,
             &auto_start,
             &reask_close,
@@ -177,6 +181,12 @@ fn setup_tray(
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id().as_ref() {
             "show" | "remote" => show_main_window(app),
+            "show-dafeiyu" => {
+                if let Err(error) = dafeiyu::open(app) {
+                    log(&format!("tray: could not open 大肥鱼: {error}"));
+                    show_tray_error(app, "无法打开大肥鱼", &error);
+                }
+            }
             "auto-start" => toggle_auto_start(app, &auto_start, &tray_preferences),
             "reask-close" => match close_prompt::reset_choice(&tray_preferences) {
                 Ok(()) => {
@@ -351,10 +361,15 @@ fn startup_outcome(operation_ok: bool, desired: bool, effective: bool) -> &'stat
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            show_main_window(app);
-        }))
+    let builder = tauri::Builder::default();
+    // A harness may run beside a live Folio. Its isolated data root already
+    // keeps the two instances apart; the production build still forwards a
+    // second launch to the one existing window.
+    #[cfg(not(feature = "folio-test-harness"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        show_main_window(app);
+    }));
+    let app = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
@@ -381,6 +396,10 @@ pub fn run() {
                 app_data.display(),
                 resource_dir.display()
             ));
+            // Dafeiyu's chat and speech requests create direct reqwest clients
+            // before any update check runs. Install the process-wide provider
+            // at startup so a missing one panics the async command silently.
+            updater::ensure_tls_provider();
 
             let remote =
                 remote::RemoteService::new(home.clone(), app_data.clone(), resource_dir.clone());
@@ -413,6 +432,12 @@ pub fn run() {
             let window = window_builder.build()?;
             bridge.attach(window);
             let preferences = Arc::new(Preferences::load(app_data.clone()));
+            let dafeiyu_token = dafeiyu::new_token()
+                .map_err(|error| format!("无法准备大肥鱼的对话通道：{error}"))?;
+            let pet = Arc::new(
+                dafeiyu::Dafeiyu::new(app_data.join("dafeiyu"), dafeiyu_token.clone())
+                    .map_err(|error| format!("无法准备大肥鱼：{error}"))?,
+            );
             let launcher = Arc::new(Launcher::new(
                 app.handle().clone(),
                 &bridge,
@@ -420,11 +445,16 @@ pub fn run() {
                 resource_dir,
                 home,
                 remote,
+                dafeiyu_token,
             ));
             app.manage(preferences.clone());
+            app.manage(pet);
             app.manage(launcher.clone());
             updater::cleanup_update_dirs(app.handle(), "startup");
             setup_tray(app, &launcher, &preferences, &log_dir)?;
+            if let Err(error) = dafeiyu::open(app.handle()) {
+                log(&format!("could not open 大肥鱼 at startup: {error}"));
+            }
             launcher.start();
             Ok(())
         })
@@ -435,11 +465,27 @@ pub fn run() {
             launcher_start_upgrade,
             launcher_open_existing,
             update_window::updater_state,
-            update_window::updater_action
+            update_window::updater_action,
+            dafeiyu::dafeiyu_state,
+            dafeiyu::dafeiyu_save_profile,
+            dafeiyu::dafeiyu_send,
+            dafeiyu::dafeiyu_operator,
+            dafeiyu::dafeiyu_operator_wait,
+            dafeiyu::dafeiyu_operator_cancel,
+            dafeiyu::dafeiyu_clear_memory,
+            dafeiyu::dafeiyu_set_voice_output,
+            dafeiyu::dafeiyu_set_size,
+            dafeiyu::dafeiyu_hide,
+            dafeiyu::dafeiyu_speech_status,
+            dafeiyu::dafeiyu_transcribe,
+            dafeiyu::dafeiyu_speech_output_status,
+            dafeiyu::dafeiyu_speak
         ])
         .on_window_event(|window, event| {
             if window.label() == update_window::WINDOW {
                 update_window::on_close_request(window, event);
+            } else if window.label() == dafeiyu::WINDOW {
+                dafeiyu::on_close_request(window, event);
             } else {
                 close_prompt::on_close_request(event, window);
             }

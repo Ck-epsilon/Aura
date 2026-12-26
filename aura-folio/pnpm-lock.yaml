@@ -14,24 +14,27 @@ importers:
       '@aurafolio/core':
         specifier: link:../core
         version: link:../core
-      '@aurafolio/loop':
-        specifier: link:../loop
-        version: link:../loop
+      '@aurafolio/dafeiyu':
+        specifier: link:../dafeiyu
+        version: link:../dafeiyu
       '@aurafolio/handoff':
         specifier: link:../handoff
         version: link:../handoff
+      '@aurafolio/loop':
+        specifier: link:../loop
+        version: link:../loop
       '@aurafolio/rail':
         specifier: link:../rail
         version: link:../rail
       '@aurafolio/settings':
         specifier: link:../settings
         version: link:../settings
-      '@aurafolio/theme':
-        specifier: link:../theme
-        version: link:../theme
       '@aurafolio/terminologize':
         specifier: link:../terminologize
         version: link:../terminologize
+      '@aurafolio/theme':
+        specifier: link:../theme
+        version: link:../theme
       '@aurafolio/tools':
         specifier: link:../tools
         version: link:../tools
@@ -40,19 +43,20 @@ importers:
 
   packages/core: {}
 
-  packages/folio: {}
+  packages/dafeiyu: {}
 
-  packages/loop: {}
+  packages/folio: {}
 
   packages/handoff: {}
 
-  packages/rail: {}
+  packages/loop: {}
 
+  packages/rail: {}
 
   packages/settings: {}
 
-  packages/theme: {}
-
   packages/terminologize: {}
+
+  packages/theme: {}
 
   packages/tools: {}

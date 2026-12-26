@@ -1,0 +1,19 @@
+{
+  "name": "@aurafolio/dafeiyu",
+  "version": "0.1.0",
+  "engines": {
+    "dsh": ">=0.3.0-rc.1 <0.4.0"
+  },
+  "private": true,
+  "type": "module",
+  "description": "Folio 大肥鱼桌宠的私有通道：令牌保护的独立聊天、DSH 官方语音代理与只读代办会话；普通聊天不写 DSH 会话。",
+  "exports": {
+    ".": "./index.js"
+  },
+  "files": [
+    "index.js",
+    "test",
+    "README.md",
+    "licenses"
+  ]
+}
