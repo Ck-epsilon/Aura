@@ -29,15 +29,15 @@
 
 ## RC 计数
 
-已用轮次：0 / 2
+已用轮次：1 / 2
 
 | 轮次 | 开始时间 | 构建命令 | 源码哈希 | 结果 | 产物与哈希 | 阻断缺陷 |
 |---|---|---|---|---|---|---|
-| RC1 | 待运行 | tag push `folio-desktop-v0.3.6` → `folio-desktop-feed.yml` `desktop`（publish=false） | `c087384` | 待运行 | 待记录 | 待记录 |
+| RC1 | 2026-12-26T15:01:33Z | tag push `folio-desktop-v0.3.6` → `folio-desktop-feed.yml` `desktop`（publish=false） | `c087384`（tag commit `59ab727`） | 成功；run 51965034938，desktop 9m19s，publish skipped | artifact `folio-desktop-51965034938` id 17919510149，36,633,577 bytes，sha256:10b98e5eff494c74069e7af4660abaeeaf7bc11196da8aa34b70cee8f863a8c0 | 无 |
 | RC2 | 待运行（RC1 成功后） | tag `folio-desktop-v0.3.6` → `workflow_dispatch` `publish=true` | `c087384` | 待运行 | 待记录 | 待记录 |
 
 ## 当前状态
 
 进行中
 
-说明：候选源码、版本、发布说明、锁文件和验证已冻结；正式构建命令尚未发出。登记后再推送 tag 作为 RC1；RC1 通过后再以同一 tag 手动 dispatch 且 `publish=true` 作为 RC2（同一版本最多两轮）。
+说明：RC1 已通过，第 1 轮完成；即将以同一 tag 手动 dispatch 且 `publish=true` 发起 RC2（同一版本最多两轮）。RC1 无阻断缺陷，尚未发布。
