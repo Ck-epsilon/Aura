@@ -33,7 +33,9 @@ sha2 = "0.11"
 semver = "1"
 url = "2"
 getrandom = "0.3"
-open = "5"
+# The Windows ShellExecute path hands an ordinary web link to the user's
+# default browser without blocking the WebView's new-window handler.
+open = { version = "5", features = ["shellexecute-on-windows"] }
 tiny_http = "0.12"
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
 qrcodegen = "1.8"
