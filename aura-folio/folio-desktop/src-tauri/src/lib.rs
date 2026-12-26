@@ -16,6 +16,7 @@ mod dsh_setup;
 mod dsh_upgrade;
 mod external_links;
 mod host;
+mod host_memory;
 mod ipv6;
 mod launcher;
 mod owned_process;
