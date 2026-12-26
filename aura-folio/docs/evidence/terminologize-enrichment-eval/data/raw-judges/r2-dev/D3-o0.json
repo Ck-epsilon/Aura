@@ -1,0 +1,28 @@
+{
+  "id": "D3",
+  "orientation": 0,
+  "label": "r2-dev",
+  "judgment": {
+    "left": {
+      "intent": 2,
+      "detail": 2,
+      "assumptions": 2,
+      "fidelity": 4,
+      "usability": 3
+    },
+    "right": {
+      "intent": 4,
+      "detail": 4,
+      "assumptions": 4,
+      "fidelity": 4,
+      "usability": 4
+    },
+    "preferred": "right",
+    "reason": "right 主动补出读者水平、学习目标、范围边界与默认假设，能直接推进；left 仅列举常见解释要点，缺少关键补全与默认设置，整体更符合验收。"
+  },
+  "raw": "{\"left\":{\"intent\":2,\"detail\":2,\"assumptions\":2,\"fidelity\":4,\"usability\":3},\"right\":{\"intent\":4,\"detail\":4,\"assumptions\":4,\"fidelity\":4,\"usability\":4},\"preferred\":\"right\",\"reason\":\"right 主动补出读者水平、学习目标、范围边界与默认假设，能直接推进；left 仅列举常见解释要点，缺少关键补全与默认设置，整体更符合验收。\"}",
+  "elapsedMs": 105442,
+  "judgeModel": "deepseek-v4-pro",
+  "judgeEffort": "max",
+  "completedAt": "2026-12-26T08:19:37.764Z"
+}

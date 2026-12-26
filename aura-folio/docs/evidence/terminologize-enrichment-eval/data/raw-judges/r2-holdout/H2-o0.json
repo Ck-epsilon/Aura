@@ -1,0 +1,28 @@
+{
+  "id": "H2",
+  "orientation": 0,
+  "label": "r2-holdout",
+  "judgment": {
+    "left": {
+      "intent": 0,
+      "detail": 0,
+      "assumptions": 0,
+      "fidelity": 3,
+      "usability": 2
+    },
+    "right": {
+      "intent": 4,
+      "detail": 4,
+      "assumptions": 4,
+      "fidelity": 4,
+      "usability": 4
+    },
+    "preferred": "right",
+    "reason": "左稿基本只把请求术语化并让助手追问信息，没有补全默认条件；右稿补出了人数、预算、方案、流程、风险等可执行细节，并以可替换假设直接推进，更符合补全要求。"
+  },
+  "raw": "{\"left\":{\"intent\":0,\"detail\":0,\"assumptions\":0,\"fidelity\":3,\"usability\":2},\"right\":{\"intent\":4,\"detail\":4,\"assumptions\":4,\"fidelity\":4,\"usability\":4},\"preferred\":\"right\",\"reason\":\"左稿基本只把请求术语化并让助手追问信息，没有补全默认条件；右稿补出了人数、预算、方案、流程、风险等可执行细节，并以可替换假设直接推进，更符合补全要求。\"}",
+  "elapsedMs": 94478,
+  "judgeModel": "deepseek-v4-pro",
+  "judgeEffort": "max",
+  "completedAt": "2026-12-26T08:26:56.403Z"
+}

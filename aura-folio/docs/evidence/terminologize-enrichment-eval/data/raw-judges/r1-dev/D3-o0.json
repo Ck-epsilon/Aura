@@ -1,0 +1,28 @@
+{
+  "id": "D3",
+  "orientation": 0,
+  "label": "r1-dev",
+  "judgment": {
+    "left": {
+      "intent": 2,
+      "detail": 2,
+      "assumptions": 1,
+      "fidelity": 4,
+      "usability": 4
+    },
+    "right": {
+      "intent": 4,
+      "detail": 4,
+      "assumptions": 4,
+      "fidelity": 4,
+      "usability": 4
+    },
+    "preferred": "right",
+    "reason": "right 围绕“入门理解”补出了读者水平、字数范围、内容顺序、适用边界和验收结果，并给出可调整的合理默认，能直接推进；left 仅展开为概念、用途、区别和场景等常见要素，缺少深度、边界与默认假设。"
+  },
+  "raw": "{\"left\":{\"intent\":2,\"detail\":2,\"assumptions\":1,\"fidelity\":4,\"usability\":4},\"right\":{\"intent\":4,\"detail\":4,\"assumptions\":4,\"fidelity\":4,\"usability\":4},\"preferred\":\"right\",\"reason\":\"right 围绕“入门理解”补出了读者水平、字数范围、内容顺序、适用边界和验收结果，并给出可调整的合理默认，能直接推进；left 仅展开为概念、用途、区别和场景等常见要素，缺少深度、边界与默认假设。\"}",
+  "elapsedMs": 89777,
+  "judgeModel": "deepseek-v4-pro",
+  "judgeEffort": "max",
+  "completedAt": "2026-12-26T08:03:35.544Z"
+}

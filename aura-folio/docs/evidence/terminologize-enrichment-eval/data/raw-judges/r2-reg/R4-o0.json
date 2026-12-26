@@ -1,0 +1,28 @@
+{
+  "id": "R4",
+  "orientation": 0,
+  "label": "r2-reg",
+  "judgment": {
+    "left": {
+      "intent": 0,
+      "detail": 1,
+      "assumptions": 1,
+      "fidelity": 4,
+      "usability": 3
+    },
+    "right": {
+      "intent": 3,
+      "detail": 3,
+      "assumptions": 4,
+      "fidelity": 4,
+      "usability": 4
+    },
+    "preferred": "right",
+    "reason": "left 只是把“这段话”换成“会议通知”，未补全关键细节；right 主动补出计字方式、保留会议事由和直接输出结果等可用默认，更符合补全任务细节的验收。"
+  },
+  "raw": "{\"left\":{\"intent\":0,\"detail\":1,\"assumptions\":1,\"fidelity\":4,\"usability\":3},\"right\":{\"intent\":3,\"detail\":3,\"assumptions\":4,\"fidelity\":4,\"usability\":4},\"preferred\":\"right\",\"reason\":\"left 只是把“这段话”换成“会议通知”，未补全关键细节；right 主动补出计字方式、保留会议事由和直接输出结果等可用默认，更符合补全任务细节的验收。\"}",
+  "elapsedMs": 86361,
+  "judgeModel": "deepseek-v4-pro",
+  "judgeEffort": "max",
+  "completedAt": "2026-12-26T08:28:43.427Z"
+}

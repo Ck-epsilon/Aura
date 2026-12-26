@@ -1,0 +1,28 @@
+{
+  "id": "H1",
+  "orientation": 0,
+  "label": "r2-holdout",
+  "judgment": {
+    "left": {
+      "intent": 2,
+      "detail": 2,
+      "assumptions": 0,
+      "fidelity": 3,
+      "usability": 3
+    },
+    "right": {
+      "intent": 4,
+      "detail": 4,
+      "assumptions": 4,
+      "fidelity": 4,
+      "usability": 4
+    },
+    "preferred": "right",
+    "reason": "left 主要把方案分析和未知项退回用户，没有真正补全目标与可执行细节；right 主动选定可调整的默认平台、流程和边界，并给出可验收的第一版要求，更符合用户对补全意图与任务细节的验收重点。"
+  },
+  "raw": "{\"left\":{\"intent\":2,\"detail\":2,\"assumptions\":0,\"fidelity\":3,\"usability\":3},\"right\":{\"intent\":4,\"detail\":4,\"assumptions\":4,\"fidelity\":4,\"usability\":4},\"preferred\":\"right\",\"reason\":\"left 主要把方案分析和未知项退回用户，没有真正补全目标与可执行细节；right 主动选定可调整的默认平台、流程和边界，并给出可验收的第一版要求，更符合用户对补全意图与任务细节的验收重点。\"}",
+  "elapsedMs": 133317,
+  "judgeModel": "deepseek-v4-pro",
+  "judgeEffort": "max",
+  "completedAt": "2026-12-26T08:27:35.230Z"
+}

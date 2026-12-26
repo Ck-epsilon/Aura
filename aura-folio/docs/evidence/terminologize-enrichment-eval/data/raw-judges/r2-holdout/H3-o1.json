@@ -1,0 +1,28 @@
+{
+  "id": "H3",
+  "orientation": 1,
+  "label": "r2-holdout",
+  "judgment": {
+    "left": {
+      "intent": 4,
+      "detail": 4,
+      "assumptions": 4,
+      "fidelity": 4,
+      "usability": 4
+    },
+    "right": {
+      "intent": 0,
+      "detail": 1,
+      "assumptions": 0,
+      "fidelity": 4,
+      "usability": 3
+    },
+    "preferred": "left",
+    "reason": "left 围绕目标补出范围、默认技术方案、字段/输出/去重/失败处理等可执行细节，并以示例配置让助手直接开工；right 主要把平台和字段等关键决定推回用户，几乎没有补全，不足以上手执行。"
+  },
+  "raw": "{\"left\":{\"intent\":4,\"detail\":4,\"assumptions\":4,\"fidelity\":4,\"usability\":4},\"right\":{\"intent\":0,\"detail\":1,\"assumptions\":0,\"fidelity\":4,\"usability\":3},\"preferred\":\"left\",\"reason\":\"left 围绕目标补出范围、默认技术方案、字段/输出/去重/失败处理等可执行细节，并以示例配置让助手直接开工；right 主要把平台和字段等关键决定推回用户，几乎没有补全，不足以上手执行。\"}",
+  "elapsedMs": 69266,
+  "judgeModel": "deepseek-v4-pro",
+  "judgeEffort": "max",
+  "completedAt": "2026-12-26T08:28:00.484Z"
+}

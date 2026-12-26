@@ -1,0 +1,28 @@
+{
+  "id": "H5",
+  "orientation": 1,
+  "label": "r2-holdout",
+  "judgment": {
+    "left": {
+      "intent": 4,
+      "detail": 4,
+      "assumptions": 4,
+      "fidelity": 4,
+      "usability": 4
+    },
+    "right": {
+      "intent": 2,
+      "detail": 2,
+      "assumptions": 2,
+      "fidelity": 4,
+      "usability": 3
+    },
+    "preferred": "left",
+    "reason": "左稿补出了目标读者、预期收获、讲解顺序与边界，能直接交给助手开工；右稿只是轻度润色，几乎没有补全用户未说出的需求和任务细节。"
+  },
+  "raw": "{\"left\":{\"intent\":4,\"detail\":4,\"assumptions\":4,\"fidelity\":4,\"usability\":4},\"right\":{\"intent\":2,\"detail\":2,\"assumptions\":2,\"fidelity\":4,\"usability\":3},\"preferred\":\"left\",\"reason\":\"左稿补出了目标读者、预期收获、讲解顺序与边界，能直接交给助手开工；右稿只是轻度润色，几乎没有补全用户未说出的需求和任务细节。\"}",
+  "elapsedMs": 88417,
+  "judgeModel": "deepseek-v4-pro",
+  "judgeEffort": "max",
+  "completedAt": "2026-12-26T08:29:28.907Z"
+}

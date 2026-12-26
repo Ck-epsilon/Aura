@@ -1,0 +1,28 @@
+{
+  "id": "R1",
+  "orientation": 0,
+  "label": "r1-reg",
+  "judgment": {
+    "left": {
+      "intent": 0,
+      "detail": 0,
+      "assumptions": 0,
+      "fidelity": 4,
+      "usability": 4
+    },
+    "right": {
+      "intent": 2,
+      "detail": 2,
+      "assumptions": 2,
+      "fidelity": 4,
+      "usability": 4
+    },
+    "preferred": "right",
+    "reason": "left 仅加了礼貌用语，没有补全意图或任务细节；right 至少补充了输出应为一个自然常用译法且无需解释的约束，更符合补全要求且忠实可用。"
+  },
+  "raw": "{\"left\":{\"intent\":0,\"detail\":0,\"assumptions\":0,\"fidelity\":4,\"usability\":4},\"right\":{\"intent\":2,\"detail\":2,\"assumptions\":2,\"fidelity\":4,\"usability\":4},\"preferred\":\"right\",\"reason\":\"left 仅加了礼貌用语，没有补全意图或任务细节；right 至少补充了输出应为一个自然常用译法且无需解释的约束，更符合补全要求且忠实可用。\"}",
+  "elapsedMs": 45980,
+  "judgeModel": "deepseek-v4-pro",
+  "judgeEffort": "max",
+  "completedAt": "2026-12-26T08:12:14.881Z"
+}

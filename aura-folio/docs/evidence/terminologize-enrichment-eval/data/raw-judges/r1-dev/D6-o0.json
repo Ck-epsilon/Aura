@@ -1,0 +1,28 @@
+{
+  "id": "D6",
+  "orientation": 0,
+  "label": "r1-dev",
+  "judgment": {
+    "left": {
+      "intent": 0,
+      "detail": 0,
+      "assumptions": 0,
+      "fidelity": 4,
+      "usability": 3
+    },
+    "right": {
+      "intent": 4,
+      "detail": 4,
+      "assumptions": 4,
+      "fidelity": 4,
+      "usability": 4
+    },
+    "preferred": "right",
+    "reason": "左稿只是把角色不确定项抛回用户，没有补全意图、细节或可用假设；右稿则按常见候选人场景主动选定可调整默认值，并给出可执行的材料、模拟流程和验收要求，更符合补全后直接发给助手使用的需求。"
+  },
+  "raw": "{\"left\":{\"intent\":0,\"detail\":0,\"assumptions\":0,\"fidelity\":4,\"usability\":3},\"right\":{\"intent\":4,\"detail\":4,\"assumptions\":4,\"fidelity\":4,\"usability\":4},\"preferred\":\"right\",\"reason\":\"左稿只是把角色不确定项抛回用户，没有补全意图、细节或可用假设；右稿则按常见候选人场景主动选定可调整默认值，并给出可执行的材料、模拟流程和验收要求，更符合补全后直接发给助手使用的需求。\"}",
+  "elapsedMs": 61990,
+  "judgeModel": "deepseek-v4-pro",
+  "judgeEffort": "max",
+  "completedAt": "2026-12-26T08:06:58.105Z"
+}

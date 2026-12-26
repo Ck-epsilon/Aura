@@ -1,0 +1,28 @@
+{
+  "id": "D4",
+  "orientation": 1,
+  "label": "r1-dev",
+  "judgment": {
+    "left": {
+      "intent": 4,
+      "detail": 4,
+      "assumptions": 4,
+      "fidelity": 3,
+      "usability": 3
+    },
+    "right": {
+      "intent": 2,
+      "detail": 2,
+      "assumptions": 1,
+      "fidelity": 4,
+      "usability": 4
+    },
+    "preferred": "left",
+    "reason": "left补出了使用场景、受众、输出格式与合规边界并采用可改默认值，能直接推进；right几乎只是原文换说法，未补全未明说内容与任务细节。"
+  },
+  "raw": "{\"left\":{\"intent\":4,\"detail\":4,\"assumptions\":4,\"fidelity\":3,\"usability\":3},\"right\":{\"intent\":2,\"detail\":2,\"assumptions\":1,\"fidelity\":4,\"usability\":4},\"preferred\":\"left\",\"reason\":\"left补出了使用场景、受众、输出格式与合规边界并采用可改默认值，能直接推进；right几乎只是原文换说法，未补全未明说内容与任务细节。\"}",
+  "elapsedMs": 83150,
+  "judgeModel": "deepseek-v4-pro",
+  "judgeEffort": "max",
+  "completedAt": "2026-12-26T08:05:24.162Z"
+}

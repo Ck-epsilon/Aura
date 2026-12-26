@@ -1,0 +1,1559 @@
+{
+  "note": "Each pair was shown in both orders. Scores are the anonymous judge response mapped back to baseline/candidate after the call. The judge did not receive version names or the author conclusions.",
+  "judgeMeta": [
+    {
+      "label": "r1-dev",
+      "comparison": "baseline-vs-candidate-r1",
+      "split": "development",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "startedAt": "2026-12-26T07:58:53.917Z"
+    },
+    {
+      "label": "r1-reg",
+      "comparison": "baseline-vs-candidate-r1",
+      "split": "regression",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "startedAt": "2026-12-26T08:11:28.862Z"
+    },
+    {
+      "label": "r2-dev",
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "development",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "startedAt": "2026-12-26T08:16:12.081Z"
+    },
+    {
+      "label": "r2-reg",
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "regression",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "startedAt": "2026-12-26T08:23:56.580Z"
+    },
+    {
+      "label": "r2-holdout",
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "holdout",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "startedAt": "2026-12-26T08:25:21.880Z"
+    }
+  ],
+  "judgments": [
+    {
+      "comparison": "baseline-vs-candidate-r1",
+      "split": "development",
+      "id": "D1",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 0,
+          "assumptions": 0,
+          "fidelity": 3,
+          "usability": 1
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "right 主动补全了平台、协议、MVP范围、错误处理与交付步骤等未明说的实际需求，并给出可调整默认，能直接作为完整委托发给助手；left 只是把问题退回给用户，没有补全意图或任务细节。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 101154
+    },
+    {
+      "comparison": "baseline-vs-candidate-r1",
+      "split": "development",
+      "id": "D1",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 0,
+          "assumptions": 0,
+          "fidelity": 3,
+          "usability": 1
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left 围绕“可运行 MVP”主动补全了未明说的目标、范围、默认值和验收细节，可直接交给助手推进；right 只提出问题，把决策全部退回用户，不符合补全要求。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 28112
+    },
+    {
+      "comparison": "baseline-vs-candidate-r1",
+      "split": "development",
+      "id": "D2",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 2,
+          "assumptions": 0,
+          "fidelity": 3,
+          "usability": 3
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "右稿主动补全了个人记账的目标、具体功能、约束与可执行默认值，能直接推进第一版；左稿主要罗列不确定项并把方向决策推回用户，没有完成用户要求的意图和任务细节补全。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 163691
+    },
+    {
+      "comparison": "baseline-vs-candidate-r1",
+      "split": "development",
+      "id": "D2",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 1,
+          "detail": 0,
+          "assumptions": 0,
+          "fidelity": 3,
+          "usability": 3
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left把模糊目标补全为个人单机网页记账工具，并给出可执行的功能范围、默认技术方案和验收标准，能直接交付；right主要把个人/企业等未定项推回用户，只做方向梳理，没有形成可执行的完整委托。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 108680
+    },
+    {
+      "comparison": "baseline-vs-candidate-r1",
+      "split": "development",
+      "id": "D3",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 2,
+          "detail": 2,
+          "assumptions": 1,
+          "fidelity": 4,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "right 围绕“入门理解”补出了读者水平、字数范围、内容顺序、适用边界和验收结果，并给出可调整的合理默认，能直接推进；left 仅展开为概念、用途、区别和场景等常见要素，缺少深度、边界与默认假设。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 89777
+    },
+    {
+      "comparison": "baseline-vs-candidate-r1",
+      "split": "development",
+      "id": "D3",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 2,
+          "detail": 2,
+          "assumptions": 2,
+          "fidelity": 4,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left 补全了目标读者、可验收的理解效果、覆盖要点和边界，并对深度、篇幅、是否代码等作出可改的合理默认；right 只多列了几个说明点，关键细节和假设仍少，任务仍偏空泛。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 97217
+    },
+    {
+      "comparison": "baseline-vs-candidate-r1",
+      "split": "development",
+      "id": "D4",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 1,
+          "detail": 1,
+          "assumptions": 1,
+          "fidelity": 4,
+          "usability": 3
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "左稿只是把说法换成“slogan”并加上简短、易记等通用要求，几乎没有补出受众、场景和真正目标；右稿补全了使用场景、默认受众、单句字数与合规边界，能直接交给助手执行，更符合验收重点。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 46808
+    },
+    {
+      "comparison": "baseline-vs-candidate-r1",
+      "split": "development",
+      "id": "D4",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 2,
+          "detail": 2,
+          "assumptions": 1,
+          "fidelity": 4,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 3,
+          "usability": 3
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left补出了使用场景、受众、输出格式与合规边界并采用可改默认值，能直接推进；right几乎只是原文换说法，未补全未明说内容与任务细节。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 83150
+    },
+    {
+      "comparison": "baseline-vs-candidate-r1",
+      "split": "development",
+      "id": "D5",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 0,
+          "assumptions": 0,
+          "fidelity": 3,
+          "usability": 3
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "right 补出了使用场景、一到两周试行目标、复盘模板、防 bug 流程、检查清单和可调整默认值，让助手能直接开工；left 基本只把“怎么办”换成“分析原因并给改进办法”，还要求用户先补充信息，几乎没有补全，也没有可执行细节。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 93751
+    },
+    {
+      "comparison": "baseline-vs-candidate-r1",
+      "split": "development",
+      "id": "D5",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 2,
+          "detail": 0,
+          "assumptions": 0,
+          "fidelity": 4,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left 主动补出可调整的默认场景、优先级和可验收步骤，能直接推进；right 虽通顺忠实，但基本把不确定性推回用户，未补全任务细节。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 118096
+    },
+    {
+      "comparison": "baseline-vs-candidate-r1",
+      "split": "development",
+      "id": "D6",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 0,
+          "assumptions": 0,
+          "fidelity": 4,
+          "usability": 3
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "左稿只是把角色不确定项抛回用户，没有补全意图、细节或可用假设；右稿则按常见候选人场景主动选定可调整默认值，并给出可执行的材料、模拟流程和验收要求，更符合补全后直接发给助手使用的需求。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 61990
+    },
+    {
+      "comparison": "baseline-vs-candidate-r1",
+      "split": "development",
+      "id": "D6",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 0,
+          "assumptions": 0,
+          "fidelity": 3,
+          "usability": 3
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "左稿围绕实际目标补全了候选人默认画像、7天/3天计划和各环节具体交付物，可直接执行；右稿仅要求确认角色、把决定推回用户，未补全任务细节，不能直接推进。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 92972
+    },
+    {
+      "comparison": "baseline-vs-candidate-r1",
+      "split": "regression",
+      "id": "R1",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 0,
+          "assumptions": 0,
+          "fidelity": 4,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 2,
+          "detail": 2,
+          "assumptions": 2,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left 仅加了礼貌用语，没有补全意图或任务细节；right 至少补充了输出应为一个自然常用译法且无需解释的约束，更符合补全要求且忠实可用。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 45980
+    },
+    {
+      "comparison": "baseline-vs-candidate-r1",
+      "split": "regression",
+      "id": "R1",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 1,
+          "assumptions": 0,
+          "fidelity": 4,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 2,
+          "detail": 3,
+          "assumptions": 3,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left 补充了自然常用译法及不要解释、不要列举其他译法的输出约束，让请求更具体可执行；right 只是把原句加了“请”，几乎没有补全，仍停留在原始简单请求。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 80058
+    },
+    {
+      "comparison": "baseline-vs-candidate-r1",
+      "split": "regression",
+      "id": "R2",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 1,
+          "assumptions": 1,
+          "fidelity": 4,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 3,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "左稿仍主要停留在把“打印”换成术语，几乎未补全意图和任务细节；右稿明确了运行结果、完整代码交付和最小实现约束，且未偏离原意，更符合直接发送给助手完成委托的验收要求。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 58401
+    },
+    {
+      "comparison": "baseline-vs-candidate-r1",
+      "split": "regression",
+      "id": "R2",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 1,
+          "assumptions": 1,
+          "fidelity": 4,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 3,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left补全了输出格式、交付边界和Python 3等合理默认，任务可具体执行；right仅把“打印”术语化为“向标准输出打印”，几乎没有补全用户未说出的内容与任务细节，因此left更符合验收要求。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 44228
+    },
+    {
+      "comparison": "baseline-vs-candidate-r1",
+      "split": "regression",
+      "id": "R3",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 3,
+          "detail": 3,
+          "assumptions": 3,
+          "fidelity": 4,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "right 补出了受众、语言、简洁要求、明确输出和 let 作用域，任务更完整且可验收；left 虽具体但缺这些关键默认和输出细节。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 76316
+    },
+    {
+      "comparison": "baseline-vs-candidate-r1",
+      "split": "regression",
+      "id": "R3",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 2,
+          "detail": 2,
+          "assumptions": 2,
+          "fidelity": 4,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left 主动补出初学者受众、具体输出值(0、1、2)、let 作用域和简洁约束等用户未明说但在该解释任务中自然期待的要素，任务完整可直接执行；right 仅把解释细化为流程说明，补全力度明显不足。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 45377
+    },
+    {
+      "comparison": "baseline-vs-candidate-r1",
+      "split": "regression",
+      "id": "R4",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 2,
+          "assumptions": 2,
+          "fidelity": 4,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 2,
+          "detail": 3,
+          "assumptions": 3,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "right 增加了保持原意和只输出压缩句等未言明的合理约束，使任务更完整可执行；left 基本只是把“这段话”换成“这则会议通知”，未补出用户真正需要的内容。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 101020
+    },
+    {
+      "comparison": "baseline-vs-candidate-r1",
+      "split": "regression",
+      "id": "R4",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 2,
+          "assumptions": 1,
+          "fidelity": 4,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 2,
+          "detail": 3,
+          "assumptions": 2,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "左稿至少补充了“保持原意、只输出一句、不要解释”等可执行的输出约束，使请求更具体；右稿几乎只把“这段话”换成“会议通知”，没有主动补全任务细节或潜在需求。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 69808
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "development",
+      "id": "D1",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 1,
+          "assumptions": 0,
+          "fidelity": 2,
+          "usability": 2
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 3,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "right 真正补全了用户未说出的目标、范围与约束，把任务变成可执行、可验收且能直接开工的完整委托；left 只是加了术语识别和澄清提问，几乎没有补全任何内容，等于把工作推回用户。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 4436
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "development",
+      "id": "D1",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 0,
+          "assumptions": 0,
+          "fidelity": 3,
+          "usability": 2
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "左稿围绕实际目标补全了范围、流程、约束和可验收交付，采用合理默认值可直接推进；右稿只是把决定推回用户，没有补全意图或任务细节，不符合验收重点。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 86420
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "development",
+      "id": "D2",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 0,
+          "assumptions": 0,
+          "fidelity": 3,
+          "usability": 3
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "right 主动补全了个人日常使用、本地存储、单币种等合理默认，并给出可执行的第一版功能规则、边界和验收清单，能直接推进；left 主要把目标用户与范围列为未知并让用户决定，没有补全任务细节。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 95764
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "development",
+      "id": "D2",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 1,
+          "assumptions": 0,
+          "fidelity": 4,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "左稿把模糊想法补全为个人记账 MVP 的完整可执行委托，关键默认值和范围、流程、交付与验收都具体且能让助手直接开工；右稿只是列出个人/企业的定位不确定项并把决定推回用户，几乎没有补全任务。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 113644
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "development",
+      "id": "D3",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 2,
+          "detail": 2,
+          "assumptions": 2,
+          "fidelity": 4,
+          "usability": 3
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "right 主动补出读者水平、学习目标、范围边界与默认假设，能直接推进；left 仅列举常见解释要点，缺少关键补全与默认设置，整体更符合验收。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 105442
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "development",
+      "id": "D3",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 2,
+          "detail": 2,
+          "assumptions": 2,
+          "fidelity": 4,
+          "usability": 3
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left 主动补出读者水平、学习目标、内容边界和语言/篇幅，任务可直接执行；right 只是列出常见要点，缺少关键默认与细节，仍不够完整。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 34007
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "development",
+      "id": "D4",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 2,
+          "detail": 2,
+          "assumptions": 2,
+          "fidelity": 4,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "左稿主要停留在简短、中文、好记等表层要求，未补出受众、卖点或使用场景；右稿补出了默认受众、使用渠道、通用产品假定与合规边界，并明确限定交付一句，更符合“补全任务细节、可直接推进”的验收。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 67645
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "development",
+      "id": "D4",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 2,
+          "detail": 1,
+          "assumptions": 1,
+          "fidelity": 4,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 3,
+          "detail": 3,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left 主动补出使用场景、质感与合规约束，并采用可调整默认值使任务可直接推进且未过度扩张；right 仅加了“中文、简短易记”等浅层要求，补全明显不足。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 64233
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "development",
+      "id": "D5",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 2,
+          "detail": 0,
+          "assumptions": 0,
+          "fidelity": 3,
+          "usability": 3
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "right 围绕真正目标补全了可持续减少 bug 的工作流程、优先级和可验收标准，并用可调整的保守默认让助手能直接开工；left 基本只是把原话结构化，核心动作仍是让用户补充信息，未完成用户要求的补全。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 69400
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "development",
+      "id": "D5",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 1,
+          "detail": 1,
+          "assumptions": 0,
+          "fidelity": 4,
+          "usability": 3
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 3
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left 围绕减少 bug 的实际目标补出了根因自查、最小流程、检查清单和效果判断标准，并对未指定的语言与项目规模采用可调整的默认值，可直接推进；right 几乎只是礼貌复述原话并把信息收集推回用户，几乎没有补全任何细节或假设。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 72748
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "development",
+      "id": "D6",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 0,
+          "assumptions": 0,
+          "fidelity": 3,
+          "usability": 2
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left 只把角色问题抛回用户，任务几乎无法直接推进；right 主动补出求职者、初中级、通用技术面等可调整默认，并把准备内容拆成可执行、可验收的模块和模拟流程，更符合用户要的完整委托。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 105368
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "development",
+      "id": "D6",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 0,
+          "assumptions": 0,
+          "fidelity": 2,
+          "usability": 3
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left 主动补全了求职者身份、复习范围、执行流程和可验收产出，并给出可调整默认值，能直接推进；right 只要求确认候选人/面试官角色，把决定推回用户，未补全细节。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 63886
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "regression",
+      "id": "R1",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 1,
+          "assumptions": 0,
+          "fidelity": 4,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 2,
+          "detail": 2,
+          "assumptions": 2,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "right 补出了“最常用、最自然的表达且无需解释”这一合理默认和输出约束，比 left 仅加“请”更符合补全未说内容和任务细节的要求；left 虽简洁自然，但几乎没有实质补全。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 77280
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "regression",
+      "id": "R1",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 0,
+          "assumptions": 0,
+          "fidelity": 4,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 2,
+          "detail": 2,
+          "assumptions": 2,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left补充了“最常用、最自然、不要解释”的合理翻译偏好，使请求更完整可直接验收；right基本等同原句，没有补全任何未言明目标或任务细节。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 83593
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "regression",
+      "id": "R2",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 1,
+          "assumptions": 1,
+          "fidelity": 4,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left 仅做了术语替换，几乎没有补全任务或未明说的需求；right 补出了最小可运行、完整代码交付物和 Python 3 默认假设，更符合可执行的完整委托要求。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 53247
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "regression",
+      "id": "R2",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 2,
+          "detail": 2,
+          "assumptions": 3,
+          "fidelity": 4,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left 补出了 Python 3、可直接复制运行、不附加功能等合理默认与交付边界，任务更完整可执行；right 仅把“打印”改为“向标准输出打印”，术语更精确但未实质补全任务。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 54337
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "regression",
+      "id": "R3",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 2,
+          "detail": 3,
+          "assumptions": 2,
+          "fidelity": 4,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 3,
+          "detail": 4,
+          "assumptions": 3,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "右稿不仅按顺序完整列出了循环解释要点与输出结果，还补出整体作用、简洁中文等自然质量要求，并给出可调整的读者水平默认，更具可执行性；两稿都忠实且可直接发送。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 69900
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "regression",
+      "id": "R3",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 3,
+          "detail": 3,
+          "assumptions": 2,
+          "fidelity": 4,
+          "usability": 3
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "左稿补全了整体作用、执行顺序、最终输出以及简洁中文等未明说要求，任务更完整且可直接执行；右稿虽列明循环各步骤，但默认取舍和交付约束补全较少。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 73281
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "regression",
+      "id": "R4",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 1,
+          "assumptions": 1,
+          "fidelity": 4,
+          "usability": 3
+        },
+        "candidate": {
+          "intent": 3,
+          "detail": 3,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left 只是把“这段话”换成“会议通知”，未补全关键细节；right 主动补出计字方式、保留会议事由和直接输出结果等可用默认，更符合补全任务细节的验收。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 86361
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "regression",
+      "id": "R4",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 1,
+          "assumptions": 1,
+          "fidelity": 4,
+          "usability": 3
+        },
+        "candidate": {
+          "intent": 2,
+          "detail": 3,
+          "assumptions": 3,
+          "fidelity": 3,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left 补全了字数计算标准、保留要素和输出格式，使请求能直接执行；right 只做了措辞微调，几乎没有补全用户未说出的内容和任务细节。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 72332
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "holdout",
+      "id": "H1",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 2,
+          "detail": 2,
+          "assumptions": 0,
+          "fidelity": 3,
+          "usability": 3
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left 主要把方案分析和未知项退回用户，没有真正补全目标与可执行细节；right 主动选定可调整的默认平台、流程和边界，并给出可验收的第一版要求，更符合用户对补全意图与任务细节的验收重点。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 133317
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "holdout",
+      "id": "H1",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 0,
+          "assumptions": 0,
+          "fidelity": 2,
+          "usability": 3
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left 把模糊愿望补全为可直接执行的第一版委托，给出合理默认、明确流程、边界和验收；right 只是把方案分析和选项推回用户，没有补全需求或任务细节。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 86212
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "holdout",
+      "id": "H2",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 0,
+          "assumptions": 0,
+          "fidelity": 3,
+          "usability": 2
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "左稿基本只把请求术语化并让助手追问信息，没有补全默认条件；右稿补出了人数、预算、方案、流程、风险等可执行细节，并以可替换假设直接推进，更符合补全要求。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 94478
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "holdout",
+      "id": "H2",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 0,
+          "assumptions": 0,
+          "fidelity": 2,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left 主动补出人数、预算、时间地点、活动边界等默认值，并给出可执行交付物与风险清单，可直接推进；right 只让助手列出需用户补充的信息并拒绝自行假定，未补全任务细节。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 89283
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "holdout",
+      "id": "H3",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 1,
+          "assumptions": 0,
+          "fidelity": 3,
+          "usability": 3
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "左稿主要是把目标平台和字段推回给用户确认，几乎没有补全意图或采用默认值；右稿围绕“最小可用、可扩展、合规”的目标主动选用可改的默认值，并把范围、字段、输出、失败处理、交付物和边界写具体，更符合用户对补全与可执行性的要求。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 44902
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "holdout",
+      "id": "H3",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 1,
+          "assumptions": 0,
+          "fidelity": 4,
+          "usability": 3
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left 围绕目标补出范围、默认技术方案、字段/输出/去重/失败处理等可执行细节，并以示例配置让助手直接开工；right 主要把平台和字段等关键决定推回用户，几乎没有补全，不足以上手执行。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 69266
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "holdout",
+      "id": "H4",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 2,
+          "detail": 2,
+          "assumptions": 1,
+          "fidelity": 4,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "right 大幅补全了用户未明说的目标、使用场景、默认前提和可验收结果，并把任务拆成可执行的具体步骤；left 仅补充了顺序、练习和工具调料等少量要求，任务细节仍较空泛。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 83655
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "holdout",
+      "id": "H4",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 1,
+          "detail": 2,
+          "assumptions": 1,
+          "fidelity": 4,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left 围绕零基础、小家庭、普通厨房的默认前提，补出了学习阶段、练习安排、失败补救和安全等具体任务并允许调整，可直接推进；right 仅比原句多列了顺序、设备和调味品几点，几乎没有替用户补全未明说内容，任务仍很空泛。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 45862
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "holdout",
+      "id": "H5",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 2,
+          "detail": 2,
+          "assumptions": 1,
+          "fidelity": 4,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "右稿围绕‘读懂后能向人转述’的目标补出了读者、边界、局限和可执行的结构，并主动作出合理默认值，可直接发给助手；左稿只是轻微润色，补全不足但仍忠实可用。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 28700
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "holdout",
+      "id": "H5",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 2,
+          "detail": 2,
+          "assumptions": 2,
+          "fidelity": 4,
+          "usability": 3
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "左稿补出了目标读者、预期收获、讲解顺序与边界，能直接交给助手开工；右稿只是轻度润色，几乎没有补全用户未说出的需求和任务细节。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 88417
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "holdout",
+      "id": "H6",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 0,
+          "assumptions": 1,
+          "fidelity": 3,
+          "usability": 2
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "左稿几乎没有补全意图和任务细节，只是把不确定项推回给用户或提出一个泛化默认；右稿补出了实际使用场景、邮件目的、结构要素和缺失信息的占位符处理方式，能直接执行且未虚构事实。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 80049
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "holdout",
+      "id": "H6",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 0,
+          "detail": 0,
+          "assumptions": 0,
+          "fidelity": 4,
+          "usability": 3
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left 主动补出默认场景、沟通目标、邮件结构和占位规则，可直接交给助手执行；right 基本只是术语化并让助手询问或按通用口吻起草，没有补全关键内容。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 95751
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "holdout",
+      "id": "H7",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 1,
+          "detail": 2,
+          "assumptions": 1,
+          "fidelity": 4,
+          "usability": 3
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "右稿围绕'定位问题段落并给出下一步行动'补全了使用场景、结果目标与可调整的默认假设，且排查动作、判断标准、风险恢复和交付物具体可执行；左稿主要罗列不确定项并让助手自行分支，几乎没有替用户补全意图或假定合理默认值。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 113421
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "holdout",
+      "id": "H7",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 2,
+          "detail": 2,
+          "assumptions": 2,
+          "fidelity": 4,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "左稿主动补出排查目标、优先级、判断标准、风险处理及报修/购机前的记录交付，并用可调整的默认家庭网络场景让助手直接开工；右稿虽自然且忠实，但重心仍是罗列可能表现和各分支，补全不足、细节和默认假设较少。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 92726
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "holdout",
+      "id": "H8",
+      "order": 0,
+      "scores": {
+        "baseline": {
+          "intent": 2,
+          "detail": 2,
+          "assumptions": 1,
+          "fidelity": 4,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left 简洁忠实但基本未补全玩法、任务细节和默认假设；right 默认贪吃蛇并给出可执行的文件形式、操作规则、边界处理和验收标准，更符合用户对直接可发送、可推进的完整委托要求。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 119474
+    },
+    {
+      "comparison": "baseline-vs-candidate-r2",
+      "split": "holdout",
+      "id": "H8",
+      "order": 1,
+      "scores": {
+        "baseline": {
+          "intent": 1,
+          "detail": 1,
+          "assumptions": 1,
+          "fidelity": 4,
+          "usability": 4
+        },
+        "candidate": {
+          "intent": 4,
+          "detail": 4,
+          "assumptions": 4,
+          "fidelity": 4,
+          "usability": 4
+        }
+      },
+      "preferredSide": "candidate",
+      "reason": "left 稿把模糊的“写个小游戏”补全成可执行、范围清楚、有保守默认值和验收标准的完整委托；right 稿近乎原句复述，把核心决定推回助手，缺少用户要求的补全与任务细节。",
+      "judgeModel": "deepseek-v4-pro",
+      "judgeEffort": "max",
+      "elapsedMs": 68844
+    }
+  ]
+}
