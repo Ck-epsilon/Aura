@@ -194,6 +194,34 @@
           "minimum": 4.5
         },
         {
+          "label": "inverted label / dsw-alias-label-primary",
+          "foreground": "#fbf3e1",
+          "background": "#19150f",
+          "ratio": 16.45,
+          "minimum": 4.5
+        },
+        {
+          "label": "inverted label / dsw-alias-button-contrast-fill",
+          "foreground": "#fbf3e1",
+          "background": "#19150f",
+          "ratio": 16.45,
+          "minimum": 4.5
+        },
+        {
+          "label": "inverted label / dsw-alias-state-success-primary",
+          "foreground": "#fbf3e1",
+          "background": "#6e5a25",
+          "ratio": 6.03,
+          "minimum": 4.5
+        },
+        {
+          "label": "inverted label / dsw-alias-state-error-primary",
+          "foreground": "#fbf3e1",
+          "background": "#9b3021",
+          "ratio": 6.7,
+          "minimum": 4.5
+        },
+        {
           "label": "primary ink / code",
           "foreground": "#19150f",
           "background": "#e4d8c0",
@@ -504,6 +532,34 @@
           "foreground": "#2b1210",
           "background": "#ef8c78",
           "ratio": 7.26,
+          "minimum": 4.5
+        },
+        {
+          "label": "inverted label / dsw-alias-label-primary",
+          "foreground": "#15110c",
+          "background": "#ebe1cc",
+          "ratio": 14.48,
+          "minimum": 4.5
+        },
+        {
+          "label": "inverted label / dsw-alias-button-contrast-fill",
+          "foreground": "#15110c",
+          "background": "#ebe1cc",
+          "ratio": 14.48,
+          "minimum": 4.5
+        },
+        {
+          "label": "inverted label / dsw-alias-state-success-primary",
+          "foreground": "#15110c",
+          "background": "#c9ab6c",
+          "ratio": 8.52,
+          "minimum": 4.5
+        },
+        {
+          "label": "inverted label / dsw-alias-state-error-primary",
+          "foreground": "#15110c",
+          "background": "#ef8c78",
+          "ratio": 7.78,
           "minimum": 4.5
         },
         {

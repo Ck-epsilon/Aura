@@ -221,7 +221,7 @@ export default function UpdateApp() {
             <span className="brand-sub">UPDATES</span>
           </div>
         </div>
-        <span className="update-bar-title" data-tauri-drag-region="deep">保持更新，纸页如常。</span>
+        <span className="update-bar-title" data-tauri-drag-region="deep">保持更新，章法如常。</span>
         <button
           className="update-close"
           type="button"

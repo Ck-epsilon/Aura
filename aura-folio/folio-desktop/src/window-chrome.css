@@ -1,22 +1,22 @@
 /* Frameless Folio chrome. There is no painted bar or outline: the app itself
    reaches every edge, and only the hoverable window controls sit on top. */
 :root {
-  --window-chrome-ink: #735b54;
-  --window-chrome-hover: rgba(91, 42, 36, .085);
-  --window-chrome-pressed: rgba(91, 42, 36, .15);
-  --window-chrome-close-hover: #ad2b25;
-  --window-chrome-close-pressed: #92211c;
-  --window-chrome-close-ink: #fff8f0;
+  --window-chrome-ink: #4c4335;
+  --window-chrome-hover: rgba(25, 21, 15, .08);
+  --window-chrome-pressed: rgba(25, 21, 15, .15);
+  --window-chrome-close-hover: #a33122;
+  --window-chrome-close-pressed: #84251a;
+  --window-chrome-close-ink: #fbf3e1;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --window-chrome-ink: #d4beb0;
-    --window-chrome-hover: rgba(255, 232, 211, .105);
-    --window-chrome-pressed: rgba(255, 232, 211, .18);
-    --window-chrome-close-hover: #c8463b;
-    --window-chrome-close-pressed: #a73730;
-    --window-chrome-close-ink: #fff8f0;
+    --window-chrome-ink: #c9bea5;
+    --window-chrome-hover: rgba(235, 225, 204, .09);
+    --window-chrome-pressed: rgba(235, 225, 204, .16);
+    --window-chrome-close-hover: #b13a28;
+    --window-chrome-close-pressed: #9f2d20;
+    --window-chrome-close-ink: #f6ecd8;
   }
 }
 
@@ -44,7 +44,7 @@
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: 8px;
+  border-radius: 0;
   color: var(--window-chrome-ink);
   background: transparent;
   transition: background .12s ease, color .12s ease;

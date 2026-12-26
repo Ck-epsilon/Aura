@@ -3723,7 +3723,7 @@ const titleStyle = {
                     marginLeft: 'auto',
                     padding: '0 4px',
                     borderRadius: '4px',
-                    color: flip % total === 0 ? 'var(--dsw-alias-label-secondary)' : PAPER.accent,
+                    color: flip % total === 0 ? 'var(--dsw-alias-label-secondary)' : PAPER.accentText,
                     borderBottom: flip % total === 0 ? '1px solid transparent' : '1px dashed currentColor',
                     cursor: 'pointer',
                   },

@@ -24,7 +24,7 @@ window.__ModuleLoader__.load({
 .auraf-handoff * { box-sizing:border-box; }
 .auraf-handoff-inner { max-width:960px; margin:0 auto; }
 .auraf-handoff-head { display:flex; align-items:flex-end; gap:18px; padding-bottom:17px; margin-bottom:17px; border-bottom:1px solid var(--dsw-alias-border-l1); flex-wrap:wrap; }
-.auraf-handoff-kicker { font-size:10px; letter-spacing:.18em; font-weight:750; color:var(--auraf-accent,var(--dsw-alias-brand-primary)); margin-bottom:7px; text-transform:uppercase; }
+.auraf-handoff-kicker { font-size:10px; letter-spacing:.18em; font-weight:750; color:var(--auraf-accent-text,var(--dsw-alias-brand-primary)); margin-bottom:7px; text-transform:uppercase; }
 .auraf-handoff h1 { font-family:var(--auraf-heading-font,"Bahnschrift","Microsoft YaHei UI",sans-serif); font-size:clamp(26px,3.8vw,36px); line-height:1.08; letter-spacing:-.015em; margin:0; font-weight:820; }
 .auraf-handoff-sub { color:var(--dsw-alias-label-secondary); font-size:12px; line-height:1.6; padding-bottom:3px; }
 .auraf-handoff-bar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px; }
@@ -33,8 +33,8 @@ window.__ModuleLoader__.load({
 .auraf-handoff-btn { cursor:pointer; min-height:34px; padding:6px 12px; background:transparent; color:var(--dsw-alias-label-primary); border:1px solid var(--dsw-alias-border-l2); border-radius:var(--auraf-r-control,8px); font:12px inherit; line-height:1.4; }
 .auraf-handoff-btn:hover:not(:disabled) { border-color:var(--auraf-accent-text,var(--auraf-accent,var(--dsw-alias-brand-primary))); color:var(--auraf-accent-text,var(--auraf-accent,var(--dsw-alias-brand-primary))); }
 .auraf-handoff-btn:disabled { opacity:.45; cursor:default; }
-.auraf-handoff-btn.primary { background:var(--auraf-accent,var(--dsw-alias-brand-primary)); border-color:var(--auraf-accent,var(--dsw-alias-brand-primary)); color:var(--auraf-paper,#fff); font-weight:650; }
-.auraf-handoff-btn.primary:hover:not(:disabled) { color:var(--auraf-paper,#fff); background:var(--auraf-action-hover,var(--auraf-accent,var(--dsw-alias-brand-primary))); }
+.auraf-handoff-btn.primary { background:var(--auraf-accent,var(--dsw-alias-brand-primary)); border-color:var(--auraf-accent,var(--dsw-alias-brand-primary)); color:var(--auraf-on-accent,#fff); font-weight:650; }
+.auraf-handoff-btn.primary:hover:not(:disabled) { color:var(--auraf-on-accent,#fff); background:var(--auraf-action-hover,var(--auraf-accent,var(--dsw-alias-brand-primary))); }
 .auraf-handoff button:focus-visible, .auraf-handoff select:focus-visible, .auraf-handoff textarea:focus-visible { outline:2px solid var(--auraf-focus,var(--auraf-accent-text,var(--dsw-alias-brand-primary))); outline-offset:2px; }
 .auraf-handoff-tabs { display:flex; gap:4px; padding:4px; width:max-content; max-width:100%; background:var(--dsw-alias-bg-layer-1); border:1px solid var(--dsw-alias-border-l1); border-radius:var(--auraf-r-card,12px); margin-bottom:13px; }
 .auraf-handoff-tab { border:0; border-radius:calc(var(--auraf-r-control,8px) - 1px); padding:7px 13px; background:transparent; color:var(--dsw-alias-label-secondary); cursor:pointer; font:12px inherit; }

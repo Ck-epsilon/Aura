@@ -30,7 +30,7 @@ Folio **不**实现聊天、工具、权限、会话、模型或凭据。它不�
 
 - [Folio Desktop 使用与构建](aura-folio/folio-desktop/README.md) — 使用、数据位置、验证命令。
 - [Folio Desktop 设计](aura-folio/folio-desktop/DESIGN.md) — 进程与信任边界、无边框窗、loopback 桥、远程恢复、更新交接。
-- [Folio 0.3.5 发布说明](aura-folio/folio-desktop/RELEASE-0.3.5.md) — 唯一北窗主题、可选的术语化发送与合成提示音。 [0.3.3 发布说明](aura-folio/folio-desktop/RELEASE-0.3.3.md) 仍保留作历史。
+- [Folio 0.3.5 发布说明](aura-folio/folio-desktop/RELEASE-0.3.5.md) — 该版本发布时的北窗主题、可选的术语化发送与合成提示音。 [0.3.3 发布说明](aura-folio/folio-desktop/RELEASE-0.3.3.md) 仍保留作历史。
 - [0.3.0 历史验收记录](aura-folio/docs/evidence/2026-12-20-folio-desktop-0.3.0.md) — 上一版的产物、隔离验证与验收差距。
 - [隐私政策](aura-folio/docs/PRIVACY.md) · [下载说明](aura-folio/docs/DOWNLOAD.md) · [代码签名政策](aura-folio/docs/CODE_SIGNING_POLICY.md)。
 

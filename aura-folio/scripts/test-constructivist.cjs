@@ -132,6 +132,12 @@ for (const [mode, tokens] of [['light', light], ['dark', dark]]) {
   checks.push(pair('on-accent / accent', 'auraf-on-accent', 'auraf-accent', 4.5))
   checks.push(pair('on-accent / action-hover', 'auraf-on-accent', 'auraf-action-hover', 4.5))
   checks.push(pair('on-error / error', 'auraf-on-error', 'dsw-alias-state-error-primary', 4.5))
+  // Official DSH consumers of label-primary-inverted / label-primary-foreground
+  // (attachment remove buttons, file-card actions, version badges, success
+  // marks). These are the real pairs; do not regress them to light-on-light.
+  for (const surface of ['dsw-alias-label-primary', 'dsw-alias-button-contrast-fill', 'dsw-alias-state-success-primary', 'dsw-alias-state-error-primary']) {
+    checks.push(pair('inverted label / ' + surface, 'dsw-alias-label-primary-inverted', surface, 4.5))
+  }
   checks.push(pair('primary ink / code', 'dsw-alias-label-primary', 'dsw-alias-markdown-code-block', 7))
   checks.push(pair('primary ink / inline code', 'dsw-alias-label-primary', 'dsw-alias-markdown-inline-code', 7))
   checks.push(pair('primary ink / code banner', 'dsw-alias-label-primary', 'dsw-alias-markdown-code-block-banner', 4.5))
@@ -175,12 +181,14 @@ for (const rule of [
   /body \[role='dialog'\]\s*\{[\s\S]*?linear-gradient\(225deg, transparent 0 78%, var\(--ct-read-wash\) 78% 100%\)/,
   /body \[data-slot='main'\] h1::before,[\s\S]*?background:\s*var\(--auraf-accent\);/,
   /\[data-slot='conversation\.composer'\] button\[class\*='_primary'\]\s*\{[\s\S]*?background:\s*var\(--auraf-accent\) !important;/,
+  /button\[class\*='_primary'\], button\[class\*='_chipActive'\] \{ color: var\(--auraf-on-accent\) !important; \}/,
   /\[data-slot='sidebar\.brand\.name'\] svg g path \{ fill: var\(--ct-on-current\) !important; \}/,
 ]) {
   assert.match(source, rule, `constructivist composition rule missing: ${rule}`)
 }
 assert.match(css, /--ct-on-current: #fbf3e1;/, 'light wordmark glyph contrast token missing')
 assert.match(css, /--ct-on-current: #15110c;/, 'dark wordmark glyph contrast token missing')
+assert.doesNotMatch(css, /color:\s*var\(--dsw-alias-label-primary-inverted\)/, 'theme-owned accent controls must use on-accent, not the official inverted label')
 assert.doesNotMatch(css, /font-size:\s*clamp\(38px, 4\.45vw, 64px\)/, 'the old two-line-scale welcome type must be gone')
 assert.doesNotMatch(css, /white-space:\s*normal !important;[\s\S]{0,260}_titleGroup/, 'the welcome title must stay single-line')
 
@@ -211,6 +219,17 @@ const appearanceSource = settingsSource.slice(appearanceStart, appearanceEnd)
 assert.equal((appearanceSource.match(/h\('div', \{ className: 'auraf-set-studies'/g) || []).length, 1, 'appearance must contain one theme group')
 assert.equal((appearanceSource.match(/h\('div', \{ className: 'auraf-study /g) || []).length, 1, 'appearance must contain one non-interactive identity card')
 assert.doesNotMatch(appearanceSource, /\bh\('(?:button|a)'\s*,|\bonClick\b|\bonKeyDown\b|\btabIndex\b|\baria-pressed\b|role:\s*'button'|role:\s*'link'|href:/, 'the identity card must not be a control or carry interaction handlers')
+
+const handoffSource = fs.readFileSync(path.join(root, 'packages/handoff/client.js'), 'utf8')
+assert.match(handoffSource, /\.auraf-handoff-kicker \{[^\n]*color:var\(--auraf-accent-text,/, 'handoff kicker must be accent-text, not small accent ink')
+assert.match(handoffSource, /\.auraf-handoff-btn\.primary \{[^\n]*color:var\(--auraf-on-accent,/, 'handoff primary buttons must use the on-accent ink')
+assert.match(handoffSource, /\.auraf-handoff-btn\.primary:hover:not\(:disabled\) \{[^\n]*color:var\(--auraf-on-accent,/, 'handoff primary hover must keep the on-accent ink')
+const railSource = fs.readFileSync(path.join(root, 'packages/rail/client.js'), 'utf8')
+assert.match(railSource, /flip % total === 0 \? 'var\(--dsw-alias-label-secondary\)' : PAPER\.accentText,/, 'project-stack “latest” control must use the accent-text role')
+const terminologizeSource = fs.readFileSync(path.join(root, 'packages/terminologize/client.js'), 'utf8')
+for (const oldFallback of ['#2a5b91', '#1d446d', '#152337', '#3f5065', '#516175', '#f6f3ec', '#fcfaf4', '#fcfbf7', '#1f6470', '#973d49', '#805511', '#d5e1ee', '#21466f', 'rgba(23, 43, 68', 'rgba(42, 91, 145', 'rgba(16, 30, 52', 'rgba(16, 32, 56', 'rgba(23, 42, 66']) {
+  assert.equal(terminologizeSource.includes(oldFallback), false, `terminologize still carries a retired blue fallback: ${oldFallback}`)
+}
 
 report.settingsCard = { source: 'packages/settings/client.js', evidence: 'one non-interactive div identity card; one group; constructivist copy; red diagonal / ink swatch; square brass mark', interactiveControls: 0 }
 report.minimumTextRatioAcrossModes = +Math.min(...allTextRatios).toFixed(2)

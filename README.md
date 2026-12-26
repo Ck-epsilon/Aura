@@ -30,7 +30,7 @@ The earlier repository-only 0.2.0 "quiet journey" and SQLite ledger are historic
 
 - [Folio Desktop README](aura-folio/folio-desktop/README.md) — use, data locations, build and verification commands.
 - [Folio Desktop design](aura-folio/folio-desktop/DESIGN.md) — process/trust boundaries, framing, loopback bridge, remote recovery, update handoff.
-- [Folio 0.3.5 release notes](aura-folio/folio-desktop/RELEASE-0.3.5.md) — the single North Light theme, optional terminology send, and synthesized desktop cues. The [0.3.3 release notes](aura-folio/folio-desktop/RELEASE-0.3.3.md) remain available as history.
+- [Folio 0.3.5 release notes](aura-folio/folio-desktop/RELEASE-0.3.5.md) — the theme as shipped in that release, optional terminology send, and synthesized desktop cues. The [0.3.3 release notes](aura-folio/folio-desktop/RELEASE-0.3.3.md) remain available as history.
 - [0.3.0 historical acceptance record](aura-folio/docs/evidence/2026-12-20-folio-desktop-0.3.0.md) — the earlier release's artifacts, isolated checks and acceptance gaps.
 - [Privacy policy](aura-folio/docs/PRIVACY.md) · [Download guide](aura-folio/docs/DOWNLOAD.md) · [Code signing policy](aura-folio/docs/CODE_SIGNING_POLICY.md).
 

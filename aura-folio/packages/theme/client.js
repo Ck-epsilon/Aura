@@ -135,7 +135,7 @@ body {
 }
 button[class*='_newSession'] {
   background-color: var(--auraf-accent) !important;
-  color: var(--dsw-alias-label-primary-inverted) !important;
+  color: var(--auraf-on-accent) !important;
   border: 1px solid transparent !important;
   border-radius: var(--auraf-r-control) !important;
   box-shadow: var(--auraf-shadow-card) !important;
@@ -145,10 +145,16 @@ button[class*='_newSession'] {
 }
 button[class*='_newSession']:hover {
   background-color: var(--auraf-action-hover) !important;
-  color: var(--dsw-alias-label-primary-inverted) !important;
+  color: var(--auraf-on-accent) !important;
 }
 button[class*='_newSession']:active { transform: translateY(1px); box-shadow: none !important; }
 button[class*='_newSession']:disabled { opacity: 0.48 !important; cursor: not-allowed; box-shadow: none !important; }
+
+/* Official primary/info buttons and active feedback chips use the stock label
+   foreground for light brand fills. Our dark-palette cinnabar fill is dark, so
+   they read the explicit on-cinnabar ink instead; switches, checkmarks and
+   state dots keep the stock foreground where it belongs. */
+button[class*='_primary'], button[class*='_chipActive'] { color: var(--auraf-on-accent) !important; }
 button[class*='_newSession'] kbd {
   color: inherit !important;
   background: transparent !important;
@@ -194,7 +200,7 @@ button[class*='_fileLink']:hover, button[class*='_fileMention']:hover { backgrou
 [data-slot='main.conversation'] [class*='_previewBadge'] {
   align-self: center;
   background: var(--auraf-accent) !important;
-  color: var(--dsw-alias-label-primary-inverted) !important;
+  color: var(--auraf-on-accent) !important;
   border: 0 !important;
   border-radius: var(--auraf-r-control) !important;
   box-shadow: none !important;
@@ -257,7 +263,7 @@ button[class*='_fileLink']:hover, button[class*='_fileMention']:hover { backgrou
 }
 [data-slot='conversation.composer'] button[class*='_primary'] {
   background: var(--auraf-accent) !important;
-  color: var(--dsw-alias-label-primary-inverted) !important;
+  color: var(--auraf-on-accent) !important;
   border: 0 !important;
   border-radius: var(--auraf-r-control) !important;
   box-shadow: none !important;
@@ -439,7 +445,7 @@ body[data-ds-dark-theme] {
   --dsw-alias-label-secondary: #c9bea5 !important;
   --dsw-alias-label-tertiary: #a59a84 !important;
   --dsw-alias-label-caption: #c9bea5 !important;
-  --dsw-alias-label-primary-inverted: #f6ecd8 !important;
+  --dsw-alias-label-primary-inverted: #15110c !important;
   --dsw-alias-state-error-primary: #ef8c78 !important;
   --dsw-alias-state-success-primary: #c9ab6c !important;
   --dsw-alias-state-warn-primary: #e6b66f !important;
@@ -539,7 +545,7 @@ body {
 }
 button[class*='_newSession'] {
   background-color: var(--auraf-accent) !important;
-  color: var(--dsw-alias-label-primary-inverted) !important;
+  color: var(--auraf-on-accent) !important;
   border: 1px solid var(--auraf-accent) !important;
   border-radius: 0 !important;
   box-shadow: none !important;
@@ -549,7 +555,7 @@ button[class*='_newSession'] {
 }
 button[class*='_newSession']:hover {
   background-color: var(--auraf-action-hover) !important;
-  color: var(--dsw-alias-label-primary-inverted) !important;
+  color: var(--auraf-on-accent) !important;
 }
 button[class*='_newSession']:active { transform: translateY(1px); box-shadow: none !important; }
 button[class*='_newSession'] kbd { color: inherit !important; opacity: 0.82; }
