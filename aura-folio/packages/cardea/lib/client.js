@@ -39,7 +39,7 @@ window.__ModuleLoader__.load({
  * registration turns "did my change load?" into a single console line instead of
  * a guess: bump this whenever the bundle changes.
  */
-const BUILD = '2026-12-26T17:27'
+const BUILD = '2026-12-26T17:36'
 
 const BODY_LIMIT = 4000
 const ITEM_LIMIT = 25
@@ -236,12 +236,13 @@ function cardeaFolds(policy) {
 /**
  * The four modes' ledger semantics in one testable place.
  *
- * compact hides timings and failure prose but keeps the time ordinal on every
- * timed item and category, along with each item's one-line preview (including
- * reasoning). standard restores the timing and text metadata; detailed
- * additionally shows absolute clocks and category time ranges (the shipped
- * `stepGrouping: history` behavior). verbose never reaches the row components:
- * Cardea yields all rows and program calls to DSH.
+ * compact hides timings and structured failure prose but keeps the time ordinal
+ * on every timed item and category, along with each item's one-line preview
+ * (including reasoning). A retry preview in compact keeps only its attempt text,
+ * never the failure code or message. standard restores the timing and failure
+ * metadata; detailed additionally shows absolute clocks and category time ranges
+ * (the shipped `stepGrouping: history` behavior). verbose never reaches the row
+ * components: Cardea yields all rows and program calls to DSH.
  */
 function cardeaDensityOf(policy) {
 	const mode = cardeaModeOf(policy)
@@ -779,6 +780,22 @@ function exitLabelOf(exit) {
 	return ''
 }
 
+/** Attempt text and structured failure detail of one projected retry node. */
+function modelRetryPartsOf(node) {
+	const data = dataOf(node)
+	if (data === null || typeof data !== 'object') return { attempt: '', reason: '' }
+	const attempts = Array.isArray(data.attempts) ? data.attempts : []
+	const current = data.current !== undefined && data.current !== null
+		? data.current
+		: attempts.length > 0 ? attempts[attempts.length - 1] : null
+	if (current === null || typeof current !== 'object') return { attempt: '', reason: '' }
+	const text = (value) => (typeof value === 'string' ? value.trim() : '')
+	const attempt = typeof current.retry === 'number' ? '第 ' + current.retry + ' 次重试' : ''
+	const failure = current.failure !== undefined && current.failure !== null ? current.failure : null
+	const reason = failure === null ? '' : [text(failure.code), text(failure.message)].filter((part) => part !== '').join(' · ')
+	return { attempt, reason }
+}
+
 /**
  * Expanded body of one folded process row, derived from the node's own payload.
  *
@@ -826,15 +843,8 @@ function processBodyOf(node) {
 			return clip(line([head, compaction === null ? '' : text(compaction.summary)]))
 		}
 		case 'model-retry': {
-			const attempts = Array.isArray(data.attempts) ? data.attempts : []
-			const current = data.current !== undefined && data.current !== null
-				? data.current
-				: attempts.length > 0 ? attempts[attempts.length - 1] : null
-			if (current === null || typeof current !== 'object') return ''
-			const attempt = typeof current.retry === 'number' ? '第 ' + current.retry + ' 次重试' : ''
-			const failure = current.failure !== undefined && current.failure !== null ? current.failure : null
-			const reason = failure === null ? '' : line([text(failure.code), text(failure.message)])
-			return clip(line([attempt, reason]))
+			const retry = modelRetryPartsOf(node)
+			return clip(line([retry.attempt, retry.reason]))
 		}
 		case 'workflow-run': {
 			const members = []
@@ -1227,6 +1237,7 @@ function collectProcess(spec, order, store, t, live, streamingReasoning) {
 			live: textRowLive,
 			since: textRowLive ? textStart : undefined,
 			preview: body.replace(/\s+/g, ' ').slice(0, 200),
+			compactPreview: node.kind === 'model-retry' ? modelRetryPartsOf(node).attempt : undefined,
 			body: clip(body),
 			images: imagesFromBlocks(blocksOf(node)),
 		})
@@ -1562,7 +1573,8 @@ function ItemRow(props) {
 			},
 			'#' + item.ordinal,
 		)
-	const preview = props.showPreview === false || typeof item.preview !== 'string' ? '' : item.preview
+	const previewSource = showMeta === false && typeof item.compactPreview === 'string' ? item.compactPreview : item.preview
+	const preview = props.showPreview === false || typeof previewSource !== 'string' ? '' : previewSource
 	const parentTitle = item.depth > 0 && typeof item.parentName === 'string' && item.parentName !== '' ? '来自 ' + item.parentName : undefined
 	const programTitle = typeof item.subCallCount === 'number' && item.subCallCount > 0 ? '包含 ' + item.subCallCount + ' 个子调用' : undefined
 	const thumbs = []
