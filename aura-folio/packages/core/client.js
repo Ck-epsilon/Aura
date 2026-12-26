@@ -482,7 +482,91 @@ const DEFAULTS = {
       }
     }
 
+    // ---- 官方桌面登录：把授权链接交给系统浏览器 --------------------------------
+    // 官方 Desktop 的 main 进程在账号进入 waiting-browser 时用 shell.openExternal
+    // 打开授权链接。Folio 的界面直接运行官方 account 插件，主进程这一小段适配
+    // 通过官方 account-ui/change 扩展点接回 Tauri 的窄桥；不预开空白窗口，也不在
+    // WebView 内再建标签页。URL 的校验和打开都在 Rust 侧完成。
+    const DSH_DESKTOP_ACCOUNT_BRIDGE = 'account-browser-open'
+    const DSH_DESKTOP_BROWSER_TIMEOUT_MS = 15000
+
+    /** 从官方 accountUi 快照取出当前待授权的尝试，并按官方 Desktop 的规则附上主题。 */
+    function desktopLoginAttempt(state, colorScheme) {
+      const attempt = state && state.view && state.view.attempt
+      if (!attempt || attempt.phase !== 'waiting-browser'
+        || typeof attempt.id !== 'string' || typeof attempt.authorizeUrl !== 'string') return null
+      let url
+      try { url = new URL(attempt.authorizeUrl) } catch (_invalidAuthorizeUrl) { return null }
+      url.searchParams.set('theme', colorScheme === 'dark' ? 'dark' : 'light')
+      return { id: attempt.id, url: url.href }
+    }
+
+    /**
+     * 每次登录尝试只交给桥一次；重复的账号快照不会反复打开浏览器。
+     * 桥尚未挂载时保留这次尝试，等它可用再打开；等待期间登录已取消或过期就丢弃。
+     */
+    function createDesktopAccountBrowser({ readBridge, colorScheme, retryMs = 150 }) {
+      let opened
+      let pending
+      let retry
+      let active
+      let disposed = false
+
+      function forgetAttempt() {
+        if (active) {
+          active.abort()
+          active = undefined
+        }
+      }
+
+      function flush() {
+        if (disposed || pending === undefined) return
+        const bridge = readBridge()
+        if (!bridge || typeof bridge.enqueue !== 'function') {
+          if (retry === undefined) retry = setTimeout(() => { retry = undefined; flush() }, retryMs)
+          return
+        }
+        const attempt = pending
+        pending = undefined
+        opened = attempt.id
+        forgetAttempt()
+        const controller = typeof AbortController === 'function' ? new AbortController() : undefined
+        active = controller
+        try {
+          const result = bridge.enqueue({ op: DSH_DESKTOP_ACCOUNT_BRIDGE, url: attempt.url },
+            DSH_DESKTOP_BROWSER_TIMEOUT_MS, controller && controller.signal)
+          if (result && typeof result.catch === 'function') result.catch(() => {})
+        } catch (_bridgeFailed) {}
+      }
+
+      return {
+        observe(state) {
+          const attempt = desktopLoginAttempt(state, colorScheme())
+          if (attempt === null) {
+            pending = undefined
+            if (retry !== undefined) {
+              clearTimeout(retry)
+              retry = undefined
+            }
+            forgetAttempt()
+          } else if (attempt.id !== opened) {
+            forgetAttempt()
+            pending = attempt
+          }
+          flush()
+        },
+        dispose() {
+          disposed = true
+          pending = undefined
+          if (retry !== undefined) clearTimeout(retry)
+          retry = undefined
+          forgetAttempt()
+        },
+      }
+    }
+
     return {
+      __test: { desktopLoginAttempt, createDesktopAccountBrowser },
       apply(ctx) {
         const prefs = createPrefs()
         const sounds = createSoundService(prefs)
@@ -497,6 +581,23 @@ const DEFAULTS = {
         ctx.effect(() => installMobileComposerEnter())
         ctx.effect(() => installSoundUnlock(sounds))
         ctx.effect(() => () => sounds.dispose())
+        if (typeof window !== 'undefined' && window.__AURAFOLIO_DESKTOP__ === true) {
+          ctx.inject(['accountUi', 'theme'], (scope) => {
+            scope.effect(() => {
+              const browser = createDesktopAccountBrowser({
+                readBridge: () => window.__aurafBridge,
+                colorScheme: () => scope.theme.getTheme().active.colorScheme,
+              })
+              const update = state => browser.observe(state)
+              const off = scope.on('account-ui/change', update)
+              update(scope.accountUi.getSnapshot())
+              return () => {
+                off()
+                browser.dispose()
+              }
+            }, 'aurafolio: official desktop account browser')
+          })
+        }
       },
     }
   },

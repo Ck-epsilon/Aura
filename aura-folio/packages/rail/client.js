@@ -396,17 +396,36 @@ const titleStyle = {
     const bridge = {
       seq: 0,
       pending: new Map(),
-      enqueue(op, timeoutMs) {
+      enqueue(op, timeoutMs, signal) {
         return new Promise((resolve, reject) => {
           const id = 'b' + (bridge.seq += 1)
+          if (signal && signal.aborted) {
+            reject(new Error('bridge aborted'))
+            return
+          }
+          let timer
+          const cancelQueued = (reason) => {
+            const index = bridge.queue.findIndex(entry => entry.id === id)
+            if (index === -1) return
+            bridge.queue.splice(index, 1)
+            bridge.pending.delete(id)
+            clearTimeout(timer)
+            reject(new Error(reason))
+          }
+          const onAbort = () => cancelQueued('bridge aborted')
           bridge.pending.set(id, { resolve, reject, at: Date.now() })
           bridge.queue.push({ id, ...op })
-          setTimeout(() => {
+          timer = setTimeout(() => {
             if (bridge.pending.has(id)) {
-              bridge.pending.delete(id)
-              reject(new Error('bridge timeout'))
+              if (bridge.queue.some(entry => entry.id === id)) {
+                cancelQueued('bridge timeout')
+              } else {
+                bridge.pending.delete(id)
+                reject(new Error('bridge timeout'))
+              }
             }
           }, timeoutMs || BRIDGE_TIMEOUT_MS)
+          if (signal) signal.addEventListener('abort', onAbort, { once: true })
         })
       },
       queue: [],
@@ -6461,7 +6480,7 @@ const titleStyle = {
               // The shell polls this queue and answers each operation by id; sharing
               // `enqueue` keeps one file-access channel instead of teaching the
               // launcher a second protocol.
-              enqueue: (op, timeoutMs) => bridge.enqueue(op, timeoutMs),
+              enqueue: (op, timeoutMs, signal) => bridge.enqueue(op, timeoutMs, signal),
             }
             // Verification hooks: trigger the window-level attention ops on demand so a
             // desktop capture can prove the taskbar mark actually appears.
