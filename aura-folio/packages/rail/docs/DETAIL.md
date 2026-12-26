@@ -1,6 +1,6 @@
 # AuraFolio 项目栈
 
-`@aurafolio/rail` 是 AuraFolio 的项目栈客户端。它已不是 M0 的「一行回执」占位：当前客户端注册项目栈工作台、会话头部的状态与切换入口，以及手机远程面板。
+`@aurafolio/rail` 是 AuraFolio 的项目栈客户端。它已不是 M0 的「一行回执」占位：当前客户端注册项目栈工作台、会话头部的状态与切换入口，以及手机远程二维码弹窗。
 
 它采用**增量注册**，不接管或替换官方 `sidebar`。早期计划曾考虑把官方左栏换成「项目=纸堆、会话=卡片」的界面；当前源码的架构说明明确没有走替换路线：官方侧栏只向外提供折叠、宽度、抽屉等有限信息，整体替换会连设置、品牌、搜索、行操作等内部入口一起移除。因此官方侧栏保留，项目栈作为独立主面板出现。「左栏」是旧名称，面板中的「项目栈」才是当前入口名。
 
@@ -20,13 +20,13 @@
 | 槽位与标识 | 源码组件 | 当前职责 |
 |---|---|---|
 | `main`，键 `aurafolio` | `StackPanel` | 「项目栈」主面板：按工作区展示会话卡，提供翻卡、搜索、会话与项目管理。 |
-| `main`，键 `auraf-remote` | `RemotePanel` | 「手机远程」主面板：显示连接状态、模式选项（含当前禁用的自建中继）及二维码／连接控制。 |
+| `shell.overlay`，id `aurafolio-remote`，order `900` | `RemotePopupHost` | 帧级「手机远程」弹窗宿主：由模块内 remotePopup store 开关；注册在 `shell.overlay`，但 dialog 用 `ReactDOM.createPortal` 挂到 `document.body`（zIndex 1300，避开 z20 stacking context 和右侧 z40/z60 浮层）；不切换或卸载当前 `main` 视图，关闭只清 store。 |
 | `conversation.header.leading` | `StackThread` | 会话标题区的细线式回栈入口，通往项目栈面板。 |
 | `shell.overlay`，id `aurafolio-attn`，order `1000` | `AttentionWatcher` | 帧级观察器，不渲染可见界面；维护运行、收尾和待查看信号，并把 `decision`／`complete` 提示交给可选的 `ctx.aurafolio.sounds`。 |
 | `conversation.session.header.actions`，id `aurafolio-chip`，order `-4` | `SessionChip` | 显示当前会话的短 ID，点击时调用剪贴板写入。 |
 | `conversation.session.header.actions`，id `aurafolio-prev`，order `-6` | `MiniWorkspaceSwitch` | 标题区的迷你项目栈：最多三个按最近活动排序的项目胶囊，每个项目以其可代表会话中的最新一条为代表；下拉只覆盖有可代表会话的项目，只含空白草稿或尚无摘要的项目不进入迷你栈，每项目的二级列表最多五条。`aurafolio-prev` 是注册 id，实际挂载的是 `MiniWorkspaceSwitch`。 |
 | `sidebar.panellist`，id `aurafolio`，order `30`，label `项目栈` | `StackIcon` | 官方侧栏中的项目栈入口，不是替换整个侧栏。 |
-| `sidebar.panellist`，id `auraf-remote`，order `31`，label `手机远程` | `PhoneIcon` | 官方侧栏中的手机远程入口。 |
+| `sidebar.panellist`，id `auraf-remote`，order `31`，label `手机远程` | `PhoneIcon` | 官方侧栏中的手机远程入口；点击后打开二维码弹窗。 |
 
 ## 项目栈面板
 
@@ -48,7 +48,7 @@
 
 ## 手机远程与桌面桥
 
-- `RemotePanel` 通过桌面桥查询 `remote-status`，按返回状态展示连接、模式与二维码，并发送 `remote-start`、`remote-stop`、`remote-retry`、`remote-ack` 等操作；`direct6` 还会读 `ipv6-status`，以及请求启动或撤销防火墙放行。当前源码在桌面壳支持 `capabilities.auto` 时只显示一个主入口「自动连接」（后端 `auto`，一张卡、一个二维码）：二维码指向 `/__aura/smart`，候选为局域网监听与公网隧道，手机入口按“跨网络可达的隧道优先、同层当前 origin 优先、延迟再次”的规则实测选路。HTTPS 页面可能被浏览器混合内容／本地网络访问政策限制而无法探测明文 HTTP 局域网；主路径不依赖 LAN 回退，页面本身由 HTTP 局域网地址进入时仍可回退或升级。若当前 origin 连续探测失败（5 秒间隔两次，`online`／`pageshow`／可见性事件立即处理），手机页用加载时缓存的候选迁移；至少有两个候选时才读取官方 `loginUrl()` 的 Host 级可重用登录链接。该 token 会出现在另一候选 origin 的导航 URL 中，有两种触发：当前 origin 连续失败后的迁移，或当前 origin 仍是健康的 HTTP LAN、但可达稳定隧道时的主动升级。它沿用原有机制，token 仅在页面内存；健康隧道不会被更快的局域网线路换走。原局域网、IPv6 直连、Cloudflare 隧道固定线路仍可用，收在默认折叠的「高级：固定单条线路（排查用）」中；自建中继卡仍禁用并说明尚未接入。不支持自动选路的旧桌面壳继续显示原模式卡。上述行为由 `scripts/test-remote-single-entry.cjs` 的确定性页面/看守状态机测试与 Rust `remote::` 测试覆盖，不等于真实手机、公网/蜂窝链路或 UAC 已验收。
+- `RemotePanel` 由帧级 `shell.overlay` 的 `RemotePopupHost` 按需挂载（实际 dialog 经 `ReactDOM.createPortal` 挂到 `document.body`，zIndex 1300，高于右侧 floating／fullscreen 浮层），不再是 `main` 槽位：`sidebar.panellist` 的 `PhoneIcon` 在最近的 `button`（含 More 菜单项）上以 capture 监听拦截行点击（`preventDefault`／`stopImmediatePropagation`），只打开模块内 `remotePopup` store；因此不会调用 `selectPanel`，也不会替换或卸载背后已选中的主面板。打开前会经公开的 `ctx.layout.toggleSidebar()` 收起仍展开的窄屏 drawer（只在 DOM 中存在未折叠的 `data-sidebar-drawer` 时）；来自 More 菜单的项还会先发送 Escape，关闭会压在 overlay 上方的 portal 菜单。弹窗依据一次真实 `remote-status` 决定初始状态：已有或在重连中的连接直接显示其二维码或重连状态，`retryExhausted` 显示失败与重试，只有 `idle` 才发起 `auto`；关闭只清 UI store、不中断连接，只有显式断开／重试才发送 `remote-stop`／`remote-retry`。`direct6` 还会读 `ipv6-status`，超时清掉旧二维码并保留重试，同时支持启动或撤销防火墙放行。二维码候选为局域网监听与公网隧道，手机入口按“跨网络可达的隧道优先、同层当前 origin 优先、延迟再次”的规则实测选路。HTTPS 页面可能被浏览器混合内容／本地网络访问政策限制而无法探测明文 HTTP 局域网；主路径不依赖 LAN 回退，页面本身由 HTTP 局域网地址进入时仍可回退或升级。若当前 origin 连续探测失败（5 秒间隔两次，`online`／`pageshow`／可见性事件立即处理），手机页用加载时缓存的候选迁移；至少有两个候选时才读取官方 `loginUrl()` 的 Host 级可重用登录链接。该 token 会出现在另一候选 origin 的导航 URL 中，有两种触发：当前 origin 连续失败后的迁移，或当前 origin 仍是健康的 HTTP LAN、但可达稳定隧道时的主动升级。它沿用原有机制，token 仅在页面内存；健康隧道不会被更快的局域网线路换走。原局域网、IPv6 直连、Cloudflare 隧道固定线路仍可用，收在默认折叠的「高级：固定单条线路（排查用）」中；自建中继卡仍禁用并说明尚未接入。弹窗只在 `capabilities.auto` 为真时展示高级线路；不支持自动选路的旧桌面壳不再有单独的模式选择页。上述行为由 `scripts/test-remote-single-entry.cjs`、`scripts/test-remote-popup.cjs` 的确定性页面/看守与弹窗状态机测试，以及 Rust `remote::` 测试覆盖，不等于真实手机、公网/蜂窝链路或 UAC 已验收。
 - **桌面页才暴露桥**：`isDesktopPage()` 认启动器标记 `window.__AURAFOLIO_DESKTOP__ === true`，或以 Electron 用户代理识别桌面窗口。仅此时客户端才设置 `window.__aurafBridge` 的 `take/settle/enqueue`，由整个桌面壳取队列并应答。手机／局域网页不主动设置这个桥，也不会把桌面队列当作可用的传输。
 - **手机端选路**：非桌面页可选注入官方 `remote.remoteConnection`，用其 `loginUrl()` 取得登录链接，再配合同源 `/__aura/candidates` 与 `/__aura/ping` 做候选线路探测和失败切换。它是手机页面的传输辅助，不是另一个远程服务端。没有该官方命名空间时不做这段切换。
 - **其他边界**：客户端还含会话代码块中的本地路径双击入口：先由 `safeOpenPath` 做词法筛选，要求形如盘符绝对路径，拒绝 URL、UNC／设备前缀、尾部斜杠、基名中的冒号及 `.exe/.bat/.cmd/.ps1/.msi/.com/.scr` 七项扩展名，并要求基名有 1–10 位字母数字扩展名，再向桌面桥请求 `open`。这不是文件系统检查：它不确认目标实际是否为目录或位于工作区，客户端的七项拒绝也不覆盖 `.vbs`、`.js`、`.lnk`、`.jar` 等脚本宿主、快捷方式或可执行类型。请求到达已交付 Folio Desktop 0.3.3 的桌面桥后，`open` 使用明确的原生展示类型白名单（文档、数据、源码、图片），并核对工作区根归属和真实目标，拒绝未列出的类型；这些类型是被白名单排除，不是被客户端的七项规则或某个 21 项黑名单拒绝。21 项可执行扩展名黑名单属于历史 Electron／实验性 `launcher-tauri` 外壳，不是当前 Folio Desktop 的机制。客户端筛选不替代桌面桥，没有桥时相关入口不宣称成功。界面另有本地或自定义确认弹窗、崩溃错误收集及调试用探针；它们是源码中的客户端实现，不是 rail 的存储或服务接口。

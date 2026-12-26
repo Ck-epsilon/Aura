@@ -321,9 +321,9 @@ async function testFailover() {
   )
   check('rail failover uses the same stable-first ranking as the QR page', railPick && railPick.item.kind === 'tunnel')
   check(
-    'remote panel exposes one primary auto mode and keeps fixed routes in advanced details',
-    railSource.includes("modeCard('auto', '自动连接'") &&
-      railSource.includes("'data-auraf-remote-primary': 'true'") &&
+    'remote entry is now a dialog host; the old main-page cards are gone',
+    !railSource.includes("'data-auraf-remote-primary': 'true'") &&
+      !railSource.includes("modeCard('auto', '自动连接'") &&
       railSource.includes("'data-auraf-remote-advanced': true") &&
       railSource.includes('高级：固定单条线路（排查用）'),
   )
