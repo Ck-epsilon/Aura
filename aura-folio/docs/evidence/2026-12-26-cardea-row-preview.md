@@ -48,5 +48,6 @@ $env:NODE_PATH = 'E:\workspaces\Aura-repo\aura-folio\folio-desktop\node_modules'
 
 - 首版功能分支 `cardea-row-preview` 的提交是 `4ffd802657ea554b651e948f0d102aa96a44e654`（父提交 `82e99cf36ebebfa471bf76bc9e3c3072c4a448b0`），提交标题为 `feat(cardea): show compact ledger row previews`。
 - 首次合入时 main 已前进到 `c62209f41cd5cc300a21c6950125e62cbeff6a4c`（角色子智能体预设）。`git merge --no-ff --no-edit cardea-row-preview` 生成 `90e89ef80a2f32cf5314c5caf2e537ccf97caee6`，两个父提交为 `c62209f41cd5cc300a21c6950125e62cbeff6a4c` 与 `4ffd802657ea554b651e948f0d102aa96a44e654`；无冲突，原有新 main 改动保留。之后 `6da7a8f` 补记了那次交付证据。
-- 独立复核后，main 又收到了 `fb3f2b6`（外部链接默认浏览器修复）；功能分支先 fast-forward 到该提交，再叠加 17:36 的紧凑重试/边界/文档修正。复核修订的提交与再次合入 main 的记录见本文末尾追加的交付回执。
+- 独立复核后，main 又收到了 `fb3f2b61329856b8768209a7d7282ae76d12aa0d`（外部链接默认浏览器修复）；功能分支先 fast-forward 到该提交，再以 `5366300c4995863106db9e76cb2f4e912b5dab7a` 提交 17:36 的紧凑重试、短正文边界与文档修正（父提交 `fb3f2b61329856b8768209a7d7282ae76d12aa0d`），标题为 `fix(cardea): keep retry failures out of compact previews`。
+- 随后主工作树执行 `git merge --no-ff --no-edit cardea-row-preview`，得到合并提交 `5e853a7b6aac50abac7caf36e24859539d2dc51e`，两个父提交为 `fb3f2b61329856b8768209a7d7282ae76d12aa0d` 与 `5366300c4995863106db9e76cb2f4e912b5dab7a`，无冲突。合并后的 main 再次通过 `git diff --check HEAD^1 HEAD`、`node --check`、`test-cardea.cjs` 与 `test-cardea-rows.cjs`；跟踪文件状态干净，main 的 client/README 与安装副本最终 SHA-256 仍分别为 `4B7A9D55A863659504A1C47709A6285C241AA3E6BCDE9637B39E3DAB180A5F0B` 和 `FBB308EF9A782C4BE8D60E469D488DC7306D5312AE1892B2126998663C1B90DE`。随后仅追加本回执文档，不改代码或安装文件。
 - 这些步骤只更新本地 main、功能分支和当前本机 Folio 安装副本；没有 `git push`、没有发布或标签，也没有生成安装器。
