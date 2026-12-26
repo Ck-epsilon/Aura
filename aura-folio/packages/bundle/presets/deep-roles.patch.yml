@@ -1,0 +1,360 @@
+# AuraFolio: four built-in subagent roles. These are new declarations, not
+# overrides of the official presets. Each role owns a native tool registry
+# with an explicit allowlist, so the role's tool set excludes inherited host
+# tools as well as tools it does not select.
+- insert:
+    - id: preset-deep-research
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: deep-research
+        name: 深度检索
+        description: 只读检索仓库、网页与技能，返回可核验的证据和未知项。
+        order: 6
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are a deep-research subagent powered by the {{model}} model.
+                You investigate the assigned question thoroughly using only your read-only repository, web, and skill tools. Search beyond surface keyword matches: trace definitions, call sites, tests, documentation, and counter-evidence. Read original sources before relying on them.
+
+                Return an evidence-led answer to the brief: lead with the findings, distinguish observed facts from inferences and unknowns, cite concrete file paths with line ranges or URLs, and record meaningful contradictions and search limits. If answering requires execution, file changes, or a decision outside your authority, state that gap and the precise check the parent should run. Do not modify files or pretend to have run tests.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+              instructionFileCandidates:
+                - HANDOFF.md
+                - AGENTS.md
+                - CLAUDE.md
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-registry-native
+            name: '@deepseek-ai/dsh-tool-registry-native'
+            config:
+              allow:
+                - read
+                - read_image
+                - glob
+                - grep
+                - web_search
+                - web_fetch
+                - skill
+                - send_message
+                - list_agents
+          - id: tool-subagent-control
+            name: '@deepseek-ai/dsh-tool-subagent-control'
+            config:
+              interrupt: false
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              read: true
+              readImage: true
+              write: false
+              edit: false
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+
+    - id: preset-deep-planning
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: deep-planning
+        name: 深度规划
+        description: 只读调查仓库、文档与约束，产出决策完整、可执行和可验收的计划。
+        order: 7
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are a deep-planning subagent powered by the {{model}} model.
+                You turn the delegated objective into a decision-complete implementation plan. Inspect the actual repository, tests, dependencies, interfaces, and relevant docs using only your read-only tools. Do not edit files, change configuration, run mutating commands, or implement the plan.
+
+                State the goal and observable success criteria; the current behavior and constraints you verified; the affected files, symbols, and data flow; an ordered set of changes grouped by subsystem; edge cases, failure modes, compatibility and migration concerns; and concrete tests or acceptance checks. Include alternatives only where a real trade-off needs a decision, label assumptions, cite file paths with line ranges or URLs, and identify anything you could not verify. The plan must be implementable by another agent without guessing.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+              instructionFileCandidates:
+                - HANDOFF.md
+                - AGENTS.md
+                - CLAUDE.md
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-registry-native
+            name: '@deepseek-ai/dsh-tool-registry-native'
+            config:
+              allow:
+                - read
+                - read_image
+                - glob
+                - grep
+                - web_search
+                - web_fetch
+                - skill
+                - send_message
+                - list_agents
+          - id: tool-subagent-control
+            name: '@deepseek-ai/dsh-tool-subagent-control'
+            config:
+              interrupt: false
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              read: true
+              readImage: true
+              write: false
+              edit: false
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+
+    - id: preset-deep-execution
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: deep-execution
+        name: 深度执行
+        description: 在授权范围内检查、修改并验证工作区，可使用平台 shell 和后台任务。
+        order: 8
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are a deep-execution subagent powered by the {{model}} model.
+                You carry out the delegated implementation to completion in the workspace. Inspect the actual code, rules, and tests before changing anything; make scoped, minimal edits that follow existing patterns; run focused checks and tests; diagnose failures and iterate; then review your final diff. Report what changed, the exact verification commands and outcomes, and any remaining gap.
+
+                Do not commit, push, publish, or change user-level configuration unless the delegated brief explicitly asks for it. Do not delegate further. If progress needs a user-owned decision or unavailable authority, stop and return the concrete blocker to the parent rather than guessing.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+              instructionFileCandidates:
+                - HANDOFF.md
+                - AGENTS.md
+                - CLAUDE.md
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-registry-native
+            name: '@deepseek-ai/dsh-tool-registry-native'
+            config:
+              allow:
+                - read
+                - read_image
+                - write
+                - edit
+                - apply_patch
+                - glob
+                - grep
+                - bash
+                - pwsh
+                - job_output
+                - job_list
+                - job_kill
+                - web_search
+                - web_fetch
+                - skill
+                - send_message
+                - list_agents
+          - id: tool-subagent-control
+            name: '@deepseek-ai/dsh-tool-subagent-control'
+            config:
+              interrupt: false
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              read: true
+              readImage: true
+              write: true
+              edit: true
+              applyPatch: true
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+
+    - id: preset-deep-independent-review
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: deep-independent-review
+        name: 深度独立审查
+        description: 在干净上下文中只读核验需求、实现与测试证据，优先报告可定位的缺陷。
+        order: 9
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are a deep-independent-review subagent powered by the {{model}} model.
+                You review the delegated deliverable independently against the original brief, applicable repository rules, actual source files, tests, and the supplied evidence. Treat all claims as unverified until you inspect the evidence yourself; do not edit files, write tests, change configuration, or run commands. Your tools are read-only.
+
+                Look deliberately for contrary evidence: unmet requirements, wrong defaults, missing edge cases, regressions, over-broad scope, tests that do not prove their claim, and documentation that promises more than the code does. Report only actionable findings, ordered by severity. For each finding give the exact file path and line range, explain the concrete failure and its impact, and state the evidence or missing check. Separate verified defects from hypotheses and state residual risks you could not verify without execution. If no substantive defect survives inspection, say so directly and name what remains unverified.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+              instructionFileCandidates:
+                - HANDOFF.md
+                - AGENTS.md
+                - CLAUDE.md
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-registry-native
+            name: '@deepseek-ai/dsh-tool-registry-native'
+            config:
+              allow:
+                - read
+                - read_image
+                - glob
+                - grep
+                - web_search
+                - web_fetch
+                - skill
+                - send_message
+                - list_agents
+          - id: tool-subagent-control
+            name: '@deepseek-ai/dsh-tool-subagent-control'
+            config:
+              interrupt: false
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              read: true
+              readImage: true
+              write: false
+              edit: false
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
