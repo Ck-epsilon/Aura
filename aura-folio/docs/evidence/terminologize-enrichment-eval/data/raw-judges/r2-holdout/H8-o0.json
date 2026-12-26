@@ -1,0 +1,28 @@
+{
+  "id": "H8",
+  "orientation": 0,
+  "label": "r2-holdout",
+  "judgment": {
+    "left": {
+      "intent": 2,
+      "detail": 2,
+      "assumptions": 1,
+      "fidelity": 4,
+      "usability": 4
+    },
+    "right": {
+      "intent": 4,
+      "detail": 4,
+      "assumptions": 4,
+      "fidelity": 4,
+      "usability": 4
+    },
+    "preferred": "right",
+    "reason": "left 简洁忠实但基本未补全玩法、任务细节和默认假设；right 默认贪吃蛇并给出可执行的文件形式、操作规则、边界处理和验收标准，更符合用户对直接可发送、可推进的完整委托要求。"
+  },
+  "raw": "{\"left\":{\"intent\":2,\"detail\":2,\"assumptions\":1,\"fidelity\":4,\"usability\":4},\"right\":{\"intent\":4,\"detail\":4,\"assumptions\":4,\"fidelity\":4,\"usability\":4},\"preferred\":\"right\",\"reason\":\"left 简洁忠实但基本未补全玩法、任务细节和默认假设；right 默认贪吃蛇并给出可执行的文件形式、操作规则、边界处理和验收标准，更符合用户对直接可发送、可推进的完整委托要求。\"}",
+  "elapsedMs": 119474,
+  "judgeModel": "deepseek-v4-pro",
+  "judgeEffort": "max",
+  "completedAt": "2026-12-26T08:31:28.386Z"
+}

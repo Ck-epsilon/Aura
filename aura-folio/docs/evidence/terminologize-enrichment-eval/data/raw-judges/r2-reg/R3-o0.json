@@ -1,0 +1,28 @@
+{
+  "id": "R3",
+  "orientation": 0,
+  "label": "r2-reg",
+  "judgment": {
+    "left": {
+      "intent": 2,
+      "detail": 3,
+      "assumptions": 2,
+      "fidelity": 4,
+      "usability": 4
+    },
+    "right": {
+      "intent": 3,
+      "detail": 4,
+      "assumptions": 3,
+      "fidelity": 4,
+      "usability": 4
+    },
+    "preferred": "right",
+    "reason": "右稿不仅按顺序完整列出了循环解释要点与输出结果，还补出整体作用、简洁中文等自然质量要求，并给出可调整的读者水平默认，更具可执行性；两稿都忠实且可直接发送。"
+  },
+  "raw": "{\"left\":{\"intent\":2,\"detail\":3,\"assumptions\":2,\"fidelity\":4,\"usability\":4},\"right\":{\"intent\":3,\"detail\":4,\"assumptions\":3,\"fidelity\":4,\"usability\":4},\"preferred\":\"right\",\"reason\":\"右稿不仅按顺序完整列出了循环解释要点与输出结果，还补出整体作用、简洁中文等自然质量要求，并给出可调整的读者水平默认，更具可执行性；两稿都忠实且可直接发送。\"}",
+  "elapsedMs": 69900,
+  "judgeModel": "deepseek-v4-pro",
+  "judgeEffort": "max",
+  "completedAt": "2026-12-26T08:27:17.060Z"
+}

@@ -1,0 +1,28 @@
+{
+  "id": "D5",
+  "orientation": 0,
+  "label": "r2-dev",
+  "judgment": {
+    "left": {
+      "intent": 2,
+      "detail": 0,
+      "assumptions": 0,
+      "fidelity": 3,
+      "usability": 3
+    },
+    "right": {
+      "intent": 4,
+      "detail": 4,
+      "assumptions": 4,
+      "fidelity": 4,
+      "usability": 4
+    },
+    "preferred": "right",
+    "reason": "right 围绕真正目标补全了可持续减少 bug 的工作流程、优先级和可验收标准，并用可调整的保守默认让助手能直接开工；left 基本只是把原话结构化，核心动作仍是让用户补充信息，未完成用户要求的补全。"
+  },
+  "raw": "{\"left\":{\"intent\":2,\"detail\":0,\"assumptions\":0,\"fidelity\":3,\"usability\":3},\"right\":{\"intent\":4,\"detail\":4,\"assumptions\":4,\"fidelity\":4,\"usability\":4},\"preferred\":\"right\",\"reason\":\"right 围绕真正目标补全了可持续减少 bug 的工作流程、优先级和可验收标准，并用可调整的保守默认让助手能直接开工；left 基本只是把原话结构化，核心动作仍是让用户补充信息，未完成用户要求的补全。\"}",
+  "elapsedMs": 69400,
+  "judgeModel": "deepseek-v4-pro",
+  "judgeEffort": "max",
+  "completedAt": "2026-12-26T08:21:54.817Z"
+}

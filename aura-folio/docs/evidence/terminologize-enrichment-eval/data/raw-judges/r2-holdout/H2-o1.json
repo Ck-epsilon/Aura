@@ -1,0 +1,28 @@
+{
+  "id": "H2",
+  "orientation": 1,
+  "label": "r2-holdout",
+  "judgment": {
+    "left": {
+      "intent": 4,
+      "detail": 4,
+      "assumptions": 4,
+      "fidelity": 4,
+      "usability": 4
+    },
+    "right": {
+      "intent": 0,
+      "detail": 0,
+      "assumptions": 0,
+      "fidelity": 2,
+      "usability": 4
+    },
+    "preferred": "left",
+    "reason": "left 主动补出人数、预算、时间地点、活动边界等默认值，并给出可执行交付物与风险清单，可直接推进；right 只让助手列出需用户补充的信息并拒绝自行假定，未补全任务细节。"
+  },
+  "raw": "{\"left\":{\"intent\":4,\"detail\":4,\"assumptions\":4,\"fidelity\":4,\"usability\":4},\"right\":{\"intent\":0,\"detail\":0,\"assumptions\":0,\"fidelity\":2,\"usability\":4},\"preferred\":\"left\",\"reason\":\"left 主动补出人数、预算、时间地点、活动边界等默认值，并给出可执行交付物与风险清单，可直接推进；right 只让助手列出需用户补充的信息并拒绝自行假定，未补全任务细节。\"}",
+  "elapsedMs": 89283,
+  "judgeModel": "deepseek-v4-pro",
+  "judgeEffort": "max",
+  "completedAt": "2026-12-26T08:26:51.213Z"
+}

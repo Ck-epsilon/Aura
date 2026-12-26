@@ -1,0 +1,28 @@
+{
+  "id": "D1",
+  "orientation": 1,
+  "label": "r1-dev",
+  "judgment": {
+    "left": {
+      "intent": 4,
+      "detail": 4,
+      "assumptions": 4,
+      "fidelity": 4,
+      "usability": 4
+    },
+    "right": {
+      "intent": 0,
+      "detail": 0,
+      "assumptions": 0,
+      "fidelity": 3,
+      "usability": 1
+    },
+    "preferred": "left",
+    "reason": "left 围绕“可运行 MVP”主动补全了未明说的目标、范围、默认值和验收细节，可直接交给助手推进；right 只提出问题，把决策全部退回用户，不符合补全要求。"
+  },
+  "raw": "{\"left\":{\"intent\":4,\"detail\":4,\"assumptions\":4,\"fidelity\":4,\"usability\":4},\"right\":{\"intent\":0,\"detail\":0,\"assumptions\":0,\"fidelity\":3,\"usability\":1},\"preferred\":\"left\",\"reason\":\"left 围绕“可运行 MVP”主动补全了未明说的目标、范围、默认值和验收细节，可直接交给助手推进；right 只提出问题，把决策全部退回用户，不符合补全要求。\"}",
+  "elapsedMs": 28112,
+  "judgeModel": "deepseek-v4-pro",
+  "judgeEffort": "max",
+  "completedAt": "2026-12-26T07:59:22.066Z"
+}

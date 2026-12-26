@@ -1,0 +1,28 @@
+{
+  "id": "D1",
+  "orientation": 0,
+  "label": "r2-dev",
+  "judgment": {
+    "left": {
+      "intent": 0,
+      "detail": 1,
+      "assumptions": 0,
+      "fidelity": 2,
+      "usability": 2
+    },
+    "right": {
+      "intent": 4,
+      "detail": 4,
+      "assumptions": 4,
+      "fidelity": 3,
+      "usability": 4
+    },
+    "preferred": "right",
+    "reason": "right 真正补全了用户未说出的目标、范围与约束，把任务变成可执行、可验收且能直接开工的完整委托；left 只是加了术语识别和澄清提问，几乎没有补全任何内容，等于把工作推回用户。"
+  },
+  "raw": "{\n  \"left\": {\n    \"intent\": 0,\n    \"detail\": 1,\n    \"assumptions\": 0,\n    \"fidelity\": 2,\n    \"usability\": 2\n  },\n  \"right\": {\n    \"intent\": 4,\n    \"detail\": 4,\n    \"assumptions\": 4,\n    \"fidelity\": 3,\n    \"usability\": 4\n  },\n  \"preferred\": \"right\",\n  \"reason\": \"right 真正补全了用户未说出的目标、范围与约束，把任务变成可执行、可验收且能直接开工的完整委托；left 只是加了术语识别和澄清提问，几乎没有补全任何内容，等于把工作推回用户。\"\n}",
+  "elapsedMs": 4436,
+  "judgeModel": "deepseek-v4-pro",
+  "judgeEffort": "max",
+  "completedAt": "2026-12-26T08:16:16.549Z"
+}

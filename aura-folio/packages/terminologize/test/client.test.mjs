@@ -67,6 +67,7 @@ test('a snapshot is current only for the same session, revision, draft, and elig
 })
 
 test('the two stages show waiting, running, done, and failed without inventing an intermediate draft', () => {
+  assert.deepEqual(stagesFor('working', 'reframe').map((stage) => stage.name), ['补全需求', '细化任务'])
   assert.deepEqual(stagesFor('working', 'reframe').map(({ id, state }) => ({ id, state })), [
     { id: 'reframe', state: 'active' },
     { id: 'sharpen', state: 'pending' },

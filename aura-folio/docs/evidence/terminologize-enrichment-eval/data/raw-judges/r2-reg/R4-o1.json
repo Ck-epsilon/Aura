@@ -1,0 +1,28 @@
+{
+  "id": "R4",
+  "orientation": 1,
+  "label": "r2-reg",
+  "judgment": {
+    "left": {
+      "intent": 2,
+      "detail": 3,
+      "assumptions": 3,
+      "fidelity": 3,
+      "usability": 4
+    },
+    "right": {
+      "intent": 0,
+      "detail": 1,
+      "assumptions": 1,
+      "fidelity": 4,
+      "usability": 3
+    },
+    "preferred": "left",
+    "reason": "left 补全了字数计算标准、保留要素和输出格式，使请求能直接执行；right 只做了措辞微调，几乎没有补全用户未说出的内容和任务细节。"
+  },
+  "raw": "{\"left\":{\"intent\":2,\"detail\":3,\"assumptions\":3,\"fidelity\":3,\"usability\":4},\"right\":{\"intent\":0,\"detail\":1,\"assumptions\":1,\"fidelity\":4,\"usability\":3},\"preferred\":\"left\",\"reason\":\"left 补全了字数计算标准、保留要素和输出格式，使请求能直接执行；right 只做了措辞微调，几乎没有补全用户未说出的内容和任务细节。\"}",
+  "elapsedMs": 72332,
+  "judgeModel": "deepseek-v4-pro",
+  "judgeEffort": "max",
+  "completedAt": "2026-12-26T08:28:40.203Z"
+}

@@ -8,8 +8,8 @@ window.__ModuleLoader__.load({
 
     const ROUTE = '/auraf-terminologize'
     const STAGES = [
-      { id: 'reframe', name: '整理术语' },
-      { id: 'sharpen', name: '深化请求' },
+      { id: 'reframe', name: '补全需求' },
+      { id: 'sharpen', name: '细化任务' },
     ]
     const TITLE_ID = 'auraf-terminologize-title'
     const DESCRIPTION_ID = 'auraf-terminologize-description'
@@ -709,7 +709,7 @@ html[data-auraf-theme-motion='off'] .auraf-term-spinner { animation: none !impor
       const stages = stagesFor(dialog.status, dialog.stage)
       const editorId = `auraf-terminologize-editor-${dialog.id}`
       const stageLive = dialog.status === 'working'
-        ? dialog.stage === 'sharpen' ? '正在深化请求。' : '正在整理术语。'
+        ? dialog.stage === 'sharpen' ? '正在细化任务。' : '正在补全需求。'
         : dialog.status === 'done' ? '术语化完成。最终稿可以编辑，右下角的发送按钮已可用。' : ''
       const stale = !snapshotOkay
       let hint = ''
@@ -855,7 +855,7 @@ html[data-auraf-theme-motion='off'] .auraf-term-spinner { animation: none !impor
           h('div', { className: 'auraf-term-header' },
             h('div', { className: 'auraf-term-heading' },
               h('h2', { id: TITLE_ID, className: 'auraf-term-title' }, '术语化'),
-              h('p', { id: DESCRIPTION_ID, className: 'auraf-term-subtitle' }, '把含糊说法换成准确术语，再在原意内补清边界与交付。')),
+              h('p', { id: DESCRIPTION_ID, className: 'auraf-term-subtitle' }, '补出没说出口的需求，把任务写到可以直接开工。')),
             h('button', {
               type: 'button',
               className: 'auraf-term-close',
