@@ -103,6 +103,11 @@
               toolName: subagent
               modelSelection: true
               modelDiscovery: true
+              allowedAgentPresets:
+                - deep-research
+                - deep-planning
+                - deep-execution
+                - deep-independent-review
           - id: tool-subagent-fork
             name: '@deepseek-ai/dsh-tool-subagent'
             config:
