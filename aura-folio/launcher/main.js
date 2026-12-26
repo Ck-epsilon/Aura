@@ -92,7 +92,7 @@ const PACKAGE_NAMES = (() => {
       .map((entry) => entry.name)
       .sort()
   } catch (_unreadablePackages) {
-    return ['bundle', 'cardea', 'core', 'handoff', 'loop', 'rail', 'settings', 'terminologize', 'theme', 'tools']
+    return ['bundle', 'cardea', 'core', 'handoff', 'rail', 'settings', 'terminologize', 'theme', 'tools']
   }
 })()
 
@@ -856,38 +856,6 @@ function rememberPairing(state) {
 }
 
 /**
- * The loop plugin's state (`<DSH_HOME>/aurafolio/`), read-only for the clients:
- * the desk asks through the file bridge, the phone through the LAN proxy. Tasks
- * are created and stopped by the `/loop` command, never by a click here — the
- * Host owns scheduling, the UI only reports it.
- */
-function loopState() {
-  const dir = path.join(HOME, 'aurafolio')
-  const readJson = (file, fallback) => {
-    try {
-      return JSON.parse(fs.readFileSync(file, 'utf8'))
-    } catch (_missingOrBroken) {
-      return fallback
-    }
-  }
-  const raw = readJson(path.join(dir, 'loop-tasks.json'), [])
-  const tasks = (Array.isArray(raw) ? raw : []).slice(0, 200).map((task) => ({
-    id: String(task.id || ''),
-    sessionId: String(task.sessionId || ''),
-    dynamic: task.dynamic === true,
-    intervalMs: Number(task.intervalMs) || 0,
-    nextRunAt: Number(task.nextRunAt) || 0,
-    runs: Number(task.runs) || 0,
-    awaitingDelay: task.awaitingDelay === true,
-    paused: task.paused === true,
-    pausedAt: Number(task.pausedAt) || 0,
-    prompt: String(task.prompt || '').slice(0, 120),
-    lastDelayReason: String(task.lastDelayReason || '').slice(0, 120),
-  }))
-  return { tasks }
-}
-
-/**
  * The shared unread set lives next to the launcher's other state: both the desk
  * (file bridge) and the phone (LAN proxy) read and write this one file.
  */
@@ -1353,15 +1321,6 @@ async function drainBridgeQueue() {
               payload = { unread: [], updatedAt: 0, error: unreadError.message }
             }
             await settleBridge(item.id, payload)
-          } else if (op === 'loop-read') {
-            let payload = null
-            try {
-              payload = loopState()
-            } catch (loopError) {
-              log('loop read failed: ' + loopError.message)
-              payload = { tasks: [], error: loopError.message }
-            }
-            await settleBridge(item.id, payload)
           } else if (op === 'ipv6-detect') {
 
             let payload = null
@@ -1487,7 +1446,7 @@ function watchReloadRequests() {
   let lastControlSeen = Date.now()
   let skipTick = 0
   setInterval(async () => {
-    // Drain the bridge queue first: it carries attention/remote/unread/review/loop/
+    // Drain the bridge queue first: it carries attention/remote/unread/review/
     // open ops, which are ordinary use. The idle back-off below only skips the file
     // channels — it used to return before this drain, and only input/probe refreshed
     // lastControlSeen, so the launcher stayed idle while the page was being used.
@@ -2122,8 +2081,6 @@ if (process.argv.includes('--self-check')) {
     })
     // The phone's unread route and the desktop's bridge share this one store.
     remote.useUnreadStore(unreadStoreFile)
-    // Loop tasks: read-only for both clients (the Host owns scheduling).
-    remote.useLoopStore(loopState)
     watchReloadRequests()
     // Deep link scheme: aurafolio://open?cwd=...
     ensureProtocol()

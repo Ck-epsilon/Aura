@@ -1,17 +1,17 @@
 # AuraFolio 汇总包
 
-`@aurafolio/bundle` 是 AuraFolio 增强的清单与接入边界，不是主题、设置或工具卡的实现，不启动第二个 Host，也不自带安装器。当前 bundle 是 `0.1.4`，Folio Desktop 是独立的 `0.3.5` 版本序列。本页说明 0.3.5 的随包源码与安装资源，不是某台机器已安装副本的验收记录；签名的 0.3.5 包含 bundle 加九个增强（含 `terminologize`）。
+`@aurafolio/bundle` 是 AuraFolio 增强的清单与接入边界，不是主题、设置或工具卡的实现，不启动第二个 Host，也不自带安装器。当前 bundle 是 `0.1.4`，Folio Desktop 是独立的 `0.3.5` 版本序列。本页说明当前源码的随包内容，不是某台机器已安装副本的验收记录；历史签名的 0.3.5 包含 bundle 加九个增强（含 `terminologize` 与当时发布的 `loop`）。当前源码已移除 Loop，清单为 bundle 加八个增强。
 
 ## 本包实际交付什么
 
 - `package.json` 声明 `private: true`、`type: "module"`，要求 DSH `>=0.3.0-rc.1 <0.4.0`。这是兼容声明，不代表每个预发布或补丁版本均已实测；下面三份官方预设副本和四个新角色预设只按 DSH `0.3.0-rc.4` 核对，升级时须重新对照官方声明。
 - `dsh.bundle.patch` 是有序数组：先 `./cordis.patch.yml` 汇总 AuraFolio 行及官方 cookie 配置，再依次覆盖 `./presets/standard.patch.yml`、`./presets/ptc.patch.yml`、`./presets/cordis.patch.yml`，最后用 `./presets/deep-roles.patch.yml` 插入四个角色预设。
 - 发布清单含入口 `index.js`、根补丁、`presets/*.patch.yml`、locale、本详情所在的 `docs` 与图标。`index.js` 的 `apply()` 为空；包本身不注册工具、槽位、命令、服务、路由或存储。
-- 当前 bundle 声明九个实现包：`theme`、`core`、`cardea`、`rail`、`tools`、`settings`、`loop`、`handoff`、`terminologize`。没有记忆实现包。
+- 当前 bundle 声明八个实现包：`theme`、`core`、`cardea`、`rail`、`tools`、`settings`、`handoff`、`terminologize`。没有记忆实现包。
 
 ## 补丁声明
 
-`cordis.patch.yml` 的 `insert` 行顺序如下；`peerDependencies` 列同样九项，`devDependencies` 是开发链接，不能把开发链接当作发布布局。
+`cordis.patch.yml` 的 `insert` 行顺序如下；`peerDependencies` 列同样八项，`devDependencies` 是开发链接，不能把开发链接当作发布布局。
 
 | id | 包 | 职责 |
 |---|---|---|
@@ -21,7 +21,6 @@
 | `aurafolio-rail` | `@aurafolio/rail` | 项目栈主面板、会话头部入口、手机远程与官方侧栏入口。 |
 | `aurafolio-tools` | `@aurafolio/tools` | read、bash、pwsh、edit、write、apply_patch 的纸卡展示；不执行工具。 |
 | `aurafolio-settings` | `@aurafolio/settings` | 官方设置中的 AuraFolio 分区、外观偏好、诊断及交接入口。 |
-| `aurafolio-loop` | `@aurafolio/loop` | Host 侧会话循环提示词投递。 |
 | `aurafolio-handoff` | `@aurafolio/handoff` | 「交接」面板：在每个合格的本机普通顶层轮次自然收尾时自动整理并写入当前工作区根目录的 `HANDOFF.md`，可审阅、编辑、保存；`AGENTS.md` 仍仅显式保存。不建独立账本、索引、嵌入或记忆工具；自动整理会使用会话模型路由发起额外请求。当前源码分支新增，未包含在已签名 0.3.5 包内。 |
 | `aurafolio-terminologize` | `@aurafolio/terminologize` | 输入区工具栏的「术语化」按钮：点开独立弹窗，查看本包内置的 `reframe → sharpen`（补全需求 → 细化任务）两步状态，手动检查、修改结果，再显式发送。不拦截原生发送，没有开关、二次确认或超时，不依赖 pstack 技能。 |
 
@@ -50,12 +49,13 @@
 
 ## 与 Folio Desktop 的装载关系
 
-`folio-desktop/src-tauri/tauri.conf.json` 的 `bundle.resources` 把十个 `@aurafolio/*` 源码目录装入 `packages/`：bundle 与上述九个实现包。桌面准备流程把这组本地包链接到所选官方 profile 的依赖；`prepare-release.mjs` 的显式清单也必须同步。是否真正加载仍由官方 DSH 决定。
+`folio-desktop/src-tauri/tauri.conf.json` 的 `bundle.resources` 把九个 `@aurafolio/*` 源码目录装入 `packages/`：bundle 与上述八个实现包。桌面准备流程把这组本地包链接到所选官方 profile 的依赖；`prepare-release.mjs` 的显式清单也必须同步。是否真正加载仍由官方 DSH 决定。
 
 当前桌面版在无已有 Host 时准备同一官方 `web` profile 并启动自己的 Host；发现已有官方 Host 时只显示只读提示，不向它热加载本次源码。修改源码不更新正在运行的 Host 或已安装副本；安装版升级由用户确认，隔离验证可使用独立的 DSH home。
 
 ## 迁移与边界
 
 - 旧 `@aurafolio/memory` 源码、测试、配置、客户端入口及描述已从当前产品移除。记忆工具、采集器、账本／索引、召回和页边注不再加载；旧 `.aurafolio/memory` 数据不读取、不自动删除。
+- 旧 `@aurafolio/loop` 已从当前源码移除：bundle 不再声明它，桌面端不再暴露 `/loop`、`loop_delay`、`loop-read` 或 `/__aura/loop`，rail 不再展示循环任务。旧 profile 里残留的受管包链接由启动迁移清理。
 - 交接面板只读写工作区根的 `HANDOFF.md` 和 `AGENTS.md`。用户保存是带 revision 的替换；`HANDOFF.md` 还会在自然轮次收尾自动更新，`AGENTS.md` 不会。写入不是跨进程事务锁，极端外部并发可能竞争最后一次 rename；自动更新若读到新 revision 就放弃候选，不覆盖用户保存。界面草稿只在当前页面内存中，不会自动写盘或跨重启同步到其他窗口。自动整理只把结果写入 `HANDOFF.md` 的自动区块，运行状态只留在进程内存。
 - 补丁只声明加载行和配置，不是热更新或卸载引擎。修改后是否体现在安装版，以重新构建、安装与隔离运行验收为准；历史发布附件不是当前源码的验证。

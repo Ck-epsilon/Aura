@@ -4075,26 +4075,6 @@ mod tests {
         let service = &harness.service;
         service.set_host(mock.port, "T".to_string(), 1);
         crate::store::unread_apply(&harness.app_data, &json!({ "mark": ["seed-1"] })).unwrap();
-        let loop_dir = harness.home.join("aurafolio");
-        fs::create_dir_all(&loop_dir).unwrap();
-        fs::write(
-            loop_dir.join("loop-tasks.json"),
-            serde_json::to_vec(&json!([{
-                "id": "loop-1",
-                "sessionId": "session-1",
-                "dynamic": false,
-                "intervalMs": 60000,
-                "nextRunAt": 12345,
-                "runs": 2,
-                "awaitingDelay": false,
-                "prompt": "check the build",
-                "lastDelayReason": "short",
-                "privateField": "must not be forwarded",
-            }]))
-            .unwrap(),
-        )
-        .unwrap();
-
         let snapshot = service.start("lan");
         assert_eq!(snapshot["phase"], "connected", "{snapshot}");
         assert_eq!(snapshot["active"], true);
@@ -4247,7 +4227,7 @@ mod tests {
             json!(["phone-a"])
         );
 
-        let loop_tasks = phone_call(
+        let retired_loop = phone_call(
             &agent,
             port,
             "GET",
@@ -4255,12 +4235,7 @@ mod tests {
             &[("cookie", &cookie)],
             None,
         );
-        assert_eq!(loop_tasks.status, 200);
-        let loop_json: Value = serde_json::from_str(&loop_tasks.body).unwrap();
-        assert_eq!(loop_json["tasks"].as_array().unwrap().len(), 1);
-        assert_eq!(loop_json["tasks"][0]["id"], "loop-1");
-        assert_eq!(loop_json["tasks"][0]["intervalMs"], 60000);
-        assert!(loop_json["tasks"][0].get("privateField").is_none());
+        assert_eq!(retired_loop.status, 404);
 
         let status = service.status();
         assert_eq!(status["pref"], true);

@@ -740,10 +740,6 @@ fn unread_state(state: &BridgeState) -> serde_json::Value {
     crate::store::unread_snapshot(&state.app_data)
 }
 
-fn loop_read(state: &BridgeState) -> serde_json::Value {
-    crate::store::loop_snapshot(&state.home)
-}
-
 /// Workspace roots for this operation. A missing or malformed registry means no
 /// trusted roots, never a fallback to a path the page supplied.
 fn workspace_roots(state: &BridgeState) -> Vec<PathBuf> {
@@ -861,7 +857,6 @@ fn dispatch(state: &BridgeState, op: &serde_json::Value) -> (bool, serde_json::V
             Ok(applied) => (true, applied),
             Err(error) => (false, serde_json::json!(error.to_string())),
         },
-        "loop-read" => (true, loop_read(state)),
         "open" => open_op(state, op),
         "account-browser-open" => {
             let Some(url) = op.get("url").and_then(|value| value.as_str()) else {

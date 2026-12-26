@@ -17,7 +17,7 @@
 ## 3. 首次启动会做什么
 
 1. **先看有没有官方 Host。** 正常启动先探测已有官方 Host；若存在，Folio 只显示其回环端口的只读提示，不接管、不停止、不重启、不修改或注入，也不会另起第二个 Host。回到原入口，关闭它后再让 Folio 自建 Host。状态无法确认时同样停下。0.3.5 默认构建不读取测试环境覆盖；`folio-test-harness` 只在显式启用的测试构建中存在。
-2. **仅清理指定的旧审查插件。** 无已有 Host 时，受控启动路径会在准备前处理旧 manifest 中选择的 `@aurafolio/review` 与其 `packages/review` 链接：匹配的依赖/选择移除，链接本身解除（即使目标还存在），真实文件/目录跳过，manifest 备份并原子写回。它不是全盘清理，也不删除官方会话或记忆；真实升级路径的故障恢复仍有文档列出的边界。
+2. **仅清理指定的已退役 Folio 插件。** 无已有 Host 时，受控启动路径会在准备前处理旧 manifest 中选择的 `@aurafolio/review`／`@aurafolio/loop` 与对应的 `packages/review`／`packages/loop` 链接：匹配的依赖/选择移除，链接本身解除（即使目标还存在），真实文件/目录跳过，manifest 备份并原子写回。它不是全盘清理，也不删除官方会话或记忆；真实升级路径的故障恢复仍有文档列出的边界。
 3. **检查官方 DSH。** 只有找到可用且在兼容区间内的官方 `dsh` 才继续。缺失、不兼容或版本检测失败时，启动页说明原因并停下，不静默安装、升级或降级。若当前版本低于支持范围，且命令入口经确认是 npm 管理的全局安装，Folio 会通过现有 npm 只读查询该官方包的 `latest` 元数据；目标也满足 bundle 范围和当前 Node 引擎要求时，启动页会提供“备份并升级 DSH”。只有点击后才备份、在同一 npm 前缀安装、用真实入口重探并继续准备；备份、恢复与失败边界见[受保护升级说明](../folio-desktop/README.md#受保护的官方-dsh-升级与默认插件)。
 4. **准备并启动。** 通过官方 CLI 的插件机制把随包 bundle 与增强链接到共用的 `web` profile，启动并监管本进程拥有的官方 `dsh web` Host，随后同一窗口进入其回环界面。没有已有 Host 且由 Folio 自己准备时，也会按规范化 DSH home 一次性选中官方可选 bundle `@deepseek-ai/dsh-timeline` 与 `@deepseek-ai/dsh-experimental-session-search`，记入 `%APPDATA%\dev.aurafolio.folio\dsh-default-bundles-v1.json`；之后你移除的选择不会被再加回。聊天、工具、权限、会话和模型仍由官方 Host 负责。准备或启动失败时留在 Folio 恢复页。
 

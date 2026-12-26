@@ -4,15 +4,15 @@ Folio 是 Windows x64 上官方 DeepSeek Harness（DSH）Web 的桌面入口。�
 
 0.2.0 的「安静旅程」已归档为[历史说明](RELEASE-0.2.0.md)与[历史设计](DESIGN-0.2.0.md)。0.3.0 不读取、迁移或删除旧 Folio 账本。
 
-> 本说明描述 0.3.5 的源码与发布范围。0.3.3 及更早版本的签名安装包、公开收据和历史验证范围见各版发布说明；本版的最终公开证据以对应的 GitHub Actions 运行、[folio-desktop-feed](https://github.com/Ck-epsilon/Aura/releases/tag/folio-desktop-feed) 清单与独立校验为准。
+> 本说明描述基于 0.3.5 的当前源码与已发布 0.3.5 的历史范围。当前源码已移除 Loop；0.3.3 及更早版本的签名安装包、公开收据和历史验证范围见各版发布说明；本版的最终公开证据以对应的 GitHub Actions 运行、[folio-desktop-feed](https://github.com/Ck-epsilon/Aura/releases/tag/folio-desktop-feed) 清单与独立校验为准。
 
-> **本版发布范围：** 0.3.5 的签名安装资源是 `@aurafolio/bundle` 加九个增强（含 `terminologize`），见 [RELEASE-0.3.5.md](RELEASE-0.3.5.md)。源码与隔离浏览器记录不等于每台机器已安装升级，安装验收仍由用户在本机确认。
+> **发布与源码边界：** 已签名 0.3.5 的安装资源是 `@aurafolio/bundle` 加九个增强（含 `terminologize` 和当时发布的 `loop`），发布记录见 [RELEASE-0.3.5.md](RELEASE-0.3.5.md)，其中 Loop 的历史说明见 [RELEASE-0.3.3.md](RELEASE-0.3.3.md)。当前源码已移除 `@aurafolio/loop`、Folio `/loop`、`loop_delay`、`loop-read`、`/__aura/loop` 和 rail 的循环展示，当前清单为 bundle 加八个增强；旧 profile 的受管 Loop 链接由启动迁移清理。源码与隔离浏览器记录不等于每台机器已安装升级，安装验收仍由用户在本机确认。
 
 ## 打开之后
 
 1. **先看有没有官方 Host 在运行。** 若已有一个，Folio 停在只读提示页，显示它的回环端口，不停止、重启或改写它，也不会向它注入本次增强。若没有，Folio 检查当前用户可用的官方 `dsh`，再让官方 CLI 把随包插件链接到共用的 `web` profile，最后由 Folio 启动并监管一个属于自己的 `dsh web` Host。正常启动不会同时拉起第二个 Host。
 2. **启动页是 Folio 自己的 React 界面。** 它只显示检查、准备、启动、等待或失败恢复；准备完成后，同一个 WebView 导航到刚才那个官方 Host 的回环地址。正在用或可重试的失败会在本地界面说明原因，环境缺失或不兼容不会偷偷安装或升级官方组件；版本低于支持范围且可确认 npm 所有权时，只有用户显式点击升级按钮才会开始受保护升级。
-3. **看到的是官方界面，加上随包增强。** 官方 Host 加载 `@aurafolio/bundle` 及清单里的九个包：`rail`、`cardea`、`tools`、`theme`、`settings`、`core`、`loop`、`handoff`、`terminologize`。`handoff` 在 Folio「交接」面板中编辑工作区根的 `HANDOFF.md` 与 `AGENTS.md`，官方指令加载器负责读取；当前源码分支会在普通顶层轮次收尾时额外调用模型，自动整理并写入 `HANDOFF.md`（不在已签名 0.3.5 包内，会把 role／source 为 `user/user` 和 `assistant/model` 的文字块、已有交接再次发给当前模型提供方；`user` 是来源类别，可能包括官方插件生成的续跑／附注，不是亲手输入的证明；不发送其他来源注入的规则或运行时上下文）。当前源码中的 `terminologize` 在输入区工具栏提供「术语化」按钮，点开独立弹窗查看本包内置的 `reframe → sharpen` 两步状态，手动修改后显式发送；不拦截原生发送，也不读取或依赖 pstack 技能。这套弹窗流程从 0.3.5 的签名安装包开始发布，本版说明见 [RELEASE-0.3.5.md](RELEASE-0.3.5.md)。聊天、模型循环、权限、会话与插件插槽仍由官方实现。另一个试验目录 `@aurafolio/folio` 不在安装资源内。
+3. **看到的是官方界面，加上随包增强。** 当前源码中官方 Host 加载 `@aurafolio/bundle` 及清单里的八个增强包：`rail`、`cardea`、`tools`、`theme`、`settings`、`core`、`handoff`、`terminologize`。`handoff` 在 Folio「交接」面板中编辑工作区根的 `HANDOFF.md` 与 `AGENTS.md`，官方指令加载器负责读取；当前源码分支会在普通顶层轮次收尾时额外调用模型，自动整理并写入 `HANDOFF.md`（不在已签名 0.3.5 包内，会把 role／source 为 `user/user` 和 `assistant/model` 的文字块、已有交接再次发给当前模型提供方；`user` 是来源类别，可能包括官方插件生成的续跑／附注，不是亲手输入的证明；不发送其他来源注入的规则或运行时上下文）。当前源码中的 `terminologize` 在输入区工具栏提供「术语化」按钮，点开独立弹窗查看本包内置的 `reframe → sharpen` 两步状态，手动修改后显式发送；不拦截原生发送，也不读取或依赖 pstack 技能。这套弹窗流程从 0.3.5 的签名安装包开始发布，本版说明见 [RELEASE-0.3.5.md](RELEASE-0.3.5.md)。聊天、模型循环、权限、会话与插件插槽仍由官方实现。另一个试验目录 `@aurafolio/folio` 不在安装资源内。
 4. **无边框窗口由 Folio 接管窗框。** 本地启动/恢复页和官方页面右上角都有最小化、最大化/还原、关闭三个真实按钮。拖动官方 Host 顶栏的空白区可移动窗口，双击可切换最大化，拖边缘仍交给 Windows 调整大小。Folio 给官方顶栏预留右侧空间，右侧边栏展开时的操作组也会让位，不替换官方按钮。官方页面尚未画出顶栏时，只在顶部提供隐形拖动条。外观和权限边界见[设计说明](DESIGN.md)。
 
 ## 受保护的官方 DSH 升级与默认插件
@@ -36,7 +36,7 @@ Folio 是 Windows x64 上官方 DeepSeek Harness（DSH）Web 的桌面入口。�
 - **Host 内存上限。** 启动自己拥有的 Host 时，Folio 按本机物理内存的 40% 计算 Node `--max-old-space-size`（按 256 MiB 向下取整，最高 16 GiB），通过 `NODE_OPTIONS` 交给该 Host 子进程；16 GiB 内存的机器会得到 6400 MiB。若环境中的 `NODE_OPTIONS` 已显式设置该参数则原样保留，不覆盖用户选择；读取物理内存失败或数值过小时沿用 Node 默认。它是堆上限而非预分配，也不修改已有 Host。
 - **Folio 自己的少量状态。** Folio 的 `%APPDATA%\dev.aurafolio.folio` 保存启动器日志、未读标记、窗口/启动偏好、手机远程偏好、`dsh-default-bundles-v1.json`（记录已获得一次性默认官方插件的规范化 DSH home）及 `backups\dsh-upgrades`（未加密的 DSH 持久数据与旧程序快照，可能含会话与凭据）；远程启用期间还会临时写 Caddy/helper 配置，cloudflared 缺失的例外回退可能下载固定官方版本并在 `tools\` 保存已校验的第三方程序。配对材料不落盘，自动选出的 IPv6 地址不持久化。官方资料、凭据、会话与已安装 AuraFolio 设置位于官方 `~/.dsh`。`logs\folio-operations.jsonl` 另有本机操作记录：一次操作产生的更新检查、下载、校验、安装交接或关窗/开机设置状态共用该操作 id，并记录阶段、时间及计数字段；不记录 URL、响应正文、令牌或任意错误字符串。它同步追加、不联网上传，只在启动时把超过 2 MiB 的活文件转为 `folio-operations.previous.jsonl`；两次启动间活文件仍可暂时增长，旧的一代会被下一次轮转替换。托盘 `打开诊断日志…` 打开该目录。原有文本日志和 Host stderr 不是脱敏文本，可能含路径、端口、地址和 CLI 错误，不应把日志作为公开附件。
 - **本地桥不是通用远程命令口。** 页面中的随包插件通过随机令牌保护的 loopback 桥请求已列出的操作，包括工作区文件只读访问、打开文档、未读与远程控制。桥要求请求带有当前官方 Host 的精确 Origin；缺 Origin、Host 尚未就绪或其他来源都拒绝。工作区文件操作只保留 `read`/`stat`/`open`，限定在官方 Host 登记的工作区根内；检查会解析已有符号链接和目录联接，拒绝真实目标越界或悬空链接。桥没有文件写入操作，旧 `.aurafolio` 侧车与根 `AGENTS.md` 写入范围已经移除；`HANDOFF.md` 与 `AGENTS.md` 只经 `@aurafolio/handoff` 的同源认证接口保存。当前源码分支还会在自然轮次结束时由 Host 内插件调用模型路由、自动更新 `HANDOFF.md` 的哈希校验区块（不在已签名 0.3.5 包内）；`AGENTS.md` 仍只显式保存。`open` 只接受明确列出的文档/数据/源码/图片类型（例如 `.md`、`.txt`、`.png`、`.pdf`、`.html`），以默认应用打开，拒绝未知类型以及 `.hta`、`.lnk`、`.js`、`.ps1`、`.msi`、带宏的 Office 文件等可执行/脚本宿主类型；它还拒绝工作区根以下路径中的链接别名，并对真实目标复核类型白名单，防止内部 `.txt` 别名指向可执行文件。HTML/SVG 在浏览器中仍是活动内容；允许的是浏览器隔离的展示，不是原生代码执行。官方页面上的窄窗口权限只覆盖循环地址上的六个窗口操作，不授予文件、对话框、shell 或 `core:default`。
-- **没有第二个运行时。** 新包没有独立账本、独立任务状态机或 mock 对话界面；`packages/` 里的九个增强插件及汇总包 bundle 仍然是随官方 Host 运行的源码，不随这次 Rust 重写改写为 Folio 的私有逻辑。
+- **没有第二个运行时。** 新包没有独立账本、独立任务状态机或 mock 对话界面；`packages/` 里的八个增强插件及汇总包 bundle 仍然是随官方 Host 运行的源码，不随这次 Rust 重写改写为 Folio 的私有逻辑。
 
 ## 从源码验证
 

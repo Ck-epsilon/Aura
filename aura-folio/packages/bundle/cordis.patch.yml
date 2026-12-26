@@ -18,11 +18,6 @@
     - id: aurafolio-settings
       name: '@aurafolio/settings'
 
-    # 会话内循环（默认开，可在设置页与 /loop on|off 关掉）。Host 侧插件：
-    # 它在回合之间用 Agent.followup 投递提示词，规矩见 docs/LOOP-SPEC.md。
-    - id: aurafolio-loop
-      name: '@aurafolio/loop'
-
     # 工作区交接与规则：编辑根目录的 HANDOFF.md / AGENTS.md；每个普通
     # 顶层轮次收尾会使用当前模型路由额外整理 HANDOFF.md 的自动区块。
     - id: aurafolio-handoff

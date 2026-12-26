@@ -50,7 +50,6 @@
       "../../packages/bundle": "packages/bundle",
       "../../packages/cardea": "packages/cardea",
       "../../packages/core": "packages/core",
-      "../../packages/loop": "packages/loop",
       "../../packages/handoff": "packages/handoff",
       "../../packages/rail": "packages/rail",
       "../../packages/settings": "packages/settings",

@@ -157,7 +157,7 @@ const titleStyle = {
     // fact that separates the desktop page (whose shell drains `window.__aurafBridge`)
     // from the phone/LAN page: both load this same bundle, and this bundle installs
     // the bridge object itself. "Bridge exists" therefore cannot mean "desktop" —
-    // the phone would enqueue into a queue nobody drains and its unread/loop sync
+    // the phone would enqueue into a queue nobody drains and its unread sync
     // would silently time out.
     function isDesktopPage() {
       try {
@@ -1360,131 +1360,6 @@ const titleStyle = {
       return pushUnread({ ack: removed })
     }
 
-    // ── Loop tasks (read-only here) ──────────────────────────────────────────────
-    // The Host owns scheduling and the task file; both clients only report it. Same
-    // two transports as the unread set: the desk has the launcher bridge, the phone
-    // has the LAN proxy route.
-    const LOOP_ROUTE = '/__aura/loop'
-    let loopTasks = []
-    let loopRetryAt = 0
-
-    function loopTransport() {
-      const bridge = desktopBridge()
-      if (bridge && typeof bridge.enqueue === 'function') return bridge.enqueue({ op: 'loop-read' }, 4000)
-      return fetch(LOOP_ROUTE, { credentials: 'same-origin' }).then((res) => {
-        if (!res.ok) throw new Error('loop ' + res.status)
-        return res.json()
-      })
-    }
-
-    function adoptLoop(payload) {
-      if (!payload || !Array.isArray(payload.tasks)) return false
-      const next = payload.tasks.map((task) => {
-        const pausedAt = Number(task.pausedAt)
-        return {
-          id: String(task.id || ''),
-          sessionId: String(task.sessionId || ''),
-          dynamic: task.dynamic === true,
-          intervalMs: Number(task.intervalMs) || 0,
-          nextRunAt: Number(task.nextRunAt) || 0,
-          runs: Number(task.runs) || 0,
-          awaitingDelay: task.awaitingDelay === true,
-          lastDelayReason: String(task.lastDelayReason || ''),
-          paused: task.paused === true,
-          pausedAt: Number.isFinite(pausedAt) && pausedAt >= 0 ? pausedAt : 0,
-        }
-      })
-      // Status fields matter as much as the id list: pausing an existing task
-      // must repaint the rail now, not wait for the generic relative-time tick.
-      const changed =
-        next.length !== loopTasks.length ||
-        next.some((task, index) => {
-          const previous = loopTasks[index]
-          return !previous || Object.keys(task).some((key) => task[key] !== previous[key])
-        })
-      loopTasks = next
-      if (changed) notifyAttentionChanged()
-      return changed
-    }
-
-    function hydrateLoop() {
-      if (Date.now() < loopRetryAt) return Promise.resolve(false)
-      return Promise.resolve()
-        .then(() => loopTransport())
-        .then((payload) => adoptLoop(payload))
-        .catch(() => {
-          loopRetryAt = Date.now() + 30000
-          return false
-        })
-    }
-
-    function loopFor(sessionId) {
-      const id = String(sessionId || '')
-      return id === '' ? [] : loopTasks.filter((task) => task.sessionId === id)
-    }
-
-    /** `300000` → `5m`; the Host formats its own receipts, this is for the tooltip. */
-    function formatIntervalForUi(ms) {
-      const minutes = Math.round((Number(ms) || 0) / 60_000)
-      if (minutes < 60) return minutes + 'm'
-      const hours = Math.floor(minutes / 60)
-      const rest = minutes % 60
-      return rest === 0 ? hours + 'h' : hours + 'h' + rest + 'm'
-    }
-
-    // A paused task's nextRunAt and delay reason are leftovers from before it
-    // stopped, not a promise that it will fire. Only active tasks contribute a
-    // countdown; paused ones are named as paused in tooltips and the visible band.
-    function loopTaskLine(task, formatRelative) {
-      if (!task) return ''
-      const base = String(task.id || '') + ' · ' + (task.dynamic ? '动态' : formatIntervalForUi(task.intervalMs))
-      if (task.paused === true) return base + ' · 已暂停'
-      return (
-        base +
-        ' · 下次 ' +
-        (fmtTime(task.nextRunAt, formatRelative) || '—') +
-        (task.lastDelayReason ? ' · ' + task.lastDelayReason : '')
-      )
-    }
-
-    function loopBadgeInfo(loops, formatRelative) {
-      const all = Array.isArray(loops) ? loops : []
-      if (all.length === 0) return null
-      const active = all.filter((task) => task.paused !== true)
-      const pausedCount = all.length - active.length
-      if (active.length === 0) return { title: '循环 ' + all.length + ' 个 · 已暂停', paused: true }
-      const next = Math.min.apply(null, active.map((task) => Number(task.nextRunAt) || 0))
-      const reason = active.find((task) => task.lastDelayReason)
-      return {
-        title:
-          '循环 ' +
-          all.length +
-          ' 个' +
-          (pausedCount > 0 ? ' · ' + pausedCount + ' 个已暂停' : '') +
-          ' · 下次 ' +
-          (fmtTime(next, formatRelative) || '—') +
-          (reason ? ' · ' + reason.lastDelayReason : ''),
-        paused: false,
-      }
-    }
-
-    function loopBandInfo(tasks, formatRelative) {
-      const all = Array.isArray(tasks) ? tasks : []
-      if (all.length === 0) return null
-      const active = all.filter((task) => task.paused !== true)
-      const pausedCount = all.length - active.length
-      return {
-        title: all.map((task) => loopTaskLine(task, formatRelative)).join('\n'),
-        label:
-          '◔ ' +
-          all.length +
-          ' 个' +
-          (pausedCount > 0 ? ' · ' + (active.length === 0 ? '已暂停' : pausedCount + ' 个已暂停') : '') +
-          (active.some((task) => task.awaitingDelay) ? ' · 等延迟' : ''),
-        paused: active.length === 0,
-      }
-    }
-
     // ── Composer paste trim ─────────────────────────────────────────────────────
     // A pasted markdown tail renders as real blank lines (measured: 5 blank lines =
     // 84px), so the clipboard payload is rewritten before the composer sees it.
@@ -1951,7 +1826,6 @@ const titleStyle = {
         const refreshShared = () => {
           if (pageHidden()) return
           hydrateUnread()
-          hydrateLoop()
         }
         refreshShared()
         const timer = setInterval(refreshShared, 5000)
@@ -2721,14 +2595,6 @@ const titleStyle = {
         actionLabel: archiveUndoActionLabel,
         delay: archiveUndoDelay,
       }
-      window.__aurafLoop = {
-        adopt: adoptLoop,
-        tasks: () => loopTasks.map((task) => ({ ...task })),
-        forSession: loopFor,
-        taskLine: loopTaskLine,
-        badgeInfo: loopBadgeInfo,
-        bandInfo: loopBandInfo,
-      }
       window.__aurafHome = {
         durationText: homeDurationText,
         timelineBrief,
@@ -3346,29 +3212,6 @@ const titleStyle = {
               },
             },
             h('span', { style: { flex: '0 0 auto' } }, fmtTime(session && session.updatedAt, formatRelative) || '—'),
-            // 这张卡有循环任务：一个 ◔ 而不是一行字，下一次运行时间放 title。
-            (() => {
-              const loops = loopFor(sessionIdOf(session))
-              if (loops.length === 0) return null
-              const info = loopBadgeInfo(loops, formatRelative)
-              if (!info) return null
-              return h(
-                'span',
-                {
-                  key: 'loop-badge',
-                  'data-auraf-loop': 'true',
-                  'data-auraf-loop-paused': info.paused ? 'true' : 'false',
-                  title: info.title,
-                  'aria-label': info.title,
-                  style: {
-                    flex: '0 0 auto',
-                    color: info.paused ? 'var(--dsw-alias-label-secondary)' : 'var(--auraf-state-run, #7cb8ff)',
-                    fontWeight: 600,
-                  },
-                },
-                '◔',
-              )
-            })(),
             // Running means the session's own turn is running OR one of its
             // subagents is: the work is visible on this sheet either way.
             session && (session.running === true || Number(session.runningSubagents) > 0)
@@ -6295,44 +6138,6 @@ const titleStyle = {
                 ? inboxChip('running', '运行中 ' + inbox.running, 'var(--auraf-state-run, #7cb8ff)', null)
                 : null,
             )
-          : null,
-        // 循环条：有任务才出现；读的就是 Host 的任务表，UI 不改调度。
-        loopTasks.length > 0
-          ? (() => {
-              const band = loopBandInfo(loopTasks, formatRelative)
-              if (!band) return null
-              return h(
-                'div',
-                {
-                  'data-auraf-loop-band': 'true',
-                  style: { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '10px' },
-                },
-                h(
-                  'span',
-                  { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } },
-                  '循环',
-                ),
-                h(
-                  'span',
-                  {
-                    className: 'auraf-inbox-wrap',
-                    title: band.title,
-                    'data-auraf-loop-paused': band.paused ? 'true' : 'false',
-                    style: {
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '4px 10px',
-                      borderRadius: 'var(--auraf-r-pill, 999px)',
-                      border: '1px solid var(--dsw-alias-border-l1)',
-                      color: 'var(--auraf-state-run, #7cb8ff)',
-                      fontSize: '12px',
-                    },
-                  },
-                  band.label,
-                ),
-              )
-            })()
           : null,
         h('div', { style: { height: '24px' } }),
         // A wall of cabinet drawers: each project block is as wide as its slab, so

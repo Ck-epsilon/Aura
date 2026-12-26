@@ -14,9 +14,6 @@ importers:
       '@aurafolio/core':
         specifier: link:../core
         version: link:../core
-      '@aurafolio/loop':
-        specifier: link:../loop
-        version: link:../loop
       '@aurafolio/handoff':
         specifier: link:../handoff
         version: link:../handoff
@@ -41,8 +38,6 @@ importers:
   packages/core: {}
 
   packages/folio: {}
-
-  packages/loop: {}
 
   packages/handoff: {}
 

@@ -244,7 +244,7 @@ fn build_reply(request: &mut Request, info: &Arc<Mutex<HelperInfo>>) -> Result<H
         };
     }
 
-    if path == "/__aura/unread" || path == "/__aura/loop" || path == "/__aura/candidates" {
+    if path == "/__aura/unread" || path == "/__aura/candidates" {
         let cookie = request_cookie(request);
         if !cookie_valid(state.upstream_port, &cookie) {
             return Ok(HttpReply::json(401, &json!({ "error": "unauthenticated" }))
@@ -253,12 +253,6 @@ fn build_reply(request: &mut Request, info: &Arc<Mutex<HelperInfo>>) -> Result<H
         state.last_request_at.store(now_ms(), Ordering::SeqCst);
         if path == "/__aura/unread" {
             return serve_unread(request, &state);
-        }
-        if path == "/__aura/loop" {
-            let payload = store::loop_snapshot(&state.home);
-            return Ok(HttpReply::json(200, &payload)
-                .header("cache-control", "no-store")
-                .header("referrer-policy", "no-referrer"));
         }
         let candidates: Vec<Value> = smart_candidates(&state.mode, &state.lan, &state.public_url)
             .into_iter()
