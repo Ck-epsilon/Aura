@@ -51,6 +51,21 @@ async function main() {
   }
 
   try {
+    await check('host memory endpoint is a read-only V8 heap sample', async () => {
+      const response = await call({ route: '/auraf-handoff/memory' })
+      assert.equal(response.status, 200)
+      assert.equal(typeof response.body.memory.usedBytes, 'number')
+      assert.equal(typeof response.body.memory.limitBytes, 'number')
+      assert.equal(typeof response.body.memory.totalBytes, 'number')
+      assert.equal(typeof response.body.memory.rssBytes, 'number')
+      assert.equal(typeof response.body.memory.sampledAt, 'number')
+      assert.ok(response.body.memory.limitBytes > 0)
+      assert.ok(response.body.memory.usedBytes > 0)
+      assert.ok(response.body.memory.rssBytes > 0)
+      assert.equal(response.headers['cache-control'], 'no-store, max-age=0')
+      assert.equal(response.headers['x-auraf-handoff'], '1')
+    })
+
     await check('missing files read as empty snapshots without creating anything', async () => {
       const response = await get()
       assert.equal(response.status, 200)

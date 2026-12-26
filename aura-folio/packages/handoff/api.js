@@ -10,6 +10,7 @@
 import { promises as fs } from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
 import path from 'node:path'
+import v8 from 'node:v8'
 import { describeAutoBlock } from './auto-block.js'
 
 export const DOCUMENTS = Object.freeze({
@@ -20,6 +21,19 @@ export const MAX_DOCUMENT_BYTES = 1024 * 1024
 const MAX_BODY_BYTES = 8 * 1024 * 1024
 const REVISION = /^sha256:[a-f0-9]{64}$/
 const locks = new Map()
+
+/** Read-only Host heap sample used by the client's handoff reminder. */
+export function readHostHeap() {
+  const stats = v8.getHeapStatistics()
+  const usage = process.memoryUsage()
+  return {
+    usedBytes: stats.used_heap_size,
+    totalBytes: stats.total_heap_size,
+    limitBytes: stats.heap_size_limit,
+    rssBytes: usage.rss,
+    sampledAt: Date.now(),
+  }
+}
 
 function fail(status, code, message, extra = {}) {
   const error = new Error(message || code)
@@ -314,6 +328,9 @@ export function createHandoffHandler({ workspaceRegistry, autoStatus }) {
       const url = new URL(req.url || '/', 'http://auraf.invalid')
       if (!url.pathname.startsWith('/auraf-handoff')) fail(404, 'not_found', 'Not found')
       const op = url.pathname.slice('/auraf-handoff'.length).replace(/\/+$/, '') || '/'
+      if (req.method === 'GET' && op === '/memory') {
+        return send(res, 200, { memory: readHostHeap() })
+      }
       if (req.method === 'GET' && op === '/documents') {
         const workspace = await workspaceOfRequest(url.searchParams.get('workspace'))
         const documents = await Promise.all(Object.keys(DOCUMENTS).map(async (key) => (
