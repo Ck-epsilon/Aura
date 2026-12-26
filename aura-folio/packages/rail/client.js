@@ -2630,6 +2630,12 @@ const titleStyle = {
       // Assertion hooks: the indicator is a pure function, so the launcher can
       // exercise it on a fixture and read the three states back as data.
       window.__aurafIndicatorFor = indicatorFor
+      window.__aurafRemote = {
+        chooseCandidate: chooseRemoteCandidate,
+        continuityPriority: remoteContinuityPriority,
+        originOf: remoteOriginOf,
+        installFailover: installTransportFailover,
+      }
       window.__aurafTitleMatches = titleMatches
       window.__aurafFmtTime = fmtTime
       window.__aurafUpdatedAtMs = updatedAtMs
@@ -4119,19 +4125,18 @@ const titleStyle = {
       )
     }
 
-    // Two ways to reach this machine, compared in the hover card. The panel no
-    // longer advertises them as two sidebar entries: there is one entry and one
-    // panel, and the mode is a choice inside it.
+    // The normal path is one automatic, single-QR connection. Fixed transports
+    // stay available below it as a troubleshooting fallback.
     const REMOTE_NOTES = {
-      lan: '手机和电脑连同一个 Wi-Fi；二维码只在这个网络里有效',
-      auto: '一个二维码走三条线路：在家走局域网，出门自动切公网；换网络后页面自己重连',
-      tunnel: '扫码后保持页面打开；只要不点断开，连接会一直保持',
+      lan: '固定使用局域网；手机离开这个 Wi-Fi 后旧的二维码地址会不可达',
+      auto: '一个二维码；隧道可达时换 Wi‑Fi／蜂窝或刷新后无需重扫。隧道不可用且浏览器无法探测局域网时，旧地址可能失效',
+      tunnel: '固定使用 Cloudflare 隧道；保持页面打开，但快速隧道重连换发地址后需要重新扫码',
       direct6: '手机关闭 Wi-Fi 使用蜂窝网络扫码；地址变化后请重新扫码',
       relay: '需要自备一台中继服务器和域名；当前版本尚未接入',
     }
     const MODE_LABEL = {
       lan: '局域网',
-      auto: '自动（局域网 + 隧道）',
+      auto: '自动连接',
       tunnel: 'Cloudflare 隧道',
       direct6: 'IPv6 直连',
       relay: '自建中继 + 域名',
@@ -4148,8 +4153,9 @@ const titleStyle = {
         ['状态', '当前版本尚未实现'],
       ],
       auto: [
-        ['线路', '局域网 / IPv6 直连 / Cloudflare 隧道，手机自己选最快可达的'],
-        ['二维码', '只有一个；手机换网络后自动重选，不用重扫'],
+        ['线路', '公网隧道（跨网络稳定）优先；仅浏览器允许时才回退局域网'],
+        ['二维码', '只有一个；隧道可达时换 Wi‑Fi／蜂窝或刷新后自动恢复，无需重扫'],
+        ['边界', '只有局域网入口时，离开该网络后需要重新取得入口'],
         ['适用', '家里 Wi-Fi 与外出共用一个码'],
       ],
       tunnel: [
@@ -4633,10 +4639,10 @@ const titleStyle = {
           ? '局域网'
           : live.mode === 'relay'
             ? '自建中继'
-            : live.mode === 'direct6'
+          : live.mode === 'direct6'
           ? 'IPv6 直连'
           : live.mode === 'auto'
-            ? '自动（局域网 + 隧道）'
+            ? '自动连接（单二维码）'
             : live.mode === 'tunnel'
               ? 'Cloudflare 隧道'
               : '—'
@@ -4784,6 +4790,33 @@ const titleStyle = {
           ),
         )
 
+      const legacyCards = [
+        modeCard('lan', '局域网', '同一 Wi-Fi · 零中间人'),
+        modeCard('direct6', 'IPv6 直连', '公网 IPv6 · 任意网络'),
+        modeCard('tunnel', 'Cloudflare 隧道', '任意网络 · 免费 quick tunnel'),
+        modeCard('relay', '自建中继 + 域名', '需要自备中继服务器', true),
+      ]
+      const primaryCards = smartReady
+        ? [
+            modeCard('auto', '自动连接', '一个二维码 · 隧道可达时切网免重扫'),
+            h(
+              'details',
+              {
+                key: 'advanced-routes',
+                'data-auraf-remote-advanced': true,
+                style: { marginTop: '14px', color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' },
+              },
+              h('summary', { style: { cursor: 'pointer', color: 'var(--dsw-alias-label-primary)' } }, '高级：固定单条线路（排查用）'),
+              h(
+                'p',
+                { style: { margin: '8px 0', lineHeight: '1.6' } },
+                '这些线路只使用一个固定地址，不建议作为手机切换 Wi-Fi 与蜂窝网络时的日常入口。',
+              ),
+              h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '12px' } }, legacyCards),
+            ),
+          ]
+        : legacyCards
+
       return h(
         'div',
         {
@@ -4798,14 +4831,11 @@ const titleStyle = {
         h(
           'p',
           { style: { margin: '0 0 18px', color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' } },
-          '四种连接方式各自独立；关闭二维码或离开本页都不会断开。',
+          smartReady
+            ? '只需一个二维码，按浏览器实际可达性检测候选；隧道可达时切网无需重扫，关闭二维码或离开本页都不会断开。'
+            : '当前桌面壳只支持固定单线路；关闭二维码或离开本页都不会断开。',
         ),
-        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '12px' } },
-          modeCard('lan', '局域网', '同一 Wi-Fi · 零中间人'),
-          modeCard('direct6', 'IPv6 直连', '公网 IPv6 · 任意网络'),
-          modeCard('tunnel', 'Cloudflare 隧道', '任意网络 · 免费 quick tunnel'),
-          modeCard('relay', '自建中继 + 域名', '需要自备中继服务器', true),
-        ),
+        h('div', { 'data-auraf-remote-primary': 'true', style: { display: 'flex', flexDirection: 'column' } }, primaryCards),
         h(
           'div',
           {
@@ -6326,11 +6356,49 @@ const titleStyle = {
       )
     }
 
+    function remoteOriginOf(raw) {
+      try {
+        const parsed = new URL(String(raw || ''), location.href)
+        return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.origin : ''
+      } catch (_) {
+        return ''
+      }
+    }
+
+    // A tunnel or stable IPv6 origin can survive a phone changing from Wi-Fi to
+    // cellular. A LAN-only origin cannot: once the phone leaves that LAN the old
+    // page cannot even be loaded again to ask for a fallback. Keep the stable
+    // tier first, then prefer the current origin inside the same tier, then the
+    // measured latency.
+    function remoteContinuityPriority(item) {
+      if (!item) return -1
+      if (item.kind === 'tunnel') return 2
+      if (item.kind === 'ipv6') return 1
+      return 0
+    }
+
+    function chooseRemoteCandidate(results, currentOrigin) {
+      const reachable = (Array.isArray(results) ? results : []).filter(
+        (entry) => entry && entry.item && entry.item.url && entry.ms !== null,
+      )
+      reachable.sort((a, b) => {
+        const continuity = remoteContinuityPriority(b.item) - remoteContinuityPriority(a.item)
+        if (continuity !== 0) return continuity
+        const aHere = remoteOriginOf(a.item.url) === currentOrigin
+        const bHere = remoteOriginOf(b.item.url) === currentOrigin
+        if (aHere !== bHere) return aHere ? -1 : 1
+        if (a.ms !== b.ms) return a.ms - b.ms
+        return (b.item.priority || 0) - (a.item.priority || 0)
+      })
+      return reachable[0] || null
+    }
+
     /**
-     * Phone-only transport watchdog. The QR entry already probes once; this keeps
-     * the selected route honest after the phone changes networks. It uses the
-     * official login link (owner API) to move an existing session to another
-     * origin; no custom cross-origin credential is involved.
+     * Phone-only transport watchdog. The QR entry probes once; after that this
+     * keeps the selected route honest when the phone changes networks, reloads
+     * from the BF cache, or wakes from the background. It uses the official
+     * reusable login link (owner API) to move an existing session to another
+     * origin. No custom cross-origin credential is involved.
      */
     function installTransportFailover(api) {
       if (typeof window === 'undefined' || isDesktopPage()) return () => {}
@@ -6339,16 +6407,18 @@ const titleStyle = {
       let candidates = []
       let token = ''
       let failures = 0
-      let switching = false
+      let checking = false
       let lastSwitch = 0
-      const currentOrigin = () => location.origin
+      let lastRefresh = 0
+      let networkState = 'starting'
+      const currentOrigin = () => remoteOriginOf(location.href)
       const probe = (url) =>
         new Promise((resolve) => {
           if (!url) { resolve(null); return }
           const started = Date.now()
           const controller = new AbortController()
           const timer = setTimeout(() => { controller.abort(); resolve(null) }, 1400)
-          fetch(String(url).replace(/\/+$/, '') + '/__aura/ping', {
+          fetch(String(url).replace(/\/+$/, '') + '/__aura/ping?t=' + Date.now(), {
             mode: 'no-cors',
             cache: 'no-store',
             signal: controller.signal,
@@ -6356,80 +6426,154 @@ const titleStyle = {
             .then(() => { clearTimeout(timer); resolve(Date.now() - started) })
             .catch(() => { clearTimeout(timer); resolve(null) })
         })
+
+      async function refreshToken() {
+        if (token) return true
+        try {
+          const result = await api.loginUrl()
+          if (result && result.ok === true) {
+            const link = String(result.value || '')
+            token = new URL(link).searchParams.get('token') || ''
+          }
+        } catch (_noLoginUrl) {}
+        return Boolean(token)
+      }
+
       async function load() {
         try {
-          const res = await fetch('/__aura/candidates', { credentials: 'same-origin', cache: 'no-store' })
-          if (!res.ok) return false
+          const controller = new AbortController()
+          const timer = setTimeout(() => { controller.abort() }, 1600)
+          let res
+          try {
+            res = await fetch('/__aura/candidates?t=' + Date.now(), {
+              credentials: 'same-origin',
+              cache: 'no-store',
+              signal: controller.signal,
+            })
+          } finally {
+            clearTimeout(timer)
+          }
+          if (!res || !res.ok) return false
           const data = await res.json()
           const list = Array.isArray(data && data.candidates) ? data.candidates : []
-          if (list.length < 2) return false
-          candidates = list.filter((item) => item && typeof item.url === 'string' && item.url !== '')
-          try {
-            const result = await api.loginUrl()
-            if (result && result.ok === true) {
-              const link = String(result.value || '')
-              token = new URL(link).searchParams.get('token') || ''
-            }
-          } catch (_noLoginUrl) {}
-          return candidates.length > 1
+          const usable = list.filter(
+            (item) => item && typeof item.url === 'string' && remoteOriginOf(item.url) !== '',
+          )
+          if (usable.length > 0) candidates = usable
+          lastRefresh = Date.now()
+          // Do not read the owner login link for a single-route page. The
+          // existing failover needed it only when there was another candidate
+          // origin to move to, and that narrow condition stays in effect.
+          if (candidates.length > 1) await refreshToken()
+          return usable.length > 0
         } catch (_noCandidates) {
           return false
         }
       }
+
       async function switchBest() {
-        if (disposed || switching || candidates.length === 0) return
+        if (disposed || candidates.length === 0 || !token) return false
         const now = Date.now()
-        if (now - lastSwitch < 8000) return
-        switching = true
-        try {
-          const results = await Promise.all(candidates.map(async (item) => ({ item, ms: await probe(item.url) })))
-          const reachable = results
-            .filter((entry) => entry.ms !== null)
-            .sort((a, b) => a.ms - b.ms || (b.item.priority || 0) - (a.item.priority || 0))
-          const best = reachable[0] && reachable[0].item
-          if (!best) return
-          const target = String(best.url).replace(/\/+$/, '')
-          if (target === currentOrigin()) return
-          if (!token) return
-          lastSwitch = Date.now()
-          location.replace(target + '/?token=' + encodeURIComponent(token))
-        } finally {
-          switching = false
-        }
+        if (now - lastSwitch < 8000) return false
+        const results = await Promise.all(
+          candidates.map(async (item) => ({ item, ms: await probe(item.url) })),
+        )
+        const best = chooseRemoteCandidate(results, currentOrigin())
+        if (!best) return false
+        const target = remoteOriginOf(best.item.url)
+        if (!target || target === currentOrigin()) return false
+        lastSwitch = Date.now()
+        networkState = 'recovering'
+        location.replace(target + '/?token=' + encodeURIComponent(token))
+        return true
       }
-      async function tick() {
-        if (disposed) return
-        if (pageHidden()) return
-        if (candidates.length === 0) await load()
+
+      async function check(trigger) {
+        if (disposed || checking) return
+        if (trigger === 'interval' && pageHidden()) return
+        checking = true
         try {
-          const res = await fetch('/__aura/ping?t=' + Date.now(), { cache: 'no-store' })
-          if (res.ok || res.status === 204) { failures = 0; return }
-        } catch (_offline) {}
-        failures += 1
-        if (failures >= 2) {
+          let loaded = false
+          if (candidates.length === 0) {
+            await load()
+            loaded = true
+          }
+          const current = await probe(currentOrigin())
+          if (current !== null) {
+            failures = 0
+            networkState = 'online'
+            if (trigger !== 'interval' && !loaded) await load()
+            if (!token && candidates.length > 1) await refreshToken()
+            const now = Date.now()
+            const currentItem = candidates.find((item) => remoteOriginOf(item.url) === currentOrigin())
+            const top = candidates.reduce(
+              (best, item) => Math.max(best, remoteContinuityPriority(item)),
+              -1,
+            )
+            // Do not leave a healthy stable origin for a faster LAN endpoint.
+            // The only voluntary move is the reverse: if an earlier fallback is
+            // still on a LAN-only origin, move back once a stable route is reachable.
+            const wantsStable = top > 0 && remoteContinuityPriority(currentItem) < top
+            const staleWithoutStable = top <= 0 && now - lastRefresh > 60000
+            if (wantsStable || staleWithoutStable) {
+              if (now - lastRefresh > 60000) await load()
+              const refreshedItem = candidates.find((item) => remoteOriginOf(item.url) === currentOrigin())
+              const refreshedTop = candidates.reduce(
+                (best, item) => Math.max(best, remoteContinuityPriority(item)),
+                -1,
+              )
+              if (refreshedTop > 0 && remoteContinuityPriority(refreshedItem) < refreshedTop) await switchBest()
+            }
+            return
+          }
+          failures += 1
+          networkState = 'unreachable'
+          if (trigger === 'interval' && failures < 2) return
           failures = 0
-          // The current origin failing is exactly when a fresh HTTP request to
-          // it is impossible. Fall back to the candidate list cached at load.
-          let ready = candidates.length > 1
-          if (!ready) ready = await load()
-          if (ready) await switchBest()
+          // The current origin failing is exactly when a fresh request to it is
+          // impossible. Use the candidate list cached while it was still alive.
+          if (candidates.length === 0) await load()
+          if (!token && candidates.length > 1) await refreshToken()
+          await switchBest()
+        } finally {
+          checking = false
         }
       }
-      const timer = setInterval(tick, 9000)
-      const onOnline = () => {
-        failures = 0
-        load().then(() => { if (candidates.length > 1) switchBest() }).catch(() => {})
+
+      const timer = setInterval(() => { check('interval').catch(() => {}) }, 5000)
+      const onOnline = () => { failures = 0; check('online').catch(() => {}) }
+      const onPageShow = () => { check('pageshow').catch(() => {}) }
+      const onVisible = () => {
+        if (document.visibilityState === 'visible') check('visibility').catch(() => {})
       }
-      const onVisible = () => { if (document.visibilityState === 'visible') tick().catch(() => {}) }
+      const connection = typeof navigator !== 'undefined' ? navigator.connection : null
+      const onConnection = () => { check('connection').catch(() => {}) }
       window.addEventListener('online', onOnline)
+      window.addEventListener('pageshow', onPageShow)
       document.addEventListener('visibilitychange', onVisible)
-      load().catch(() => {})
-      return () => {
+      if (connection && typeof connection.addEventListener === 'function') {
+        connection.addEventListener('change', onConnection)
+      }
+      check('load').catch(() => {})
+      const cleanup = () => {
         disposed = true
         clearInterval(timer)
         window.removeEventListener('online', onOnline)
+        window.removeEventListener('pageshow', onPageShow)
         document.removeEventListener('visibilitychange', onVisible)
+        if (connection && typeof connection.removeEventListener === 'function') {
+          connection.removeEventListener('change', onConnection)
+        }
       }
+      cleanup.state = () => ({
+        phase: networkState,
+        origin: currentOrigin(),
+        failures,
+        candidates: candidates.map((item) => ({ kind: item.kind, url: item.url })),
+        hasToken: Boolean(token),
+      })
+      cleanup.check = (trigger) => check(trigger)
+      return cleanup
     }
 
     return {

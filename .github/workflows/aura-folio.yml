@@ -173,6 +173,7 @@ jobs:
           set -euo pipefail
           node scripts/test-remote-mock.cjs
           node scripts/test-remote-resilience.cjs
+          node scripts/test-remote-single-entry.cjs
           node scripts/test-ipv6.cjs
 
       - name: Package
