@@ -22,16 +22,16 @@
 | `aurafolio-tools` | `@aurafolio/tools` | read、bash、pwsh、edit、write、apply_patch 的纸卡展示；不执行工具。 |
 | `aurafolio-settings` | `@aurafolio/settings` | 官方设置中的 AuraFolio 分区、外观偏好、诊断及交接入口。 |
 | `aurafolio-loop` | `@aurafolio/loop` | Host 侧会话循环提示词投递。 |
-| `aurafolio-handoff` | `@aurafolio/handoff` | 「交接」面板：读取、编辑并显式保存当前工作区根目录的 `HANDOFF.md` 与 `AGENTS.md`。不采集会话、不建索引、不注册记忆工具。 |
+| `aurafolio-handoff` | `@aurafolio/handoff` | 「交接」面板：在每个合格的本机普通顶层轮次自然收尾时自动整理并写入当前工作区根目录的 `HANDOFF.md`，可审阅、编辑、保存；`AGENTS.md` 仍仅显式保存。不建独立账本、索引、嵌入或记忆工具；自动整理会使用会话模型路由发起额外请求。当前源码分支新增，未包含在已签名 0.3.5 包内。 |
 | `aurafolio-terminologize` | `@aurafolio/terminologize` | 输入区工具栏的「术语化」按钮：点开独立弹窗，查看本包内置的 `reframe → sharpen` 两步状态，手动检查、修改结果，再显式发送。不拦截原生发送，没有开关、二次确认或超时，不依赖 pstack 技能。 |
 
 根补丁还配置两类官方已有行：
 
 - `authentication-token.config.cookieMaxAgeDays: 365`：延长官方 token 会话 cookie 有效期；校验、吊销仍归官方。
 - 三个 `presets/*.patch.yml` 不是新增的重复预设：它们按官方 `preset-standard`、`preset-ptc`、`preset-cordis` 的 id 覆盖完整预设行，逐项保留官方 `0.3.0-rc.4` 的配置，只给嵌套的官方 `agent-instructions` 添加 `instructionFileCandidates: [HANDOFF.md, AGENTS.md, CLAUDE.md]`（保留 `maxBytes: 65536`）。这样才能改变实际生效的嵌套加载器；bundle 不创建顶层 `agent-instructions` 行，也不改官方原本没有该加载器的 `chat`、`minimal`。`node scripts/test-handoff-presets.cjs` 在 `DSH_INSTALL_DIR` 指向 rc.4 时逐行校验三份副本除该候选块外与官方一致。普通升级不会自动同步这些静态副本，须先刷新并重验。
-- 候选由官方 DSH 在首个符合条件的步骤读取并放入持久会话上下文，属于工作区指导；Folio 不生成摘要，不把交接文件当作高于系统指令或用户要求的权限。官方也会读取用户全局、父目录链和嵌套同名候选，完整边界见 [交接说明](../../handoff/docs/DETAIL.md)。
+- 候选由官方 DSH 在首个符合条件的步骤读取并放入持久会话上下文，属于工作区指导；Folio 不把交接文件当作高于系统指令或用户要求的权限。官方也会读取用户全局、父目录链和嵌套同名候选。本源码分支的 `handoff` 插件在合格轮次自然收尾时通过模型路由生成摘要，有效自动区块原位更新，手改正文保留并在文末追加新区块，保持区块外手写文字（混合或裸 CR 换行按共享保存器统一为 LF）；失败保留旧稿。完整边界见 [交接说明](../../handoff/docs/DETAIL.md)。
 
-`handoff` API 对每份文档设置独立的 1 MiB 字节上限，以保留换行和原始字节哈希作版本比较；保存时检测冲突，不自动覆盖外部更新。`AGENTS.md` 的官方加载预算与 Folio 编辑上限是两个不同限制。
+`handoff` API 对每份文档设置独立的 1 MiB 字节上限，以保留换行和原始字节哈希作版本比较；保存时检测冲突，不自动覆盖外部更新。自动更新也先读 revision、生成后再校验，并在保存时以同一队列与原子替换落盘；自动区块正文上限 24 KiB，写入后的整个 `HANDOFF.md` 上限 60 KiB。`AGENTS.md` 的官方加载预算与 Folio 编辑上限是两个不同限制。
 
 ## 与 Folio Desktop 的装载关系
 
@@ -42,5 +42,5 @@
 ## 迁移与边界
 
 - 旧 `@aurafolio/memory` 源码、测试、配置、客户端入口及描述已从当前产品移除。记忆工具、采集器、账本／索引、召回和页边注不再加载；旧 `.aurafolio/memory` 数据不读取、不自动删除。
-- 新交接面板只读写工作区根的 `HANDOFF.md` 和 `AGENTS.md`，由用户点保存后落盘；普通保存是带 revision 的替换，不是跨进程事务锁，极端外部并发可能竞争最后一次 rename。界面草稿只在当前页面内存中，不会自动写盘或跨重启同步到其他窗口。
+- 交接面板只读写工作区根的 `HANDOFF.md` 和 `AGENTS.md`。用户保存是带 revision 的替换；`HANDOFF.md` 还会在自然轮次收尾自动更新，`AGENTS.md` 不会。写入不是跨进程事务锁，极端外部并发可能竞争最后一次 rename；自动更新若读到新 revision 就放弃候选，不覆盖用户保存。界面草稿只在当前页面内存中，不会自动写盘或跨重启同步到其他窗口。自动整理只把结果写入 `HANDOFF.md` 的自动区块，运行状态只留在进程内存。
 - 补丁只声明加载行和配置，不是热更新或卸载引擎。修改后是否体现在安装版，以重新构建、安装与隔离运行验收为准；历史发布附件不是当前源码的验证。

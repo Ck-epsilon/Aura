@@ -1,7 +1,8 @@
 /**
  * AuraFolio workspace desk — edit the two ordinary Markdown files that the
- * official instruction loader reads. Drafts never leave this window except to
- * the authenticated Host API when the reader clicks Save.
+ * official instruction loader reads. HANDOFF.md also receives checksum-guarded
+ * automatic updates from the Host; a reader can review and edit either file.
+ * Drafts never leave this window except to the authenticated Host API on Save.
  */
 window.__ModuleLoader__.load({
   id: '@aurafolio/handoff',
@@ -14,7 +15,7 @@ window.__ModuleLoader__.load({
     const DRAFT_CACHE = new Map()
     const SESSION = { wsId: '', active: 'handoff', loadedDocs: null }
     const DOCS = [
-      { key: 'handoff', file: 'HANDOFF.md', label: '交接', hint: '写给下一次会话：现在做到哪里、已经定下什么、还差什么。' },
+      { key: 'handoff', file: 'HANDOFF.md', label: '交接', hint: '每次符合条件的回答自然结束后，Folio 会把当前顶层会话整理成交接。你只需审阅，也可以直接编辑。' },
       { key: 'agents', file: 'AGENTS.md', label: '工作区规则', hint: '这个工作区长期生效的约定：路径、命令、约束。只有点击保存才会改动它。' },
     ]
     const HANDOFF_PROMPT = '请先阅读本工作区的 HANDOFF.md，核对当前进度、已定决定与下一步，然后接着上次的工作继续。开始前先确认交接内容与当前工作区一致。'
@@ -44,6 +45,7 @@ window.__ModuleLoader__.load({
 .auraf-handoff-file { font:650 15px/1.3 ui-monospace,Consolas,monospace; }
 .auraf-handoff-file small { font:11px ui-sans-serif,sans-serif; color:var(--dsw-alias-label-secondary); margin-left:8px; }
 .auraf-handoff-hint { font-size:12px; line-height:1.65; color:var(--dsw-alias-label-secondary); margin-top:4px; }
+.auraf-handoff-auto { border-bottom:1px solid var(--dsw-alias-border-l1); padding:10px 17px; color:var(--dsw-alias-label-secondary); font-size:11px; line-height:1.65; background:var(--dsw-alias-bg-base); }
 .auraf-handoff-state { display:flex; align-items:center; gap:8px; color:var(--dsw-alias-label-secondary); font-size:11px; white-space:nowrap; padding-top:3px; }
 .auraf-handoff-dot { width:7px; height:7px; border-radius:50%; background:var(--auraf-accent,var(--dsw-alias-brand-primary)); display:inline-block; }
 .auraf-handoff-state.dirty { color:var(--auraf-accent-text,var(--auraf-accent,var(--dsw-alias-brand-primary))); }
@@ -79,6 +81,27 @@ window.__ModuleLoader__.load({
     function cacheKey(ws, doc) { return ws + '|' + doc }
     function fileNameOf(key) { const entry = DOCS.find((item) => item.key === key); return entry ? entry.file : '' }
     function hasDraft(doc) { return Boolean(doc) && (doc.error ? Boolean(doc.draftPreserved) : doc.content !== doc.saved) }
+
+    function autoNote(doc) {
+      if (!doc || doc.error || !doc.auto) return ''
+      const auto = doc.auto
+      const run = auto.run
+      if (run && run.state === 'working') return 'Folio 正在把这个会话整理成交接。完成后回来重新读取即可看到。'
+      if (run && run.state === 'failed') {
+        const message = String(run.message || '未完成')
+        const ending = /[。.!！?？]$/.test(message) ? '' : '。'
+        const needsRepair = /ambiguous or incomplete|安全上限|超过 1 MiB/.test(message)
+        return '上一次自动交接没有写入：' + message + ending + (message.includes('未改动') ? '' : '原有交接未改动。')
+          + (needsRepair ? '请先按提示修复 HANDOFF.md；修好前下一轮也无法自动更新。' : '下一次回答自然结束后会再试。')
+      }
+      if (run && (run.state === 'cancelled' || run.state === 'skipped')) return String(run.message || '上一次自动交接没有写入，原有交接未改动。')
+      if (auto.state === 'managed') {
+        const when = auto.updatedAt ? ' · ' + String(auto.updatedAt).replace('T', ' ').replace(/\.\d+Z$/, ' UTC') : ''
+        return 'Folio 已在上一会话回答结束后自动整理' + (auto.turn ? '第 ' + auto.turn + ' 轮' : '') + when + '。直接编辑自动区块的正文会保留为手动内容；自动标记行由 Folio 管理，请不要修改。下一次回答后会更新这个自动交接区块；区块外文字不会被自动删改，混合换行会按保存器规则统一。'
+      }
+      if (auto.state === 'manual') return (auto.editedAuto ? '自动区块被改动，当前文字已原样保留。' : '当前是手动交接内容。') + '下一次回答自然结束后会尝试在文末追加自动交接区块；已有文字不会被自动删改，混合换行会按保存器规则统一。若自动标记已损坏，会保留原稿并提示。'
+      return 'HANDOFF.md 尚无内容。上一会话回答自然结束后会由 Folio 自动写入；你也可以现在手动填写并保存。'
+    }
 
     // Use the official public navigation promise and the same draft-init
     // contract startSession uses internally. Awaiting this lets the panel keep
@@ -353,6 +376,7 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const autoText = active === 'handoff' ? autoNote(doc) : ''
       let body
       if (!wsId) {
         body = h('div', { className: 'auraf-handoff-card' }, h('div', { className: 'auraf-handoff-empty' },
@@ -404,6 +428,7 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'auraf-handoff-state' + (dirtyKeys.includes(active) ? ' dirty' : '') },
                   h('span', { className: 'auraf-handoff-dot', 'aria-hidden': 'true' }),
                   dirtyKeys.includes(active) ? '有未保存修改' : doc.exists ? '已保存' : '新文件')),
+              autoText ? h('div', { className: 'auraf-handoff-auto', role: 'status' }, autoText) : null,
               conflict ? h('div', { style: { padding: '14px 16px 2px' } }, h('div', { className: 'auraf-handoff-alert', role: 'alert', style: { marginBottom: '4px' } },
                 h('strong', null, '磁盘上的文件已经变化'),
                 '你打开文件后，它被另一个窗口、工具或会话修改过。你的草稿还在；请选择保留哪一份。',
@@ -413,7 +438,7 @@ window.__ModuleLoader__.load({
               h('textarea', {
                 className: 'auraf-handoff-editor', value: doc.content, spellCheck: false, autoCapitalize: 'off', autoCorrect: 'off',
                 'aria-label': doc.filename + ' 内容', placeholder: active === 'handoff'
-                  ? '# 交接\n\n## 现在做到哪里\n\n\n## 已经定下的决定\n\n\n## 下一步\n\n'
+                  ? 'HANDOFF.md 尚无内容。上一会话回答结束后，Folio 会自动在这里写入交接；也可以现在手动填写并保存。'
                   : '# 工作区约定\n\n这个项目里长期生效的路径、命令与约束。\n',
                 onChange: (event) => update(active, event.target.value),
               }),
@@ -434,7 +459,7 @@ window.__ModuleLoader__.load({
       else if (Object.keys(conflicts).length > 0) goBlocked = '先处理文件冲突，再用磁盘上的最新版本交接。'
       else if (dirty) goBlocked = '当前有未保存修改。先保存或放弃它们，再用已保存的 HANDOFF.md 交接。'
       else if (!docs.handoff || docs.handoff.error) goBlocked = '先让 HANDOFF.md 可读，再交接。'
-      else if (!docs.handoff.exists || String(docs.handoff.saved || '').trim() === '') goBlocked = '先写好并保存 HANDOFF.md，再交接。'
+      else if (!docs.handoff.exists || String(docs.handoff.saved || '').trim() === '') goBlocked = '先让上一会话自动写入 HANDOFF.md，或手动填写并保存，再交接。'
       else if (typeof props.startSession !== 'function') goBlocked = '当前窗口没有可用的官方新会话入口。'
       const goReady = Boolean(wsId) && !goBlocked && !handoffing
       const pending = workspaces.find((w) => w.id === pendingWs)
@@ -443,7 +468,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'auraf-handoff-inner' },
           h('header', { className: 'auraf-handoff-head' },
             h('div', null, h('div', { className: 'auraf-handoff-kicker' }, 'AuraFolio · Workspace desk'), h('h1', null, '交接与规则')),
-            h('div', { className: 'auraf-handoff-sub' }, '两份留在项目里的 Markdown。新会话由官方读取，不采集对话。')),
+            h('div', { className: 'auraf-handoff-sub' }, 'HANDOFF.md 在回答结束后自动整理，由你审阅；新会话仍由官方读取项目里的两份 Markdown。')),
           h('div', { className: 'auraf-handoff-bar' },
             h('select', { className: 'auraf-handoff-select', 'aria-label': '选择项目', value: wsId, disabled: Boolean(saving) || handoffing, onChange: (event) => pickWorkspace(event.target.value) },
               choices.map((w) => h('option', { key: w.id, value: w.id }, w.title))),
@@ -480,7 +505,7 @@ window.__ModuleLoader__.load({
               h('span', { className: 'auraf-handoff-go-state', role: 'status' },
                 goBlocked || (handoffing ? '正在打开…' : '保留新会话已有的输入或附件，不覆盖草稿；不会自动发送。')))) : null,
           body,
-          h('div', { className: 'auraf-handoff-foot' }, '只有点击保存才写入工作区根目录。支持 UTF-8 Markdown，Folio 单文件上限 1 MiB；没有索引、自动总结或后台采集。未保存草稿只留在这个页面，离开前会提醒。'),
+          h('div', { className: 'auraf-handoff-foot' }, '每次符合条件的回答自然结束后，Folio 会把当前顶层会话中 user 或 model 来源的文字交给当前模型路由生成 HANDOFF.md 摘要（一次额外模型调用；带 user 来源标记的插件续跑、附注等也可能包含在内）。自动整理保留区块外手写文字（混合或裸 CR 换行按共享保存器统一为 LF）；有效自动区块原位更新，手改的自动正文保留为手写内容并另追加区块，歧义标记失败保留原稿。它不写会话记录、不建索引。AGENTS.md 只有点击保存才写入；支持 UTF-8 Markdown，单文件上限 1 MiB。未保存草稿只留在这个页面，离开前会提醒。'),
         ))
     }
 

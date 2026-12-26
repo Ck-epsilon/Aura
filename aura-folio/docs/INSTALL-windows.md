@@ -33,7 +33,7 @@
 
 ## 5. 数据与卸载
 
-Folio 自己的偏好设置、启动器文本日志、本机结构化操作记录、未读标记、手机远程偏好、默认官方插件一次性 ledger 以及 DSH 升级备份位于 `%APPDATA%\dev.aurafolio.folio`；其中 `backups\dsh-upgrades` 是未加密的 DSH 持久数据与旧程序快照，可能含会话和凭据，保留到用户清理。远程启用期间临时写 Caddy/helper 配置，cloudflared 缺失的例外回退可下载并校验官方固定版本到其 `tools\`。配对材料不落盘。官方 DSH 默认仍用当前用户的 `%USERPROFILE%\.dsh`（尊重显式 `DSH_HOME`），不是 Folio 私有副本；当前版本不再提供工作区记忆采集；在 Folio「交接」面板可显式编辑工作区根 `HANDOFF.md` 与 `AGENTS.md`。旧 `.aurafolio\memory` 归档不会被自动删除。安装版托盘显式启用的开机自启另写当前用户注册表（详见[隐私政策](PRIVACY.md)）。日志不是脱敏附件，不要公开整个数据目录。
+Folio 自己的偏好设置、启动器文本日志、本机结构化操作记录、未读标记、手机远程偏好、默认官方插件一次性 ledger 以及 DSH 升级备份位于 `%APPDATA%\dev.aurafolio.folio`；其中 `backups\dsh-upgrades` 是未加密的 DSH 持久数据与旧程序快照，可能含会话和凭据，保留到用户清理。远程启用期间临时写 Caddy/helper 配置，cloudflared 缺失的例外回退可下载并校验官方固定版本到其 `tools\`。配对材料不落盘。官方 DSH 默认仍用当前用户的 `%USERPROFILE%\.dsh`（尊重显式 `DSH_HOME`），不是 Folio 私有副本；当前版本不再提供旧式工作区记忆采集；在 Folio「交接」面板可编辑工作区根 `HANDOFF.md` 与 `AGENTS.md`。当前源码分支会在普通顶层轮次自然收尾时额外调用模型，只把存储角色／来源为 `user/user` 和 `assistant/model` 的文字块及已有交接发给所配提供方；`user` 是来源类别，不是亲手输入的证明，官方插件用同来源加入的自动续跑、附件说明等也会发送（不发送其他来源注入的规则、运行时上下文、system、推理或工具结果），并自动写入 `HANDOFF.md`（不在已签名 0.3.5 包内），细节见[隐私政策](PRIVACY.md)。旧 `.aurafolio\memory` 归档不会被自动删除。安装版托盘显式启用的开机自启另写当前用户注册表（详见[隐私政策](PRIVACY.md)）。日志不是脱敏附件，不要公开整个数据目录。
 
 从 Windows“设置 → 应用”中的 **Folio** 卸载，或运行安装目录的 NSIS 卸载器。默认只移除程序文件，不删除官方 DSH home、会话、凭据、工作区记忆或 0.2.0 旧账本。非更新的交互式卸载若选择删除应用数据，会递归删除 `%APPDATA%\dev.aurafolio.folio` 与 `%LOCALAPPDATA%\dev.aurafolio.folio`，含其中的偏好、日志和自定义数据；不想删除就不要勾选。带 `/UPDATE` 的更新卸载保留这两棵树。完整范围以[隐私政策](PRIVACY.md)为准。
 

@@ -121,9 +121,11 @@ const textarea = (root) => findOne(root, (node) => node.type === 'textarea')
 const select = (root) => findOne(root, (node) => node.type === 'select')
 const stateText = (root) => textOf(findOne(root, (node) => String((node.props && node.props.className) || '').split(/\s+/).includes('auraf-handoff-state'))).trim()
 
-function document(key, content, revisionValue, eol = 'lf') {
-  if (content === null) return { key, filename: key === 'handoff' ? 'HANDOFF.md' : 'AGENTS.md', path: 'fixture/' + key, exists: false, content: '', eol: 'lf', revision: null, size: 0, modifiedAt: null }
-  return { key, filename: key === 'handoff' ? 'HANDOFF.md' : 'AGENTS.md', path: 'fixture/' + key, exists: true, content, eol, revision: revisionValue, size: Buffer.byteLength(content), modifiedAt: '2026-12-22T00:00:00.000Z' }
+function document(key, content, revisionValue, eol = 'lf', auto) {
+  const base = content === null
+    ? { key, filename: key === 'handoff' ? 'HANDOFF.md' : 'AGENTS.md', path: 'fixture/' + key, exists: false, content: '', eol: 'lf', revision: null, size: 0, modifiedAt: null }
+    : { key, filename: key === 'handoff' ? 'HANDOFF.md' : 'AGENTS.md', path: 'fixture/' + key, exists: true, content, eol, revision: revisionValue, size: Buffer.byteLength(content), modifiedAt: '2026-12-22T00:00:00.000Z' }
+  return auto === undefined ? base : { ...base, auto }
 }
 
 function createWorld({ items, documentsFor, save, startSession }) {
@@ -701,7 +703,7 @@ async function main() {
       assert.equal(select(world.panel.element).props.value, 'wa')
       const blocked = button(world.panel.element, '交接到新会话')
       assert.equal(blocked.props.disabled, true)
-      assert.match(blocked.props.title, /先写好并保存 HANDOFF\.md/)
+      assert.match(blocked.props.title, /先让上一会话自动写入 HANDOFF\.md，或手动填写并保存/)
       blocked.props.onClick()
       world.panel.flush()
       assert.equal(calls.length, 0, 'a missing HANDOFF.md does not open a new session')
@@ -775,6 +777,107 @@ async function main() {
       assert.equal(calls.length, 2, 'a failed navigation is retryable exactly once per click')
       assert.equal(button(failingWorld.panel.element, '正在打开新会话…').props.disabled, true)
       failingWorld.panel.unmount()
+    })
+
+    await check('the handoff panel explains automatic, manual, edited and failed states without labeling AGENTS.md as automatic', async () => {
+      const managed = createWorld({
+        items: [{ workspaceId: 'w', title: '项目' }],
+        documentsFor: () => [
+          document('handoff', '# 交接\n\n自动摘要\n', revision('a'), 'lf', {
+            state: 'managed', updatedAt: '2026-12-26T06:07:08.000Z', turn: 2, sessionId: 's', run: { state: 'updated', turn: 2 },
+          }),
+          document('agents', '长期约定\n', revision('b')),
+        ],
+      })
+      await settle(managed)
+      const notes = byClass(managed.panel.element, 'auraf-handoff-auto')
+      assert.equal(notes.length, 1)
+      assert.equal(notes[0].props.role, 'status')
+      assert.match(textOf(notes[0]), /Folio 已在上一会话回答结束后自动整理第 2 轮 · 2026-12-26 06:07:08 UTC/)
+      assert.match(textOf(notes[0]), /直接编辑自动区块的正文会保留为手动内容.*自动标记行由 Folio 管理/)
+      assert.match(textOf(notes[0]), /下一次回答后会更新这个自动交接区块/)
+      assert.match(textOf(notes[0]), /区块外文字不会被自动删改，混合换行会按保存器规则统一/)
+      assert.doesNotMatch(textOf(notes[0]), /追加新的自动交接区块/)
+      button(managed.panel.element, '工作区规则').props.onClick()
+      managed.panel.flush()
+      assert.equal(byClass(managed.panel.element, 'auraf-handoff-auto').length, 0, 'AGENTS.md is never presented as automatically written')
+      managed.panel.unmount()
+
+      const states = [
+        {
+          auto: { state: 'manual', editedAuto: true }, text: /自动区块被改动，当前文字已原样保留。.*尝试在文末追加自动交接区块；已有文字不会被自动删改，混合换行会按保存器规则统一。.*若自动标记已损坏，会保留原稿并提示/,
+        },
+        {
+          auto: { state: 'manual', editedAuto: false }, text: /当前是手动交接内容。.*尝试在文末追加自动交接区块；已有文字不会被自动删改，混合换行会按保存器规则统一。/,
+        },
+        {
+          auto: { state: 'empty', editedAuto: false }, text: /尚无内容。上一会话回答自然结束后会由 Folio 自动写入；你也可以现在手动填写并保存/,
+        },
+        {
+          auto: { state: 'manual', editedAuto: false, run: { state: 'working', turn: 3 } },
+          text: /正在把这个会话整理成交接/,
+        },
+        {
+          auto: { state: 'managed', updatedAt: '2026-12-26T06:07:08.000Z', turn: 2, run: { state: 'failed', message: '自动整理超时，原有交接未改动。', turn: 3 } },
+          text: /上一次自动交接没有写入：自动整理超时，原有交接未改动。.*下一次回答自然结束后会再试/,
+        },
+        {
+          auto: { state: 'managed', updatedAt: '2026-12-26T06:07:08.000Z', turn: 2, run: { state: 'failed', message: '自动交接标记不完整或有歧义（automatic handoff markers are ambiguous or incomplete）；HANDOFF.md 未改动。请先修复或删除这些自动标记行。', turn: 3 } },
+          text: /请先修复或删除这些自动标记行。.*请先按提示修复 HANDOFF.md；修好前下一轮也无法自动更新。/,
+          absent: /下一次回答自然结束后会再试/,
+        },
+        {
+          auto: { state: 'managed', updatedAt: '2026-12-26T06:07:08.000Z', turn: 2, run: { state: 'skipped', message: '文件在自动整理期间被修改，已保留最新内容；下一轮回答后会再更新。', turn: 3 } },
+          text: /文件在自动整理期间被修改/,
+        },
+      ]
+      for (const item of states) {
+        const world = createWorld({
+          items: [{ workspaceId: 'w', title: '项目' }],
+          documentsFor: () => [
+            item.auto.state === 'empty' ? document('handoff', null, null, 'lf', item.auto) : document('handoff', '# 交接\n', revision('c'), 'lf', item.auto),
+            document('agents', null),
+          ],
+        })
+        await settle(world)
+        const note = byClass(world.panel.element, 'auraf-handoff-auto')
+        assert.equal(note.length, 1)
+        assert.match(textOf(note[0]), item.text)
+        if (item.absent) assert.doesNotMatch(textOf(note[0]), item.absent)
+        world.panel.unmount()
+      }
+    })
+
+    await check('saving an edited handoff adopts the server auto description instead of claiming it is still managed', async () => {
+      const original = document('handoff', '# 交接\n\n<!-- auto block -->\n', revision('a'), 'lf', {
+        state: 'managed', updatedAt: '2026-12-26T06:07:08.000Z', turn: 2, run: { state: 'updated', turn: 2 },
+      })
+      const saves = []
+      const world = createWorld({
+        items: [{ workspaceId: 'w', title: '项目' }],
+        documentsFor: () => [original, document('agents', null)],
+        save: (body) => {
+          saves.push(body)
+          return Promise.resolve(response({
+            ok: true,
+            document: document('handoff', body.content, revision('b'), 'lf', {
+              state: 'manual', editedAuto: true, run: { state: 'updated', turn: 2 },
+            }),
+          }))
+        },
+      })
+      await settle(world)
+      assert.match(textOf(byClass(world.panel.element, 'auraf-handoff-auto')[0]), /自动整理第 2 轮/)
+      textarea(world.panel.element).props.onChange({ target: { value: '# 我改写的交接\n' } })
+      world.panel.flush()
+      button(world.panel.element, '保存 HANDOFF.md').props.onClick()
+      await settle(world)
+      assert.equal(saves.length, 1)
+      assert.equal(saves[0].content, '# 我改写的交接\n')
+      assert.equal(textarea(world.panel.element).props.value, '# 我改写的交接\n')
+      assert.equal(stateText(world.panel.element), '已保存')
+      assert.match(textOf(byClass(world.panel.element, 'auraf-handoff-auto')[0]), /自动区块被改动，当前文字已原样保留。/)
+      world.panel.unmount()
     })
 
     console.log(`\n${passed} client checks passed`)
