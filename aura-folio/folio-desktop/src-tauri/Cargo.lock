@@ -980,6 +980,8 @@ dependencies = [
  "if-addrs",
  "open",
  "qrcodegen",
+ "reqwest",
+ "rustls",
  "semver",
  "serde",
  "serde_json",

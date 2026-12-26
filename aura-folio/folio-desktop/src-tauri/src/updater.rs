@@ -1,19 +1,28 @@
 //! Tray-initiated in-place updates for the installed NSIS build.
 //!
-//! The feed is a static minisign-signed manifest on GitHub. A check starts only
-//! when the user selects the tray item, and both the download and the install
-//! need an explicit confirmation. Only the official Host and phone-remote processes
-//! owned by this launcher are stopped; another Host on the machine is left
-//! untouched.
+//! The feed and installer are fetched from the GitHub origin through measured
+//! third-party GitHub acceleration endpoints first. A mirror is only a
+//! transport: `tauri-plugin-updater` still checks the signed version and the
+//! minisign signature with Folio's embedded public key before bytes are ready
+//! to install. The official origin is always the last fallback.
+//!
+//! A check starts only when the user selects the tray item, and both the
+//! download and the install need an explicit confirmation. Only the official
+//! Host and phone-remote processes owned by this launcher are stopped; another
+//! Host on the machine is left untouched.
 
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
+use std::time::Duration;
 
+use reqwest::Url;
+use semver::Version;
+use serde_json::Value;
 use tauri::{AppHandle, Manager};
-use tauri_plugin_updater::UpdaterExt;
+use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::download_progress::{DownloadProgress, ProgressPhase, ProgressSnapshot};
 use crate::launcher::Launcher;
@@ -23,6 +32,14 @@ use crate::update_window::{
 
 const NOTES_LIMIT: usize = 600;
 const ERROR_LIMIT: usize = 800;
+const FEED_URL: &str =
+    "https://github.com/Ck-epsilon/Aura/releases/download/folio-desktop-feed/latest.json";
+const RELEASE_ASSET_BASE: &str =
+    "https://github.com/Ck-epsilon/Aura/releases/download/folio-desktop-feed/";
+const MAX_MANIFEST_BYTES: usize = 2 * 1024 * 1024;
+const MANIFEST_TIMEOUT: Duration = Duration::from_secs(12);
+const MIRROR_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60);
+const OFFICIAL_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 #[cfg(windows)]
 const WINDOWS_REPARSE_POINT: u32 = 0x400;
 
@@ -65,6 +82,258 @@ fn is_installed_at(exe: &Path) -> bool {
 
 pub(crate) fn is_installing() -> bool {
     INSTALLING.load(Ordering::SeqCst)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FeedRoute {
+    id: &'static str,
+    /// Shown only after this source actually supplied usable data.
+    label: &'static str,
+    /// `None` is the official GitHub origin. Prefixes are HTTPS origins with a
+    /// trailing slash, followed by the complete official GitHub URL.
+    proxy_prefix: Option<&'static str>,
+}
+
+/// Order is deliberate and based on whole-installer probes (2026-12-19, reverified
+/// 2026-12-26): gh-proxy.org was faster, gh-proxy.com also matched the official
+/// package. These are third-party GitHub acceleration endpoints, not GitHub
+/// infrastructure or verified companies. The origin is always the last fallback.
+const FEED_ROUTES: &[FeedRoute] = &[
+    FeedRoute {
+        id: "gh-proxy-org",
+        label: "gh-proxy.org · 第三方 GitHub 加速节点",
+        proxy_prefix: Some("https://gh-proxy.org/"),
+    },
+    FeedRoute {
+        id: "gh-proxy-com",
+        label: "gh-proxy.com · 第三方 GitHub 加速节点",
+        proxy_prefix: Some("https://gh-proxy.com/"),
+    },
+    FeedRoute {
+        id: "github-official",
+        label: "GitHub Releases · 官方源",
+        proxy_prefix: None,
+    },
+];
+
+enum ManifestSelection<T> {
+    Update { update: T, source: &'static str },
+    Current { sources: String },
+}
+
+struct ManifestCandidate {
+    label: &'static str,
+    url: String,
+    /// Mirrors are reached directly so a stale system proxy cannot swallow
+    /// them before TLS. The official origin keeps the system proxy policy.
+    bypass_system_proxy: bool,
+}
+
+fn manifest_url(route: &FeedRoute) -> String {
+    match route.proxy_prefix {
+        Some(prefix) => format!("{prefix}{FEED_URL}"),
+        None => FEED_URL.to_string(),
+    }
+}
+
+/// The updater plugin enables reqwest's shared `rustls-no-provider` feature, so
+/// direct manifest requests must install the same ring provider it uses.
+/// Idempotent: another part of the process may already have installed one.
+#[allow(deprecated)] // Match the ring provider used by the pinned updater plugin; no new TLS stack.
+fn ensure_tls_provider() {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+}
+
+/// Installer URLs are derived locally from the validated version, never copied
+/// from the (unsigned) manifest. A mirror can therefore choose which transport
+/// carries a package, but cannot redirect the updater to arbitrary content.
+fn download_url_for(route: &FeedRoute, version: &str) -> Result<Url, String> {
+    let parsed = Version::parse(version).map_err(|error| format!("更新版本号无效：{error}"))?;
+    let asset = format!("Folio_{parsed}_x64-setup.exe");
+    let official = format!("{RELEASE_ASSET_BASE}{asset}");
+    let target = match route.proxy_prefix {
+        Some(prefix) => format!("{prefix}{official}"),
+        None => official,
+    };
+    let url = Url::parse(&target).map_err(|error| format!("更新包地址无效：{error}"))?;
+    if url.scheme() != "https" {
+        return Err("拒绝非 HTTPS 的更新包地址".into());
+    }
+    Ok(url)
+}
+
+fn configure_update_route(update: &mut Update, route: &FeedRoute) -> Result<(), String> {
+    update.download_url = download_url_for(route, &update.version)?;
+    update.timeout = Some(if route.proxy_prefix.is_some() {
+        MIRROR_DOWNLOAD_TIMEOUT
+    } else {
+        OFFICIAL_DOWNLOAD_TIMEOUT
+    });
+    Ok(())
+}
+
+/// Build a manifest client with a bounded timeout. Mirror routes explicitly
+/// clear the system/registry proxy; the official fallback retains it.
+fn manifest_http_client(bypass_system_proxy: bool) -> Result<reqwest::Client, String> {
+    ensure_tls_provider();
+    let builder = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(MANIFEST_TIMEOUT);
+    let builder = if bypass_system_proxy {
+        builder.no_proxy()
+    } else {
+        builder
+    };
+    builder
+        .user_agent(format!(
+            "Folio-Desktop/{} update-check",
+            env!("CARGO_PKG_VERSION")
+        ))
+        .build()
+        .map_err(|error| format!("无法创建更新检查连接：{error}"))
+}
+
+/// Fetch one manifest with strict size/type checks. A 200 response is not
+/// enough: stale mirrors and parked domains have returned HTML or plain text.
+/// JSON only becomes an update after `Updater::restore_update` validates it.
+async fn fetch_manifest_json(url: &str, bypass_system_proxy: bool) -> Result<Value, String> {
+    let client = manifest_http_client(bypass_system_proxy)?;
+    let mut response = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|error| format!("网络错误：{error}"))?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("HTTP {status}"));
+    }
+    if let Some(kind) = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+    {
+        if kind.to_ascii_lowercase().contains("text/html") {
+            return Err("返回了网页，不是更新清单".into());
+        }
+    }
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_MANIFEST_BYTES as u64)
+    {
+        return Err("更新清单超过大小上限".into());
+    }
+    let mut bytes: Vec<u8> = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|error| format!("读取更新清单失败：{error}"))?
+    {
+        if bytes.len().saturating_add(chunk.len()) > MAX_MANIFEST_BYTES {
+            return Err("更新清单超过大小上限".into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    if bytes.is_empty() {
+        return Err("更新清单为空".into());
+    }
+    serde_json::from_slice(&bytes)
+        .map_err(|_| format!("返回内容不是有效的 JSON 更新清单（{} 字节）", bytes.len()))
+}
+
+/// Try the configured transports in order. A transport that returned usable but
+/// not-newer JSON does not end the check: a later mirror or the official origin
+/// may still have a newer release than a stale cache.
+/// Report the running version as current only when every transport answered
+/// with usable current JSON; any failure means the latest version is unconfirmed.
+async fn select_manifest<T, F>(
+    candidates: &[ManifestCandidate],
+    mut classify: F,
+) -> Result<ManifestSelection<T>, String>
+where
+    F: FnMut(Value, &'static str) -> Result<Option<T>, String>,
+{
+    let mut failures = Vec::new();
+    let mut reachable_current: Vec<&'static str> = Vec::new();
+    for candidate in candidates {
+        let label = candidate.label;
+        let raw = match fetch_manifest_json(&candidate.url, candidate.bypass_system_proxy).await {
+            Ok(value) => value,
+            Err(error) => {
+                failures.push(format!("{label}：{error}"));
+                continue;
+            }
+        };
+        match classify(raw, label) {
+            Ok(Some(update)) => {
+                return Ok(ManifestSelection::Update {
+                    update,
+                    source: label,
+                });
+            }
+            Ok(None) => reachable_current.push(label),
+            Err(error) => failures.push(format!("{label}：{error}")),
+        }
+    }
+    if !reachable_current.is_empty() {
+        if failures.is_empty() {
+            return Ok(ManifestSelection::Current {
+                sources: reachable_current.join("、"),
+            });
+        }
+        return Err(format!(
+            "部分来源报告当前版本（{}），但其余来源失败，无法确认已是最新。{}",
+            reachable_current.join("、"),
+            failures.join("；")
+        ));
+    }
+    Err(format!(
+        "所有更新源都未返回可用清单。{}",
+        failures.join("；")
+    ))
+}
+
+async fn check_via_mirrors(
+    updater: &tauri_plugin_updater::Updater,
+) -> Result<ManifestSelection<Update>, String> {
+    ensure_tls_provider();
+    let candidates: Vec<ManifestCandidate> = FEED_ROUTES
+        .iter()
+        .map(|route| ManifestCandidate {
+            label: route.label,
+            url: manifest_url(route),
+            bypass_system_proxy: route.proxy_prefix.is_some(),
+        })
+        .collect();
+    let result = select_manifest(&candidates, |raw, label| {
+        let route = FEED_ROUTES
+            .iter()
+            .find(|route| route.label == label)
+            .ok_or_else(|| "未知的更新来源".to_string())?;
+        match updater.restore_update(raw) {
+            Ok(Some(mut update)) => {
+                configure_update_route(&mut update, route)?;
+                Ok(Some(update))
+            }
+            Ok(None) => Ok(None),
+            Err(error) => Err(format!("清单不适用于本机更新（{error}）")),
+        }
+    })
+    .await;
+    match &result {
+        Ok(ManifestSelection::Update { update, source }) => {
+            crate::log(&format!(
+                "updater: v{} available from {source}",
+                update.version
+            ));
+        }
+        Ok(ManifestSelection::Current { sources }) => {
+            crate::log(&format!("updater: no newer release from {sources}"));
+        }
+        Err(error) => crate::log(&format!("updater: no usable update source: {error}")),
+    }
+    result
 }
 
 /// Remove temporary directories left by earlier update installs.
@@ -260,8 +529,22 @@ fn run_update_flow(app: &AppHandle, launcher: &Arc<Launcher>, id: &str) {
         }
     };
 
-    let update = match tauri::async_runtime::block_on(updater.check()) {
-        Ok(update) => update,
+    let (update, feed_source) = match tauri::async_runtime::block_on(check_via_mirrors(&updater)) {
+        Ok(ManifestSelection::Update { update, source }) => (update, source),
+        Ok(ManifestSelection::Current { sources }) => {
+            crate::diagnostics::event(
+                "update.check",
+                id,
+                "up_to_date",
+                serde_json::json!({
+                    "running_version": env!("CARGO_PKG_VERSION"),
+                    "manifest_source": sources,
+                    "elapsed_ms": started.elapsed().as_millis() as u64
+                }),
+            );
+            let _ = decide(app, up_to_date_view(&current).with_source(&sources));
+            return;
+        }
         Err(err) => {
             crate::log(&format!("updater: check failed: {err}"));
             crate::diagnostics::event(
@@ -279,26 +562,11 @@ fn run_update_flow(app: &AppHandle, launcher: &Arc<Launcher>, id: &str) {
                 "检查更新失败",
                 &format!(
                     "{}\n\n当前版本继续运行，可稍后从托盘重试。",
-                    error_preview(&err.to_string())
+                    error_preview(&err)
                 ),
             );
             return;
         }
-    };
-
-    let Some(update) = update else {
-        crate::log("updater: already up to date");
-        crate::diagnostics::event(
-            "update.check",
-            id,
-            "up_to_date",
-            serde_json::json!({
-                "running_version": env!("CARGO_PKG_VERSION"),
-                "elapsed_ms": started.elapsed().as_millis() as u64
-            }),
-        );
-        let _ = decide(app, up_to_date_view(&current));
-        return;
     };
 
     crate::log(&format!(
@@ -312,11 +580,15 @@ fn run_update_flow(app: &AppHandle, launcher: &Arc<Launcher>, id: &str) {
         serde_json::json!({
             "running_version": update.current_version,
             "target_version": update.version,
+            "manifest_source": feed_source,
             "elapsed_ms": started.elapsed().as_millis() as u64
         }),
     );
     let notes = notes_preview(update.body.as_deref().unwrap_or(""));
-    let choice = decide(app, available_view(&current, &update.version, &notes));
+    let choice = decide(
+        app,
+        available_view(&current, &update.version, &notes).with_source(feed_source),
+    );
     if choice.as_deref() != Some(ACTION_DOWNLOAD) {
         crate::log("updater: download declined");
         crate::diagnostics::event("update.download", id, "declined", serde_json::json!({}));
@@ -324,53 +596,98 @@ fn run_update_flow(app: &AppHandle, launcher: &Arc<Launcher>, id: &str) {
     }
 
     crate::log(&format!("updater[{id}]: downloading update"));
-    let progress_app = app.clone();
-    let progress_current = current.clone();
-    let progress_target = update.version.clone();
-    let progress = DownloadProgress::new(id.to_string(), update.version.clone(), move |snapshot| {
-        let view = match snapshot.phase {
-            ProgressPhase::Downloading => {
-                downloading_view(&progress_current, &progress_target, &snapshot)
-            }
-            ProgressPhase::Verifying => {
-                verifying_view(&progress_current, &progress_target, &snapshot)
-            }
-            ProgressPhase::Finished => return,
-        };
-        progress_app.state::<UpdateUi>().show(&progress_app, view);
-    });
-    let on_chunk = progress.reporter();
-    let initial = on_chunk.snapshot();
-    app.state::<UpdateUi>()
-        .show(app, downloading_view(&current, &update.version, &initial));
-    let on_finish = progress.reporter();
-    let download = tauri::async_runtime::block_on(update.download(
-        move |chunk, total| on_chunk.chunk(chunk, total),
-        move || on_finish.verifying(),
-    ));
-    progress.settle(download.is_ok());
-    let bytes = match download {
-        Ok(bytes) => bytes,
-        Err(err) => {
-            crate::log(&format!("updater: download failed: {err}"));
-            show_error_and_wait(
-                app,
-                &current,
-                "下载更新失败",
-                &format!(
-                    "{}\n\n当前版本继续运行，可稍后从托盘重试。",
-                    error_preview(&err.to_string())
-                ),
-            );
-            return;
+    ensure_tls_provider();
+    let mut verified = None;
+    let mut failures: Vec<String> = Vec::new();
+    let inherited_no_proxy = update.no_proxy;
+    for route in FEED_ROUTES {
+        let mut candidate = update.clone();
+        if let Err(error) = configure_update_route(&mut candidate, route) {
+            failures.push(format!("{}：{error}", route.label));
+            continue;
         }
+        // Mirror routes connect directly so they do not depend on Clash/system
+        // proxy still being alive. The official fallback inherits the builder's
+        // proxy policy (including an explicit global no-proxy setting).
+        candidate.no_proxy = inherited_no_proxy || route.proxy_prefix.is_some();
+        let progress_app = app.clone();
+        let progress_current = current.clone();
+        let progress_target = update.version.clone();
+        let progress =
+            DownloadProgress::new(id.to_string(), update.version.clone(), move |snapshot| {
+                let view = match snapshot.phase {
+                    ProgressPhase::Downloading => {
+                        downloading_view(&progress_current, &progress_target, &snapshot)
+                    }
+                    ProgressPhase::Verifying => {
+                        verifying_view(&progress_current, &progress_target, &snapshot)
+                    }
+                    ProgressPhase::Finished => return,
+                };
+                progress_app.state::<UpdateUi>().show(&progress_app, view);
+            });
+        let on_chunk = progress.reporter();
+        let initial = on_chunk.snapshot();
+        app.state::<UpdateUi>()
+            .show(app, downloading_view(&current, &update.version, &initial));
+        let on_finish = progress.reporter();
+        crate::log(&format!(
+            "updater[{id}]: downloading via {} ({})",
+            route.label, route.id
+        ));
+        let download = tauri::async_runtime::block_on(candidate.download(
+            move |chunk, total| on_chunk.chunk(chunk, total),
+            move || on_finish.verifying(),
+        ));
+        progress.settle(download.is_ok());
+        match download {
+            Ok(bytes) => {
+                verified = Some((bytes, route));
+                break;
+            }
+            Err(err) => {
+                let detail = error_preview(&err.to_string());
+                crate::log(&format!(
+                    "updater: download via {} failed: {detail}",
+                    route.label
+                ));
+                failures.push(format!("{}：{detail}", route.label));
+            }
+        }
+    }
+    let Some((bytes, source)) = verified else {
+        show_error_and_wait(
+            app,
+            &current,
+            "下载更新失败",
+            &format!(
+                "已依次尝试 GitHub 加速镜像与 GitHub 官方源，更新包仍未通过下载或签名校验，未安装任何内容。\n\n{}\n\n当前版本继续运行，可稍后从托盘重试。",
+                error_preview(&failures.join("；"))
+            ),
+        );
+        return;
     };
     crate::log(&format!(
-        "updater[{id}]: download verified ({} bytes)",
-        bytes.len()
+        "updater[{id}]: download verified ({} bytes via {})",
+        bytes.len(),
+        source.label
     ));
+    crate::diagnostics::event(
+        "update.download",
+        id,
+        "verified",
+        serde_json::json!({
+            "target_version": update.version,
+            "downloaded_bytes": bytes.len(),
+            "download_source": source.label,
+            "download_source_id": source.id
+        }),
+    );
 
-    let choice = decide(app, ready_view(&current, &update.version, bytes.len()));
+    let choice = decide(
+        app,
+        ready_view(&current, &update.version, bytes.len()).with_source(source.label),
+    );
     if choice.as_deref() != Some(ACTION_INSTALL) {
         crate::log("updater: install declined after download");
         crate::diagnostics::event(
@@ -382,8 +699,10 @@ fn run_update_flow(app: &AppHandle, launcher: &Arc<Launcher>, id: &str) {
         return;
     }
 
-    app.state::<UpdateUi>()
-        .show(app, installing_view(&current, &update.version));
+    app.state::<UpdateUi>().show(
+        app,
+        installing_view(&current, &update.version).with_source(source.label),
+    );
     install_update(app, launcher, &update, &bytes, id);
 }
 
@@ -513,7 +832,9 @@ fn show_error_and_wait(app: &AppHandle, current: &str, heading: &str, detail: &s
 fn checking_view(current: &str) -> UpdateView {
     let mut view = UpdateView::new("checking", current);
     view.heading = "正在核对更新".into();
-    view.detail = "正在读取官方发布通道中的版本和更新说明。不会在后台自动检查。".into();
+    view.detail =
+        "正在依次尝试 gh-proxy.org、gh-proxy.com 镜像，再回退到 GitHub 官方源。只读取版本和更新说明，不会在后台自动检查。"
+            .into();
     view
 }
 
@@ -545,10 +866,10 @@ fn downloading_view(current: &str, target: &str, progress: &ProgressSnapshot) ->
     view.heading = format!("正在下载 Folio v{target}");
     view.detail = match progress.total {
         Some(_) => format!(
-            "正在通过 HTTPS 接收 v{target} 的更新包。下载完成后会先用 Folio 内嵌公钥校验签名，再由你决定是否安装。"
+            "正在通过 HTTPS 接收 v{target} 的更新包，按 gh-proxy.org → gh-proxy.com → GitHub 官方源的顺序尝试。下载完成后会先用 Folio 内嵌公钥校验签名，再由你决定是否安装。"
         ),
         None => format!(
-            "发布通道没有提供 v{target} 的总大小，因此不显示百分比。下载完成后会先校验签名，再由你决定是否安装。"
+            "发布来源没有提供 v{target} 的总大小，因此不显示百分比。下载按 gh-proxy.org → gh-proxy.com → GitHub 官方源依次尝试；完成后会先校验签名，再由你决定是否安装。"
         ),
     };
     view.received_bytes = progress.received;
@@ -767,19 +1088,249 @@ mod tests {
     }
 
     #[test]
-    fn updater_config_stays_on_the_signed_github_feed() {
+    fn updater_config_keeps_the_signed_feed_as_the_official_fallback() {
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         let updater = &config["plugins"]["updater"];
-        assert_eq!(
-            updater["endpoints"][0],
-            "https://github.com/Ck-epsilon/Aura/releases/download/folio-desktop-feed/latest.json"
-        );
+        assert_eq!(updater["endpoints"][0], FEED_URL);
         assert_eq!(updater["requireSignedVersion"], true);
         assert_eq!(updater["windows"]["installMode"], "passive");
         assert!(updater["pubkey"]
             .as_str()
             .is_some_and(|key| !key.is_empty()));
+    }
+
+    #[test]
+    fn mirrors_are_first_and_the_official_origin_is_always_the_last_fallback() {
+        assert_eq!(FEED_ROUTES.len(), 3);
+        assert_eq!(FEED_ROUTES[0].id, "gh-proxy-org");
+        assert_eq!(FEED_ROUTES[1].id, "gh-proxy-com");
+        assert_eq!(FEED_ROUTES.last().unwrap().id, "github-official");
+        assert!(FEED_ROUTES[..2]
+            .iter()
+            .all(|route| route.proxy_prefix.is_some()));
+        assert!(FEED_ROUTES.last().unwrap().proxy_prefix.is_none());
+        for route in FEED_ROUTES {
+            let url = Url::parse(&manifest_url(route)).unwrap();
+            assert_eq!(url.scheme(), "https");
+            assert!(manifest_url(route).ends_with(FEED_URL));
+            assert!(
+                !route.label.contains("公司"),
+                "do not claim verified company ownership"
+            );
+            assert!(!route.label.contains("官方") || route.id == "github-official");
+        }
+        assert_eq!(
+            manifest_url(&FEED_ROUTES[0]),
+            format!("https://gh-proxy.org/{FEED_URL}")
+        );
+        assert_eq!(
+            manifest_url(&FEED_ROUTES[1]),
+            format!("https://gh-proxy.com/{FEED_URL}")
+        );
+        assert_eq!(manifest_url(&FEED_ROUTES[2]), FEED_URL);
+    }
+
+    #[test]
+    fn installer_url_is_derived_from_the_signed_version_not_from_mirror_manifest_json() {
+        // A mirror cannot choose the packet host: only its transport prefix is
+        // added to the official asset path for the version the updater accepted.
+        let official = download_url_for(&FEED_ROUTES[2], "0.3.6").unwrap();
+        assert_eq!(
+            official.as_str(),
+            "https://github.com/Ck-epsilon/Aura/releases/download/folio-desktop-feed/Folio_0.3.6_x64-setup.exe"
+        );
+        let mirrored = download_url_for(&FEED_ROUTES[0], "0.3.6").unwrap();
+        assert_eq!(
+            mirrored.origin().ascii_serialization(),
+            "https://gh-proxy.org"
+        );
+        assert!(mirrored.as_str().ends_with("/Folio_0.3.6_x64-setup.exe"));
+        assert!(download_url_for(&FEED_ROUTES[1], "0.3.6-rc.1")
+            .unwrap()
+            .as_str()
+            .ends_with("/Folio_0.3.6-rc.1_x64-setup.exe"));
+        assert!(download_url_for(&FEED_ROUTES[2], "../../attacker.invalid/payload").is_err());
+        assert!(download_url_for(&FEED_ROUTES[2], "0.3.6/../../payload").is_err());
+        assert!(download_url_for(&FEED_ROUTES[2], "").is_err());
+    }
+
+    fn spawn_http(
+        response_body: &'static str,
+        content_type: &'static str,
+        status: &'static str,
+    ) -> (String, std::thread::JoinHandle<()>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut request = [0_u8; 2048];
+            let _ = stream.read(&mut request);
+            let headers = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                response_body.len()
+            );
+            stream.write_all(headers.as_bytes()).unwrap();
+            stream.write_all(response_body.as_bytes()).unwrap();
+            stream.flush().unwrap();
+        });
+        (format!("http://{address}/latest.json"), handle)
+    }
+
+    fn local_candidate(label: &'static str, url: String) -> ManifestCandidate {
+        ManifestCandidate {
+            label,
+            url,
+            bypass_system_proxy: true,
+        }
+    }
+
+    #[test]
+    fn an_html_200_is_rejected_and_the_next_manifest_source_is_used() {
+        let (html_url, html_server) = spawn_http(
+            "<!doctype html><title>Cloudflare Registrar</title>",
+            "text/html; charset=utf-8",
+            "200 OK",
+        );
+        let manifest = r#"{"version":"0.3.6","notes":"signed release","pub_date":"2026-12-26T00:00:00Z","platforms":{}}"#;
+        let (json_url, json_server) = spawn_http(manifest, "application/octet-stream", "200 OK");
+        let candidates = vec![
+            local_candidate("第一个镜像", html_url),
+            local_candidate("第二个镜像", json_url),
+        ];
+        let result = tauri::async_runtime::block_on(select_manifest(&candidates, |raw, _label| {
+            Ok(Some(raw["version"].as_str().unwrap().to_string()))
+        }));
+        html_server.join().unwrap();
+        json_server.join().unwrap();
+        match result.unwrap() {
+            ManifestSelection::Update { update, source } => {
+                assert_eq!(update, "0.3.6");
+                assert_eq!(source, "第二个镜像");
+            }
+            ManifestSelection::Current { .. } => panic!("the valid manifest must win"),
+        }
+    }
+
+    #[test]
+    fn a_valid_current_manifest_does_not_hide_a_newer_one_on_a_later_source() {
+        let (current_url, current_server) = spawn_http(
+            r#"{"version":"0.3.5","notes":"current","platforms":{}}"#,
+            "application/json",
+            "200 OK",
+        );
+        let (newer_url, newer_server) = spawn_http(
+            r#"{"version":"0.3.6","notes":"newer","platforms":{}}"#,
+            "application/json",
+            "200 OK",
+        );
+        let candidates = vec![
+            local_candidate("旧缓存的镜像", current_url),
+            local_candidate("新的镜像", newer_url),
+        ];
+        let result = tauri::async_runtime::block_on(select_manifest(&candidates, |raw, _label| {
+            let version = raw["version"].as_str().unwrap().to_string();
+            Ok((version == "0.3.6").then_some(version))
+        }));
+        current_server.join().unwrap();
+        newer_server.join().unwrap();
+        match result.unwrap() {
+            ManifestSelection::Update { update, source } => {
+                assert_eq!(update, "0.3.6");
+                assert_eq!(source, "新的镜像");
+            }
+            ManifestSelection::Current { .. } => panic!("the later newer manifest must win"),
+        }
+    }
+
+    #[test]
+    fn only_answered_current_sources_are_reported_and_bad_responses_never_mean_current() {
+        let (first_url, first_server) = spawn_http(
+            r#"{"version":"0.3.5","platforms":{}}"#,
+            "application/json",
+            "200 OK",
+        );
+        let (second_url, second_server) = spawn_http(
+            r#"{"version":"0.3.5","platforms":{}}"#,
+            "application/json",
+            "200 OK",
+        );
+        let candidates = vec![
+            local_candidate("镜像甲", first_url),
+            local_candidate("镜像乙", second_url),
+        ];
+        let result =
+            tauri::async_runtime::block_on(select_manifest(&candidates, |_raw, _label| {
+                Ok(None::<String>)
+            }));
+        first_server.join().unwrap();
+        second_server.join().unwrap();
+        match result.unwrap() {
+            ManifestSelection::Current { sources } => {
+                assert_eq!(sources, "镜像甲、镜像乙");
+            }
+            ManifestSelection::Update { .. } => panic!("no update was offered"),
+        }
+
+        let (text_url, text_server) = spawn_http("not an update", "text/plain", "200 OK");
+        let (missing_url, missing_server) =
+            spawn_http("missing", "text/plain", "503 Service Unavailable");
+        let candidates = vec![
+            local_candidate("镜像甲", text_url),
+            local_candidate("镜像乙", missing_url),
+        ];
+        let result = tauri::async_runtime::block_on(select_manifest(
+            &candidates,
+            |_raw, _label| -> Result<Option<String>, String> {
+                panic!("invalid responses must never reach the updater comparator")
+            },
+        ));
+        text_server.join().unwrap();
+        missing_server.join().unwrap();
+        let error = match result {
+            Err(error) => error,
+            Ok(_) => panic!("no failed transport may become an up-to-date result"),
+        };
+        assert!(error.contains("镜像甲"));
+        assert!(error.contains("不是有效的 JSON"));
+        assert!(error.contains("镜像乙"));
+        assert!(error.contains("HTTP 503"));
+    }
+
+    #[test]
+    fn a_current_answer_plus_a_failed_source_is_not_reported_as_up_to_date() {
+        let (current_url, current_server) = spawn_http(
+            r#"{"version":"0.3.5","platforms":{}}"#,
+            "application/json",
+            "200 OK",
+        );
+        let (failed_url, failed_server) =
+            spawn_http("missing", "text/plain", "503 Service Unavailable");
+        let candidates = vec![
+            local_candidate("旧缓存的镜像", current_url),
+            local_candidate("不可达的官方源", failed_url),
+        ];
+        let result =
+            tauri::async_runtime::block_on(select_manifest(&candidates, |_raw, _label| {
+                Ok(None::<String>)
+            }));
+        current_server.join().unwrap();
+        failed_server.join().unwrap();
+        let error = match result {
+            Err(error) => error,
+            Ok(ManifestSelection::Current { .. }) => {
+                panic!("a reachable stale source must not mask a failed source as up-to-date")
+            }
+            Ok(ManifestSelection::Update { .. }) => panic!("no update was offered"),
+        };
+        assert!(error.contains("旧缓存的镜像"));
+        assert!(error.contains("无法确认已是最新"));
+        assert!(error.contains("不可达的官方源"));
+        assert!(error.contains("HTTP 503"));
     }
 
     #[test]

@@ -21,6 +21,7 @@ const LOADING_VIEW = {
   targetVersion: null,
   heading: '正在打开更新窗口',
   detail: '正在读取这次检查的状态。',
+  source: null,
   notes: null,
   receivedBytes: 0,
   totalBytes: null,
@@ -283,6 +284,13 @@ export default function UpdateApp() {
         )}
 
         <p className="update-detail" id="update-detail">{visible.detail}</p>
+
+        {view?.source && (
+          <p className="update-source">
+            <span>实际来源</span>
+            {view.source}
+          </p>
+        )}
 
         {showTransfer && progress && <TransferMeter view={view} progress={progress} />}
 

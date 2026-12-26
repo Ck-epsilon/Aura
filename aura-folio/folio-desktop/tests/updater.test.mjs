@@ -25,6 +25,7 @@ function view(stage, changes = {}) {
     targetVersion: null,
     heading: '标题',
     detail: '说明',
+    source: null,
     notes: null,
     receivedBytes: 0,
     totalBytes: null,
@@ -110,6 +111,20 @@ test('the update window routes to its own local surface and is not broadcast Hos
   assert.doesNotMatch(read('src', 'UpdateApp.jsx'), /@tauri-apps\/plugin-dialog|window\.confirm|window\.alert/);
   assert.match(read('src-tauri', 'src', 'update_window.rs'), /app\.emit_to\(WINDOW, EVENT, view\)/);
   assert.doesNotMatch(read('src-tauri', 'src', 'update_window.rs'), /app\.emit\(EVENT/);
+});
+
+test('the update window displays the source that actually answered', () => {
+  const updateApp = read('src', 'UpdateApp.jsx');
+  assert.match(updateApp, /view\?\.source &&/);
+  assert.match(updateApp, /实际来源/);
+  const updater = read('src-tauri', 'src', 'updater.rs');
+  assert.match(updater, /const FEED_ROUTES: &\[FeedRoute\]/);
+  assert.match(updater, /async fn select_manifest</);
+  assert.match(updater, /\.restore_update\(raw\)/);
+  assert.match(updater, /builder\.no_proxy\(\)/);
+  assert.match(updater, /if failures\.is_empty\(\)/);
+  assert.match(updater, /candidate\.no_proxy = inherited_no_proxy \|\| route\.proxy_prefix\.is_some\(\);/);
+  assert.doesNotMatch(updater, /progress_source|\.with_source\(route\.label\)/);
 });
 
 test('the updater uses Folio surfaces instead of native Windows dialogs', () => {

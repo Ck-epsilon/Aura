@@ -184,6 +184,25 @@
 .update-sheet--error .update-detail { max-height: 195px; overflow-y: auto; padding-right: 8px; }
 .update-sheet--ready .update-detail { color: var(--ink-soft); }
 
+.update-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 10px;
+  color: var(--ink-faint);
+  font-size: 9.5px;
+  line-height: 1.65;
+  letter-spacing: .025em;
+  overflow-wrap: anywhere;
+}
+.update-source span {
+  color: var(--ink-soft);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .12em;
+}
+
 .update-journey {
   list-style: none;
   display: flex;

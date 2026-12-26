@@ -52,6 +52,10 @@ pub(crate) struct UpdateView {
     pub(crate) target_version: Option<String>,
     pub(crate) heading: String,
     pub(crate) detail: String,
+    /// The mirror or official origin that actually supplied a validated
+    /// manifest, or installer bytes that passed signature verification. Never
+    /// an attempt, a partial download, or a promise.
+    pub(crate) source: Option<String>,
     pub(crate) notes: Option<String>,
     pub(crate) received_bytes: u64,
     pub(crate) total_bytes: Option<u64>,
@@ -68,12 +72,18 @@ impl UpdateView {
             target_version: None,
             heading: String::new(),
             detail: String::new(),
+            source: None,
             notes: None,
             received_bytes: 0,
             total_bytes: None,
             percent: None,
             actions: Vec::new(),
         }
+    }
+
+    pub(crate) fn with_source(mut self, source: &str) -> Self {
+        self.source = Some(source.to_string());
+        self
     }
 
     pub(crate) fn allows(&self, action: &str) -> bool {
@@ -331,5 +341,19 @@ mod tests {
         assert_eq!(value["targetVersion"], "0.3.3");
         assert_eq!(value["actions"][0]["id"], "download");
         assert_eq!(value["actions"][0]["emphasis"], "primary");
+    }
+
+    #[test]
+    fn only_an_answered_source_is_serialized_for_the_update_window() {
+        let checking = UpdateView::new("checking", "0.3.5");
+        assert!(serde_json::to_value(&checking).unwrap()["source"].is_null());
+
+        let ready =
+            UpdateView::new("ready", "0.3.5").with_source("gh-proxy.org · 第三方 GitHub 加速节点");
+        assert_eq!(
+            serde_json::to_value(&ready).unwrap()["source"],
+            "gh-proxy.org · 第三方 GitHub 加速节点"
+        );
+        assert_eq!(ready.stage, "ready");
     }
 }
