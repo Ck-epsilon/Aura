@@ -10,6 +10,7 @@
 import { promises as fs } from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
 import path from 'node:path'
+import { describeAutoBlock } from './auto-block.js'
 
 export const DOCUMENTS = Object.freeze({
   handoff: 'HANDOFF.md',
@@ -180,7 +181,7 @@ async function inspectForSave(root, key) {
  * every failure. A second revision check while holding the per-file queue
  * narrows the external-edit race before the atomic replacement.
  */
-export async function saveDocument(root, rawKey, input) {
+export async function saveDocument(root, rawKey, input, options = {}) {
   const key = documentKey(rawKey)
   if (!input || typeof input !== 'object') fail(400, 'invalid_body', '保存内容必须是对象。')
   if (typeof input.content !== 'string') fail(400, 'content_required', '文档内容必须是文字。')
@@ -189,29 +190,46 @@ export async function saveDocument(root, rawKey, input) {
   }
   const target = documentPath(root, key)
   const queueKey = process.platform === 'win32' ? target.toLowerCase() : target
+  const signal = options && options.signal
+  const checkCancelled = () => {
+    if (!signal || !signal.aborted) return
+    const error = new Error('保存已取消，未写入文件。')
+    error.code = 'AUTO_HANDOFF_CANCELLED'
+    throw error
+  }
+  checkCancelled()
   return locked(queueKey, async () => {
+    checkCancelled()
     const current = await inspectForSave(root, key)
+    checkCancelled()
     const actualRevision = current.exists ? current.revision : null
     if (input.revision !== actualRevision) {
-      fail(409, 'conflict', '磁盘上的文件已经变化，请先决定保留哪一份。', { document: current })
+      fail(409, 'conflict', '磁盘上的文件已经变化，请先决定保留哪一份。', { document: withAutoDescription({ path: root }, current) })
     }
     const eol = current.exists ? current.eol : 'lf'
     const content = normalized(input.content)
     const bytes = Buffer.from(serialized(content, eol), 'utf8')
     if (bytes.length > MAX_DOCUMENT_BYTES) fail(413, 'too_large', '保存后的文档超过 1 MiB，未写入文件。')
     const mode = current.exists ? ((await fs.stat(target)).mode & 0o777) : 0o666
+    checkCancelled()
     const temporary = path.join(root, '.' + DOCUMENTS[key] + '.' + process.pid + '.' + randomBytes(6).toString('hex') + '.tmp')
     let handle
     try {
+      checkCancelled()
       handle = await fs.open(temporary, 'wx', mode)
+      checkCancelled()
       await handle.writeFile(bytes)
+      checkCancelled()
       await handle.sync()
+      checkCancelled()
       await handle.close()
       handle = undefined
+      checkCancelled()
       const latest = await inspectForSave(root, key)
       if ((latest.exists ? latest.revision : null) !== actualRevision) {
-        fail(409, 'conflict', '磁盘上的文件刚刚又被修改，请先决定保留哪一份。', { document: latest })
+        fail(409, 'conflict', '磁盘上的文件刚刚又被修改，请先决定保留哪一份。', { document: withAutoDescription({ path: root }, latest) })
       }
+      checkCancelled()
       await fs.rename(temporary, target)
     } finally {
       if (handle) await handle.close().catch(() => {})
@@ -264,7 +282,21 @@ async function inspectDocument(root, key) {
   }
 }
 
-export function createHandoffHandler({ workspaceRegistry }) {
+function withAutoDescription(workspace, document, autoStatus) {
+  if (!document || document.key !== 'handoff') return document
+  const auto = typeof document.content === 'string'
+    ? describeAutoBlock(document.content)
+    : { state: 'unavailable' }
+  if (typeof autoStatus === 'function') {
+    try {
+      const run = autoStatus(workspace.path)
+      if (run) auto.run = run
+    } catch (_statusFailed) {}
+  }
+  return { ...document, auto }
+}
+
+export function createHandoffHandler({ workspaceRegistry, autoStatus }) {
   async function workspaceOfRequest(id) {
     const workspace = workspaceOfId(workspaceRegistry, id)
     let stat
@@ -284,14 +316,16 @@ export function createHandoffHandler({ workspaceRegistry }) {
       const op = url.pathname.slice('/auraf-handoff'.length).replace(/\/+$/, '') || '/'
       if (req.method === 'GET' && op === '/documents') {
         const workspace = await workspaceOfRequest(url.searchParams.get('workspace'))
-        const documents = await Promise.all(Object.keys(DOCUMENTS).map((key) => inspectDocument(workspace.path, key)))
+        const documents = await Promise.all(Object.keys(DOCUMENTS).map(async (key) => (
+          withAutoDescription(workspace, await inspectDocument(workspace.path, key), autoStatus)
+        )))
         return send(res, 200, { workspace, documents })
       }
       if (req.method === 'POST' && op === '/save') {
         const value = await readJson(req)
         const workspace = await workspaceOfRequest(value.workspace)
         const document = await saveDocument(workspace.path, value.document, { content: value.content, revision: value.revision })
-        return send(res, 200, { ok: true, workspace, document })
+        return send(res, 200, { ok: true, workspace, document: withAutoDescription(workspace, document, autoStatus) })
       }
       if (req.method !== 'GET' && req.method !== 'POST') {
         res.setHeader('allow', 'GET, POST')

@@ -23,7 +23,8 @@
     - id: aurafolio-loop
       name: '@aurafolio/loop'
 
-    # 工作区交接与规则：只编辑根目录的 HANDOFF.md / AGENTS.md，不采集会话。
+    # 工作区交接与规则：编辑根目录的 HANDOFF.md / AGENTS.md；每个普通
+    # 顶层轮次收尾会使用当前模型路由额外整理 HANDOFF.md 的自动区块。
     - id: aurafolio-handoff
       name: '@aurafolio/handoff'
 

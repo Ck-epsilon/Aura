@@ -248,7 +248,7 @@ window.__ModuleLoader__.load({
         ),
         h('section', { className: 'auraf-set-sec', 'aria-labelledby': 'auraf-handoff-title' },
           h('h2', { id: 'auraf-handoff-title' }, '交接与规则'),
-          h('p', { className: 'auraf-set-lede' }, '在当前项目的根目录维护 HANDOFF.md 与 AGENTS.md。新会话由官方指令加载器读取；Folio 不采集对话，也不会自动生成或保存。'),
+          h('p', { className: 'auraf-set-lede' }, '在当前项目的根目录维护 HANDOFF.md 与 AGENTS.md。新会话由官方指令加载器读取；每个合格的本机普通轮次自然收尾时，Folio 会尝试用当前会话的模型路由额外整理 HANDOFF.md 的自动区块（未登记或非本机跳过）。AGENTS.md 仍只在点击保存时写入。'),
           h('div', { className: 'auraf-set-doc' },
             h('div', { className: 'auraf-set-doc-copy' },
               h('strong', null, '交接是文件，不是回忆库。'),
