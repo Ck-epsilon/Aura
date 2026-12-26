@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-26T12:43:42.101Z",
-  "host": "http://127.0.0.1:24857/",
+  "generatedAt": "2026-12-26T12:50:46.803Z",
+  "host": "http://127.0.0.1:54694/",
   "chrome": {
     "product": "Chrome/159.0.8154.113",
     "revision": "@d5259508ce2741a8a95a777bc5322901f84ffbf2",
@@ -35,8 +35,8 @@
       "name": "加载时沿用官方外观的现态并取对应构成主义令牌（不另选皮肤）",
       "pass": true,
       "detail": {
-        "startDark": true,
-        "startBase": "#0b0b09"
+        "startDark": false,
+        "startBase": "#ece2cd"
       }
     },
     {
@@ -47,16 +47,16 @@
       "name": "朱砂红 accent token 与骨白文字 token 随当前官方外观生效",
       "pass": true,
       "detail": {
-        "startAccent": "#b13a28",
-        "startOnAccent": "#f6ecd8"
+        "startAccent": "#a33122",
+        "startOnAccent": "#fbf3e1"
       }
     },
     {
       "name": "官方 inverted-label 语义保持正确（深色为深字，用于浅色 badge/contrast fill）",
       "pass": true,
       "detail": {
-        "startDark": true,
-        "startInverted": "#15110c"
+        "startDark": false,
+        "startInverted": "#fbf3e1"
       }
     },
     {
@@ -121,7 +121,7 @@
         "height": 45.859375,
         "width": 328.984375,
         "parentWidth": 758.390625,
-        "color": "rgb(235, 225, 204)",
+        "color": "rgb(25, 21, 15)",
         "clientRects": 1,
         "viewWidth": 1440,
         "docWidth": 1440,
@@ -462,7 +462,7 @@
     }
   ],
   "screenshots": [
-    "01-welcome-dark-1440.png",
+    "01-welcome-light-1440.png",
     "responsive-960x900.png",
     "responsive-390x844.png",
     "responsive-320x700.png",

@@ -1,7 +1,8 @@
 'use strict'
 
-// Guards for Folio desktop's own two surfaces: the startup shell (launcher.css)
-// and the short-lived update window (updater.css). These are separate from the
+// Guards for Folio desktop's own surfaces: the startup shell (launcher.css),
+// the short-lived update window (updater.css), the React window chrome and the
+// Rust-injected chrome for the official Host page. They are separate from the
 // DSH Web theme and must carry the same Constructivist system: ink/bone +
 // cinnabar + brass, square plates, 4rem grid, a single diagonal red field and
 // a condensed display face. No old paper / green / serif palette may survive.
@@ -13,7 +14,8 @@ const root = path.resolve(__dirname, '..')
 const launcherCss = fs.readFileSync(path.join(root, 'folio-desktop/src/launcher.css'), 'utf8')
 const updaterCss = fs.readFileSync(path.join(root, 'folio-desktop/src/updater.css'), 'utf8')
 const chromeCss = fs.readFileSync(path.join(root, 'folio-desktop/src/window-chrome.css'), 'utf8')
-const all = [launcherCss, updaterCss, chromeCss]
+const hostChromeCss = fs.readFileSync(path.join(root, 'folio-desktop/src-tauri/src/window_chrome/chrome.css'), 'utf8')
+const all = [launcherCss, updaterCss, chromeCss, hostChromeCss]
 const lower = all.join('\n')
 
 const themeBlock = launcherCss.slice(launcherCss.indexOf('@layer theme'), launcherCss.indexOf('@layer layout'))
@@ -72,7 +74,7 @@ for (const old of ['Noto Serif SC', 'Iowan Old Style', 'Avenir Next', '--sage', 
 }
 for (const css of all) {
   for (const m of css.matchAll(/border-radius:\s*([^;]+);/g)) {
-    assert.ok(/^(?:0|inherit)$/.test(m[1].trim()), `desktop radius is not square: ${m[0]}`)
+    assert.ok(/^(?:0(?:\s*!important)?|inherit)$/.test(m[1].trim()), `desktop radius is not square: ${m[0]}`)
   }
 }
 assert.match(launcherCss, /--serif: "Bahnschrift"/)
@@ -89,5 +91,10 @@ assert.match(launcherCss, /\.backdrop \{ display: none; \}/)
 assert.match(launcherCss, /\.ink-red \{[^}]*font-style: normal;/)
 assert.match(updaterCss, /background-color: var\(--paper-raised\);/)
 assert.match(chromeCss, /--window-chrome-close-hover: #b13a28;/)
+assert.match(hostChromeCss, /--folio-chrome-ink: light-dark\(#4c4335, #c9bea5\);/)
+assert.match(hostChromeCss, /--folio-chrome-close-hover: light-dark\(#a33122, #b13a28\);/)
+assert.match(hostChromeCss, /--folio-chrome-close-ink: light-dark\(#fbf3e1, #f6ecd8\);/)
+assert.match(hostChromeCss, /border-radius: 0 !important;/)
+assert.match(launcherCss, /\.step-state \{ font-size: 9px; opacity: 1; letter-spacing: \.08em; \}/)
 
 console.log(`PASS desktop constructivist: ${checks} real-token contrast checks across light/dark; startup + update window share cinnabar/bone/brass, 4rem grid, display face, square geometry; retired paper/sage/serif values absent`)

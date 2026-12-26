@@ -412,7 +412,7 @@ window.__ModuleLoader__.load({
 .auraf-term-send {
   min-width: 78px;
   background: var(--dsw-alias-button-primary-fill);
-  color: var(--dsw-alias-label-primary-inverted);
+  color: var(--auraf-on-accent);
 }
 .auraf-term-send:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
 .auraf-term-send:disabled {

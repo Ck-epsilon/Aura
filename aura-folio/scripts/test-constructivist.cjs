@@ -181,7 +181,7 @@ for (const rule of [
   /body \[role='dialog'\]\s*\{[\s\S]*?linear-gradient\(225deg, transparent 0 78%, var\(--ct-read-wash\) 78% 100%\)/,
   /body \[data-slot='main'\] h1::before,[\s\S]*?background:\s*var\(--auraf-accent\);/,
   /\[data-slot='conversation\.composer'\] button\[class\*='_primary'\]\s*\{[\s\S]*?background:\s*var\(--auraf-accent\) !important;/,
-  /button\[class\*='_primary'\], button\[class\*='_chipActive'\] \{ color: var\(--auraf-on-accent\) !important; \}/,
+  /button\[class\*='_primary'\], a\[class\*='_primary'\], button\[class\*='_chipActive'\] \{ color: var\(--auraf-on-accent\) !important; \}/,
   /input\[type='checkbox'\]:checked \+ \[class\*='_mark'\],[\s\S]*?color: var\(--auraf-on-accent\) !important;/,
   /\[data-slot='sidebar\.brand\.name'\] svg g path \{ fill: var\(--ct-on-current\) !important; \}/,
 ]) {
@@ -228,9 +228,13 @@ assert.match(handoffSource, /\.auraf-handoff-btn\.primary:hover:not\(:disabled\)
 const railSource = fs.readFileSync(path.join(root, 'packages/rail/client.js'), 'utf8')
 assert.match(railSource, /flip % total === 0 \? 'var\(--dsw-alias-label-secondary\)' : PAPER\.accentText,/, 'project-stack “latest” control must use the accent-text role')
 const terminologizeSource = fs.readFileSync(path.join(root, 'packages/terminologize/client.js'), 'utf8')
+assert.match(terminologizeSource, /\.auraf-term-send \{[\s\S]*?background: var\(--dsw-alias-button-primary-fill\);[\s\S]*?color: var\(--auraf-on-accent\);/, 'the terminologize send button must use on-accent ink, not the now-dark inverted label')
 for (const oldFallback of ['#2a5b91', '#1d446d', '#152337', '#3f5065', '#516175', '#f6f3ec', '#fcfaf4', '#fcfbf7', '#1f6470', '#973d49', '#805511', '#d5e1ee', '#21466f', 'rgba(23, 43, 68', 'rgba(42, 91, 145', 'rgba(16, 30, 52', 'rgba(16, 32, 56', 'rgba(23, 42, 66']) {
   assert.equal(terminologizeSource.includes(oldFallback), false, `terminologize still carries a retired blue fallback: ${oldFallback}`)
 }
+assert.match(settingsSource, /\.auraf-study-constructivist \.auraf-study-swatch b:last-child \{ color:#f0d9a3;/, 'the small swatch caption must use the light brass tone')
+const swatchRatio = contrast(parseColor('#f0d9a3'), parseColor('#a33122'))
+assert.ok(swatchRatio >= 4.5, `the swatch caption on cinnabar is ${swatchRatio.toFixed(2)}:1`)
 
 report.settingsCard = { source: 'packages/settings/client.js', evidence: 'one non-interactive div identity card; one group; constructivist copy; red diagonal / ink swatch; square brass mark', interactiveControls: 0 }
 report.minimumTextRatioAcrossModes = +Math.min(...allTextRatios).toFixed(2)

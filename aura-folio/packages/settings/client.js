@@ -49,7 +49,7 @@ window.__ModuleLoader__.load({
 .auraf-study-swatch b:last-child { white-space:nowrap; }
 .auraf-study-constructivist .auraf-study-swatch { background:linear-gradient(45deg, #0b0b09 0 50%, #a33122 50% 100%), linear-gradient(90deg, rgba(235,225,204,.16) 1px, transparent 1px), linear-gradient(180deg, rgba(235,225,204,.16) 1px, transparent 1px), #0b0b09; background-size:100% 100%, 28px 28px, 28px 28px, 100% 100%; box-shadow:inset 0 -1px 0 rgba(235,225,204,.22); }
 .auraf-study-constructivist .auraf-study-swatch b:first-child { color:#ebe1cc; left:20px; top:16px; font-family:var(--auraf-display-font,"Bahnschrift","Microsoft YaHei UI",sans-serif); font-size:42px; font-weight:800; letter-spacing:-.04em; text-shadow:none; }
-.auraf-study-constructivist .auraf-study-swatch b:last-child { color:#b69a62; right:18px; bottom:14px; font-size:9px; letter-spacing:.18em; }
+.auraf-study-constructivist .auraf-study-swatch b:last-child { color:#f0d9a3; right:18px; bottom:14px; font-size:9px; letter-spacing:.18em; }
 .auraf-study-constructivist .auraf-study-mark { background:#b69a62; color:#171107; }
 .auraf-study-copy { padding:20px 24px; display:flex; flex-direction:column; justify-content:center; }
 .auraf-study-name { display:flex; align-items:baseline; gap:8px; font-size:18px; font-weight:650; }
