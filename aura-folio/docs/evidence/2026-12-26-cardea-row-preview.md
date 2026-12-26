@@ -36,4 +36,11 @@ $env:NODE_PATH = 'E:\workspaces\Aura-repo\aura-folio\folio-desktop\node_modules'
 - 同步前安装副本：`C:\Users\cxk\AppData\Local\Folio\packages\cardea\lib\client.js` 是 `2026-12-25T21:34`，SHA-256 `7A092EE1E98B43AD0F90502CA9CCBDD78D6B3E118EDC69547C1870BA813AE487`；README SHA-256 `8FFCA31FD96080579A03E36DBD50946249EE60B7369EE3D7157614B3B36F6648`。两者已备份到 `E:\workspaces\Aura-repo\.aurafolio\installed-cardea-before-fix-20261226-1722\`，该目录不在仓库版本控制中。
 - 只同步安装目录的 `lib/client.js` 与 `README.md`，没有停止或重启 Host、没有改会话数据、没有改其它安装文件。最终源文件与安装副本逐字节哈希一致：client SHA-256 `C11436FA3A8A5B16AB64F2E8713A3EE8AEA4A4E4B591C6BA78A7669345C656C3`；README SHA-256 `E4D693927613E752849E83DFFB85AECEA8D8B9B93848C2AED2FB4AFEBD6A9284`。对安装后的 client 运行 `node --check` 通过，并从文件读到 `BUILD = '2026-12-26T17:27'`。
 - 在实际 Folio 窗口后台重新载入后，可访问性树里的折叠行从旧的 `思考 本组运行总时长未记时 #1–#304 ×124`、`上下文注入 本组运行总时长未记时 #2–#295 ×16` 变为无计时文本的 `思考 #1–#281 ×93` 等；同次类别控件中没有“未记时”。在窗口展开“思考”，真实可访问名给出 `#281 思考 …`、`#277 思考 …` 等单行摘要，完整正文不在折叠行；截图确认预览被省略号截断。17:22 首版的截图里左上条目名只剩“思”，17:27 修订后同一位置恢复完整“思考”，同时仍显示省略的摘要。截图包含会话内容，只保存在本机 `.aurafolio/cardea-row-preview-crop.png`（回归）与 `.aurafolio/cardea-row-preview-fixed.png`（复核），未随仓库提交。
-- 以上实际窗口复核覆盖安装副本载入、类别未记时占位消失、思考类别展开及名称/单行摘要的实际排版。未逐条打开所有摘要验证完整正文，也未把本地改动说成推送、发布或新的安装器构建；后续动作与提交见交付回执。
+- 以上实际窗口复核覆盖安装副本载入、类别未记时占位消失、思考类别展开及名称/单行摘要的实际排版。未逐条打开所有摘要验证完整正文，也未把本地改动说成推送、发布或新的安装器构建。
+
+## 本地提交与合入
+
+- 功能分支 `cardea-row-preview` 的提交是 `4ffd802657ea554b651e948f0d102aa96a44e654`（父提交 `82e99cf36ebebfa471bf76bc9e3c3072c4a448b0`），提交标题为 `feat(cardea): show compact ledger row previews`。
+- 合入时 main 已在本轮前一个 hide 合并之后前进到 `c62209f41cd5cc300a21c6950125e62cbeff6a4c`（角色子智能体预设），不是仍停在 82e99cf。主工作树随后执行 `git merge --no-ff --no-edit cardea-row-preview`，生成合并提交 `90e89ef80a2f32cf5314c5caf2e537ccf97caee6`，两个父提交为 `c62209f41cd5cc300a21c6950125e62cbeff6a4c` 与 `4ffd802657ea554b651e948f0d102aa96a44e654`；无冲突，原有新 main 改动保留。
+- 合并后的 main 工作树再次通过 `node --check`、`test-cardea.cjs`、`test-cardea-rows.cjs` 与 `git diff --check HEAD^1 HEAD`；`git status --porcelain --untracked-files=no` 为空。main 工作树的 client/README 与已同步安装副本的 SHA-256 仍分别相同：`C11436FA3A8A5B16AB64F2E8713A3EE8AEA4A4E4B591C6BA78A7669345C656C3`、`E4D693927613E752849E83DFFB85AECEA8D8B9B93848C2AED2FB4AFEBD6A9284`。
+- 这一步只更新了本地 main、功能分支和当前本机 Folio 安装副本；没有 `git push`、没有发布或标签，也没有生成安装器。
