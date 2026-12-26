@@ -182,7 +182,7 @@ window.__ModuleLoader__.load({
   align-items: center;
   gap: 10px;
   color: var(--dsw-alias-label-primary, #152337);
-  font-family: var(--nl-serif, "Noto Serif SC", "Source Han Serif SC", serif);
+  font-family: var(--auraf-heading-font, "Bahnschrift", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif);
   font-size: 24px;
   font-weight: 650;
   line-height: 1.25;

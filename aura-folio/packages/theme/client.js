@@ -1,10 +1,10 @@
 /**
- * AuraFolio theme — Client half. North Light, the single reading-room theme.
+ * AuraFolio theme — Client half. Constructivist, the single theme.
  *
- * NORTH LIGHT / 北窗: warm porcelain paper and blue-black ink, with a cold blue
- * window, one low warm sun and a serif reading measure of 39rem. Dark mode is
- * the same room at night: deeper blue-black surfaces, unchanged text roles,
- * type scale and accent. There is no skin picker: only the official light/dark
+ * CONSTRUCTIVIST / 构成主义: industrial ink, bone type, a cinnabar main command,
+ * brass micro-labels, square geometry, condensed display type and one asymmetric
+ * red field. Light is the warm-bone edition of the same hard geometry; dark is
+ * the industrial plate. There is no skin picker: only the official light/dark
  * appearance changes the palette.
  *
  * One registered theme package with non-colour official token overrides, one
@@ -20,7 +20,7 @@ window.__ModuleLoader__.load({
   factory() {
     /**
      * Non-colour tokens registered through the official theme service. Every
-     * palette role lives once in NORTHLIGHT_CSS below; no second palette is
+     * palette role lives once in CONSTRUCTIVIST_CSS below; no second palette is
      * registered underneath it.
      */
     const TOKENS = {
@@ -37,7 +37,7 @@ window.__ModuleLoader__.load({
     //   --dsw-font-family     (UI text; rc.5 re-declares it on <body> from the
     //                          official --dsh-font-family-text setting)
     //   --ds-font-family-code (code; re-declared on <body> the same way)
-    // North Light sets the chrome in DIN-like Bahnschrift, with Microsoft YaHei UI
+    // Constructivist sets the chrome in DIN-like Bahnschrift, with Microsoft YaHei UI
     // for CJK, and keeps Sarasa Term for the conversation column's code. The
     // fallbacks below cover non-Windows systems without those installed faces.
     const UI_FONT =
@@ -47,15 +47,15 @@ window.__ModuleLoader__.load({
     const FONT_STYLE_ID = 'aurafolio-fonts'
     const TERM_CLASS = 'aurafont-term'
 
-    // Typography never writes the official font settings. North Light uses
+    // Typography never writes the official font settings. Constructivist uses
     // its own heading face and keeps the conversation's code face scoped; the
     // reader's official UI and Markdown font choices remain authoritative.
 
     /**
-     * North Light's editorial roles: a clear but lighter hierarchy.
-     * First- and second-level headings use weight 700; h3–h6 use 600. Body copy
-     * stays at the official reading weight and is never swept into bold. Headings
-     * keep the display face; welcome titles live in the CSS below.
+     * Constructivist display roles: first- and second-level headings use 800,
+     * h3–h6 use 700. Body copy stays at the official reading weight and is never
+     * swept into bold. Headings keep the display face; welcome titles live in
+     * the CSS below.
      * The stylesheet belongs to the plugin fiber, so unloading removes it.
      */
     const TYPE_STYLE_ID = 'auraf-type-roles'
@@ -66,13 +66,13 @@ window.__ModuleLoader__.load({
       style.textContent = [
         'body h1, body h2 {',
         '  font-family: "Bahnschrift", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Sarasa Gothic SC", sans-serif;',
-        '  font-weight: 700 !important;',
-        '  letter-spacing: 0.02em !important;',
+        '  font-weight: 800 !important;',
+        '  letter-spacing: -0.015em !important;',
         '}',
         'body h3, body h4, body h5, body h6 {',
         '  font-family: "Bahnschrift", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Sarasa Gothic SC", sans-serif;',
-        '  font-weight: 600 !important;',
-        '  letter-spacing: 0.012em !important;',
+        '  font-weight: 700 !important;',
+        '  letter-spacing: -0.005em !important;',
         '}',
       ].join('\n')
       document.head.appendChild(style)
@@ -85,13 +85,14 @@ window.__ModuleLoader__.load({
     const RETIRED_STUDY_KEY = 'auraf.aesthetic.study'
 
     /**
-     * NORTH LIGHT is the only AuraFolio theme. The stylesheet begins with the
-     * shared editorial foundation, then paints the warm porcelain reading
-     * room and its blue-hour night. `auraf.aesthetic.study` is not consulted:
-     * old values (redfield, stone, northlight or anything else) all land here.
+     * CONSTRUCTIVIST is the only AuraFolio theme. The stylesheet begins with the
+     * shared editorial foundation and then paints the industrial ink plate,
+     * cinnabar command keyline, square controls and condensed display type in
+     * both official polarities. `auraf.aesthetic.study` is not consulted: old
+     * values (redfield, stone, constructivist or anything else) all land here.
      */
-    const NORTHLIGHT_FOUNDATION_CSS = `
-/* Shared editorial foundation for layout, controls and motion. North Light
+    const CONSTRUCTIVIST_FOUNDATION_CSS = `
+/* Shared editorial foundation for layout, controls and motion. Constructivist
    owns the palette, typography and reading-room composition below. */
 body {
   background-color: var(--dsw-alias-bg-base) !important;
@@ -107,7 +108,7 @@ body {
   outline-offset: 2px !important;
 }
 
-/* Shared sidebar structure; the North Light block paints its sky and rail. */
+/* Shared sidebar structure; the Constructivist block paints its sky and rail. */
 [class*='_sidebarCol'] {
   background-color: var(--dsw-specific-sidebar-fill) !important;
   background-image: linear-gradient(90deg, var(--auraf-accent) 0 3px, transparent 3px) !important;
@@ -315,222 +316,236 @@ html[data-auraf-theme-motion='off'] [data-slot='conversation.composer'] button[c
 }
 `
 
-    const NORTHLIGHT_CSS = NORTHLIGHT_FOUNDATION_CSS + `
-/* NORTH LIGHT — warm porcelain paper, blue-black ink, a cool north sky in the
-   rail and window, and one small morning-sun accent. The long read is set in
-   Noto Serif SC at 16px/1.92 on a 39rem measure. Low glare is a design
-   hypothesis, not a clinical or blue-light claim. */
+    const CONSTRUCTIVIST_CSS = CONSTRUCTIVIST_FOUNDATION_CSS + `
+/* CONSTRUCTIVIST — industrial ink, bone text, a cinnabar main command, brass
+   micro-labels, square geometry, condensed display type and one asymmetric red
+   field. The long read stays near 39rem, but now in a plain UI sans rather than
+   the old porcelain serif. Low glare is a design choice, not a medical claim. */
 body:not([data-ds-dark-theme]) {
-  --dsw-alias-bg-base: #f3f0e8 !important;
-  --dsw-alias-bg-layer-1: #fcfaf4 !important;
-  --dsw-alias-bg-layer-2: #e6ecf3 !important;
-  --dsw-alias-bg-layer-3: #f6f3ec !important;
-  --dsw-alias-bg-overlay: #fcfbf7 !important;
-  --dsw-alias-border-l1: rgba(23,43,68,0.14) !important;
-  --dsw-alias-border-l2: rgba(23,43,68,0.27) !important;
-  --dsw-alias-border-l3: rgba(23,43,68,0.09) !important;
-  --dsw-alias-border-l4: rgba(23,43,68,0.38) !important;
-  --dsw-alias-border-selected: #2a5b91 !important;
-  --dsw-alias-brand-primary: #22507e !important;
-  --dsw-alias-label-primary: #152337 !important;
-  --dsw-alias-label-secondary: #3f5065 !important;
-  --dsw-alias-label-tertiary: #516175 !important;
-  --dsw-alias-label-caption: #3f5065 !important;
-  --dsw-alias-label-primary-inverted: #fafcff !important;
-  --dsw-alias-state-error-primary: #973d49 !important;
-  --dsw-alias-state-success-primary: #1f6470 !important;
-  --dsw-alias-state-warn-primary: #805511 !important;
-  --dsw-alias-state-idle-primary: #516175 !important;
-  --dsw-specific-sidebar-fill: #e3eaf2 !important;
-  --dsw-alias-appearance-selected-border: #2a5b91 !important;
-  --dsw-alias-button-primary-fill: #2a5b91 !important;
-  --dsw-alias-button-primary-hover: #21466f !important;
-  --dsw-alias-button-primary-dimmed: #d5e1ee !important;
-  --dsw-alias-button-info-fill: #2a5b91 !important;
-  --dsw-alias-button-info-hover: #21466f !important;
-  --dsw-alias-button-ghost-active-fill: rgba(42,91,145,0.10) !important;
-  --dsw-alias-button-ghost-active-border: #2a5b91 !important;
-  --dsw-alias-button-floating-fill: #fcfaf4 !important;
-  --dsw-alias-button-floating-hover: #edf3f9 !important;
-  --dsw-alias-button-elevated-fill: #fcfaf4 !important;
-  --dsw-alias-button-contrast-fill: #152337 !important;
-  --dsw-alias-card-fill: #fcfaf4 !important;
-  --dsw-alias-card-fill-hover: #edf3f9 !important;
-  --dsw-alias-card-tile-fill: rgba(255,252,245,0.55) !important;
-  --dsw-alias-bg-mask-1: rgba(16,30,52,0.40) !important;
-  --dsw-alias-markdown-code-block: #e6ecf3 !important;
-  --dsw-alias-markdown-code-block-banner: #d9e4f0 !important;
-  --dsw-alias-markdown-inline-code: #e9eff5 !important;
-  --dsw-alias-markdown-tag: #d9e5f1 !important;
-  --dsw-alias-markdown-citation: #22507e !important;
-  --dsw-alias-bg-document-selection: rgba(54,101,158,0.22) !important;
-  --auraf-drawer: #e9eff6 !important;
-  --auraf-drawer-edge: rgba(26,44,72,0.22) !important;
-  --auraf-drawer-shadow: rgba(17,34,59,0.16) !important;
-  --auraf-paper: #fcfaf4 !important;
-  --auraf-paper-edge: rgba(26,44,72,0.20) !important;
-  --auraf-paper-shadow: rgba(17,34,59,0.14) !important;
-  --auraf-paper-hi: rgba(255,253,246,0.70) !important;
-  --auraf-paper-lo: rgba(26,44,72,0.045) !important;
-  --auraf-paper-face: #fcfaf4 !important;
-  --auraf-paper-face-lo: #e6ecf3 !important;
-  --auraf-ink: #152337 !important;
-  --auraf-ink-soft: #3f5065 !important;
-  --auraf-accent: #2a5b91 !important;
-  --auraf-accent-soft: rgba(42,91,145,0.10) !important;
-  --auraf-accent-text: #1d446d !important;
-  --auraf-on-accent: #fafcff !important;
-  --auraf-on-error: #fdfaf4 !important;
-  --auraf-action-hover: #21466f !important;
-  --auraf-focus: #1d446d !important;
-  --auraf-r-card: 16px !important;
-  --auraf-r-control: 9px !important;
-  --auraf-r-pill: 999px !important;
-  --auraf-shadow-card: 0 1px 2px rgba(18,37,63,0.05), 0 18px 42px -32px rgba(18,37,63,0.32) !important;
-  --auraf-shadow-pop: 0 20px 56px -24px rgba(16,32,56,0.28), 0 3px 8px rgba(16,32,56,0.06) !important;
-  --auraf-layer-hover: rgba(23,42,66,0.055) !important;
-  --auraf-layer-press: rgba(23,42,66,0.10) !important;
-  --auraf-surface-2: #dce7f3 !important;
-  --auraf-surface-3: #cbdbea !important;
-  --auraf-label-caption: #3f5065 !important;
-  --auraf-state-run: #1e5d82 !important;
-  --auraf-state-new: #1f6470 !important;
-  --auraf-state-ask: #805511 !important;
-  --auraf-lamp-ring: rgba(23,42,66,0.22) !important;
-  --auraf-lamp-glow: rgba(48,96,156,0.22) !important;
-  --nl-sky: rgba(167,196,230,0.56);
-  --nl-paper-warm: rgba(255,243,214,0.48);
-  --nl-sun: #e6b56c;
-  --nl-sun-halo: rgba(230,181,108,0.22);
-  --nl-mullion: rgba(31,64,104,0.19);
-  --nl-read-wash: rgba(167,196,230,0.11);
-  --nl-badge-fill: #f3dfbe;
-  --nl-badge-ink: #654510;
-  --nl-badge-edge: rgba(125,86,27,0.28);
-  --nl-serif: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', SimSun, serif;
-  --auraf-heading-font: var(--nl-serif) !important;
-  /* The settings sheet uses neutral system tokens outside the four core
-     surfaces. Give its paper, fields and selected row the same three roles. */
+  --dsw-alias-bg-base: #ece2cd !important;
+  --dsw-alias-bg-layer-1: #f4ecdc !important;
+  --dsw-alias-bg-layer-2: #e0d4bc !important;
+  --dsw-alias-bg-layer-3: #f1e8d5 !important;
+  --dsw-alias-bg-overlay: #f7f0e2 !important;
+  --dsw-alias-border-l1: rgba(25,21,15,0.18) !important;
+  --dsw-alias-border-l2: rgba(25,21,15,0.34) !important;
+  --dsw-alias-border-l3: rgba(25,21,15,0.10) !important;
+  --dsw-alias-border-l4: rgba(25,21,15,0.50) !important;
+  --dsw-alias-border-selected: #9b3021 !important;
+  --dsw-alias-brand-primary: #8f2b1e !important;
+  --dsw-alias-label-primary: #19150f !important;
+  --dsw-alias-label-secondary: #4c4335 !important;
+  --dsw-alias-label-tertiary: #5b5141 !important;
+  --dsw-alias-label-caption: #4c4335 !important;
+  --dsw-alias-label-primary-inverted: #fbf3e1 !important;
+  --dsw-alias-state-error-primary: #9b3021 !important;
+  --dsw-alias-state-success-primary: #6e5a25 !important;
+  --dsw-alias-state-warn-primary: #7a5414 !important;
+  --dsw-alias-state-idle-primary: #5b5141 !important;
+  --dsw-specific-sidebar-fill: #e0d4b9 !important;
+  --dsw-alias-appearance-selected-border: #9b3021 !important;
+  --dsw-alias-button-primary-fill: #a33122 !important;
+  --dsw-alias-button-primary-hover: #84251a !important;
+  --dsw-alias-button-primary-dimmed: #ccbda2 !important;
+  --dsw-alias-button-info-fill: #a33122 !important;
+  --dsw-alias-button-info-hover: #84251a !important;
+  --dsw-alias-button-ghost-active-fill: rgba(163,49,34,0.12) !important;
+  --dsw-alias-button-ghost-active-border: #9b3021 !important;
+  --dsw-alias-button-floating-fill: #f4ecdc !important;
+  --dsw-alias-button-floating-hover: #ebe1cc !important;
+  --dsw-alias-button-elevated-fill: #f4ecdc !important;
+  --dsw-alias-button-contrast-fill: #19150f !important;
+  --dsw-alias-card-fill: #f4ecdc !important;
+  --dsw-alias-card-fill-hover: #ebe1cc !important;
+  --dsw-alias-card-tile-fill: rgba(25,21,15,0.045) !important;
+  --dsw-alias-bg-mask-1: rgba(15,12,8,0.46) !important;
+  --dsw-alias-markdown-code-block: #e4d8c0 !important;
+  --dsw-alias-markdown-code-block-banner: #d9ccb2 !important;
+  --dsw-alias-markdown-inline-code: #e5d9c1 !important;
+  --dsw-alias-markdown-tag: #d8c8a8 !important;
+  --dsw-alias-markdown-citation: #8f2b1e !important;
+  --dsw-alias-bg-document-selection: rgba(163,49,34,0.24) !important;
+  --auraf-drawer: #e3d7bf !important;
+  --auraf-drawer-edge: rgba(25,21,15,0.22) !important;
+  --auraf-drawer-shadow: rgba(0,0,0,0.20) !important;
+  --auraf-paper: #f4ecdc !important;
+  --auraf-paper-edge: rgba(25,21,15,0.25) !important;
+  --auraf-paper-shadow: rgba(25,21,15,0.16) !important;
+  --auraf-paper-hi: rgba(255,250,237,0.68) !important;
+  --auraf-paper-lo: rgba(25,21,15,0.05) !important;
+  --auraf-paper-face: #f4ecdc !important;
+  --auraf-paper-face-lo: #e0d4bc !important;
+  --auraf-ink: #19150f !important;
+  --auraf-ink-soft: #4c4335 !important;
+  --auraf-accent: #a33122 !important;
+  --auraf-accent-soft: rgba(163,49,34,0.12) !important;
+  --auraf-accent-text: #8f2b1e !important;
+  --auraf-on-accent: #fbf3e1 !important;
+  --auraf-on-error: #fbf3e1 !important;
+  --auraf-action-hover: #84251a !important;
+  --auraf-focus: #19150f !important;
+  --auraf-r-card: 0px !important;
+  --auraf-r-control: 0px !important;
+  --auraf-r-pill: 0px !important;
+  --dsw-radius-xs: 0px !important;
+  --dsw-radius-sm: 0px !important;
+  --dsw-radius-md: 0px !important;
+  --dsw-radius-lg: 0px !important;
+  --dsw-radius-xl: 0px !important;
+  --dsw-radius-panel: 0px !important;
+  --auraf-shadow-card: none !important;
+  --auraf-shadow-pop: 0 24px 64px rgba(0,0,0,0.32), 0 2px 0 rgba(0,0,0,0.10) !important;
+  --auraf-layer-hover: rgba(25,21,15,0.06) !important;
+  --auraf-layer-press: rgba(25,21,15,0.11) !important;
+  --auraf-surface-2: #dacbb0 !important;
+  --auraf-surface-3: #cbb795 !important;
+  --auraf-label-caption: #4c4335 !important;
+  --auraf-state-run: #8f2b1e !important;
+  --auraf-state-new: #6f5a25 !important;
+  --auraf-state-ask: #7a5414 !important;
+  --auraf-lamp-ring: rgba(25,21,15,0.22) !important;
+  --auraf-lamp-glow: rgba(163,49,34,0.22) !important;
+  --auraf-display-font: 'Bahnschrift', 'Arial Narrow', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', sans-serif !important;
+  --auraf-body-font: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', sans-serif !important;
+  --auraf-heading-font: var(--auraf-display-font) !important;
+  --ct-red-field: rgba(163,49,34,0.18);
+  --ct-grid: rgba(25,21,15,0.10);
+  --ct-grid-strong: rgba(25,21,15,0.22);
+  --ct-watermark: rgba(25,21,15,0.08);
+  --ct-read-wash: rgba(163,49,34,0.08);
+  --ct-label-bg: #b69a62;
+  --ct-label-ink: #171107;
+  --ct-label-edge: rgba(25,21,15,0.35);
+  --ct-on-current: #fbf3e1;
   --dsw-alias-settings-card-fill: var(--dsw-alias-bg-layer-1) !important;
   --dsw-alias-settings-card-stroke: var(--dsw-alias-border-l1) !important;
-  --dsw-alias-bg-module-platform: #eef3f8 !important;
-  --dsw-specific-sidebar-nav-item-active: #dce7f3 !important;
-  --dsw-alias-interactive-bg-hover: rgba(23,42,66,0.065) !important;
+  --dsw-alias-bg-module-platform: #e3d7c0 !important;
+  --dsw-specific-sidebar-nav-item-active: #d5c5a6 !important;
+  --dsw-alias-interactive-bg-hover: rgba(25,21,15,0.075) !important;
 }
 body[data-ds-dark-theme] {
-/* Deep-night pass: the page and layers sink toward blue-black. Text roles,
-   accent colours, radii, type scale and reading measure stay unchanged. */
-  --dsw-alias-bg-base: #060b13 !important;
-  --dsw-alias-bg-layer-1: #0b1420 !important;
-  --dsw-alias-bg-layer-2: #142133 !important;
-  --dsw-alias-bg-layer-3: #0f1b2b !important;
-  --dsw-alias-bg-overlay: #0e1926 !important;
-  --dsw-alias-border-l1: rgba(183,206,236,0.17) !important;
-  --dsw-alias-border-l2: rgba(183,206,236,0.28) !important;
-  --dsw-alias-border-l3: rgba(183,206,236,0.10) !important;
-  --dsw-alias-border-l4: rgba(183,206,236,0.42) !important;
-  --dsw-alias-border-selected: #a4c3ee !important;
-  --dsw-alias-brand-primary: #a8c7f0 !important;
-  --dsw-alias-label-primary: #e8ecf3 !important;
-  --dsw-alias-label-secondary: #b2c0d2 !important;
-  --dsw-alias-label-tertiary: #96a8bd !important;
-  --dsw-alias-label-caption: #b2c0d2 !important;
-  --dsw-alias-label-primary-inverted: #0f1e33 !important;
-  --dsw-alias-state-error-primary: #ff9ca1 !important;
-  --dsw-alias-state-success-primary: #8ad8d2 !important;
-  --dsw-alias-state-warn-primary: #e4bf80 !important;
-  --dsw-alias-state-idle-primary: #96a8bd !important;
-  --dsw-specific-sidebar-fill: #04080e !important;
-  --dsw-alias-appearance-selected-border: #a4c3ee !important;
-  --dsw-alias-button-primary-fill: #a4c3ee !important;
-  --dsw-alias-button-primary-hover: #c2daff !important;
-  --dsw-alias-button-primary-dimmed: #293d55 !important;
-  --dsw-alias-button-info-fill: #a4c3ee !important;
-  --dsw-alias-button-info-hover: #c2daff !important;
-  --dsw-alias-button-ghost-active-fill: rgba(164,195,238,0.16) !important;
-  --dsw-alias-button-ghost-active-border: #a4c3ee !important;
-  --dsw-alias-button-floating-fill: #0b1420 !important;
-  --dsw-alias-button-floating-hover: #142131 !important;
-  --dsw-alias-button-elevated-fill: #0b1420 !important;
-  --dsw-alias-button-contrast-fill: #e8ecf3 !important;
-  --dsw-alias-card-fill: #0b1420 !important;
-  --dsw-alias-card-fill-hover: #142131 !important;
-  --dsw-alias-card-tile-fill: rgba(211,227,251,0.055) !important;
-  --dsw-alias-bg-mask-1: rgba(0,4,12,0.68) !important;
-  --dsw-alias-markdown-code-block: #060b13 !important;
-  --dsw-alias-markdown-code-block-banner: #17283c !important;
-  --dsw-alias-markdown-inline-code: #111f30 !important;
-  --dsw-alias-markdown-tag: #172a3f !important;
-  --dsw-alias-markdown-citation: #b4d0fb !important;
-  --dsw-alias-bg-document-selection: rgba(126,171,243,0.34) !important;
-  --auraf-drawer: #09131f !important;
-  --auraf-drawer-edge: rgba(191,213,242,0.18) !important;
-  --auraf-drawer-shadow: rgba(0,0,0,0.50) !important;
-  --auraf-paper: #0b1420 !important;
-  --auraf-paper-edge: rgba(191,213,242,0.20) !important;
-  --auraf-paper-shadow: rgba(0,0,0,0.38) !important;
-  --auraf-paper-hi: rgba(219,233,255,0.045) !important;
-  --auraf-paper-lo: rgba(0,0,0,0.20) !important;
-  --auraf-paper-face: #0b1420 !important;
-  --auraf-paper-face-lo: #142133 !important;
-  --auraf-ink: #e8ecf3 !important;
-  --auraf-ink-soft: #b2c0d2 !important;
-  --auraf-accent: #a4c3ee !important;
-  --auraf-accent-soft: rgba(164,195,238,0.15) !important;
-  --auraf-accent-text: #bbd4f8 !important;
-  --auraf-on-accent: #102238 !important;
-  --auraf-on-error: #2b1117 !important;
-  --auraf-action-hover: #c2daff !important;
-  --auraf-focus: #b9d3f7 !important;
-  --auraf-r-card: 16px !important;
-  --auraf-r-control: 9px !important;
-  --auraf-r-pill: 999px !important;
-  --auraf-shadow-card: 0 1px 2px rgba(0,0,0,0.36), 0 18px 44px -30px rgba(0,0,0,0.70) !important;
-  --auraf-shadow-pop: 0 20px 58px -22px rgba(0,0,0,0.76), 0 3px 8px rgba(0,0,0,0.36) !important;
-  --auraf-layer-hover: rgba(206,225,250,0.080) !important;
-  --auraf-layer-press: rgba(206,225,250,0.125) !important;
-  --auraf-surface-2: #17283b !important;
-  --auraf-surface-3: #20344d !important;
-  --auraf-label-caption: #b2c0d2 !important;
-  --auraf-state-run: #9bcde8 !important;
-  --auraf-state-new: #8ad8d2 !important;
-  --auraf-state-ask: #e4bf80 !important;
-  --auraf-lamp-ring: rgba(0,0,0,0.50) !important;
-  --auraf-lamp-glow: rgba(142,181,250,0.28) !important;
-  --nl-sky: rgba(70,110,170,0.18);
-  --nl-paper-warm: rgba(219,164,91,0.080);
-  --nl-sun: #d2a25e;
-  --nl-sun-halo: rgba(221,178,111,0.10);
-  --nl-mullion: rgba(164,195,238,0.14);
-  --nl-read-wash: rgba(79,119,179,0.065);
-  --nl-badge-fill: #3b3324;
-  --nl-badge-ink: #f0d6a1;
-  --nl-badge-edge: rgba(225,187,120,0.36);
-  --nl-serif: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', SimSun, serif;
-  --auraf-heading-font: var(--nl-serif) !important;
+  --dsw-alias-bg-base: #0b0b09 !important;
+  --dsw-alias-bg-layer-1: #141310 !important;
+  --dsw-alias-bg-layer-2: #1b1712 !important;
+  --dsw-alias-bg-layer-3: #1e1913 !important;
+  --dsw-alias-bg-overlay: #16130e !important;
+  --dsw-alias-border-l1: rgba(235,225,204,0.18) !important;
+  --dsw-alias-border-l2: rgba(235,225,204,0.30) !important;
+  --dsw-alias-border-l3: rgba(235,225,204,0.10) !important;
+  --dsw-alias-border-l4: rgba(235,225,204,0.46) !important;
+  --dsw-alias-border-selected: #e17862 !important;
+  --dsw-alias-brand-primary: #e7a38a !important;
+  --dsw-alias-label-primary: #ebe1cc !important;
+  --dsw-alias-label-secondary: #c9bea5 !important;
+  --dsw-alias-label-tertiary: #a59a84 !important;
+  --dsw-alias-label-caption: #c9bea5 !important;
+  --dsw-alias-label-primary-inverted: #f6ecd8 !important;
+  --dsw-alias-state-error-primary: #ef8c78 !important;
+  --dsw-alias-state-success-primary: #c9ab6c !important;
+  --dsw-alias-state-warn-primary: #e6b66f !important;
+  --dsw-alias-state-idle-primary: #9b917d !important;
+  --dsw-specific-sidebar-fill: #070705 !important;
+  --dsw-alias-appearance-selected-border: #e17862 !important;
+  --dsw-alias-button-primary-fill: #b13a28 !important;
+  --dsw-alias-button-primary-hover: #9f2d20 !important;
+  --dsw-alias-button-primary-dimmed: #3a2c26 !important;
+  --dsw-alias-button-info-fill: #b13a28 !important;
+  --dsw-alias-button-info-hover: #9f2d20 !important;
+  --dsw-alias-button-ghost-active-fill: rgba(177,58,40,0.18) !important;
+  --dsw-alias-button-ghost-active-border: #e17862 !important;
+  --dsw-alias-button-floating-fill: #141310 !important;
+  --dsw-alias-button-floating-hover: #1d1812 !important;
+  --dsw-alias-button-elevated-fill: #141310 !important;
+  --dsw-alias-button-contrast-fill: #ebe1cc !important;
+  --dsw-alias-card-fill: #141310 !important;
+  --dsw-alias-card-fill-hover: #1d1812 !important;
+  --dsw-alias-card-tile-fill: rgba(235,225,204,0.045) !important;
+  --dsw-alias-bg-mask-1: rgba(0,0,0,0.76) !important;
+  --dsw-alias-markdown-code-block: #090806 !important;
+  --dsw-alias-markdown-code-block-banner: #211b14 !important;
+  --dsw-alias-markdown-inline-code: #1b1611 !important;
+  --dsw-alias-markdown-tag: #2a2117 !important;
+  --dsw-alias-markdown-citation: #e79a82 !important;
+  --dsw-alias-bg-document-selection: rgba(206,80,58,0.38) !important;
+  --auraf-drawer: #100e0b !important;
+  --auraf-drawer-edge: rgba(235,225,204,0.18) !important;
+  --auraf-drawer-shadow: rgba(0,0,0,0.55) !important;
+  --auraf-paper: #141310 !important;
+  --auraf-paper-edge: rgba(235,225,204,0.20) !important;
+  --auraf-paper-shadow: rgba(0,0,0,0.40) !important;
+  --auraf-paper-hi: rgba(235,225,204,0.06) !important;
+  --auraf-paper-lo: rgba(0,0,0,0.24) !important;
+  --auraf-paper-face: #141310 !important;
+  --auraf-paper-face-lo: #1b1712 !important;
+  --auraf-ink: #ebe1cc !important;
+  --auraf-ink-soft: #c9bea5 !important;
+  --auraf-accent: #b13a28 !important;
+  --auraf-accent-soft: rgba(177,58,40,0.18) !important;
+  --auraf-accent-text: #e79a82 !important;
+  --auraf-on-accent: #f6ecd8 !important;
+  --auraf-on-error: #2b1210 !important;
+  --auraf-action-hover: #9f2d20 !important;
+  --auraf-focus: #f0cc75 !important;
+  --auraf-r-card: 0px !important;
+  --auraf-r-control: 0px !important;
+  --auraf-r-pill: 0px !important;
+  --dsw-radius-xs: 0px !important;
+  --dsw-radius-sm: 0px !important;
+  --dsw-radius-md: 0px !important;
+  --dsw-radius-lg: 0px !important;
+  --dsw-radius-xl: 0px !important;
+  --dsw-radius-panel: 0px !important;
+  --auraf-shadow-card: none !important;
+  --auraf-shadow-pop: 0 24px 64px rgba(0,0,0,0.70), 0 2px 0 rgba(0,0,0,0.50) !important;
+  --auraf-layer-hover: rgba(235,225,204,0.065) !important;
+  --auraf-layer-press: rgba(235,225,204,0.120) !important;
+  --auraf-surface-2: #211c16 !important;
+  --auraf-surface-3: #2c2419 !important;
+  --auraf-label-caption: #c9bea5 !important;
+  --auraf-state-run: #e49a82 !important;
+  --auraf-state-new: #d2b178 !important;
+  --auraf-state-ask: #e6b66f !important;
+  --auraf-lamp-ring: rgba(0,0,0,0.55) !important;
+  --auraf-lamp-glow: rgba(177,58,40,0.28) !important;
+  --auraf-display-font: 'Bahnschrift', 'Arial Narrow', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', sans-serif !important;
+  --auraf-body-font: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', sans-serif !important;
+  --auraf-heading-font: var(--auraf-display-font) !important;
+  --ct-red-field: rgba(177,58,40,0.30);
+  --ct-grid: rgba(235,225,204,0.075);
+  --ct-grid-strong: rgba(235,225,204,0.20);
+  --ct-watermark: rgba(235,225,204,0.055);
+  --ct-read-wash: rgba(177,58,40,0.12);
+  --ct-label-bg: #b69a62;
+  --ct-label-ink: #171107;
+  --ct-label-edge: rgba(235,225,204,0.30);
+  --ct-on-current: #15110c;
   --dsw-alias-settings-card-fill: var(--dsw-alias-bg-layer-1) !important;
   --dsw-alias-settings-card-stroke: var(--dsw-alias-border-l1) !important;
-  --dsw-alias-bg-module-platform: #0b1622 !important;
-  --dsw-specific-sidebar-nav-item-active: #132235 !important;
-  --dsw-alias-interactive-bg-hover: rgba(183,206,236,0.090) !important;
+  --dsw-alias-bg-module-platform: #15120d !important;
+  --dsw-specific-sidebar-nav-item-active: #211a12 !important;
+  --dsw-alias-interactive-bg-hover: rgba(235,225,204,0.08) !important;
 }
-body { caret-color: var(--auraf-accent-text) !important; }
+body {
+  font-family: var(--auraf-body-font) !important;
+  caret-color: var(--auraf-accent-text) !important;
+}
+[data-slot='sidebar.brand.name'] svg g path { fill: var(--ct-on-current) !important; }
 
-/* Cool sky on the rail, warm light on the desk. A single hairline divides
-   them; no competing slabs or heavy drop shadows. */
+/* Deep ink rail with one cinnabar keyline; square rows and a flat red command. */
 [class*='_sidebarCol'] {
   background-color: var(--dsw-specific-sidebar-fill) !important;
-  background-image: linear-gradient(180deg, var(--nl-read-wash) 0, transparent 16rem) !important;
+  background-image: linear-gradient(90deg, var(--auraf-accent) 0 4px, transparent 4px) !important;
   box-shadow: inset -1px 0 0 var(--dsw-alias-border-l1) !important;
 }
 button[class*='_newSession'] {
   background-color: var(--auraf-accent) !important;
   color: var(--dsw-alias-label-primary-inverted) !important;
-  border: 1px solid transparent !important;
-  border-radius: var(--auraf-r-control) !important;
-  box-shadow: var(--auraf-shadow-card) !important;
-  font-weight: 600 !important;
-  letter-spacing: 0.015em !important;
+  border: 1px solid var(--auraf-accent) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.05em !important;
+  transition: background-color var(--auraf-dur-1) ease !important;
 }
 button[class*='_newSession']:hover {
   background-color: var(--auraf-action-hover) !important;
@@ -539,174 +554,189 @@ button[class*='_newSession']:hover {
 button[class*='_newSession']:active { transform: translateY(1px); box-shadow: none !important; }
 button[class*='_newSession'] kbd { color: inherit !important; opacity: 0.82; }
 
-/* A cool breath under the header in the reading room. The welcome screen
-   adds four panes of north sky, a low sun and a warm pool around the type. */
+/* Every subpage gets the same shallow grid; the welcome hero adds the single
+   asymmetric cinnabar field without laying a gradient glow over its text. */
+body [data-slot='main'] {
+  background-color: var(--dsw-alias-bg-base) !important;
+  background-image:
+    linear-gradient(90deg, var(--ct-grid) 0 1px, transparent 1px),
+    linear-gradient(180deg, var(--ct-grid) 0 1px, transparent 1px) !important;
+  background-size: 4rem 4rem !important;
+  background-repeat: repeat !important;
+}
+body [data-slot='main'] [data-testid='task-manager-page'] { background-color: transparent !important; }
 [data-slot='main.conversation'] > div {
-  background-image: linear-gradient(180deg, var(--nl-read-wash) 0, transparent 17rem) !important;
-  background-repeat: no-repeat !important;
+  background-color: var(--dsw-alias-bg-base) !important;
+  background-image:
+    linear-gradient(90deg, var(--ct-grid) 0 1px, transparent 1px),
+    linear-gradient(180deg, var(--ct-grid) 0 1px, transparent 1px) !important;
+  background-size: 4rem 4rem !important;
+  background-repeat: repeat !important;
 }
 [data-slot='main.conversation']:has([class*='_composerHero']):has([class*='_headline']) > div {
   background-color: var(--dsw-alias-bg-base) !important;
   background-image:
-    radial-gradient(ellipse 30rem 18rem at 50% 45%, var(--nl-paper-warm), transparent 100%),
-    radial-gradient(ellipse 30rem 19rem at 100% 0%, var(--nl-sky), transparent 75%),
-    radial-gradient(circle at calc(100% - 12.5rem) 11.5rem, var(--nl-sun) 0 16px, var(--nl-sun-halo) 17px 50px, transparent 78px),
-    linear-gradient(90deg, transparent 0 calc(100% - 32rem), var(--nl-mullion) calc(100% - 32rem) calc(100% - 32rem + 1px), transparent calc(100% - 32rem + 1px) calc(100% - 16rem), var(--nl-mullion) calc(100% - 16rem) calc(100% - 16rem + 1px), transparent calc(100% - 16rem)),
-    linear-gradient(180deg, var(--nl-mullion) 0 1px, transparent 1px calc(50% - 0.5px), var(--nl-mullion) calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px) calc(100% - 1px), var(--nl-mullion) calc(100% - 1px)) !important;
-  background-size: 100% 100%, 100% 100%, 100% 100%, 32rem 17rem, 32rem 17rem !important;
-  background-position: center, center, center, right top, right top !important;
+    linear-gradient(45deg, transparent 0 65%, var(--ct-red-field) 65% 100%),
+    linear-gradient(90deg, var(--ct-grid) 0 1px, transparent 1px),
+    linear-gradient(180deg, var(--ct-grid) 0 1px, transparent 1px) !important;
+  background-size: 100% 100%, 4rem 4rem, 4rem 4rem !important;
+  background-position: center, left top, left top !important;
   background-repeat: no-repeat !important;
 }
 [data-slot='main.conversation'] [class*='_headline'] { position: relative; }
 [data-slot='main.conversation'] [class*='_headline']::before {
   content: '';
   position: absolute;
-  top: -19px;
+  top: -16px;
   left: 50%;
-  width: 2.25rem;
-  height: 2px;
-  border-radius: 2px;
+  width: 2.5rem;
+  height: 3px;
+  border-radius: 0;
   background: var(--auraf-accent);
   transform: translateX(-50%);
 }
 [data-slot='main.conversation'] [class*='_titleGroup'] {
   color: var(--dsw-alias-label-primary) !important;
-  font-family: var(--nl-serif) !important;
-  font-size: clamp(38px, 4.45vw, 64px) !important;
-  font-weight: 600 !important;
-  line-height: 1.08 !important;
-  letter-spacing: 0.025em !important;
-  white-space: normal !important;
+  font-family: var(--auraf-heading-font) !important;
+  font-size: clamp(32px, 3.25vw, 48px) !important;
+  font-weight: 800 !important;
+  line-height: 0.98 !important;
+  letter-spacing: -0.035em !important;
+  white-space: nowrap !important;
   text-shadow: none !important;
   transform: none !important;
 }
 [data-slot='main.conversation'] [class*='_previewBadge'] {
   align-self: center;
-  background: var(--nl-badge-fill) !important;
-  color: var(--nl-badge-ink) !important;
-  border: 1px solid var(--nl-badge-edge) !important;
-  border-radius: var(--auraf-r-pill) !important;
+  background: var(--ct-label-bg) !important;
+  color: var(--ct-label-ink) !important;
+  border: 1px solid var(--ct-label-edge) !important;
+  border-radius: 0 !important;
   box-shadow: none !important;
-  font-size: 11px !important;
-  font-weight: 650 !important;
-  letter-spacing: 0.08em !important;
+  font-family: var(--auraf-heading-font) !important;
+  font-size: 10px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.10em !important;
   line-height: 18px !important;
-  padding: 2px 9px !important;
+  padding: 2px 8px !important;
   text-shadow: none !important;
   transform: none !important;
 }
 
-/* The long read. 39rem = 624px: 39 Han characters at 16px, inside the usual
-   25–40 character target for continuous Chinese reading. The serif family,
-   generous leading and a 0.8em paragraph block are one typographic system. */
+/* The long read: 39rem, plain UI sans, comfortable leading, razor-flat rules. */
 [data-chat-flow] { max-width: 39rem !important; }
 [data-chat-flow] [class*='_markdown'] {
-  font-family: var(--nl-serif) !important;
+  font-family: var(--auraf-body-font) !important;
   font-size: 16px !important;
-  font-weight: 450 !important;
-  line-height: 1.92 !important;
-  letter-spacing: 0.012em !important;
+  font-weight: 400 !important;
+  line-height: 1.76 !important;
+  letter-spacing: 0.004em !important;
 }
 [data-chat-flow] [class*='_markdown'] p {
-  margin-top: 0.8em !important;
-  margin-bottom: 0.8em !important;
+  margin-top: 0.72em !important;
+  margin-bottom: 0.72em !important;
 }
 [data-chat-flow] [class*='_markdown'] > :first-child { margin-top: 0 !important; }
 [data-chat-flow] [class*='_markdown'] > :last-child { margin-bottom: 0 !important; }
 [data-chat-flow] [class*='_markdown'] :is(h1,h2,h3,h4,h5,h6) {
-  font-family: var(--nl-serif) !important;
-  font-weight: 600 !important;
-  line-height: 1.4 !important;
-  margin-top: 1.65em !important;
-  margin-bottom: 0.6em !important;
-  letter-spacing: 0.02em !important;
+  font-family: var(--auraf-heading-font) !important;
+  font-weight: 700 !important;
+  line-height: 1.18 !important;
+  margin-top: 1.45em !important;
+  margin-bottom: 0.5em !important;
+  letter-spacing: -0.02em !important;
 }
-[data-chat-flow] [class*='_markdown'] :is(h1,h2) { font-weight: 650 !important; }
+[data-chat-flow] [class*='_markdown'] :is(h1,h2) { font-weight: 800 !important; }
 [data-chat-flow] [class*='_markdown'] h2 {
-  padding-bottom: 0.34em;
-  border-bottom: 1px solid var(--nl-mullion);
+  padding-bottom: 0.28em;
+  border-bottom: 1px solid var(--ct-grid-strong);
 }
 [data-chat-flow] [class*='_markdown'] :is(ul,ol) {
-  margin-top: 0.9em !important;
-  margin-bottom: 0.9em !important;
-  padding-left: 1.3em !important;
+  margin-top: 0.8em !important;
+  margin-bottom: 0.8em !important;
+  padding-left: 1.35em !important;
 }
-[data-chat-flow] [class*='_markdown'] li { margin-top: 0.38em !important; margin-bottom: 0.38em !important; }
+[data-chat-flow] [class*='_markdown'] li { margin-top: 0.34em !important; margin-bottom: 0.34em !important; }
 [data-chat-flow] [class*='_markdown'] li::marker { color: var(--auraf-accent-text); }
 [data-chat-flow] [class*='_markdown'] blockquote {
-  margin-top: 1.3em !important;
-  margin-bottom: 1.3em !important;
-  padding: 0.15em 0 0.15em 1.15em !important;
-  border-left: 2px solid var(--auraf-accent) !important;
-  background: transparent !important;
+  margin-top: 1.2em !important;
+  margin-bottom: 1.2em !important;
+  padding: 0.62em 0.95em !important;
+  border-left: 3px solid var(--auraf-accent) !important;
+  background: var(--dsw-alias-bg-layer-1) !important;
   color: var(--dsw-alias-label-secondary) !important;
-  font-family: var(--nl-serif) !important;
+  font-family: var(--auraf-body-font) !important;
 }
 [data-chat-flow] [class*='_markdown'] :is(code,pre,kbd,samp) {
   font-family: 'Cascadia Mono', 'Cascadia Code', Consolas, monospace !important;
 }
 [data-chat-flow] [class*='_markdown'] :not(pre) > code {
   background: var(--dsw-alias-markdown-inline-code) !important;
-  border-radius: 5px !important;
+  border-radius: 0 !important;
   padding: 0.12em 0.32em !important;
   font-size: 0.88em !important;
 }
 [data-chat-flow] [class*='_markdown'] pre {
   line-height: 1.65 !important;
-  border: 1px solid var(--dsw-alias-border-l3) !important;
-  border-radius: var(--auraf-r-control) !important;
+  border: 1px solid var(--dsw-alias-border-l1) !important;
+  border-radius: 0 !important;
 }
 [data-chat-flow] [class*='_markdown'] table {
   font-size: 0.94em !important;
   line-height: 1.65 !important;
 }
 [data-chat-flow] [class*='_markdown'] hr {
-  width: 3.5rem !important;
-  height: 1px !important;
-  margin: 2.5em auto !important;
+  width: 4rem !important;
+  height: 2px !important;
+  margin: 2.4em auto !important;
   border: 0 !important;
   background: var(--auraf-accent) !important;
-  opacity: 0.6;
+  opacity: 0.75;
 }
 [data-chat-flow] [class*='_markdown'] a { text-underline-offset: 0.22em; text-decoration-thickness: 1px; }
 
-/* The user's turn is a blue note in the margin, not another grey bubble. */
+/* The user turn is a filed slip: square, cinnabar keyline and no bubble glow. */
 [data-slot='main.conversation'] [class*='_userStack'] [class*='_bubble'] {
   background-color: var(--auraf-surface-2) !important;
-  border-color: var(--dsw-alias-border-l1) !important;
-  border-radius: 16px 16px 4px 16px !important;
+  border: 1px solid var(--dsw-alias-border-l1) !important;
+  border-left: 4px solid var(--auraf-accent) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
 }
 [data-composer-card] {
   border-color: var(--dsw-alias-border-l1) !important;
-  border-radius: var(--auraf-r-card) !important;
-  box-shadow: var(--auraf-shadow-card) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
 }
 [data-composer-card]:focus-within {
   border-color: var(--auraf-focus) !important;
-  box-shadow: 0 0 0 3px var(--auraf-accent-soft), var(--auraf-shadow-card) !important;
+  box-shadow: inset 0 0 0 1px var(--auraf-focus) !important;
 }
-.auraf-toolcard { background: var(--dsw-alias-card-fill) !important; }
+.auraf-toolcard {
+  background: var(--dsw-alias-card-fill) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
 .auraf-toolcard[data-latest='true'] { border-left-color: var(--auraf-accent) !important; }
 .dcg-body {
   background: var(--dsw-alias-bg-layer-2) !important;
-  border-left-color: var(--dsw-alias-border-l2) !important;
+  border-left-color: var(--dsw-alias-border-l1) !important;
+  border-radius: 0 !important;
 }
 
-/* Titles keep the welcome page's serif voice after leaving the welcome
-   screen. These selectors are deliberately scoped to North Light's main page
-   and dialogs. Controls, labels and code keep their own roles. */
+/* Main pages and dialogs share one condensed display face and square edits. */
 body [data-slot^='main'] :is(h1,h2,h3,h4,h5,h6),
 body [role='dialog'] :is(h1,h2,h3,h4,h5,h6) {
-  font-family: var(--nl-serif) !important;
-  letter-spacing: 0.02em !important;
+  font-family: var(--auraf-heading-font) !important;
+  letter-spacing: -0.015em !important;
 }
 body [data-slot^='main'] :is(h1,h2),
-body [role='dialog'] :is(h1,h2) { font-weight: 650 !important; }
+body [role='dialog'] :is(h1,h2) { font-weight: 800 !important; }
 body [data-slot^='main'] :is(h3,h4,h5,h6),
-body [role='dialog'] :is(h3,h4,h5,h6) { font-weight: 600 !important; }
+body [role='dialog'] :is(h3,h4,h5,h6) { font-weight: 700 !important; }
 
-/* A short window-latch rule turns page and sheet titles into the same
-   editorial furniture without changing their layout or copy. */
+/* A solid cinnabar block before page and sheet titles is the one recurring
+   editorial mark; message Markdown h1 and unrelated plugin details stay clean. */
 body [data-slot='main'] h1::before,
 body [data-auraf-panel='stack'] h2::before,
 body [data-auraf-remote] > h2::before,
@@ -717,29 +747,25 @@ body [role='dialog'] h1.auraf-set-title::before,
 body [data-slot='main'] :is([data-plugin-item-detail],[data-plugin-row-detail],[data-plugin-detail]) h3[class$='_detailTitle']::before {
   content: '';
   display: inline-block;
-  width: 3px;
+  width: 0.46em;
   height: 0.82em;
-  margin-right: 0.5em;
-  border-radius: 2px;
+  margin-right: 0.45em;
+  border-radius: 0;
   background: var(--auraf-accent);
-  vertical-align: -0.05em;
+  vertical-align: -0.06em;
 }
-/* Message Markdown is content, not page chrome: its h1 keeps the serif role
-   and weight above but must not borrow the page title's latch. */
 body [data-slot='main'] [data-chat-flow] h1::before { content: none; }
 
-/* The pages behind the welcome are part of the room. A sky wash continues
-   from the rail into the header margin, while paper cards stay opaque. The
-   settings sheet gets the quieter read wash and paper cards distinct from
-   its cool shell through the tokens above. */
-body [data-slot='main'] {
-  background-image: radial-gradient(ellipse 44rem 21rem at 100% -2rem, var(--nl-sky) 0, transparent 76%) !important;
-  background-repeat: no-repeat !important;
-}
-body [data-slot='main'] [data-testid='task-manager-page'] { background-color: transparent !important; }
+/* Dialogs are flat paper sheets with the same thin grid and a restrained red
+   corner field. They never inherit a blur, a pastel halo or a rounded card. */
 body [role='dialog'] {
-  background-image: radial-gradient(ellipse 32rem 22rem at 100% 0, var(--nl-read-wash), transparent 76%) !important;
-  background-repeat: no-repeat !important;
+  background-color: var(--dsw-alias-bg-layer-1) !important;
+  background-image:
+    linear-gradient(225deg, transparent 0 78%, var(--ct-read-wash) 78% 100%),
+    linear-gradient(90deg, var(--ct-grid) 0 1px, transparent 1px),
+    linear-gradient(180deg, var(--ct-grid) 0 1px, transparent 1px) !important;
+  background-size: 100% 100%, 4rem 4rem, 4rem 4rem !important;
+  background-repeat: no-repeat, repeat, repeat !important;
 }
 `
 
@@ -749,7 +775,7 @@ body [role='dialog'] {
     }
     function installAesthetic(ctx) {
       // The retired three-study switch saved its selection on this device.
-      // North Light is now the only look, so drop that stale preference rather
+      // Constructivist is now the only look, so drop that stale preference rather
       // than carrying a meaningless skin id forward. Storage can be unavailable
       // in hardened browsers; that never blocks the stylesheet.
       try { window.localStorage.removeItem(RETIRED_STUDY_KEY) } catch (_noStorage) {}
@@ -759,7 +785,7 @@ body [role='dialog'] {
       const style = document.createElement('style')
       style.id = AESTHETIC_STYLE_ID
       style.dataset.owner = 'aurafolio-theme'
-      style.textContent = NORTHLIGHT_CSS
+      style.textContent = CONSTRUCTIVIST_CSS
       document.head.appendChild(style)
       ctx.effect(() => () => {
         const current = ownStyle()
@@ -973,7 +999,7 @@ body [role='dialog'] {
         // `theme.setTheme` is the only entry point and it persists through the
         // Host settings scope — the same field the official Appearance row
         // writes. Replaying a localStorage copy on load is what reverted that
-        // choice on the next refresh, so no restore loop runs here. North Light
+        // choice on the next refresh, so no restore loop runs here. Constructivist
         // is the only AuraFolio look; installAesthetic clears the retired study
         // key and never replays it. Core owns the display prefs in `aurafolio.prefs`.
       },

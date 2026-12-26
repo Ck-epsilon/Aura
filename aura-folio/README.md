@@ -22,8 +22,8 @@
 | `rail` | 独立项目栈主面板、会话头部状态入口、手机远程面板与官方侧栏入口 |
 | `cardea` | 按类聚合的过程台账、工具/推理/上下文与失败统计 |
 | `tools` | read / bash / pwsh / edit / write / apply_patch 的工具卡展示 |
-| `theme` | 唯一主题「北窗 / North Light」：暖瓷纸、冷蓝天光、四格窗、统一衬线标题与 39rem 窄书页，并延伸到设置弹层和主页面子页；只随官方浅色／深色切换，深色表面已压得更深。不再提供 AuraFolio 皮肤选择或旧主题服务，见[单一主题实现记录](docs/evidence/2026-12-24-northlight-single-theme.md) |
-| `settings` | 官方设置里的 AuraFolio 分节：唯一静态北窗身份卡、轻动效、纸叠厚度、声音与提示及诊断 |
+| `theme` | 唯一主题「构成主义 / Constructivist」：工业黑、骨白、朱砂红主命令、铜色微标签、直角板、压缩展示字与 39rem 正文书页，覆盖设置弹层和主页面／递归子页面；只随官方浅色／深色切换。不再提供 AuraFolio 皮肤选择或旧主题服务，见[构成主义主题记录](docs/evidence/2026-12-26-constructivist-theme.md) |
+| `settings` | 官方设置里的 AuraFolio 分节：唯一静态构成主义身份卡、轻动效、纸叠厚度、声音与提示及诊断 |
 | `core` | 输入框行为与共享小工具 |
 | `loop` | 会话内循环的 Host 侧提示词投递 |
 | `handoff` | 交接与规则：当前源码分支在每个合格的本机普通顶层轮次自然收尾时自动整理并写入当前工作区根的 `HANDOFF.md`，可审阅、编辑、保存；会额外调用当前模型路由，把 `role/source` 为 user/user 或 assistant/model 的文字（user 来源可能含官方插件生成的续跑／附注）及已有交接交给当前模型提供方。`AGENTS.md` 仍仅显式保存。官方指令加载器读取；不建独立账本、索引或记忆工具。已签名 0.3.5 不含该自动整理改动 |

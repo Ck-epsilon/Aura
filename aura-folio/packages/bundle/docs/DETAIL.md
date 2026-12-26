@@ -15,7 +15,7 @@
 
 | id | 包 | 职责 |
 |---|---|---|
-| `aurafolio-theme` | `@aurafolio/theme` | 唯一主题北窗（North Light）：暖瓷纸、冷蓝四格窗、暖金日晕、统一衬线标题与长读，覆盖设置弹层及主页面子页；浅／深色只跟官方外观切换，第四轮加深夜色。不再有 AuraFolio 主题选择、`data-study` 或旧主题服务。 |
+| `aurafolio-theme` | `@aurafolio/theme` | 唯一主题构成主义（Constructivist）：工业黑、骨白、朱砂红主命令、铜色微标签、直角厚板、压缩展示字与长读，覆盖设置弹层及主页面递归子页；浅／深色只跟官方外观切换。不再有 AuraFolio 主题选择、`data-study` 或旧主题服务。 |
 | `aurafolio-core` | `@aurafolio/core` | 版本、相对时间、路径缩短与客户端显示偏好等共享服务。 |
 | `aurafolio-cardea` | `@aurafolio/cardea` | 会话过程台账，聚合工具、推理、上下文与失败。 |
 | `aurafolio-rail` | `@aurafolio/rail` | 项目栈主面板、会话头部入口、手机远程与官方侧栏入口。 |

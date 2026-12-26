@@ -1,4 +1,4 @@
-// Rail palette and disabled-motion contract for the single North Light theme.
+// Rail palette and disabled-motion contract for the single Constructivist theme.
 // This checks the actual emitted light/dark tokens and source guards, not a
 // rendered WebView screenshot.
 const assert = require('node:assert/strict')
@@ -10,8 +10,8 @@ const theme = fs.readFileSync(path.join(root, 'packages/theme/client.js'), 'utf8
 const rail = fs.readFileSync(path.join(root, 'packages/rail/client.js'), 'utf8')
 const settings = fs.readFileSync(path.join(root, 'packages/settings/client.js'), 'utf8')
 
-const start = theme.indexOf('const NORTHLIGHT_CSS = NORTHLIGHT_FOUNDATION_CSS + `')
-assert.notEqual(start, -1, 'missing the sole North Light stylesheet')
+const start = theme.indexOf('const CONSTRUCTIVIST_CSS = CONSTRUCTIVIST_FOUNDATION_CSS + `')
+assert.notEqual(start, -1, 'missing the sole Constructivist stylesheet')
 const css = theme.slice(theme.indexOf('`', start) + 1, theme.indexOf('\n`', start))
 function variables(selector) {
   const at = css.indexOf(selector)
@@ -79,9 +79,9 @@ assert.match(settings, /\.auraf-study-mark \{[^\n]+color:var\(--auraf-on-accent,
 assert.doesNotMatch(settings, /skewX\(-11deg\)/)
 assert.doesNotMatch(settings, /\.auraf-study[^\n]*(?:cursor:pointer|:hover|aria-pressed|:disabled)/, 'the single theme identity card has no interactive states')
 assert.doesNotMatch(settings, /auraf-study-red|auraf-study-stone|\bstudio\b|aurafolioTheme/, 'settings still references a removed study switcher')
+assert.match(theme, /'  font-weight: 800 !important;'/)
 assert.match(theme, /'  font-weight: 700 !important;'/)
-assert.match(theme, /'  font-weight: 600 !important;'/)
-assert.doesNotMatch(theme, /'  font-weight: 800 !important;'/)
+assert.doesNotMatch(theme, /'  font-weight: 600 !important;'/)
 
 // Regression guards for the literals that caused the audit findings.
 assert.match(rail, /color: sessionIdOf\(session\) === latestId \? PAPER\.accentText/)
@@ -95,4 +95,4 @@ assert.match(rail, /openSessionFn\(id\)\s*\n\s*return/)
 assert.match(rail, /\.auraf-thread:focus-visible \{ opacity:1; outline:2px solid ' \+ PAPER\.accentText/)
 assert.doesNotMatch(rail, /\.auraf-thread:focus-visible \{ opacity:1; outline:none/)
 assert.doesNotMatch(rail, /\.auraf-thread:focus-visible \.auraf-thread-bar \{ height:40px; background:#f4f9ff/)
-console.log(`PASS rail palette: ${checks} final-token contrast checks across light/dark North Light; single-card interaction and disabled-motion guards present`)
+console.log(`PASS rail palette: ${checks} final-token contrast checks across light/dark Constructivist; single-card interaction and disabled-motion guards present`)

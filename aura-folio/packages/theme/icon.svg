@@ -1,7 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="AuraFolio">
-  <rect x="10" y="16" width="36" height="38" rx="6" fill="#d9cbb4" />
-  <rect x="16" y="9" width="36" height="38" rx="6" fill="#f7f4ee" stroke="#b4682b" stroke-width="2" />
-  <path d="M42 9h10v10z" fill="#b4682b" opacity="0.25" />
-  <circle cx="26" cy="21" r="3" fill="#b4682b" />
-  <path d="M24 31h20M24 37h16M24 43h12" stroke="#8a7f70" stroke-width="2" stroke-linecap="round" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="AuraFolio 构成主义主题">
+  <rect width="64" height="64" fill="#0b0b09" />
+  <path d="M0 0h28L0 28Z" fill="#b13a28" />
+  <rect x="32" y="10" width="23" height="23" fill="none" stroke="#ebe1cc" stroke-width="3" />
+  <path d="M39 17h10M39 23h6" stroke="#ebe1cc" stroke-width="3" />
+  <rect x="9" y="41" width="46" height="14" fill="#141310" stroke="#ebe1cc" stroke-width="3" />
+  <rect x="9" y="41" width="8" height="14" fill="#b13a28" />
 </svg>
