@@ -225,6 +225,7 @@ const handoffSource = fs.readFileSync(path.join(root, 'packages/handoff/client.j
 assert.match(handoffSource, /\.auraf-handoff-kicker \{[^\n]*color:var\(--auraf-accent-text,/, 'handoff kicker must be accent-text, not small accent ink')
 assert.match(handoffSource, /\.auraf-handoff-btn\.primary \{[^\n]*color:var\(--auraf-on-accent,/, 'handoff primary buttons must use the on-accent ink')
 assert.match(handoffSource, /\.auraf-handoff-btn\.primary:hover:not\(:disabled\) \{[^\n]*color:var\(--auraf-on-accent,/, 'handoff primary hover must keep the on-accent ink')
+assert.match(handoffSource, /\.auraf-heap-alert button\.primary \{[^\n]*color:var\(--auraf-on-accent,/, 'the main-merged heap-warning primary button must use on-accent ink')
 const railSource = fs.readFileSync(path.join(root, 'packages/rail/client.js'), 'utf8')
 assert.match(railSource, /flip % total === 0 \? 'var\(--dsw-alias-label-secondary\)' : PAPER\.accentText,/, 'project-stack “latest” control must use the accent-text role')
 const terminologizeSource = fs.readFileSync(path.join(root, 'packages/terminologize/client.js'), 'utf8')

@@ -73,7 +73,7 @@ window.__ModuleLoader__.load({
 .auraf-heap-alert-copy span { color:var(--dsw-alias-label-secondary); }
 .auraf-heap-alert-actions { display:flex; gap:6px; flex:0 0 auto; }
 .auraf-heap-alert button { cursor:pointer; min-height:30px; padding:4px 9px; border-radius:var(--auraf-r-control,8px); border:1px solid var(--dsw-alias-border-l2); background:transparent; color:inherit; font:12px inherit; }
-.auraf-heap-alert button.primary { color:var(--auraf-paper,#fff); background:var(--auraf-accent,var(--dsw-alias-brand-primary)); border-color:var(--auraf-accent,var(--dsw-alias-brand-primary)); }
+.auraf-heap-alert button.primary { color:var(--auraf-on-accent,#fff); background:var(--auraf-accent,var(--dsw-alias-brand-primary)); border-color:var(--auraf-accent,var(--dsw-alias-brand-primary)); }
 .auraf-heap-alert button:focus-visible { outline:2px solid var(--auraf-focus,var(--dsw-alias-brand-primary)); outline-offset:2px; }
 @media (max-width:640px) { .auraf-handoff { padding:22px 14px 48px; } .auraf-handoff-editor { padding:14px; height:50vh; } .auraf-handoff-file small { display:block; margin:3px 0 0; } }
 @media (prefers-reduced-motion:reduce) { .auraf-handoff * { animation:none !important; transition:none !important; } }

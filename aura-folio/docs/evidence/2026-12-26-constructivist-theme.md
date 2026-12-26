@@ -19,6 +19,7 @@
 - **阅读。** `[data-chat-flow]` 保持 39rem；正文换成 Segoe UI 系无衬线、16px、1.76 行高、400 字重，标题用 Bahnschrift 窄体展示字。会话正文实测 16px、行高 28.16px、宽 624px。
 - **桌面壳同主题。** `folio-desktop/src/launcher.css` 与 `updater.css` 原先是独立的暖纸 / 鼠尾草绿 / 衬线风格，现已改为同一构成主义系统：工业黑/骨白 / 朱砂/黄铜、Bahnschrift 展示字、4rem 网格与单块 45° 红场、方角；**两份**窗口控件样式——本地 React 壳的 `window-chrome.css` 与导航到官方 Host 后由 Rust `include_str!` 注入的 `src-tauri/src/window_chrome/chrome.css`——以及 `index.html` 的窗口主题色也都同步。它们仍是 Folio 自己的短命启动壳和更新窗，不改官方 Host、对话、工具或更新状态机。
 - **复核后修补的实际配对。** 独立复核发现并修复：深色 `label-primary-inverted` 恢复深字 `#15110c`（官方附件移除钮、文件卡和版本 badge 的浅色对比填充需要它）；主题自有的朱砂按钮都改用 `--auraf-on-accent`；官方 `.primary` / `.chipActive` / 账户页 `a.primary` 在深色朱砂填充上改为显式 on-accent 文字（默认 `label-primary-foreground` 在深色是深字）；官方 checkbox 勾选后的背景同样是深色朱砂而图标原用深 foreground，现也改为 on-accent 图/横杠；`terminologize` 的 `.auraf-term-send` 从 inverted 改为 on-accent；handoff 主按钮和「回到最新」改字角色，旧冷蓝 fallback 全删；桌面启动壳 `.step-state` 移除 0.72 透明度（原会把等待文字降到 3.5–4.2:1）；身份卡斜分 swatch 小字改为浅铜 `#f0d9a3`（在朱砂上 5.02:1）。浏览器实测「添加插件」和交接页主按钮（本次 UI 为「交接到新会话」）均为背景 `rgb(177,58,40)`、文字 `rgb(246,236,216)`。
+- **rebase main 后的交叉回归。** 交付前发现 main 已前进到 `6d6d71a`（手机远程单入口、Host 内存、handoff 警告），已把本分支 rebase 到该 main，保留全部新功能。新 main 的 handoff 堆内存警告 CTA `.auraf-heap-alert button.primary`（70% heap 时的「去交接」）仍用 `--auraf-paper` 作深色朱砂填充上的文字，实算 3.10:1；已改为 `--auraf-on-accent`（深色 5.11:1）并加源守卫。对 main 的 22 个改动文件逐一核对：17 个与 main byte-identical，其余 5 个只有主题相关改动，没有丢失 main 的新内容。
 
 ## 自动化验证
 
