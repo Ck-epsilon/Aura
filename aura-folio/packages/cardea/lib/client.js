@@ -39,7 +39,7 @@ window.__ModuleLoader__.load({
  * registration turns "did my change load?" into a single console line instead of
  * a guess: bump this whenever the bundle changes.
  */
-const BUILD = '2026-12-25T23:36'
+const BUILD = '2026-12-26T17:27'
 
 const BODY_LIMIT = 4000
 const ITEM_LIMIT = 25
@@ -101,7 +101,7 @@ const CSS = [
 	'.dcg-item[data-running] .dcg-item-name{color:var(--dsw-alias-brand-primary)}',
 	'.dcg-item-program{flex:none;color:var(--dsw-alias-label-caption);font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px)}',
 	'.dcg-item-exit{flex:none;padding:0 4px;border-radius:3px;background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 10%,transparent);color:var(--dsw-alias-state-error-primary);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);line-height:16px;font-variant-numeric:tabular-nums}',
-	'.dcg-item-text{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+	'.dcg-item-text{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
 	'.dcg-item-clock,.dcg-item-time{flex:none;color:var(--dsw-alias-label-caption);font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);font-variant-numeric:tabular-nums}',
 	'.dcg-item-chevron{flex:none;color:var(--dsw-alias-label-caption);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 2px)}',
 	'.dcg-thumbs{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 6px 22px}',
@@ -236,11 +236,12 @@ function cardeaFolds(policy) {
 /**
  * The four modes' ledger semantics in one testable place.
  *
- * compact hides timings, previews and failure prose but keeps the time
- * ordinal on every timed item and category; standard restores the timing and
- * text metadata; detailed additionally shows absolute clocks and category time
- * ranges (the shipped `stepGrouping: history` behavior). verbose never reaches
- * the row components: Cardea yields all rows and program calls to DSH.
+ * compact hides timings and failure prose but keeps the time ordinal on every
+ * timed item and category, along with each item's one-line preview (including
+ * reasoning). standard restores the timing and text metadata; detailed
+ * additionally shows absolute clocks and category time ranges (the shipped
+ * `stepGrouping: history` behavior). verbose never reaches the row components:
+ * Cardea yields all rows and program calls to DSH.
  */
 function cardeaDensityOf(policy) {
 	const mode = cardeaModeOf(policy)
@@ -249,10 +250,10 @@ function cardeaDensityOf(policy) {
 	return {
 		mode,
 		showMeta: rows,
-		showText: rows,
+		showText: mode !== 'verbose',
 		detailed,
 		showRanges: detailed,
-		showReasoningPreview: policy.settledReasoningPreview === true,
+		showReasoningPreview: mode === 'compact' || policy.settledReasoningPreview === true,
 		showLiveDetail: policy.liveProcessDetail === true,
 		showOrdinal: mode !== 'verbose',
 		showClock: detailed,
