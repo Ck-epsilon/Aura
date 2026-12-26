@@ -47,6 +47,7 @@ const TurnStatusView = sandbox.__cardeaTurnStatusView
 assert.equal(typeof TurnStatusView, 'function')
 const CategoryRow = sandbox.__cardeaCategoryRow
 assert.equal(typeof CategoryRow, 'function')
+const CollectProcess = sandbox.__cardeaCollectProcess
 
 function render(item, extra) {
   return renderToStaticMarkup(React.createElement(ItemRow, {
@@ -73,7 +74,7 @@ assert.equal(expandableRow.includes('tool result'), false, 'body stays hidden un
 const summaryRow = render({ preview: 'read src/app.js', body: 'FULL BODY', ordinal: 7 }, { showMeta: false, showOrdinal: true })
 assert.match(summaryRow, /class="dcg-item-text"[^>]*>read src\/app\.js</)
 assert.match(summaryRow, /title="read src\/app\.js"/)
-assert.equal(summaryRow.includes('FULL BODY'), false, 'the summary never replaces the collapsed full-body boundary')
+assert.equal(summaryRow.includes('FULL BODY'), false, 'a different full-body string stays collapsed behind its summary')
 assert.equal(summaryRow.includes('dcg-item-time'), false, 'compact hides timing metadata but keeps the summary')
 assert.equal(render({ preview: 'should not show', body: 'tool result' }, { showPreview: false }).includes('should not show'), false, 'showPreview:false still suppresses the summary')
 
@@ -138,7 +139,7 @@ const reasoningGroup = {
 }
 const compactThinking = renderToStaticMarkup(React.createElement(CategoryBody, { group: reasoningGroup, showMeta: false, showText: true, showReasoningPreview: true, showOrdinal: true, showClock: false }))
 assert.match(compactThinking, /class="dcg-item-text"[^>]*>先确认 &lt;根因&gt; &amp; 回滚点</)
-assert.equal(compactThinking.includes('完整推理正文不应出现在折叠行'), false, 'the compact thinking summary is not its full body')
+assert.equal(compactThinking.includes('完整推理正文不应出现在折叠行'), false, 'a different full-body string stays collapsed behind its summary')
 assert.equal(compactThinking.includes('未记时'), false, 'an untimed thinking row has no placeholder beside its summary')
 const gatedThinking = renderToStaticMarkup(React.createElement(CategoryBody, { group: reasoningGroup, showMeta: false, showText: true, showReasoningPreview: false, showOrdinal: true, showClock: false }))
 assert.equal(gatedThinking.includes('先确认'), false, 'the reasoning-preview gate still applies when explicitly disabled')
@@ -346,13 +347,13 @@ const compactReasoningNode = {
   },
 }
 const compactReasoningSnapshot = { order: ['reasoning-row'], nodes: new Map([['reasoning-row', compactReasoningNode]]), legacy: { partial: null } }
-function renderReasoningWithPolicy(policy) {
-  forcedState = { turn: 1, keys: { think: true } }
-  try {
-    return renderToStaticMarkup(React.createElement(TurnStatusView, {
-      node: turnNode,
-      useChat: (selector) => selector(compactReasoningSnapshot),
-      turnProcess: { open: true, setOpen() {} },
+function renderReasoningWithPolicy(policy, snapshot = compactReasoningSnapshot) {
+	forcedState = { turn: 1, keys: { think: true } }
+	try {
+		return renderToStaticMarkup(React.createElement(TurnStatusView, {
+			node: turnNode,
+			useChat: (selector) => selector(snapshot),
+			turnProcess: { open: true, setOpen() {} },
       cardeaFold: true,
       cardeaMotion: true,
       cardeaPolicy: policy,
@@ -363,10 +364,61 @@ function renderReasoningWithPolicy(policy) {
 }
 const compactReasoningMarkup = renderReasoningWithPolicy(compactPolicy)
 assert.match(compactReasoningMarkup, /class="dcg-item-text"[^>]*>先确认 &lt;根因&gt; &amp; 回滚点 细节/, 'compact shows the real reasoning item preview in the Turn ledger')
-assert.equal(compactReasoningMarkup.includes(compactReasoningBody), false, 'the reasoning summary never leaks the clipped full body')
+assert.equal(compactReasoningMarkup.includes(compactReasoningBody), false, 'the reasoning preview omits the tail beyond its 200-character excerpt')
 assert.equal(compactReasoningMarkup.includes('未记时'), false, 'an untimed compact reasoning row shows its summary without a timing placeholder')
 assert.equal(compactReasoningMarkup.includes('dcg-item-ord'), false, 'an untimed compact reasoning row also gets no invented ordinal')
 assert.equal(compactReasoningMarkup.includes('dcg-item-time'), false, 'the reasoning preview does not turn on compact timing metadata')
+
+function reasoningItemOf(snapshot) {
+	const categories = CollectProcess({ spec: { turn: 1 }, order: snapshot.order, store: snapshot.nodes, t: undefined, live: false, streamingReasoning: false }).categories
+	return categories.find((category) => category.key === 'think').items[0]
+}
+function reasoningSnapshotFor(key, text) {
+	const node = { ...compactReasoningNode, data: { ...compactReasoningNode.data, blocks: [{ kind: 'reasoning', text }] } }
+	return { order: [key], nodes: new Map([[key, node]]), legacy: { partial: null } }
+}
+const shortReasoningText = '先确认根因，再决定是否继续。'
+const shortReasoningSnapshot = reasoningSnapshotFor('short-reasoning-row', shortReasoningText)
+const shortReasoningItem = reasoningItemOf(shortReasoningSnapshot)
+assert.equal(shortReasoningItem.preview, shortReasoningText, 'a short reasoning line is its own complete one-line preview')
+assert.equal(shortReasoningItem.body, shortReasoningText, 'the expanded body still retains the short source text')
+const shortReasoningMarkup = renderReasoningWithPolicy(compactPolicy, shortReasoningSnapshot)
+assert.match(shortReasoningMarkup, /class="dcg-item-text"[^>]*>先确认根因，再决定是否继续。<\/span>/, 'a short line may be fully visible as the one-line preview; the 200-character cap only truncates longer text')
+
+const boundaryReasoningText = '甲'.repeat(200)
+const boundaryReasoningItem = reasoningItemOf(reasoningSnapshotFor('boundary-reasoning-row', boundaryReasoningText))
+assert.equal(boundaryReasoningItem.preview, boundaryReasoningText, 'exactly 200 characters still fit in the preview')
+const longerReasoningText = boundaryReasoningText + '尾'
+const longerReasoningItem = reasoningItemOf(reasoningSnapshotFor('over-boundary-reasoning-row', longerReasoningText))
+assert.equal(longerReasoningItem.preview, boundaryReasoningText, 'the preview stops at its 200-character cap')
+assert.equal(longerReasoningItem.body, longerReasoningText, 'the expanded body keeps the text beyond the preview cap')
+const longerReasoningMarkup = renderReasoningWithPolicy(compactPolicy, reasoningSnapshotFor('over-boundary-reasoning-row', longerReasoningText))
+assert.equal(longerReasoningMarkup.includes(longerReasoningText), false, 'a 201-character source does not place its capped tail in the collapsed row')
+
+const retryFailure = { code: 'rate_limit', message: 'Rate limit reached; try again in 20s' }
+const retryWithFailureAttempt = { kind: 'model-retry', seq: 42, time: 5000, retryState: 'failed', retry: 1, failure: retryFailure }
+const retryWithFailureNode = { kind: 'model-retry', anchorSeq: 42, location: compactReasoningNode.location, data: { attempts: [retryWithFailureAttempt], current: retryWithFailureAttempt, inFlight: false, failed: true } }
+const retryFailureSnapshot = { order: ['retry-failure-row'], nodes: new Map([['retry-failure-row', retryWithFailureNode]]), legacy: { partial: null } }
+const retryFailureItem = CollectProcess({ spec: { turn: 1 }, order: retryFailureSnapshot.order, store: retryFailureSnapshot.nodes, t: undefined, live: false, streamingReasoning: false }).categories.find((category) => category.key === 'retry').items[0]
+assert.equal(retryFailureItem.compactPreview, '第 1 次重试', 'the compact retry preview is derived from the attempt, not its structured failure')
+assert.match(retryFailureItem.preview, /rate_limit · Rate limit reached; try again in 20s/, 'the existing detailed preview still carries retry failure metadata')
+assert.match(retryFailureItem.body, /Rate limit reached; try again in 20s/, 'the expanded retry body still carries the failure detail')
+const retryTurnNode = { ...turnNode, data: { turn: 1, messageCount: 0, toolCallCount: 0, subagentCount: 0 } }
+function renderRetryWithPolicy(policy) {
+	forcedState = { turn: 1, keys: { retry: true } }
+	try {
+		return renderTurn({ node: retryTurnNode, useChat: (selector) => selector(retryFailureSnapshot), cardeaPolicy: policy })
+	} finally {
+		forcedState = undefined
+	}
+}
+const compactRetryMarkup = renderRetryWithPolicy(compactPolicy)
+assert.match(compactRetryMarkup, /class="dcg-item-text"[^>]*>第 1 次重试</, 'compact shows a useful attempt-only retry summary through the real Turn renderer')
+for (const reason of [retryFailure.code, retryFailure.message]) {
+	assert.equal(compactRetryMarkup.includes(reason), false, 'compact must not expose the structured failure detail: ' + reason)
+}
+const standardRetryMarkup = renderRetryWithPolicy(standardPolicy)
+assert.match(standardRetryMarkup, /class="dcg-item-text"[^>]*>第 1 次重试 · rate_limit · Rate limit reached; try again in 20s</, 'standard density keeps the existing retry detail preview')
 
 const finishedTimingGroup = {
   key: 'tool:pwsh',
