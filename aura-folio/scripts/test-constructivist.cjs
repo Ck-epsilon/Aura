@@ -182,6 +182,7 @@ for (const rule of [
   /body \[data-slot='main'\] h1::before,[\s\S]*?background:\s*var\(--auraf-accent\);/,
   /\[data-slot='conversation\.composer'\] button\[class\*='_primary'\]\s*\{[\s\S]*?background:\s*var\(--auraf-accent\) !important;/,
   /button\[class\*='_primary'\], button\[class\*='_chipActive'\] \{ color: var\(--auraf-on-accent\) !important; \}/,
+  /input\[type='checkbox'\]:checked \+ \[class\*='_mark'\],[\s\S]*?color: var\(--auraf-on-accent\) !important;/,
   /\[data-slot='sidebar\.brand\.name'\] svg g path \{ fill: var\(--ct-on-current\) !important; \}/,
 ]) {
   assert.match(source, rule, `constructivist composition rule missing: ${rule}`)

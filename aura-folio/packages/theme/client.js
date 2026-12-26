@@ -150,11 +150,14 @@ button[class*='_newSession']:hover {
 button[class*='_newSession']:active { transform: translateY(1px); box-shadow: none !important; }
 button[class*='_newSession']:disabled { opacity: 0.48 !important; cursor: not-allowed; box-shadow: none !important; }
 
-/* Official primary/info buttons and active feedback chips use the stock label
-   foreground for light brand fills. Our dark-palette cinnabar fill is dark, so
-   they read the explicit on-cinnabar ink instead; switches, checkmarks and
-   state dots keep the stock foreground where it belongs. */
+/* Official primary/info buttons, active feedback chips and checked checkboxes
+   use the stock label foreground for light brand fills. Our dark-palette
+   cinnabar fill is dark, so they read the explicit on-cinnabar ink instead;
+   switches and state dots keep the stock foreground where it belongs. */
 button[class*='_primary'], button[class*='_chipActive'] { color: var(--auraf-on-accent) !important; }
+input[type='checkbox']:checked + [class*='_mark'],
+input[type='checkbox']:indeterminate + [class*='_mark'] { color: var(--auraf-on-accent) !important; }
+input[type='checkbox']:indeterminate ~ [class*='_dash'] { background: var(--auraf-on-accent) !important; }
 button[class*='_newSession'] kbd {
   color: inherit !important;
   background: transparent !important;

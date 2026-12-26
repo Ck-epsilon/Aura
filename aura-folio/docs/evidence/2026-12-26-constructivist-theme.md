@@ -18,7 +18,7 @@
 - **设置身份卡。** 外观由旧「窗 / NORTH LIGHT」改为单张非交互的「构 / CONSTRUCTIVIST / 构成主义 / 工业黑、骨白与朱砂红，合成一座可操作的纪念碑。 / 唯一主题」卡；`role=group`、`aria-label="唯一主题：构成主义"`、`data-single-theme="constructivist"`，无 button/link/tab stop/handler。`AURAFOLIO · READER’S DESK` 也改成 `AURAFOLIO · CONSTRUCTIVIST DESK`。包描述、locale、图标和 `packages/terminologize/client.js` 的标题字体引用一起更新。
 - **阅读。** `[data-chat-flow]` 保持 39rem；正文换成 Segoe UI 系无衬线、16px、1.76 行高、400 字重，标题用 Bahnschrift 窄体展示字。会话正文实测 16px、行高 28.16px、宽 624px。
 - **桌面壳同主题。** `folio-desktop/src/launcher.css` 与 `updater.css` 原先是独立的暖纸 / 鼠尾草绿 / 衬线风格，现已改为同一构成主义系统：工业黑/骨白 / 朱砂/黄铜、Bahnschrift 展示字、4rem 网格与单块 45° 红场、方角；`window-chrome.css` 与 `index.html` 的窗口主题色也同步。它们仍是 Folio 自己的短命启动壳和更新窗，不改官方 Host、对话、工具或更新状态机。
-- **复核后修补的实际配对。** 独立复核发现并修复：深色 `label-primary-inverted` 恢复深字 `#15110c`（官方附件移除钮、文件卡和版本 badge 的浅色对比填充需要它）；主题自有的朱砂按钮都改用 `--auraf-on-accent`；官方 `.primary` / `.chipActive` 在深色朱砂填充上改为显式 on-accent 文字（默认 `label-primary-foreground` 在深色是深字）；handoff 主按钮和「回到最新」改词/改字角色；`terminologize` 的旧冷蓝 fallback 全删除。浏览器实测「添加插件」和「创建 HANDOFF.md」按钮均为背景 `rgb(177,58,40)`、文字 `rgb(246,236,216)`。
+- **复核后修补的实际配对。** 独立复核发现并修复：深色 `label-primary-inverted` 恢复深字 `#15110c`（官方附件移除钮、文件卡和版本 badge 的浅色对比填充需要它）；主题自有的朱砂按钮都改用 `--auraf-on-accent`；官方 `.primary` / `.chipActive` 在深色朱砂填充上改为显式 on-accent 文字（默认 `label-primary-foreground` 在深色是深字）；官方 checkbox 勾选后的背景同样是深色朱砂而图标原用深 foreground，现也改为 on-accent 图/横杠；handoff 主按钮和「回到最新」改词/改字角色；`terminologize` 的旧冷蓝 fallback 全删除。浏览器实测「添加插件」和「创建 HANDOFF.md」按钮均为背景 `rgb(177,58,40)`、文字 `rgb(246,236,216)`。
 
 ## 自动化验证
 

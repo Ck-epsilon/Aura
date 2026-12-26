@@ -39,7 +39,7 @@
 - **不另造偏好。** 主题不调用官方 `theme.setTheme` 或 `ctx.theme.setFontFamily`，不写官方颜色或字体偏好；颜色只跟随官方浅／深色。设置页 inject 与 slot payload 仍只有 `prefs`、`sounds`、`version`，没有主题服务或主题选择状态。
 - **作用域与卸载。** 字体、标题角色、会话 `.aurafont-term`、主题 `<style>`、动效订阅都在各自 `ctx.effect` 中建立并撤回。卸载或 HMR 只移除自己的节点与 `data-auraf-theme-motion`。
 - **复核改动。** `packages/terminologize/client.js` 的标题字体改用 `--auraf-heading-font`，不再引用已删除的 `--nl-serif`。`packages/settings/client.js` 的旧 `.auraf-study-north` 卡样与文案改为 `.auraf-study-constructivist`；主题/设置包的 locale、描述与图标同步到新的身份。
-- **复核后的对比度修补。** 深色 `--dsw-alias-label-primary-inverted` 恢复为深字 `#15110c`（官方附件移除钮、文件卡与版本 badge 用它配浅色 `button-contrast-fill` / `label-primary`）；主题自己的朱砂按钮一律用 `--auraf-on-accent`，不再借用 inverted token。官方 `.primary` / `.primaryButton` / `.chipActive` 的深色填充文字则用显式 `button[class*='_primary'], button[class*='_chipActive'] { color: var(--auraf-on-accent) !important; }` 覆盖，因为其默认 `label-primary-foreground` 在深色是深字，适合官方浅色 brand 填充但不适合深色朱砂。`handoff` 主按钮文字改用 on-accent，kicker 与项目栈「回到最新」改用 accent-text；`terminologize` 的旧冷蓝 fallback 全部删除。
+- **复核后的对比度修补。** 深色 `--dsw-alias-label-primary-inverted` 恢复为深字 `#15110c`（官方附件移除钮、文件卡与版本 badge 用它配浅色 `button-contrast-fill` / `label-primary`）；主题自己的朱砂按钮一律用 `--auraf-on-accent`，不再借用 inverted token。官方 `.primary` / `.primaryButton` / `.chipActive` 的深色填充文字用显式 `button[class*='_primary'], button[class*='_chipActive'] { color: var(--auraf-on-accent) !important; }` 覆盖，因为其默认 `label-primary-foreground` 在深色是深字，适合官方浅色 brand 填充但不适合深色朱砂；官方 checked checkbox 的勾选标记/横杠（背景同样是 `button-primary-fill`）也改为 on-accent。`handoff` 主按钮文字改用 on-accent，kicker 与项目栈「回到最新」改用 accent-text；`terminologize` 的旧冷蓝 fallback 全部删除。
 
 ## 验证范围
 
