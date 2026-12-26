@@ -1,4 +1,4 @@
-# AuraFolio · Folio Desktop 0.3.5
+# AuraFolio · Folio Desktop 0.3.6
 
 > Windows 上官方 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai) Web 的桌面入口与官方插件增强。<br>
 > Tauri 2 + React + Rust launcher; the official Host remains authoritative.
@@ -6,7 +6,7 @@
 **当前产品是 [`folio-desktop/`](folio-desktop/README.md)。** 它启动同一个官方 DSH Web Host，由官方 Host 负责对话、工具、权限、会话、模型与插件加载；Folio 负责无边框原生窗、启动监管、托盘、手机通路和手动签名更新。0.2.0 的独立任务/依据旅程与 SQLite 账本只保留为[历史版本](folio-desktop/RELEASE-0.2.0.md)，0.3.x 不读取、迁移或删除旧资料。
 
 - **当前设计：** [DESIGN.md](folio-desktop/DESIGN.md)（进程/信任边界、无边框窗与窄权限、loopback 桥、手机远程、更新交接）。
-- **发布说明：** [RELEASE-0.3.5.md](folio-desktop/RELEASE-0.3.5.md)（[0.3.3 发布说明](folio-desktop/RELEASE-0.3.3.md) 保留为历史）。
+- **发布说明：** [RELEASE-0.3.6.md](folio-desktop/RELEASE-0.3.6.md)（[0.3.5 发布说明](folio-desktop/RELEASE-0.3.5.md) 与 [0.3.3 发布说明](folio-desktop/RELEASE-0.3.3.md) 保留为历史）。
 - **历史验收：** [Folio 0.3.0 验收记录](docs/evidence/2026-12-20-folio-desktop-0.3.0.md)；0.3.1 的构建、签名、安装、实启与回滚证据记录在工作区本地。
 - **下载与隐私：** [DOWNLOAD.md](docs/DOWNLOAD.md) · [PRIVACY.md](docs/PRIVACY.md) · [CODE_SIGNING_POLICY.md](docs/CODE_SIGNING_POLICY.md)。
 
@@ -16,7 +16,7 @@
 
 ## 保留的官方增强
 
-当前 `folio-desktop` 的随包清单包含十个 `@aurafolio/*` 包，由官方 Host 通过 `@aurafolio/bundle` 加载；在原有九个包之外新增了 `@aurafolio/dafeiyu`（大肥鱼聊天桌宠）：聊天、名字与性格、独立记忆、清空确认、可调整大小（默认缩小 20%），可选的 DSH 官方语音输入和默认关闭的回复朗读，以及会新建真实 DSH 会话的受限代办 MVP（默认只读，可单次确认后改默认工作区文件）。使用说明、存储、计费、权限边界和素材许可见 [docs/DAFEIYU.md](docs/DAFEIYU.md)。版本号 0.1.x 是这些包自己的版本，桌面壳已是 0.3.5，二者不混写。它**尚未进入 0.3.5 的签名发布资源**。
+当前 `folio-desktop` 的随包清单包含十个 `@aurafolio/*` 包，由官方 Host 通过 `@aurafolio/bundle` 加载；在原有九个包之外新增了 `@aurafolio/dafeiyu`（大肥鱼聊天桌宠）：聊天、名字与性格、独立记忆、清空确认、可调整大小（默认缩小 20%），可选的 DSH 官方语音输入和默认关闭的回复朗读，以及会新建真实 DSH 会话的受限代办 MVP（默认只读，可单次确认后改默认工作区文件）。使用说明、存储、计费、权限边界和素材许可见 [docs/DAFEIYU.md](docs/DAFEIYU.md)。版本号 0.1.x 是这些包自己的版本，桌面壳已是 0.3.6，二者不混写。它进入 0.3.6 的发布范围，但**不在已签名 0.3.5 的安装资源内**。
 
 | 包 | 作用 |
 |---|---|
@@ -41,7 +41,7 @@
 
 | 路径 | 现在是什么 |
 |---|---|
-| `folio-desktop/` | **当前桌面应用**：React 本地启动/恢复面、Rust 启动器与 Tauri 配置、0.3.5 文档 |
+| `folio-desktop/` | **当前桌面应用**：React 本地启动/恢复面、Rust 启动器与 Tauri 配置、0.3.6 文档 |
 | `packages/` | 官方 DSH 插件与 bundle 源码；当前清单中的十个包由 `folio-desktop` 随包安装 |
 | `docs/` | 当前入口文档、兼容映射、证据；`FOLIO-*` 等历史设计稿不自动成为实现承诺 |
 | `docs/evidence/` | 各日期验收原件与仍可复查的截图 |

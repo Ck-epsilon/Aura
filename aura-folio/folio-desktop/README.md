@@ -1,10 +1,10 @@
-# Folio Desktop 0.3.5
+# Folio Desktop 0.3.6
 
 Folio 是 Windows x64 上官方 DeepSeek Harness（DSH）Web 的桌面入口。窗口用 **Tauri 2 + React + Rust**；对话、工具、权限、会话、模型选择和插件加载仍由同一个官方 DSH Host 负责。Folio 不自带模型、不另开聊天界面，也不再有独立的任务、依据或 SQLite 账本。
 
 0.2.0 的「安静旅程」已归档为[历史说明](RELEASE-0.2.0.md)与[历史设计](DESIGN-0.2.0.md)。0.3.0 不读取、迁移或删除旧 Folio 账本。
 
-> 本说明描述基于 0.3.5 的当前源码与已发布 0.3.5 的历史范围。当前源码已移除 Loop；0.3.3 及更早版本的签名安装包、公开收据和历史验证范围见各版发布说明；本版的最终公开证据以对应的 GitHub Actions 运行、[folio-desktop-feed](https://github.com/Ck-epsilon/Aura/releases/tag/folio-desktop-feed) 清单与独立校验为准。
+> 本说明描述 0.3.6 的当前源码与已发布 0.3.5 的历史范围。当前源码已移除 Loop；0.3.3 及更早版本的签名安装包、公开收据和历史验证范围见各版发布说明；本版的最终公开证据以对应的 GitHub Actions 运行、[folio-desktop-feed](https://github.com/Ck-epsilon/Aura/releases/tag/folio-desktop-feed) 清单与独立校验为准。
 
 > **发布与源码边界：** 已签名 0.3.5 的安装资源是 `@aurafolio/bundle` 加九个增强（含 `terminologize` 和当时发布的 `loop`），发布记录见 [RELEASE-0.3.5.md](RELEASE-0.3.5.md)，其中 Loop 的历史说明见 [RELEASE-0.3.3.md](RELEASE-0.3.3.md)。当前源码已移除 `@aurafolio/loop`、Folio `/loop`、`loop_delay`、`loop-read`、`/__aura/loop` 和 rail 的循环展示，当前清单为 bundle 加九个增强（包含 `dafeiyu`）；旧 profile 的受管 Loop 链接由启动迁移清理。源码与隔离浏览器记录不等于每台机器已安装升级，安装验收仍由用户在本机确认。
 
@@ -58,14 +58,14 @@ node scripts/prepare-release.mjs --out <资产目录>
 # 仅在构建机已提供签名私钥、且目标资产存在时运行。
 ```
 
-`.github/workflows/folio-desktop-feed.yml` 是 0.3.5 的签名发布通道：tag push 只构建并上传 Actions 产物；显式 `publish=true` 且精确 `folio-desktop-v0.3.5` 标签、peeled commit 一致时才进入发布 job。它先验证声明版本/Release notes，运行冻结依赖、桌面测试、Rust 和插件回归，再签名、独立验签、装配并校验；发布 job 查同版安装包/签名的不可变性，上传 `latest.json`、`SHA256SUMS.txt`、`release-receipt.json`，最后从公开 URL 核对。`prepare-release.mjs` 生成清单、哈希与收据，`verify-release.mjs` 独立核验签名/哈希/版本/URL；收据本身不是签名。`desktop:build` 不发布，公开可用性以 GitHub 的 `folio-desktop-feed` Release、CI 运行和公开收据为准。
+`.github/workflows/folio-desktop-feed.yml` 是 0.3.6 的签名发布通道：tag push 只构建并上传 Actions 产物；显式 `publish=true` 且精确 `folio-desktop-v0.3.6` 标签、peeled commit 一致时才进入发布 job。它先验证声明版本/Release notes，运行冻结依赖、桌面测试、Rust 和插件回归，再签名、独立验签、装配并校验；发布 job 查同版安装包/签名的不可变性，上传 `latest.json`、`SHA256SUMS.txt`、`release-receipt.json`，最后从公开 URL 核对。`prepare-release.mjs` 生成清单、哈希与收据，`verify-release.mjs` 独立核验签名/哈希/版本/URL；收据本身不是签名。`desktop:build` 不发布，公开可用性以 GitHub 的 `folio-desktop-feed` Release、CI 运行和公开收据为准。
 
 ## 验证范围与边界
 
 **0.3.3 的历史发布证据（不是 0.3.5 的验收）：** 0.3.3 的发布门是 GitHub Actions 在不可变 `folio-desktop-v0.3.3` 标签上的生产签名、独立验签、哈希/版本绑定、不可变上传与公开 readback；[发布运行 51338322190](https://github.com/Ck-epsilon/Aura/actions/runs/51338322190) 已成功，公开清单见 [folio-desktop-feed](https://github.com/Ck-epsilon/Aura/releases/tag/folio-desktop-feed)。仓库内的自动化覆盖更新视图的纯数据、定向事件、动作白名单、受限 capability 与真实块计数；当时浏览器视觉探针只以代表快照检查暖纸/墨色/朱砂/衬线、已知与未知总长、校验与确认的浅深色和窄窗布局，不冒充真实签名流程。发布前用隔离的未签名调试构建和当时公开的 0.3.2 feed 走了真实 Tauri 启动、版本检查、定向显示与“完成”关闭。发布后，同一类隔离的 0.3.2 调试构建从新 feed 发现 0.3.3，经真实 WebView 点击下载，实际收到 29,906,509 字节：取得总长前显示大小未知，之后显示确定百分比，再转入不限定进度的“正在校验更新签名”，由内嵌公钥验签通过后停在安装确认；实际点击的是“稍后”，没有启动安装。公开资产独立校验、时间和限制见[本次实测记录](../docs/evidence/2026-12-23-folio-desktop-0.3.3.md)；这是调试构建上的真实签名更新流程，不是正式安装版的安装验收，源树没有留下临时构建钩子。0.3.5 的签名构建、发布收据和实际结果以新的 GitHub Actions 运行与公开 feed 为准。
 
-0.3.5 的验证边界：`pnpm test` 与随包插件回归覆盖受保护 DSH 升级的纯状态、快照校验和失败分支，默认插件 ledger，Cardea 组计时，返回概览与一键交接，术语化弹窗及既有主题/提示音路径；隔离浏览器与源码测试不替代真实模型质量、真实手机/公网链路或 Windows 发布者信誉。公开的 Windows x64 NSIS 安装包由 `.github/workflows/folio-desktop-feed.yml` 在精确标签上构建、签名、验签并校验收据；公开收据、哈希、版本和签名以对应的 Actions 运行与 `folio-desktop-feed` 清单为准。更新器 minisign 不是 Windows Authenticode；安装器开始后的 NSIS 失败不回滚，UAC/SmartScreen 与不同机器上的安装仍须按最终发布产物确认。新增的更新红点目前只经过图标资产、内存叠加、持久化与隔离 Shell Link 的自动化检查，不替代对运行中的桌面、固定快捷方式、托盘和任务栏刷新、Windows 图标缓存以及真实更新完成清除的实机验收。
+0.3.6 的验证边界：`pnpm test` 与随包插件回归覆盖受保护 DSH 升级的纯状态、快照校验和失败分支，默认插件 ledger，Cardea 组计时，返回概览与一键交接，术语化弹窗及既有主题/提示音路径；隔离浏览器与源码测试不替代真实模型质量、真实手机/公网链路或 Windows 发布者信誉。公开的 Windows x64 NSIS 安装包由 `.github/workflows/folio-desktop-feed.yml` 在精确标签上构建、签名、验签并校验收据；公开收据、哈希、版本和签名以对应的 Actions 运行与 `folio-desktop-feed` 清单为准。更新器 minisign 不是 Windows Authenticode；安装器开始后的 NSIS 失败不回滚，UAC/SmartScreen 与不同机器上的安装仍须按最终发布产物确认。新增的更新红点目前只经过图标资产、内存叠加、持久化与隔离 Shell Link 的自动化检查，不替代对运行中的桌面、固定快捷方式、托盘和任务栏刷新、Windows 图标缓存以及真实更新完成清除的实机验收。
 
 0.3.1 是上一版仅本地签名、安装和回退的历史记录，未上传公开源；其详情与限制见 [0.3.1 发布说明](RELEASE-0.3.1.md)。0.3.0 的记录同样只是历史。真实手机扫码、公网/蜂窝链路、真实 IPv6 路由与防火墙 UAC 弹窗仍不在这一版的已验收范围；自动化的状态测试、源码审计与生产签名证明不同层级，不能互相替代。
 
-受保护 DSH 升级的现行契约见上节与 [0.3.5 发布说明](RELEASE-0.3.5.md)。2026-12-22 的[升级保障提案](../docs/upgrade-assurance.md)保留为历史；其中的兼容矩阵、签名推荐、并存运行时与跨通道切换并未在 0.3.5 实现。
+受保护 DSH 升级的现行契约见上节与 [0.3.6 发布说明](RELEASE-0.3.6.md)。2026-12-22 的[升级保障提案](../docs/upgrade-assurance.md)保留为历史；其中的兼容矩阵、签名推荐、并存运行时与跨通道切换并未在 0.3.5 实现。
