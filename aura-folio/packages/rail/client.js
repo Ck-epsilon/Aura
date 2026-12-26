@@ -16,10 +16,40 @@ window.__ModuleLoader__.load({
   id: '@aurafolio/rail',
   factory(require) {
     const React = require('react')
+    let ReactDOM = null
+    try {
+      ReactDOM = require('react-dom')
+    } catch (_noReactDOM) {}
     const h = React.createElement
 
     const PANEL_ID = 'aurafolio'
     const REMOTE_PANEL_ID = 'auraf-remote'
+    // The phone entry is a control, not a navigable main panel. Its dialog sits
+    // in the frame-wide overlay so opening it never replaces or unmounts the
+    // conversation/project-stack view behind it.
+    const remotePopup = {
+      open: false,
+      listeners: new Set(),
+      subscribe(listener) {
+        this.listeners.add(listener)
+        return () => this.listeners.delete(listener)
+      },
+      set(open) {
+        if (this.open === open) return
+        this.open = open
+        for (const listener of [...this.listeners]) {
+          try {
+            listener()
+          } catch (_listenerFailed) {}
+        }
+      },
+    }
+    const openRemotePopup = () => remotePopup.set(true)
+    const closeRemotePopup = () => remotePopup.set(false)
+    // Set by apply(): on a narrow viewport the official sidebar is a modal
+    // drawer above shell.overlay, so opening this dialog must close that drawer
+    // through the public layout action first.
+    let closeRemoteDrawer = () => {}
     // Host file reads, captured when the optional Remote namespace activates.
     let openSessionById = null
     // True between a finished turn (flash) and the acknowledgement (clear). Focus only
@@ -127,7 +157,7 @@ const titleStyle = {
     // fact that separates the desktop page (whose shell drains `window.__aurafBridge`)
     // from the phone/LAN page: both load this same bundle, and this bundle installs
     // the bridge object itself. "Bridge exists" therefore cannot mean "desktop" —
-    // the phone would enqueue into a queue nobody drains and its unread/loop sync
+    // the phone would enqueue into a queue nobody drains and its unread sync
     // would silently time out.
     function isDesktopPage() {
       try {
@@ -396,17 +426,36 @@ const titleStyle = {
     const bridge = {
       seq: 0,
       pending: new Map(),
-      enqueue(op, timeoutMs) {
+      enqueue(op, timeoutMs, signal) {
         return new Promise((resolve, reject) => {
           const id = 'b' + (bridge.seq += 1)
+          if (signal && signal.aborted) {
+            reject(new Error('bridge aborted'))
+            return
+          }
+          let timer
+          const cancelQueued = (reason) => {
+            const index = bridge.queue.findIndex(entry => entry.id === id)
+            if (index === -1) return
+            bridge.queue.splice(index, 1)
+            bridge.pending.delete(id)
+            clearTimeout(timer)
+            reject(new Error(reason))
+          }
+          const onAbort = () => cancelQueued('bridge aborted')
           bridge.pending.set(id, { resolve, reject, at: Date.now() })
           bridge.queue.push({ id, ...op })
-          setTimeout(() => {
+          timer = setTimeout(() => {
             if (bridge.pending.has(id)) {
-              bridge.pending.delete(id)
-              reject(new Error('bridge timeout'))
+              if (bridge.queue.some(entry => entry.id === id)) {
+                cancelQueued('bridge timeout')
+              } else {
+                bridge.pending.delete(id)
+                reject(new Error('bridge timeout'))
+              }
             }
           }, timeoutMs || BRIDGE_TIMEOUT_MS)
+          if (signal) signal.addEventListener('abort', onAbort, { once: true })
         })
       },
       queue: [],
@@ -1311,131 +1360,6 @@ const titleStyle = {
       return pushUnread({ ack: removed })
     }
 
-    // ── Loop tasks (read-only here) ──────────────────────────────────────────────
-    // The Host owns scheduling and the task file; both clients only report it. Same
-    // two transports as the unread set: the desk has the launcher bridge, the phone
-    // has the LAN proxy route.
-    const LOOP_ROUTE = '/__aura/loop'
-    let loopTasks = []
-    let loopRetryAt = 0
-
-    function loopTransport() {
-      const bridge = desktopBridge()
-      if (bridge && typeof bridge.enqueue === 'function') return bridge.enqueue({ op: 'loop-read' }, 4000)
-      return fetch(LOOP_ROUTE, { credentials: 'same-origin' }).then((res) => {
-        if (!res.ok) throw new Error('loop ' + res.status)
-        return res.json()
-      })
-    }
-
-    function adoptLoop(payload) {
-      if (!payload || !Array.isArray(payload.tasks)) return false
-      const next = payload.tasks.map((task) => {
-        const pausedAt = Number(task.pausedAt)
-        return {
-          id: String(task.id || ''),
-          sessionId: String(task.sessionId || ''),
-          dynamic: task.dynamic === true,
-          intervalMs: Number(task.intervalMs) || 0,
-          nextRunAt: Number(task.nextRunAt) || 0,
-          runs: Number(task.runs) || 0,
-          awaitingDelay: task.awaitingDelay === true,
-          lastDelayReason: String(task.lastDelayReason || ''),
-          paused: task.paused === true,
-          pausedAt: Number.isFinite(pausedAt) && pausedAt >= 0 ? pausedAt : 0,
-        }
-      })
-      // Status fields matter as much as the id list: pausing an existing task
-      // must repaint the rail now, not wait for the generic relative-time tick.
-      const changed =
-        next.length !== loopTasks.length ||
-        next.some((task, index) => {
-          const previous = loopTasks[index]
-          return !previous || Object.keys(task).some((key) => task[key] !== previous[key])
-        })
-      loopTasks = next
-      if (changed) notifyAttentionChanged()
-      return changed
-    }
-
-    function hydrateLoop() {
-      if (Date.now() < loopRetryAt) return Promise.resolve(false)
-      return Promise.resolve()
-        .then(() => loopTransport())
-        .then((payload) => adoptLoop(payload))
-        .catch(() => {
-          loopRetryAt = Date.now() + 30000
-          return false
-        })
-    }
-
-    function loopFor(sessionId) {
-      const id = String(sessionId || '')
-      return id === '' ? [] : loopTasks.filter((task) => task.sessionId === id)
-    }
-
-    /** `300000` → `5m`; the Host formats its own receipts, this is for the tooltip. */
-    function formatIntervalForUi(ms) {
-      const minutes = Math.round((Number(ms) || 0) / 60_000)
-      if (minutes < 60) return minutes + 'm'
-      const hours = Math.floor(minutes / 60)
-      const rest = minutes % 60
-      return rest === 0 ? hours + 'h' : hours + 'h' + rest + 'm'
-    }
-
-    // A paused task's nextRunAt and delay reason are leftovers from before it
-    // stopped, not a promise that it will fire. Only active tasks contribute a
-    // countdown; paused ones are named as paused in tooltips and the visible band.
-    function loopTaskLine(task, formatRelative) {
-      if (!task) return ''
-      const base = String(task.id || '') + ' · ' + (task.dynamic ? '动态' : formatIntervalForUi(task.intervalMs))
-      if (task.paused === true) return base + ' · 已暂停'
-      return (
-        base +
-        ' · 下次 ' +
-        (fmtTime(task.nextRunAt, formatRelative) || '—') +
-        (task.lastDelayReason ? ' · ' + task.lastDelayReason : '')
-      )
-    }
-
-    function loopBadgeInfo(loops, formatRelative) {
-      const all = Array.isArray(loops) ? loops : []
-      if (all.length === 0) return null
-      const active = all.filter((task) => task.paused !== true)
-      const pausedCount = all.length - active.length
-      if (active.length === 0) return { title: '循环 ' + all.length + ' 个 · 已暂停', paused: true }
-      const next = Math.min.apply(null, active.map((task) => Number(task.nextRunAt) || 0))
-      const reason = active.find((task) => task.lastDelayReason)
-      return {
-        title:
-          '循环 ' +
-          all.length +
-          ' 个' +
-          (pausedCount > 0 ? ' · ' + pausedCount + ' 个已暂停' : '') +
-          ' · 下次 ' +
-          (fmtTime(next, formatRelative) || '—') +
-          (reason ? ' · ' + reason.lastDelayReason : ''),
-        paused: false,
-      }
-    }
-
-    function loopBandInfo(tasks, formatRelative) {
-      const all = Array.isArray(tasks) ? tasks : []
-      if (all.length === 0) return null
-      const active = all.filter((task) => task.paused !== true)
-      const pausedCount = all.length - active.length
-      return {
-        title: all.map((task) => loopTaskLine(task, formatRelative)).join('\n'),
-        label:
-          '◔ ' +
-          all.length +
-          ' 个' +
-          (pausedCount > 0 ? ' · ' + (active.length === 0 ? '已暂停' : pausedCount + ' 个已暂停') : '') +
-          (active.some((task) => task.awaitingDelay) ? ' · 等延迟' : ''),
-        paused: active.length === 0,
-      }
-    }
-
     // ── Composer paste trim ─────────────────────────────────────────────────────
     // A pasted markdown tail renders as real blank lines (measured: 5 blank lines =
     // 84px), so the clipboard payload is rewritten before the composer sees it.
@@ -1902,7 +1826,6 @@ const titleStyle = {
         const refreshShared = () => {
           if (pageHidden()) return
           hydrateUnread()
-          hydrateLoop()
         }
         refreshShared()
         const timer = setInterval(refreshShared, 5000)
@@ -2611,6 +2534,22 @@ const titleStyle = {
       // Assertion hooks: the indicator is a pure function, so the launcher can
       // exercise it on a fixture and read the three states back as data.
       window.__aurafIndicatorFor = indicatorFor
+      window.__aurafRemote = {
+        chooseCandidate: chooseRemoteCandidate,
+        continuityPriority: remoteContinuityPriority,
+        originOf: remoteOriginOf,
+        installFailover: installTransportFailover,
+        RemotePanel,
+        RemotePopupHost,
+        bindRemoteEntry,
+        openPopup: openRemotePopup,
+        closePopup: closeRemotePopup,
+        isPopupOpen: () => remotePopup.open,
+        bridge: {
+          take: () => bridge.take(),
+          settle: (id, ok, data) => bridge.settle(id, ok, data),
+        },
+      }
       window.__aurafTitleMatches = titleMatches
       window.__aurafFmtTime = fmtTime
       window.__aurafUpdatedAtMs = updatedAtMs
@@ -2655,14 +2594,6 @@ const titleStyle = {
         message: archiveUndoMessage,
         actionLabel: archiveUndoActionLabel,
         delay: archiveUndoDelay,
-      }
-      window.__aurafLoop = {
-        adopt: adoptLoop,
-        tasks: () => loopTasks.map((task) => ({ ...task })),
-        forSession: loopFor,
-        taskLine: loopTaskLine,
-        badgeInfo: loopBadgeInfo,
-        bandInfo: loopBandInfo,
       }
       window.__aurafHome = {
         durationText: homeDurationText,
@@ -2877,13 +2808,54 @@ const titleStyle = {
       return parts.length ? parts[parts.length - 1] : String(path)
     }
 
+    /**
+     * The official sidebar rows are buttons whose click selects a main panel.
+     * Phone remote is a dialog instead, so intercept the click on the row that
+     * contains this icon (in the panel list or its More-menu entry) before the
+     * sidebar owner can navigate. Keyboard activation produces the same click.
+     */
+    function bindRemoteEntry(icon) {
+      const row = icon && typeof icon.closest === 'function' ? icon.closest('button, [role="menuitem"]') : null
+      if (!row || typeof row.addEventListener !== 'function') return undefined
+      const open = (event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        event.stopImmediatePropagation()
+        closeRemoteDrawer()
+        if (
+          row.getAttribute('role') === 'menuitem' &&
+          typeof KeyboardEvent === 'function'
+        ) {
+          try {
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+          } catch (_menuStillOpen) {}
+        }
+        openRemotePopup()
+      }
+      row.addEventListener('click', open, true)
+      const previousPopup = row.getAttribute('aria-haspopup')
+      row.setAttribute('aria-haspopup', 'dialog')
+      row.setAttribute('data-auraf-phone-entry', 'true')
+      return () => {
+        row.removeEventListener('click', open, true)
+        if (previousPopup === null) row.removeAttribute('aria-haspopup')
+        else row.setAttribute('aria-haspopup', previousPopup)
+        row.removeAttribute('data-auraf-phone-entry')
+      }
+    }
+
     /** Sidebar entry icon for 手机远程: a phone outline. */
     function PhoneIcon(props) {
       const size = props && typeof props.size === 'number' && props.size > 0 ? props.size : 16
       const active = Boolean(props && props.active)
+      const iconRef = React.useRef(null)
+      React.useEffect(() => {
+        return bindRemoteEntry(iconRef.current)
+      }, [])
       return h(
         'svg',
         {
+          ref: iconRef,
           viewBox: '0 0 24 24',
           width: size,
           height: size,
@@ -3240,29 +3212,6 @@ const titleStyle = {
               },
             },
             h('span', { style: { flex: '0 0 auto' } }, fmtTime(session && session.updatedAt, formatRelative) || '—'),
-            // 这张卡有循环任务：一个 ◔ 而不是一行字，下一次运行时间放 title。
-            (() => {
-              const loops = loopFor(sessionIdOf(session))
-              if (loops.length === 0) return null
-              const info = loopBadgeInfo(loops, formatRelative)
-              if (!info) return null
-              return h(
-                'span',
-                {
-                  key: 'loop-badge',
-                  'data-auraf-loop': 'true',
-                  'data-auraf-loop-paused': info.paused ? 'true' : 'false',
-                  title: info.title,
-                  'aria-label': info.title,
-                  style: {
-                    flex: '0 0 auto',
-                    color: info.paused ? 'var(--dsw-alias-label-secondary)' : 'var(--auraf-state-run, #7cb8ff)',
-                    fontWeight: 600,
-                  },
-                },
-                '◔',
-              )
-            })(),
             // Running means the session's own turn is running OR one of its
             // subagents is: the work is visible on this sheet either way.
             session && (session.running === true || Number(session.runningSubagents) > 0)
@@ -3698,7 +3647,7 @@ const titleStyle = {
                     marginLeft: 'auto',
                     padding: '0 4px',
                     borderRadius: '4px',
-                    color: flip % total === 0 ? 'var(--dsw-alias-label-secondary)' : PAPER.accent,
+                    color: flip % total === 0 ? 'var(--dsw-alias-label-secondary)' : PAPER.accentText,
                     borderBottom: flip % total === 0 ? '1px solid transparent' : '1px dashed currentColor',
                     cursor: 'pointer',
                   },
@@ -4100,19 +4049,18 @@ const titleStyle = {
       )
     }
 
-    // Two ways to reach this machine, compared in the hover card. The panel no
-    // longer advertises them as two sidebar entries: there is one entry and one
-    // panel, and the mode is a choice inside it.
+    // The normal path is one automatic, single-QR connection. Fixed transports
+    // stay available below it as a troubleshooting fallback.
     const REMOTE_NOTES = {
-      lan: '手机和电脑连同一个 Wi-Fi；二维码只在这个网络里有效',
-      auto: '一个二维码走三条线路：在家走局域网，出门自动切公网；换网络后页面自己重连',
-      tunnel: '扫码后保持页面打开；只要不点断开，连接会一直保持',
+      lan: '固定使用局域网；手机离开这个 Wi-Fi 后旧的二维码地址会不可达',
+      auto: '一个二维码；隧道可达时换 Wi‑Fi／蜂窝或刷新后无需重扫。隧道不可用且浏览器无法探测局域网时，旧地址可能失效',
+      tunnel: '固定使用 Cloudflare 隧道；保持页面打开，但快速隧道重连换发地址后需要重新扫码',
       direct6: '手机关闭 Wi-Fi 使用蜂窝网络扫码；地址变化后请重新扫码',
       relay: '需要自备一台中继服务器和域名；当前版本尚未接入',
     }
     const MODE_LABEL = {
       lan: '局域网',
-      auto: '自动（局域网 + 隧道）',
+      auto: '自动连接',
       tunnel: 'Cloudflare 隧道',
       direct6: 'IPv6 直连',
       relay: '自建中继 + 域名',
@@ -4129,8 +4077,9 @@ const titleStyle = {
         ['状态', '当前版本尚未实现'],
       ],
       auto: [
-        ['线路', '局域网 / IPv6 直连 / Cloudflare 隧道，手机自己选最快可达的'],
-        ['二维码', '只有一个；手机换网络后自动重选，不用重扫'],
+        ['线路', '公网隧道（跨网络稳定）优先；仅浏览器允许时才回退局域网'],
+        ['二维码', '只有一个；隧道可达时换 Wi‑Fi／蜂窝或刷新后自动恢复，无需重扫'],
+        ['边界', '只有局域网入口时，离开该网络后需要重新取得入口'],
         ['适用', '家里 Wi-Fi 与外出共用一个码'],
       ],
       tunnel: [
@@ -4145,23 +4094,6 @@ const titleStyle = {
       ],
     }
 
-    function durationText(ms) {
-      const seconds = Math.max(0, Math.floor((Number(ms) || 0) / 1000))
-      if (seconds < 60) return seconds + ' 秒'
-      const minutes = Math.floor(seconds / 60)
-      if (minutes < 60) return minutes + ' 分钟'
-      return Math.floor(minutes / 60) + ' 小时 ' + (minutes % 60) + ' 分钟'
-    }
-
-    function agoText(ms) {
-      const seconds = Math.max(0, Math.floor((Number(ms) || 0) / 1000))
-      if (seconds < 10) return '刚刚'
-      if (seconds < 60) return seconds + ' 秒前'
-      const minutes = Math.floor(seconds / 60)
-      if (minutes < 60) return minutes + ' 分钟前'
-      return Math.floor(minutes / 60) + ' 小时前'
-    }
-
     /**
      * The QR popup: a large code, one necessary sentence, a close button, and one
      * line underneath for detection/失败 reasons. Closing it is UI-only: it never
@@ -4170,13 +4102,73 @@ const titleStyle = {
     function PhoneModal(props) {
       const modal = props.modal
       const close = props.onClose
+      const dialogRef = React.useRef(null)
+      const closeRef = React.useRef(close)
+      closeRef.current = close
       React.useEffect(() => {
-        const onKey = (event) => {
-          if (event.key === 'Escape') close()
+        const dialog = dialogRef.current
+        const previous = document.activeElement
+        const focusable = () =>
+          dialog
+            ? [...dialog.querySelectorAll(
+                'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], summary, [tabindex="0"]',
+              )].filter(
+                (item) =>
+                  item.getAttribute('aria-disabled') !== 'true' &&
+                  !item.hidden &&
+                  !item.closest('[inert], [hidden]') &&
+                  (item.tagName === 'SUMMARY' || !item.closest('details:not([open])')),
+              )
+            : []
+        const items = focusable()
+        const initial = (dialog && dialog.querySelector('[data-auraf-modal-close]')) || items[0] || dialog
+        if (dialog && !dialog.contains(document.activeElement) && initial && typeof initial.focus === 'function') {
+          try {
+            initial.focus({ preventScroll: true })
+          } catch (_noFocusOptions) {
+            initial.focus()
+          }
         }
-        document.addEventListener('keydown', onKey)
-        return () => document.removeEventListener('keydown', onKey)
-      }, [close])
+        const onKey = (event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            closeRef.current()
+            return
+          }
+          if (event.key !== 'Tab') return
+          const available = focusable()
+          if (!dialog || available.length === 0) {
+            event.preventDefault()
+            if (dialog) dialog.focus()
+            return
+          }
+          const first = available[0]
+          const last = available[available.length - 1]
+          const current = document.activeElement
+          const leaving =
+            current === dialog ||
+            !dialog.contains(current) ||
+            (event.shiftKey ? current === first : current === last)
+          if (!leaving) return
+          event.preventDefault()
+          const target = event.shiftKey ? last : first
+          if (typeof target.focus === 'function') target.focus()
+        }
+        document.addEventListener('keydown', onKey, true)
+        return () => {
+          document.removeEventListener('keydown', onKey, true)
+          if (
+            previous &&
+            previous !== document.body &&
+            previous.isConnected !== false &&
+            typeof previous.focus === 'function'
+          ) {
+            try {
+              previous.focus({ preventScroll: true })
+            } catch (_noRestoreFocus) {}
+          }
+        }
+      }, [])
       const extra =
         (props.line || '') ||
         (props.live && props.live.addressChanged ? 'IPv6 地址已变化，请重新扫码' : '')
@@ -4191,7 +4183,10 @@ const titleStyle = {
           style: {
             position: 'fixed',
             inset: 0,
-            zIndex: 200,
+            // Portaled to document.body: the shell.overlay layer itself is z20,
+            // below the mobile drawer (70/71) and DSH's right floating panels
+            // (60) and fullscreen right panel (40). This is a top-level dialog.
+            zIndex: 1300,
             background: 'rgba(0, 0, 0, 0.55)',
             display: 'flex',
             flexDirection: 'column',
@@ -4208,6 +4203,8 @@ const titleStyle = {
           'div',
           {
             role: 'dialog',
+            ref: dialogRef,
+            tabIndex: -1,
             'aria-modal': 'true',
             'aria-label': MODE_LABEL[modal.mode] + ' 二维码',
             style: {
@@ -4266,17 +4263,27 @@ const titleStyle = {
             { key: 'note', style: { margin: 0, textAlign: 'center', fontSize: '13px', lineHeight: '1.5' } },
             modal.note,
           ),
+          props.advanced || null,
           h(
-            'button',
+            'div',
             {
-              key: 'close',
-              type: 'button',
-              'data-auraf-modal-close': true,
-              className: 'auraf-ghost',
-              onClick: close,
-              style: { fontSize: '13px' },
+              key: 'actions',
+              role: 'group',
+              style: { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', flexWrap: 'wrap' },
             },
-            '关闭',
+            props.actions || null,
+            h(
+              'button',
+              {
+                key: 'close',
+                type: 'button',
+                'data-auraf-modal-close': true,
+                className: 'auraf-ghost',
+                onClick: close,
+                style: { fontSize: '13px' },
+              },
+              '关闭',
+            ),
           ),
         ),
         extra
@@ -4301,64 +4308,130 @@ const titleStyle = {
     }
 
     /**
-     * Phone access panel, single entry for both modes. The QR lives in a popup,
-     * and closing that popup is UI-only: only the explicit stop button (or the
-     * launcher's guard giving up) ends the connection.
+     * Phone access is a popup, not a destination page. Clicking the sidebar
+     * entry mounts this component, opens the single auto QR immediately, and
+     * closing the popup returns to the view that was active beforehand. Closing
+     * the popup is UI-only: remote-stop remains an explicit action.
      */
     function RemotePanel(props) {
       const [live, setLive] = React.useState({ phase: 'loading' })
-      const [modal, setModal] = React.useState(null)
+      const [modal, setModal] = React.useState({
+        mode: 'auto',
+        qr: '',
+        note: REMOTE_NOTES.auto,
+        pending: true,
+        failed: false,
+      })
       const [busy, setBusy] = React.useState('')
       const [line, setLine] = React.useState('')
       const [help, setHelp] = React.useState('')
-      const [clock, setClock] = React.useState(Date.now())
+      const alive = React.useRef(true)
+      const decided = React.useRef(false)
 
       const refresh = React.useCallback(() => {
+        const receive = (info) => {
+          if (!alive.current) return null
+          if (!info || typeof info !== 'object') {
+            setLive({ phase: 'idle' })
+            return null
+          }
+          const phase = info.phase || (info.active ? 'connected' : 'idle')
+          const next = { ...info, phase }
+          setLive(next)
+          return next
+        }
         try {
-          bridge
+          return bridge
             .enqueue({ op: 'remote-status' })
-            .then((info) => {
-              if (!info || typeof info !== 'object') {
-                setLive({ phase: 'idle' })
-                return
-              }
-              const phase = info.phase || (info.active ? 'connected' : 'idle')
-              setLive({ ...info, phase })
-            })
-            .catch(() => setLive((prev) => (prev.phase === 'loading' ? { phase: 'idle' } : prev)))
+            .then(receive)
+            .catch(() => null)
         } catch (_noBridge) {
-          setLive({ phase: 'idle' })
+          return Promise.resolve(null)
         }
       }, [])
 
+      const closeDialog = React.useCallback(() => {
+        if (!alive.current) return
+        alive.current = false
+        setModal(null)
+        try {
+          if (props && typeof props.onClose === 'function') props.onClose()
+        } catch (_closeFailed) {}
+      }, [props])
+
+      const openModal = (mode, info, failed) => {
+        const nextMode = mode || 'auto'
+        const isFailure = Boolean(failed)
+        const qr = isFailure ? '' : (info && info.qr) || ''
+        setModal({
+          mode: nextMode,
+          qr,
+          note: REMOTE_NOTES[nextMode] || REMOTE_NOTES.auto,
+          pending: !isFailure && !qr,
+          failed: isFailure,
+        })
+      }
+
+      // Read the real snapshot before deciding to start anything. In particular,
+      // reconnecting and retry-exhausted sessions are still active/failed work:
+      // issuing remote-start here would stop them and discard their retry state.
       React.useEffect(() => {
+        alive.current = true
+        const timer = setInterval(() => {
+          refresh()
+        }, 3000)
         refresh()
-        const timer = setInterval(refresh, 3000)
-        return () => clearInterval(timer)
+        return () => {
+          alive.current = false
+          clearInterval(timer)
+        }
       }, [refresh])
 
+      // Decide exactly once, from a known status rather than from a failed read.
       React.useEffect(() => {
-        const timer = setInterval(() => setClock(Date.now()), 1000)
-        return () => clearInterval(timer)
-      }, [])
+        if (decided.current || live.phase === 'loading') return
+        decided.current = true
+        const mode = live.mode || live.savedMode || 'auto'
+        if (live.phase === 'disconnected' || live.retryExhausted) {
+          openModal(mode, null, true)
+          return
+        }
+        if (
+          live.active ||
+          live.phase === 'connected' ||
+          live.phase === 'waiting' ||
+          live.phase === 'reconnecting'
+        ) {
+          openModal(mode, live)
+          return
+        }
+        if (live.phase === 'idle') {
+          chooseMode('auto')
+          return
+        }
+        openModal(mode, null, true)
+      }, [live])
 
-      // IPv6 has a 60-second first-scan verdict in the launcher; poll it while
-      // the panel is showing an IPv6 connection. A timeout closes the QR and
-      // leaves a one-line reason instead of a link that no longer works.
       const pollingDirect6 = live.mode === 'direct6' && (live.phase === 'waiting' || live.phase === 'connected')
       React.useEffect(() => {
         if (!pollingDirect6) return undefined
-        let alive = true
+        let current = true
         const poll = setInterval(() => {
           try {
             bridge
               .enqueue({ op: 'ipv6-status' }, 8000)
               .then((info) => {
-                if (!alive || !info || !info.ok) return
+                if (!current || !info || !info.ok) return
                 if (info.phase === 'timeout' || info.phase === 'failed') {
                   const failure = info.failure || {}
-                  setLive((prev) => ({ ...prev, phase: 'disconnected', lastError: failure.message || 'IPv6 测试失败' }))
-                  setModal(null)
+                  setLive((prev) => ({
+                    ...prev,
+                    active: false,
+                    phase: 'disconnected',
+                    lastError: failure.message || 'IPv6 测试失败',
+                    qr: '',
+                  }))
+                  setModal((prev) => (prev ? { ...prev, qr: '', pending: false, failed: true } : prev))
                   setLine('失败：' + (failure.message || '未收到手机的配对请求'))
                 } else if (info.phase === 'verified') {
                   setLive((prev) => ({
@@ -4372,27 +4445,32 @@ const titleStyle = {
           } catch (_noBridge) {}
         }, 2000)
         return () => {
-          alive = false
+          current = false
           clearInterval(poll)
         }
       }, [pollingDirect6])
 
-      const openModal = (mode, info) => {
-        setModal({
-          mode,
-          qr: (info && info.qr) || '',
-          note: REMOTE_NOTES[mode],
-          pending: !(info && info.qr),
-          failed: false,
-        })
-      }
-
-      // A retry can finish while the modal is open: replace the placeholder with
-      // the QR as soon as the live state has one, without closing the modal.
+      // A retry can finish while the popup is open: replace the placeholder with
+      // the QR as soon as the live state has one, without closing the popup.
       React.useEffect(() => {
-        if (!modal || modal.qr || !live.qr || modal.mode !== live.mode) return
-        setModal((prev) => (prev && !prev.qr ? { ...prev, qr: live.qr, pending: false, failed: false } : prev))
-      }, [live.qr, live.mode, modal])
+        if (!modal || !live.qr || modal.mode !== live.mode) return
+        if (live.phase === 'disconnected' || live.phase === 'idle') return
+        if (!modal.failed && !modal.pending && modal.qr === live.qr) return
+        setModal((prev) => {
+          if (!prev) return prev
+          if (!prev.failed && !prev.pending && prev.qr === live.qr) return prev
+          return { ...prev, qr: live.qr, pending: false, failed: false }
+        })
+      }, [live.qr, live.mode, live.phase, modal])
+
+      // A dead connection must not leave a stale QR on screen. The retry
+      // action stays visible (from `live.phase`) after the code is cleared.
+      React.useEffect(() => {
+        if (!modal || !modal.qr) return
+        if (live.phase === 'disconnected' || live.phase === 'idle' || (live.phase === 'reconnecting' && !live.qr)) {
+          setModal((prev) => (prev && prev.qr ? { ...prev, qr: '', pending: false, failed: true } : prev))
+        }
+      }, [live.phase, live.qr, modal])
 
       const chooseMode = (mode) => {
         if (busy) return
@@ -4424,6 +4502,7 @@ const titleStyle = {
           bridge
             .enqueue(request, mode === 'direct6' ? 300000 : 90000)
             .then((info) => {
+              if (!alive.current) return
               setBusy('')
               if (!info) {
                 setModal((prev) => (prev ? { ...prev, failed: true } : prev))
@@ -4455,7 +4534,7 @@ const titleStyle = {
               const failure = info.failure
               const remoteInfo = info.remote || info
               if (info.ok === false || info.phase === 'failed' || !remoteInfo.qr) {
-                // Keep the modal open with the reason on the line below it; the
+                // Keep the popup open with the reason on the line below it; the
                 // close button is the only way out, and closing never stops a
                 // connection.
                 setModal((prev) => (prev ? { ...prev, failed: true } : prev))
@@ -4489,6 +4568,7 @@ const titleStyle = {
               refresh()
             })
             .catch((error) => {
+              if (!alive.current) return
               setBusy('')
               setModal((prev) => (prev ? { ...prev, failed: true } : prev))
               setLine('启动失败：' + String((error && error.message) || error))
@@ -4507,13 +4587,17 @@ const titleStyle = {
           bridge
             .enqueue({ op: 'remote-stop' }, 15000)
             .then(() => {
+              // The user may close the dialog while stop is in flight. They
+              // have already returned to their work; a late acknowledgement
+              // must not call onClose again or move the page.
+              if (!alive.current) return
               setBusy('')
-              setModal(null)
               setLive({ phase: 'idle' })
               setLine('已断开')
-              refresh()
+              closeDialog()
             })
             .catch((error) => {
+              if (!alive.current) return
               setBusy('')
               setLine('断开失败：' + String((error && error.message) || error))
             })
@@ -4531,17 +4615,19 @@ const titleStyle = {
           bridge
             .enqueue({ op: 'remote-retry' }, 90000)
             .then((info) => {
+              if (!alive.current) return
               setBusy('')
               if (!info) {
                 setLine('重试失败：没有返回结果')
                 return
               }
-              if (info.error && !info.phase) {
+              if (info.error) {
+                if (info.phase) setLive(info)
                 setLine('重试失败：' + info.error)
                 return
               }
               setLive(info)
-              if (info.qr) openModal(info.mode || live.mode, info)
+              if (info.qr) openModal(info.mode || live.mode || modal.mode, info)
               if (info.phase === 'reconnecting') {
                 setLine('重连中：第 ' + (info.reconnectAttempt || 1) + ' 次')
               } else if (info.phase === 'disconnected') {
@@ -4552,6 +4638,7 @@ const titleStyle = {
               refresh()
             })
             .catch((error) => {
+              if (!alive.current) return
               setBusy('')
               setLine('重试失败：' + String((error && error.message) || error))
             })
@@ -4561,8 +4648,8 @@ const titleStyle = {
         }
       }
 
-      // The old IPv6 panel owned this control; it stays reachable here so the
-      // one-time UAC grant can still be undone without a second panel.
+      // Legacy IPv6 route: the one-time UAC grant still has an undo action when
+      // a previous session is resumed in that mode.
       const revokeFirewall = () => {
         if (busy) return
         setBusy('firewall')
@@ -4571,11 +4658,13 @@ const titleStyle = {
           bridge
             .enqueue({ op: 'ipv6-firewall-revoke' }, 300000)
             .then((info) => {
+              if (!alive.current) return
               setBusy('')
               if (info && info.ok) setLine('已撤销「AuraFolio IPv6」防火墙规则；下次启用会重新添加。')
               else setLine('撤销失败：' + ((info && (info.message || info.error)) || '未知错误'))
             })
             .catch((error) => {
+              if (!alive.current) return
               setBusy('')
               setLine('撤销失败：' + String((error && error.message) || error))
             })
@@ -4586,11 +4675,11 @@ const titleStyle = {
       }
 
       const phase = live.phase || 'idle'
-      const isWindowsClient =
-        (typeof navigator !== 'undefined' && /Win/i.test(navigator.platform || '')) || live.platform === 'win32'
       const connected = Boolean(live.active) && (phase === 'connected' || phase === 'waiting')
       const reconnecting = phase === 'reconnecting'
       const disconnected = phase === 'disconnected'
+      const isWindowsClient =
+        (typeof navigator !== 'undefined' && /Win/i.test(navigator.platform || '')) || live.platform === 'win32'
       const statusText = connected
         ? phase === 'waiting'
           ? '已连接 · 等待手机首次扫码'
@@ -4599,38 +4688,8 @@ const titleStyle = {
           ? '重连中（第 ' + (live.reconnectAttempt || 1) + ' / 3 次）'
           : disconnected
             ? '已断开' + (live.lastError ? '：' + live.lastError : '')
-            : '未开启'
-      const statusColor = connected
-        ? '#5bbf7a'
-        : reconnecting
-          ? '#e0a83c'
-          : disconnected
-            ? '#e0703c'
-            : 'var(--dsw-alias-label-secondary)'
-      // The one-QR mode needs the shell process that serves /__aura/smart.
-      const smartReady = Boolean(live && live.capabilities && live.capabilities.auto)
-      const modeText =
-        live.mode === 'lan'
-          ? '局域网'
-          : live.mode === 'relay'
-            ? '自建中继'
-            : live.mode === 'direct6'
-          ? 'IPv6 直连'
-          : live.mode === 'auto'
-            ? '自动（局域网 + 隧道）'
-            : live.mode === 'tunnel'
-              ? 'Cloudflare 隧道'
-              : '—'
-      const duration = live.startedAt ? durationText(clock - live.startedAt) : ''
-      const activity = live.lastRequestAt ? agoText(clock - live.lastRequestAt) : '暂无'
-      const addressLine =
-        live.mode === 'direct6' && live.address
-          ? '使用稳定地址 ' +
-            live.address +
-            (live.addressReason ? '（' + live.addressReason + '）' : '') +
-            (live.addressTemporary ? ' · 临时地址，可能过期' : '')
-          : ''
-      const prompt =
+            : ''
+      const statusLine =
         line ||
         (live.addressChanged
           ? 'IPv6 地址已变化，请重新扫码' +
@@ -4641,7 +4700,7 @@ const titleStyle = {
         live.addressWarning ||
         (live.urlChanged ? '隧道已重连，地址已更新，请重新扫码' : '') ||
         (live.resumeError ? '自动恢复失败：' + live.resumeError : '') ||
-        (disconnected || reconnecting ? live.lastError || '' : '')
+        statusText
 
       const modeCard = (mode, title, subtitle, locked) =>
         h(
@@ -4708,7 +4767,6 @@ const titleStyle = {
                 onMouseLeave: () => setHelp(''),
                 onFocus: () => setHelp(mode),
                 onBlur: () => setHelp(''),
-                // 触屏没有 hover：点一下就展开说明（再点一次收起）。
                 onClick: () => setHelp((current) => (current === mode ? '' : mode)),
                 style: {
                   width: '18px',
@@ -4765,129 +4823,128 @@ const titleStyle = {
           ),
         )
 
-      return h(
-        'div',
-        {
-          'data-auraf-remote': phase,
-          'data-auraf-remote-mode': live.mode || '',
-          'data-auraf-remote-status': statusText,
-          'data-auraf-remote-started': String(live.startedAt || 0),
-          'data-auraf-remote-url': live.url || '',
-          style: { padding: '28px 32px', maxWidth: '860px', color: 'var(--dsw-alias-label-primary)' },
-        },
-        h('h2', { style: { margin: '0 0 6px', fontSize: '18px', fontWeight: 600 } }, '手机远程'),
-        h(
-          'p',
-          { style: { margin: '0 0 18px', color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' } },
-          '四种连接方式各自独立；关闭二维码或离开本页都不会断开。',
-        ),
-        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '12px' } },
-          modeCard('lan', '局域网', '同一 Wi-Fi · 零中间人'),
-          modeCard('direct6', 'IPv6 直连', '公网 IPv6 · 任意网络'),
-          modeCard('tunnel', 'Cloudflare 隧道', '任意网络 · 免费 quick tunnel'),
-          modeCard('relay', '自建中继 + 域名', '需要自备中继服务器', true),
-        ),
-        h(
-          'div',
-          {
-            'data-auraf-remote-card': 'status',
-            style: {
-              marginTop: '18px',
-              padding: '14px 16px',
-              border: '1px solid var(--dsw-alias-border-l1)',
-              borderRadius: 'var(--auraf-r-card, 12px)',
-              background: 'var(--dsw-alias-bg-layer-1)',
-              fontSize: '12px',
-              lineHeight: '1.8',
+      const legacyCards = [
+        modeCard('lan', '局域网', '同一 Wi-Fi · 零中间人'),
+        modeCard('direct6', 'IPv6 直连', '公网 IPv6 · 任意网络'),
+        modeCard('tunnel', 'Cloudflare 隧道', '任意网络 · 免费 quick tunnel'),
+        modeCard('relay', '自建中继 + 域名', '需要自备中继服务器', true),
+      ]
+      const smartReady = Boolean(live && live.capabilities && live.capabilities.auto)
+      const advanced = smartReady
+        ? h(
+            'details',
+            {
+              'data-auraf-remote-advanced': true,
+              style: { marginTop: '4px', color: 'var(--dsw-alias-label-secondary)', fontSize: '12px', alignSelf: 'stretch' },
             },
-          },
-          h(
-            'div',
-            { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
-            h('span', { style: { fontWeight: 600 } }, '状态：'),
-            h('span', { style: { color: statusColor } }, statusText),
-          ),
-          h(
-            'div',
-            { style: { color: 'var(--dsw-alias-label-secondary)' } },
-            '模式：' +
-              modeText +
-              (connected && duration ? ' · 已连接 ' + duration : '') +
-              ' · 最近活动 ' +
-              activity,
-          ),
-          addressLine
-            ? h('div', { style: { color: 'var(--dsw-alias-label-secondary)' } }, addressLine)
-            : null,
-          prompt
-            ? h(
-                'div',
-                {
-                  'data-auraf-remote-prompt': true,
-                  style: {
-                    color:
-                      reconnecting || disconnected || live.addressChanged || live.urlChanged
-                        ? '#e0703c'
-                        : 'var(--dsw-alias-label-secondary)',
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                  },
-                },
-                prompt,
-              )
-            : null,
-          h(
-            'div',
-            { style: { display: 'flex', gap: '10px', marginTop: '8px', flexWrap: 'wrap' } },
-            connected || reconnecting
-              ? h(
-                  'button',
-                  { type: 'button', className: 'auraf-ghost', onClick: stop, disabled: Boolean(busy) },
-                  busy === 'stop' ? '正在断开…' : '断开连接',
-                )
-              : null,
-            disconnected || reconnecting
-              ? h(
-                  'button',
-                  { type: 'button', className: 'auraf-ghost', onClick: retry, disabled: Boolean(busy) },
-                  busy === 'retry' ? '正在重试…' : '重试',
-                )
-              : null,
-            isWindowsClient && (live.mode === 'direct6' || live.savedMode === 'direct6')
-              ? h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'auraf-ghost',
-                    onClick: revokeFirewall,
-                    disabled: Boolean(busy),
-                    style: { fontSize: '11px', marginLeft: 'auto' },
-                  },
-                  busy === 'firewall' ? '正在撤销…' : '撤销 IPv6 防火墙放行',
-                )
-              : null,
-          ),
-        ),
-        h(
-          'p',
-          { style: { margin: '18px 0 0' } },
+            h('summary', { style: { cursor: 'pointer', color: 'var(--dsw-alias-label-primary)', textAlign: 'center' } }, '高级：固定单条线路（排查用）'),
+            h(
+              'p',
+              { style: { margin: '8px 0', lineHeight: '1.6' } },
+              '这些线路只使用一个固定地址，不建议作为手机切换 Wi-Fi 与蜂窝网络时的日常入口。',
+            ),
+            h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '12px' } }, legacyCards),
+          )
+        : null
+      const actions = []
+      if (connected || reconnecting) {
+        actions.push(
           h(
             'button',
-            { type: 'button', className: 'auraf-ghost', onClick: props && props.openStack ? props.openStack : () => {} },
-            '返回项目栈',
+            {
+              key: 'stop',
+              type: 'button',
+              'data-auraf-remote-stop': true,
+              className: 'auraf-ghost',
+              onClick: stop,
+              disabled: Boolean(busy),
+              style: { fontSize: '13px' },
+            },
+            busy === 'stop' ? '正在断开…' : '断开连接',
           ),
-        ),
-        modal
-          ? h(PhoneModal, {
-              key: 'modal',
-              modal,
-              line,
-              live,
-              onClose: () => setModal(null),
-            })
-          : null,
-      )
+        )
+      }
+      if (modal && (modal.failed || disconnected || reconnecting)) {
+        actions.push(
+          h(
+            'button',
+            {
+              key: 'retry',
+              type: 'button',
+              'data-auraf-remote-retry': true,
+              className: 'auraf-ghost',
+              onClick: () => {
+                if (busy) return
+                // A direct6 timeout stops its one-shot session on the backend,
+                // so remote-retry would answer "no recoverable connection";
+                // start a fresh IPv6 test instead.
+                if (modal.mode === 'direct6') chooseMode('direct6')
+                else if (disconnected || reconnecting) retry()
+                else chooseMode('auto')
+              },
+              disabled: Boolean(busy),
+              style: { fontSize: '13px' },
+            },
+            busy === 'retry' ? '正在重试…' : '重试',
+          ),
+        )
+      }
+      if (isWindowsClient && (live.mode === 'direct6' || live.savedMode === 'direct6')) {
+        actions.push(
+          h(
+            'button',
+            {
+              key: 'firewall',
+              type: 'button',
+              className: 'auraf-ghost',
+              onClick: revokeFirewall,
+              disabled: Boolean(busy),
+              style: { fontSize: '13px' },
+            },
+            busy === 'firewall' ? '正在撤销…' : '撤销 IPv6 防火墙放行',
+          ),
+        )
+      }
+
+      return modal
+        ? h(PhoneModal, {
+            key: 'modal',
+            modal,
+            line: statusLine,
+            live,
+            actions,
+            advanced,
+            onClose: closeDialog,
+          })
+        : null
+    }
+
+    /**
+     * Frame-wide overlay host for the phone QR dialog. It is mounted even while
+     * the phone modal is closed, so every route (the sidebar row, its More-menu
+     * entry, keyboard activation) can open the same dialog without changing the
+     * main panel or unmounting the conversation behind it.
+     */
+    function RemotePopupHost() {
+      const [open, setOpen] = React.useState(remotePopup.open)
+      React.useEffect(() => {
+        let alive = true
+        const sync = () => {
+          if (alive) setOpen(remotePopup.open)
+        }
+        sync()
+        const unsubscribe = remotePopup.subscribe(sync)
+        return () => {
+          alive = false
+          unsubscribe()
+        }
+      }, [])
+      if (!open) return null
+      const dialog = h(RemotePanel, { key: 'remote-popup', onClose: closeRemotePopup })
+      if (ReactDOM && typeof ReactDOM.createPortal === 'function' && document.body) {
+        return ReactDOM.createPortal(dialog, document.body)
+      }
+      return dialog
     }
 
     // One notice for the last successful archive. It carries the archived id
@@ -6082,44 +6139,6 @@ const titleStyle = {
                 : null,
             )
           : null,
-        // 循环条：有任务才出现；读的就是 Host 的任务表，UI 不改调度。
-        loopTasks.length > 0
-          ? (() => {
-              const band = loopBandInfo(loopTasks, formatRelative)
-              if (!band) return null
-              return h(
-                'div',
-                {
-                  'data-auraf-loop-band': 'true',
-                  style: { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '10px' },
-                },
-                h(
-                  'span',
-                  { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } },
-                  '循环',
-                ),
-                h(
-                  'span',
-                  {
-                    className: 'auraf-inbox-wrap',
-                    title: band.title,
-                    'data-auraf-loop-paused': band.paused ? 'true' : 'false',
-                    style: {
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '4px 10px',
-                      borderRadius: 'var(--auraf-r-pill, 999px)',
-                      border: '1px solid var(--dsw-alias-border-l1)',
-                      color: 'var(--auraf-state-run, #7cb8ff)',
-                      fontSize: '12px',
-                    },
-                  },
-                  band.label,
-                ),
-              )
-            })()
-          : null,
         h('div', { style: { height: '24px' } }),
         // A wall of cabinet drawers: each project block is as wide as its slab, so
         // the grid reads as furniture instead of a wide empty tray per row.
@@ -6307,11 +6326,49 @@ const titleStyle = {
       )
     }
 
+    function remoteOriginOf(raw) {
+      try {
+        const parsed = new URL(String(raw || ''), location.href)
+        return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.origin : ''
+      } catch (_) {
+        return ''
+      }
+    }
+
+    // A tunnel or stable IPv6 origin can survive a phone changing from Wi-Fi to
+    // cellular. A LAN-only origin cannot: once the phone leaves that LAN the old
+    // page cannot even be loaded again to ask for a fallback. Keep the stable
+    // tier first, then prefer the current origin inside the same tier, then the
+    // measured latency.
+    function remoteContinuityPriority(item) {
+      if (!item) return -1
+      if (item.kind === 'tunnel') return 2
+      if (item.kind === 'ipv6') return 1
+      return 0
+    }
+
+    function chooseRemoteCandidate(results, currentOrigin) {
+      const reachable = (Array.isArray(results) ? results : []).filter(
+        (entry) => entry && entry.item && entry.item.url && entry.ms !== null,
+      )
+      reachable.sort((a, b) => {
+        const continuity = remoteContinuityPriority(b.item) - remoteContinuityPriority(a.item)
+        if (continuity !== 0) return continuity
+        const aHere = remoteOriginOf(a.item.url) === currentOrigin
+        const bHere = remoteOriginOf(b.item.url) === currentOrigin
+        if (aHere !== bHere) return aHere ? -1 : 1
+        if (a.ms !== b.ms) return a.ms - b.ms
+        return (b.item.priority || 0) - (a.item.priority || 0)
+      })
+      return reachable[0] || null
+    }
+
     /**
-     * Phone-only transport watchdog. The QR entry already probes once; this keeps
-     * the selected route honest after the phone changes networks. It uses the
-     * official login link (owner API) to move an existing session to another
-     * origin; no custom cross-origin credential is involved.
+     * Phone-only transport watchdog. The QR entry probes once; after that this
+     * keeps the selected route honest when the phone changes networks, reloads
+     * from the BF cache, or wakes from the background. It uses the official
+     * reusable login link (owner API) to move an existing session to another
+     * origin. No custom cross-origin credential is involved.
      */
     function installTransportFailover(api) {
       if (typeof window === 'undefined' || isDesktopPage()) return () => {}
@@ -6320,16 +6377,18 @@ const titleStyle = {
       let candidates = []
       let token = ''
       let failures = 0
-      let switching = false
+      let checking = false
       let lastSwitch = 0
-      const currentOrigin = () => location.origin
+      let lastRefresh = 0
+      let networkState = 'starting'
+      const currentOrigin = () => remoteOriginOf(location.href)
       const probe = (url) =>
         new Promise((resolve) => {
           if (!url) { resolve(null); return }
           const started = Date.now()
           const controller = new AbortController()
           const timer = setTimeout(() => { controller.abort(); resolve(null) }, 1400)
-          fetch(String(url).replace(/\/+$/, '') + '/__aura/ping', {
+          fetch(String(url).replace(/\/+$/, '') + '/__aura/ping?t=' + Date.now(), {
             mode: 'no-cors',
             cache: 'no-store',
             signal: controller.signal,
@@ -6337,80 +6396,154 @@ const titleStyle = {
             .then(() => { clearTimeout(timer); resolve(Date.now() - started) })
             .catch(() => { clearTimeout(timer); resolve(null) })
         })
+
+      async function refreshToken() {
+        if (token) return true
+        try {
+          const result = await api.loginUrl()
+          if (result && result.ok === true) {
+            const link = String(result.value || '')
+            token = new URL(link).searchParams.get('token') || ''
+          }
+        } catch (_noLoginUrl) {}
+        return Boolean(token)
+      }
+
       async function load() {
         try {
-          const res = await fetch('/__aura/candidates', { credentials: 'same-origin', cache: 'no-store' })
-          if (!res.ok) return false
+          const controller = new AbortController()
+          const timer = setTimeout(() => { controller.abort() }, 1600)
+          let res
+          try {
+            res = await fetch('/__aura/candidates?t=' + Date.now(), {
+              credentials: 'same-origin',
+              cache: 'no-store',
+              signal: controller.signal,
+            })
+          } finally {
+            clearTimeout(timer)
+          }
+          if (!res || !res.ok) return false
           const data = await res.json()
           const list = Array.isArray(data && data.candidates) ? data.candidates : []
-          if (list.length < 2) return false
-          candidates = list.filter((item) => item && typeof item.url === 'string' && item.url !== '')
-          try {
-            const result = await api.loginUrl()
-            if (result && result.ok === true) {
-              const link = String(result.value || '')
-              token = new URL(link).searchParams.get('token') || ''
-            }
-          } catch (_noLoginUrl) {}
-          return candidates.length > 1
+          const usable = list.filter(
+            (item) => item && typeof item.url === 'string' && remoteOriginOf(item.url) !== '',
+          )
+          if (usable.length > 0) candidates = usable
+          lastRefresh = Date.now()
+          // Do not read the owner login link for a single-route page. The
+          // existing failover needed it only when there was another candidate
+          // origin to move to, and that narrow condition stays in effect.
+          if (candidates.length > 1) await refreshToken()
+          return usable.length > 0
         } catch (_noCandidates) {
           return false
         }
       }
+
       async function switchBest() {
-        if (disposed || switching || candidates.length === 0) return
+        if (disposed || candidates.length === 0 || !token) return false
         const now = Date.now()
-        if (now - lastSwitch < 8000) return
-        switching = true
-        try {
-          const results = await Promise.all(candidates.map(async (item) => ({ item, ms: await probe(item.url) })))
-          const reachable = results
-            .filter((entry) => entry.ms !== null)
-            .sort((a, b) => a.ms - b.ms || (b.item.priority || 0) - (a.item.priority || 0))
-          const best = reachable[0] && reachable[0].item
-          if (!best) return
-          const target = String(best.url).replace(/\/+$/, '')
-          if (target === currentOrigin()) return
-          if (!token) return
-          lastSwitch = Date.now()
-          location.replace(target + '/?token=' + encodeURIComponent(token))
-        } finally {
-          switching = false
-        }
+        if (now - lastSwitch < 8000) return false
+        const results = await Promise.all(
+          candidates.map(async (item) => ({ item, ms: await probe(item.url) })),
+        )
+        const best = chooseRemoteCandidate(results, currentOrigin())
+        if (!best) return false
+        const target = remoteOriginOf(best.item.url)
+        if (!target || target === currentOrigin()) return false
+        lastSwitch = Date.now()
+        networkState = 'recovering'
+        location.replace(target + '/?token=' + encodeURIComponent(token))
+        return true
       }
-      async function tick() {
-        if (disposed) return
-        if (pageHidden()) return
-        if (candidates.length === 0) await load()
+
+      async function check(trigger) {
+        if (disposed || checking) return
+        if (trigger === 'interval' && pageHidden()) return
+        checking = true
         try {
-          const res = await fetch('/__aura/ping?t=' + Date.now(), { cache: 'no-store' })
-          if (res.ok || res.status === 204) { failures = 0; return }
-        } catch (_offline) {}
-        failures += 1
-        if (failures >= 2) {
+          let loaded = false
+          if (candidates.length === 0) {
+            await load()
+            loaded = true
+          }
+          const current = await probe(currentOrigin())
+          if (current !== null) {
+            failures = 0
+            networkState = 'online'
+            if (trigger !== 'interval' && !loaded) await load()
+            if (!token && candidates.length > 1) await refreshToken()
+            const now = Date.now()
+            const currentItem = candidates.find((item) => remoteOriginOf(item.url) === currentOrigin())
+            const top = candidates.reduce(
+              (best, item) => Math.max(best, remoteContinuityPriority(item)),
+              -1,
+            )
+            // Do not leave a healthy stable origin for a faster LAN endpoint.
+            // The only voluntary move is the reverse: if an earlier fallback is
+            // still on a LAN-only origin, move back once a stable route is reachable.
+            const wantsStable = top > 0 && remoteContinuityPriority(currentItem) < top
+            const staleWithoutStable = top <= 0 && now - lastRefresh > 60000
+            if (wantsStable || staleWithoutStable) {
+              if (now - lastRefresh > 60000) await load()
+              const refreshedItem = candidates.find((item) => remoteOriginOf(item.url) === currentOrigin())
+              const refreshedTop = candidates.reduce(
+                (best, item) => Math.max(best, remoteContinuityPriority(item)),
+                -1,
+              )
+              if (refreshedTop > 0 && remoteContinuityPriority(refreshedItem) < refreshedTop) await switchBest()
+            }
+            return
+          }
+          failures += 1
+          networkState = 'unreachable'
+          if (trigger === 'interval' && failures < 2) return
           failures = 0
-          // The current origin failing is exactly when a fresh HTTP request to
-          // it is impossible. Fall back to the candidate list cached at load.
-          let ready = candidates.length > 1
-          if (!ready) ready = await load()
-          if (ready) await switchBest()
+          // The current origin failing is exactly when a fresh request to it is
+          // impossible. Use the candidate list cached while it was still alive.
+          if (candidates.length === 0) await load()
+          if (!token && candidates.length > 1) await refreshToken()
+          await switchBest()
+        } finally {
+          checking = false
         }
       }
-      const timer = setInterval(tick, 9000)
-      const onOnline = () => {
-        failures = 0
-        load().then(() => { if (candidates.length > 1) switchBest() }).catch(() => {})
+
+      const timer = setInterval(() => { check('interval').catch(() => {}) }, 5000)
+      const onOnline = () => { failures = 0; check('online').catch(() => {}) }
+      const onPageShow = () => { check('pageshow').catch(() => {}) }
+      const onVisible = () => {
+        if (document.visibilityState === 'visible') check('visibility').catch(() => {})
       }
-      const onVisible = () => { if (document.visibilityState === 'visible') tick().catch(() => {}) }
+      const connection = typeof navigator !== 'undefined' ? navigator.connection : null
+      const onConnection = () => { check('connection').catch(() => {}) }
       window.addEventListener('online', onOnline)
+      window.addEventListener('pageshow', onPageShow)
       document.addEventListener('visibilitychange', onVisible)
-      load().catch(() => {})
-      return () => {
+      if (connection && typeof connection.addEventListener === 'function') {
+        connection.addEventListener('change', onConnection)
+      }
+      check('load').catch(() => {})
+      const cleanup = () => {
         disposed = true
         clearInterval(timer)
         window.removeEventListener('online', onOnline)
+        window.removeEventListener('pageshow', onPageShow)
         document.removeEventListener('visibilitychange', onVisible)
+        if (connection && typeof connection.removeEventListener === 'function') {
+          connection.removeEventListener('change', onConnection)
+        }
       }
+      cleanup.state = () => ({
+        phase: networkState,
+        origin: currentOrigin(),
+        failures,
+        candidates: candidates.map((item) => ({ kind: item.kind, url: item.url })),
+        hasToken: Boolean(token),
+      })
+      cleanup.check = (trigger) => check(trigger)
+      return cleanup
     }
 
     return {
@@ -6418,6 +6551,17 @@ const titleStyle = {
       // list the service is simply absent from `ctx` and the click did nothing.
       inject: ['aurafolio', 'slots', 'uiWorkspace', 'workspaces', 'layout', 'remote', 'sessions', 'uiSession'],
       apply(ctx) {
+        // The sidebar is a modal drawer below 768px (except when the Windows
+        // titlebar owns it), and its mask sits above shell.overlay. Opening the
+        // phone dialog therefore dismisses the open drawer via the same layout
+        // action the official drawer mask uses; no main-panel selection occurs.
+        closeRemoteDrawer = () => {
+          try {
+            const drawer = document.querySelector('[data-sidebar-drawer]:not([data-sidebar-collapsed])')
+            if (drawer) ctx.layout.toggleSidebar()
+          } catch (_noDrawer) {}
+        }
+
         // Optional: the right sidebar is how a subagent is read without leaving the
         // desk. Older compositions do not mount it; the caller falls back to a page.
         try {
@@ -6461,7 +6605,7 @@ const titleStyle = {
               // The shell polls this queue and answers each operation by id; sharing
               // `enqueue` keeps one file-access channel instead of teaching the
               // launcher a second protocol.
-              enqueue: (op, timeoutMs) => bridge.enqueue(op, timeoutMs),
+              enqueue: (op, timeoutMs, signal) => bridge.enqueue(op, timeoutMs, signal),
             }
             // Verification hooks: trigger the window-level attention ops on demand so a
             // desktop capture can prove the taskbar mark actually appears.
@@ -6957,18 +7101,6 @@ const titleStyle = {
             window.__aurafSlots.stack = String((err && err.message) || err)
             console.error('[aurafolio] stack panel registration failed', err)
           }
-          try {
-            disposers.push(
-              ctx.slots.register(
-                { name: 'main', key: REMOTE_PANEL_ID, inject: () => ({ openStack: () => ctx.layout.selectPanel(PANEL_ID) }) },
-                RemotePanel,
-              ),
-            )
-            window.__aurafSlots.remote = 'ok'
-          } catch (err) {
-            window.__aurafSlots.remote = String((err && err.message) || err)
-            console.error('[aurafolio] remote panel registration failed', err)
-          }
           return () => {
             for (const dispose of disposers) {
               try {
@@ -7401,6 +7533,24 @@ const titleStyle = {
             }, AttentionWatcher)
           } catch (err) {
             console.error('[aurafolio] attention watcher registration failed', err)
+            return () => {}
+          }
+        })
+
+        // The phone dialog is not a route. Keep its host at frame level so the
+        // selected main panel (conversation, project stack, anything else)
+        // remains mounted, with its scroll position and local state intact.
+        ctx.slots.inject('shell.overlay', () => {
+          try {
+            const dispose = ctx.slots.register(
+              { name: 'shell.overlay', id: 'aurafolio-remote', order: 900 },
+              RemotePopupHost,
+            )
+            window.__aurafSlots.remote = 'ok'
+            return dispose
+          } catch (err) {
+            window.__aurafSlots.remote = String((err && err.message) || err)
+            console.error('[aurafolio] remote popup host registration failed', err)
             return () => {}
           }
         })

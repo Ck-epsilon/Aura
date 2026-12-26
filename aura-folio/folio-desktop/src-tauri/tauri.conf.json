@@ -51,7 +51,6 @@
       "../../packages/cardea": "packages/cardea",
       "../../packages/core": "packages/core",
       "../../packages/dafeiyu": "packages/dafeiyu",
-      "../../packages/loop": "packages/loop",
       "../../packages/handoff": "packages/handoff",
       "../../packages/rail": "packages/rail",
       "../../packages/settings": "packages/settings",

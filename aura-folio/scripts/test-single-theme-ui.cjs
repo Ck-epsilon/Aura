@@ -92,20 +92,20 @@ const groups = nodes.filter((node) => node.props.className === 'auraf-set-studie
 assert.equal(groups.length, 1, 'appearance must have one theme group')
 const group = groups[0]
 assert.equal(group.props.role, 'group')
-assert.equal(group.props['aria-label'], '唯一主题：北窗')
+assert.equal(group.props['aria-label'], '唯一主题：构成主义')
 assert.equal(group.children.length, 1, 'the group must contain only the single identity card')
 
 const card = group.children[0]
 assert.equal(card.type, 'div', 'the identity card must not be a button or link')
-assert.equal(card.props.className, 'auraf-study auraf-study-north auraf-single-theme')
-assert.equal(card.props['data-single-theme'], 'northlight')
+assert.equal(card.props.className, 'auraf-study auraf-study-constructivist auraf-single-theme')
+assert.equal(card.props['data-single-theme'], 'constructivist')
 assert.equal(card.props.role, undefined)
 assert.equal(card.props.tabIndex, undefined)
 assert.equal(card.props['aria-pressed'], undefined)
 for (const handler of ['onClick', 'onKeyDown', 'onKeyUp', 'onMouseDown', 'href']) {
   assert.equal(card.props[handler], undefined, `identity card must not carry ${handler}`)
 }
-assert.equal(text(card), '窗NORTH LIGHT北窗NORTH LIGHT暖纸、分层与冷蓝天光，合成一套阅读室。唯一主题')
+assert.equal(text(card), '构CONSTRUCTIVIST构成主义CONSTRUCTIVIST工业黑、骨白与朱砂红，合成一座可操作的纪念碑。唯一主题')
 
 const appearance = all(page).find((node) => node.type === 'section' && node.props['aria-labelledby'] === 'auraf-appearance-title')
 assert.ok(appearance, 'appearance section missing')
@@ -116,11 +116,11 @@ for (const node of all(appearance)) {
     assert.equal(node.props[key], undefined, `appearance leaves must not carry ${key}`)
   }
 }
-assert.equal(text(all(appearance).find((node) => node.props.className === 'auraf-set-lede')), '北窗是唯一主题。只随官方「浅色 / 深色」切换，不再挑选皮肤。')
+assert.equal(text(all(appearance).find((node) => node.props.className === 'auraf-set-lede')), '构成主义是唯一主题。只随官方「浅色 / 深色」切换，不再挑选皮肤。')
 assert.equal(text(all(appearance).find((node) => node.props.className === 'auraf-study-mark')), '唯一主题')
-assert.equal(text(all(appearance).find((node) => node.props['aria-hidden'] === 'true')), '窗NORTH LIGHT')
+assert.equal(text(all(appearance).find((node) => node.props['aria-hidden'] === 'true')), '构CONSTRUCTIVIST')
 assert.equal(all(page).filter((node) => node.props['data-single-theme'] !== undefined).length, 1, 'exactly one single-theme identity card must render')
-assert.equal(text(all(page).find((node) => node.props['data-diagnostic'] === 'study')), '北窗 / NORTH LIGHT')
+assert.equal(text(all(page).find((node) => node.props['data-diagnostic'] === 'study')), '构成主义 / CONSTRUCTIVIST')
 
 // The surrounding settings functionality still rendered: motion, thickness,
 // sound controls and diagnostics all remain reachable in the same sheet.
@@ -131,4 +131,4 @@ for (const label of ['减少纸叠厚度', '增加纸叠厚度', '提示音音�
 assert.ok(buttonLabels.includes('打开交接与规则'), 'handoff control missing from the sheet')
 assert.equal(text(all(page).find((node) => node.props['data-diagnostic'] === 'sound')), 'Web Audio 不可用')
 
-console.log('PASS single-theme UI: rendered settings has one non-interactive North Light div card in a labelled group, exact copy/aria, static diagnostics, no studio service/prop, and the other settings controls remain present.')
+console.log('PASS single-theme UI: rendered settings has one non-interactive Constructivist div card in a labelled group, exact copy/aria, static diagnostics, no studio service/prop, and the other settings controls remain present.')

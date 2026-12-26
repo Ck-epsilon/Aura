@@ -1,0 +1,28 @@
+{
+  "id": "R1",
+  "orientation": 1,
+  "label": "r1-reg",
+  "judgment": {
+    "left": {
+      "intent": 2,
+      "detail": 3,
+      "assumptions": 3,
+      "fidelity": 4,
+      "usability": 4
+    },
+    "right": {
+      "intent": 0,
+      "detail": 1,
+      "assumptions": 0,
+      "fidelity": 4,
+      "usability": 4
+    },
+    "preferred": "left",
+    "reason": "left 补充了自然常用译法及不要解释、不要列举其他译法的输出约束，让请求更具体可执行；right 只是把原句加了“请”，几乎没有补全，仍停留在原始简单请求。"
+  },
+  "raw": "{\"left\":{\"intent\":2,\"detail\":3,\"assumptions\":3,\"fidelity\":4,\"usability\":4},\"right\":{\"intent\":0,\"detail\":1,\"assumptions\":0,\"fidelity\":4,\"usability\":4},\"preferred\":\"left\",\"reason\":\"left 补充了自然常用译法及不要解释、不要列举其他译法的输出约束，让请求更具体可执行；right 只是把原句加了“请”，几乎没有补全，仍停留在原始简单请求。\"}",
+  "elapsedMs": 80058,
+  "judgeModel": "deepseek-v4-pro",
+  "judgeEffort": "max",
+  "completedAt": "2026-12-26T08:12:48.967Z"
+}

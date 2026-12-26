@@ -22,7 +22,7 @@ use url::Url;
 use crate::bridge::Bridge;
 use crate::owned_process::OwnedChild;
 use crate::remote::RemoteService;
-use crate::{bootstrap, dsh_setup, dsh_upgrade, host};
+use crate::{bootstrap, dsh_setup, dsh_upgrade, host, host_memory};
 
 pub const WINDOW: &str = "main";
 const HOST_START_TIMEOUT: Duration = Duration::from_secs(90);
@@ -628,7 +628,15 @@ impl Launcher {
             .env("FOLIO_DAFEIYU_TOKEN", &self.dafeiyu_token)
             .env_remove("DSH_PROFILE_DIR")
             .env_remove("DSH_WEB_URL")
-            .env_remove("DSH_SESSION_ID")
+            .env_remove("DSH_SESSION_ID");
+        if let Some(heap) = host_memory::host_heap_options() {
+            command.env("NODE_OPTIONS", &heap.node_options);
+            crate::log(&format!(
+                "official Host Node heap limit set to {} MiB from {} MiB physical RAM",
+                heap.limit_mib, heap.total_mib
+            ));
+        }
+        command
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

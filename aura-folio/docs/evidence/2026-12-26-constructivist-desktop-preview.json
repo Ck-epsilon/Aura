@@ -1,0 +1,90 @@
+{
+  "generatedAt": "2026-12-26T13:03:36.784Z",
+  "view": "Vite-built folio-desktop dist + local Chrome preview; Tauri invoke/listen stubbed to typed fixture states; not a live Tauri/WebView launch and not a release artifact.",
+  "passed": 7,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "桌面启动壳真实渲染并读取到启动状态",
+      "pass": true,
+      "detail": {
+        "found": true,
+        "text": "Folio\nDESKTOP\n本地启动器\nv0.3.5\n\nTHE DESKTOP FOLIO\n\n把探索，\n留在同一张桌上。\n\nFolio 是官方 DSH 的桌面入口。对话、工具、权限和会话仍由同一个官方 Host 掌握， 更合手的界面与工具，以官方插件的方式来到这里。\n\n01\n官方 Host\n模型与会话不改写\n02\n官方插件\n增强在宿主内生效\n03\n本地优先\n只连接这一台电脑\n\nTAURI 2\nREACT\nRUST\n—\nMMXXVI\n\n启动记录\nNO. 0003\nⅡ\n\nPAUSED · 没有动现有的 Host\n\n已有官方 DSH 正在运行\n\n已发现同一台电",
+        "family": "Bahnschrift, \"Arial Narrow\", \"Microsoft YaHei UI\", \"Microsoft YaHei\", \"PingFang SC\", sans-serif",
+        "weight": "800",
+        "fontSize": "75.6px",
+        "radius": "0px",
+        "bodyBg": "rgb(236, 226, 205)",
+        "backgroundImage": "linear-gradient(45deg, rgba(0, 0, 0, 0) 0px, rgba(0, 0, 0, 0) 65%, rgba(163, 49, 34, 0.18) 65%, rgba(163, 49, 34, 0.18) 100%), linear-gradient(90deg, rgba(25, 21, 15, 0.1) 0px, rgba(25, 21, 15, 0.1) 1px, rgba(0, 0, 0, 0) 1px), linear-gradient(rgba(25, 21, 15, 0.1) 0px, rgba(25, 21, 15, 0.1) 1px, rgba(0, 0, 0, 0) 1px)",
+        "bgSize": "auto, 64px 64px, 64px 64px",
+        "h": 1000
+      }
+    },
+    {
+      "name": "启动壳为方角卡片、暖骨白底和 64px 网格/红场",
+      "pass": true,
+      "detail": {
+        "radius": "0px",
+        "bodyBg": "rgb(236, 226, 205)",
+        "bgSize": "auto, 64px 64px, 64px 64px",
+        "backgroundImage": "linear-gradient(45deg, rgba(0, 0, 0, 0) 0px, rgba(0, 0, 0, 0) 65%, rgba(163, 49, 34, 0.18) 65%, rgba(163, 49, 34, 0.18) 100%), linear-gradient(90deg, rgba(25, 21, 15, 0.1) 0px, rgba(25, 21, 15, 0.1) 1px, rgba(0, 0, 0, 0) 1px), linear-gradient(rgba(25, 21, 15, 0.1) 0px, rgba(25, 21, 15, 0.1) 1px, rgb"
+      }
+    },
+    {
+      "name": "桌面启动壳深色工业墨底与骨白字可读",
+      "pass": true,
+      "detail": {
+        "found": true,
+        "family": "Bahnschrift, \"Arial Narrow\", \"Microsoft YaHei UI\", \"Microsoft YaHei\", \"PingFang SC\", sans-serif",
+        "weight": "800",
+        "background": "rgb(11, 11, 9)",
+        "image": "linear-gradient(45deg, rgba(0, 0, 0, 0) 0px, rgba(0, 0, 0, 0) 65%, rgba(177, 58, 40, 0.3) 65%, rgba(177, 58, 40, 0.3) 100%), linear-gradient(90deg, rgba(235, 225, 204, 0.075) 0px, rgba(235, 225, 204, 0.075) 1px, rgba(0, 0, 0, 0) 1px), linear-gradient(rgba(235, 225, 204, 0.075) 0px, rgba(235, 225, 204, 0.075) 1px, rgba(0, 0, 0, 0) 1px)",
+        "radius": "0px",
+        "cardBg": "rgb(20, 19, 16)"
+      }
+    },
+    {
+      "name": "更新窗真实渲染到发现新版本状态并使用构成主义展示字",
+      "pass": true,
+      "detail": {
+        "found": true,
+        "heading": "发现新版本 v0.3.6",
+        "hFont": "Bahnschrift, \"Arial Narrow\", \"Microsoft YaHei UI\", \"Microsoft YaHei\", \"PingFang SC\", sans-serif",
+        "hWeight": "800",
+        "headingSize": "27px",
+        "shellBg": "rgb(11, 11, 9)",
+        "sheetBg": "rgb(20, 19, 16)",
+        "sheetRadius": "0px",
+        "actionBg": "rgb(235, 225, 204)",
+        "actionColor": "rgb(20, 19, 16)",
+        "actionRadius": "0px",
+        "body": "Folio\nUPDATES\n保持更新，章法如常。\nFOLIO UPDATE\n/\n检查结果\nUPDATE AVAILABLE · 02\n新\n发现新版本 v0.3.6\n当前\nv0.3.5\n目标\nv0.3.6\n本次更新\nRELEASE NOTES\n\n更新说明示例：\n· 保持官方主题切换与既有数据边界。\n· 阶段确认和下载进度均取自真实快照。\n\n这是本地构建的窗口预览状态。真实更新窗口会在用户确认后才开始下载和安装。\n\n实际来源\nGitHub · folio-desktop-feed\n\n下载更新\n↓\n稍后\n尚未下载 · 等待你的确认\nFOLIO v0.3.5\n\n发现新版本 v0.3.6"
+      }
+    },
+    {
+      "name": "更新窗保留可操作的主/次按钮并读取真实视口",
+      "pass": true,
+      "detail": {
+        "actionBg": "rgb(235, 225, 204)",
+        "actionColor": "rgb(20, 19, 16)"
+      }
+    },
+    {
+      "name": "更新窗浅色沿用暖骨白 + 朱砂网格的同一构成主义令牌",
+      "pass": true,
+      "detail": {
+        "found": true,
+        "bg": "rgb(236, 226, 205)",
+        "sheet": "rgb(244, 236, 220)",
+        "image": "linear-gradient(45deg, rgba(0, 0, 0, 0) 0px, rgba(0, 0, 0, 0) 65%, rgba(163, 49, 34, 0.18) 65%, rgba(163, 49, 34, 0.18) 100%), linear-gradient(90deg, rgba(25, 21, 15, 0.1) 0px, rgba(25, 21, 15, 0.1) 1px, rgba(0, 0, 0, 0) 1px), linear-gradient(rgba(25, 21, 15, 0.1) 0px, rgba(25, 21, 15, 0.1) 1px, rgba(0, 0, 0, 0) 1px)",
+        "heading": "发现新版本 v0.3.6"
+      }
+    },
+    {
+      "name": "桌面预览无未捕获异常",
+      "pass": true,
+      "detail": []
+    }
+  ],
+  "exceptions": 0
+}

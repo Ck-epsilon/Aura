@@ -15,7 +15,9 @@ mod diagnostics;
 mod download_progress;
 mod dsh_setup;
 mod dsh_upgrade;
+mod external_links;
 mod host;
+mod host_memory;
 mod ipv6;
 mod launcher;
 mod owned_process;
@@ -425,7 +427,11 @@ pub fn run() {
             // areas. Keep native edge resizing and maximized work areas.
             .decorations(false)
             .shadow(false)
-            .initialization_script(&initialization_script);
+            .initialization_script(&initialization_script)
+            .on_new_window(|url, _features| {
+                external_links::open_in_browser(&url);
+                tauri::webview::NewWindowResponse::Deny
+            });
             if let Some(directory) = webview_data {
                 window_builder = window_builder.data_directory(directory);
             }

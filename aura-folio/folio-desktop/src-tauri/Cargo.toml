@@ -33,7 +33,9 @@ sha2 = "0.11"
 semver = "1"
 url = "2"
 getrandom = "0.3"
-open = "5"
+# The Windows ShellExecute path hands an ordinary web link to the user's
+# default browser without blocking the WebView's new-window handler.
+open = { version = "5", features = ["shellexecute-on-windows"] }
 tiny_http = "0.12"
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
 qrcodegen = "1.8"
@@ -44,7 +46,7 @@ if-addrs = "0.16"
 # of its descendants to this launcher process. Only the owned process handle is
 # placed in the job; Folio itself (and updater installers it opens via the
 # Windows shell) stay out of it.
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Controls", "Win32_UI_WindowsAndMessaging", "Wdk_Foundation", "Wdk_Storage_FileSystem"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Controls", "Win32_UI_WindowsAndMessaging", "Wdk_Foundation", "Wdk_Storage_FileSystem"] }
 
 [dev-dependencies]
 tempfile = "3"

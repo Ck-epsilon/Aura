@@ -2,8 +2,7 @@
 //
 // The desktop bridge and the remote helper both read the same files. Keeping
 // their normalization in one place matters: a phone acknowledging an item must
-// remove the same id the desktop just read, and the phone's loop snapshot must
-// carry exactly the fields the Electron provider exposed.
+// remove the same id the desktop just read.
 use std::collections::HashSet;
 use std::fs;
 use std::io;
@@ -16,8 +15,6 @@ use serde_json::{json, Value};
 const UNREAD_FILE: &str = "unread.json";
 const UNREAD_LIMIT: usize = 500;
 const UNREAD_ID_LIMIT: usize = 128;
-const LOOP_TASK_LIMIT: usize = 200;
-const LOOP_TEXT_LIMIT: usize = 120;
 
 static UNREAD_LOCK: Mutex<()> = Mutex::new(());
 
@@ -60,18 +57,6 @@ pub(crate) fn write_json_atomic(path: &Path, value: &Value) -> io::Result<()> {
     }
 }
 
-/// `String(value || '')`: keep ordinary scalars, treat absent and falsy values
-/// as empty. Object/array inputs are not meaningful for these record fields.
-fn js_text(value: Option<&Value>) -> String {
-    match value {
-        Some(Value::String(text)) => text.clone(),
-        Some(Value::Number(number)) => number.to_string(),
-        Some(Value::Bool(true)) => "true".to_string(),
-        Some(Value::Bool(false)) | Some(Value::Null) | None => String::new(),
-        Some(_) => String::new(),
-    }
-}
-
 /// `Number(value) || 0`, with non-finite values folded to zero because they
 /// cannot be written to JSON anyway. Integral values stay integers.
 fn js_number(value: Option<&Value>) -> f64 {
@@ -82,17 +67,6 @@ fn js_number(value: Option<&Value>) -> f64 {
         Some(Value::Bool(false)) | Some(Value::Null) | None => 0.0,
         Some(_) => f64::NAN,
     }
-}
-
-fn number_or_zero(value: Option<&Value>) -> Value {
-    let value = js_number(value);
-    if !value.is_finite() || value == 0.0 {
-        return json!(0);
-    }
-    if value.fract() == 0.0 && value >= 0.0 && value <= 9_007_199_254_740_991.0 {
-        return json!(value as u64);
-    }
-    json!(value)
 }
 
 fn timestamp_or_zero(value: Option<&Value>) -> u64 {
@@ -190,38 +164,6 @@ pub(crate) fn unread_apply(app_data: &Path, operation: &Value) -> Value {
     value
 }
 
-/// The phone-facing loop snapshot. Only the fields the Electron provider
-/// forwards are kept; the raw file can contain much more private scheduler data.
-pub(crate) fn loop_snapshot(home: &Path) -> Value {
-    let path = home.join("aurafolio").join("loop-tasks.json");
-    let mut tasks = Vec::new();
-    if let Some(Value::Array(items)) = read_json(&path) {
-        for task in items.iter().take(LOOP_TASK_LIMIT) {
-            let Some(task) = task.as_object() else {
-                continue;
-            };
-            let text = |key: &str| -> String {
-                js_text(task.get(key))
-                    .chars()
-                    .take(LOOP_TEXT_LIMIT)
-                    .collect()
-            };
-            tasks.push(json!({
-                "id": text("id"),
-                "sessionId": text("sessionId"),
-                "dynamic": task.get("dynamic") == Some(&Value::Bool(true)),
-                "intervalMs": number_or_zero(task.get("intervalMs")),
-                "nextRunAt": number_or_zero(task.get("nextRunAt")),
-                "runs": number_or_zero(task.get("runs")),
-                "awaitingDelay": task.get("awaitingDelay") == Some(&Value::Bool(true)),
-                "prompt": text("prompt"),
-                "lastDelayReason": text("lastDelayReason"),
-            }));
-        }
-    }
-    json!({ "tasks": tasks })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,53 +220,4 @@ mod tests {
         assert_eq!(value, json!({"unread": [], "updatedAt": 0}));
     }
 
-    #[test]
-    fn loop_snapshot_sanitizes_and_caps_tasks() {
-        let dir = temp_dir("loop");
-        fs::create_dir_all(dir.join("aurafolio")).unwrap();
-        let prompt = "p".repeat(LOOP_TEXT_LIMIT + 20);
-        let mut tasks: Vec<Value> = (0..205)
-            .map(|index| json!({"id": index, "sessionId": "s", "prompt": prompt, "secret": "no"}))
-            .collect();
-        tasks.push(json!("not-an-object"));
-        fs::write(
-            dir.join("aurafolio").join("loop-tasks.json"),
-            serde_json::to_vec(&json!(tasks)).unwrap(),
-        )
-        .unwrap();
-        let value = loop_snapshot(&dir);
-        let items = value["tasks"].as_array().unwrap();
-        assert_eq!(items.len(), LOOP_TASK_LIMIT);
-        assert_eq!(items[0]["id"], "0");
-        assert_eq!(items[0]["dynamic"], false);
-        assert_eq!(items[0]["awaitingDelay"], false);
-        assert_eq!(items[0]["intervalMs"], 0);
-        assert_eq!(items[0]["prompt"].as_str().unwrap().len(), LOOP_TEXT_LIMIT);
-        assert!(items[0].get("secret").is_none());
-    }
-
-    #[test]
-    fn loop_snapshot_accepts_numbers_as_js_would() {
-        let dir = temp_dir("numbers");
-        fs::create_dir_all(dir.join("aurafolio")).unwrap();
-        let tasks = json!([
-            {"id": 7, "sessionId": true, "dynamic": true, "intervalMs": "1200", "nextRunAt": "0", "runs": null, "awaitingDelay": true, "prompt": 5, "lastDelayReason": false}
-        ]);
-        fs::write(
-            dir.join("aurafolio").join("loop-tasks.json"),
-            serde_json::to_vec(&tasks).unwrap(),
-        )
-        .unwrap();
-        let value = loop_snapshot(&dir);
-        let task = &value["tasks"][0];
-        assert_eq!(task["id"], "7");
-        assert_eq!(task["sessionId"], "true");
-        assert_eq!(task["dynamic"], true);
-        assert_eq!(task["intervalMs"], 1200);
-        assert_eq!(task["nextRunAt"], 0);
-        assert_eq!(task["runs"], 0);
-        assert_eq!(task["awaitingDelay"], true);
-        assert_eq!(task["prompt"], "5");
-        assert_eq!(task["lastDelayReason"], "");
-    }
 }

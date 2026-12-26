@@ -39,7 +39,7 @@ window.__ModuleLoader__.load({
  * registration turns "did my change load?" into a single console line instead of
  * a guess: bump this whenever the bundle changes.
  */
-const BUILD = '2026-12-25T21:34'
+const BUILD = '2026-12-26T17:36'
 
 const BODY_LIMIT = 4000
 const ITEM_LIMIT = 25
@@ -101,7 +101,7 @@ const CSS = [
 	'.dcg-item[data-running] .dcg-item-name{color:var(--dsw-alias-brand-primary)}',
 	'.dcg-item-program{flex:none;color:var(--dsw-alias-label-caption);font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px)}',
 	'.dcg-item-exit{flex:none;padding:0 4px;border-radius:3px;background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 10%,transparent);color:var(--dsw-alias-state-error-primary);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);line-height:16px;font-variant-numeric:tabular-nums}',
-	'.dcg-item-text{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+	'.dcg-item-text{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
 	'.dcg-item-clock,.dcg-item-time{flex:none;color:var(--dsw-alias-label-caption);font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);font-variant-numeric:tabular-nums}',
 	'.dcg-item-chevron{flex:none;color:var(--dsw-alias-label-caption);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 2px)}',
 	'.dcg-thumbs{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 6px 22px}',
@@ -236,11 +236,13 @@ function cardeaFolds(policy) {
 /**
  * The four modes' ledger semantics in one testable place.
  *
- * compact hides timings, previews and failure prose but keeps the time
- * ordinal on every timed item and category; standard restores the timing and
- * text metadata; detailed additionally shows absolute clocks and category time
- * ranges (the shipped `stepGrouping: history` behavior). verbose never reaches
- * the row components: Cardea yields all rows and program calls to DSH.
+ * compact hides timings and structured failure prose but keeps the time ordinal
+ * on every timed item and category, along with each item's one-line preview
+ * (including reasoning). A retry preview in compact keeps only its attempt text,
+ * never the failure code or message. standard restores the timing and failure
+ * metadata; detailed additionally shows absolute clocks and category time ranges
+ * (the shipped `stepGrouping: history` behavior). verbose never reaches the row
+ * components: Cardea yields all rows and program calls to DSH.
  */
 function cardeaDensityOf(policy) {
 	const mode = cardeaModeOf(policy)
@@ -249,10 +251,10 @@ function cardeaDensityOf(policy) {
 	return {
 		mode,
 		showMeta: rows,
-		showText: rows,
+		showText: mode !== 'verbose',
 		detailed,
 		showRanges: detailed,
-		showReasoningPreview: policy.settledReasoningPreview === true,
+		showReasoningPreview: mode === 'compact' || policy.settledReasoningPreview === true,
 		showLiveDetail: policy.liveProcessDetail === true,
 		showOrdinal: mode !== 'verbose',
 		showClock: detailed,
@@ -778,6 +780,22 @@ function exitLabelOf(exit) {
 	return ''
 }
 
+/** Attempt text and structured failure detail of one projected retry node. */
+function modelRetryPartsOf(node) {
+	const data = dataOf(node)
+	if (data === null || typeof data !== 'object') return { attempt: '', reason: '' }
+	const attempts = Array.isArray(data.attempts) ? data.attempts : []
+	const current = data.current !== undefined && data.current !== null
+		? data.current
+		: attempts.length > 0 ? attempts[attempts.length - 1] : null
+	if (current === null || typeof current !== 'object') return { attempt: '', reason: '' }
+	const text = (value) => (typeof value === 'string' ? value.trim() : '')
+	const attempt = typeof current.retry === 'number' ? '第 ' + current.retry + ' 次重试' : ''
+	const failure = current.failure !== undefined && current.failure !== null ? current.failure : null
+	const reason = failure === null ? '' : [text(failure.code), text(failure.message)].filter((part) => part !== '').join(' · ')
+	return { attempt, reason }
+}
+
 /**
  * Expanded body of one folded process row, derived from the node's own payload.
  *
@@ -825,15 +843,8 @@ function processBodyOf(node) {
 			return clip(line([head, compaction === null ? '' : text(compaction.summary)]))
 		}
 		case 'model-retry': {
-			const attempts = Array.isArray(data.attempts) ? data.attempts : []
-			const current = data.current !== undefined && data.current !== null
-				? data.current
-				: attempts.length > 0 ? attempts[attempts.length - 1] : null
-			if (current === null || typeof current !== 'object') return ''
-			const attempt = typeof current.retry === 'number' ? '第 ' + current.retry + ' 次重试' : ''
-			const failure = current.failure !== undefined && current.failure !== null ? current.failure : null
-			const reason = failure === null ? '' : line([text(failure.code), text(failure.message)])
-			return clip(line([attempt, reason]))
+			const retry = modelRetryPartsOf(node)
+			return clip(line([retry.attempt, retry.reason]))
 		}
 		case 'workflow-run': {
 			const members = []
@@ -1226,6 +1237,7 @@ function collectProcess(spec, order, store, t, live, streamingReasoning) {
 			live: textRowLive,
 			since: textRowLive ? textStart : undefined,
 			preview: body.replace(/\s+/g, ' ').slice(0, 200),
+			compactPreview: node.kind === 'model-retry' ? modelRetryPartsOf(node).attempt : undefined,
 			body: clip(body),
 			images: imagesFromBlocks(blocksOf(node)),
 		})
@@ -1551,18 +1563,18 @@ function ItemRow(props) {
 	if (!showMeta) time = ''
 	const clock = props.showClock === true ? formatClock(item.startedAt) : ''
 	const hasOrdinal = typeof item.ordinal === 'number' && isFinite(item.ordinal)
-	const ordinal = props.showOrdinal !== true
+	const ordinal = props.showOrdinal !== true || !hasOrdinal
 		? null
 		: React.createElement(
 			'span',
 			{
 				className: 'dcg-item-ord',
-				'data-untimed': hasOrdinal ? undefined : '',
-				title: hasOrdinal ? '本轮时间次序：数字越小越早，同号时间相同' : '本轮时间未记录，无法编号',
+				title: '本轮时间次序：数字越小越早，同号时间相同',
 			},
-			hasOrdinal ? '#' + item.ordinal : '未记时',
+			'#' + item.ordinal,
 		)
-	const preview = props.showPreview === false || typeof item.preview !== 'string' ? '' : item.preview
+	const previewSource = showMeta === false && typeof item.compactPreview === 'string' ? item.compactPreview : item.preview
+	const preview = props.showPreview === false || typeof previewSource !== 'string' ? '' : previewSource
 	const parentTitle = item.depth > 0 && typeof item.parentName === 'string' && item.parentName !== '' ? '来自 ' + item.parentName : undefined
 	const programTitle = typeof item.subCallCount === 'number' && item.subCallCount > 0 ? '包含 ' + item.subCallCount + ' 个子调用' : undefined
 	const thumbs = []
@@ -1708,29 +1720,34 @@ function categoryTimingOf(group, now) {
 			}
 			continue
 		}
-		// Event-only process rows keep the duration slot, but do not invent a timer.
+		// Event-only process rows have no measured interval and no display text.
 		known = false
 	}
 	const live = activeItems > 0
-	if (!known) return { live, known: false, elapsedMs: undefined, text: '未记时' }
+	if (!known) return { live, known: false, elapsedMs: undefined, text: '' }
 	return { live, known: true, elapsedMs, text: formatDuration(elapsedMs) }
 }
 
-/** One category header: label, live timer or total duration, range, count and stats. */
+/** One category header: label, measured duration (when available), range, count and stats. */
 function CategoryRow(props) {
 	const group = props.group
 	const open = props.open
 	const now = typeof props.now === 'number' ? props.now : Date.now()
 	const timing = categoryTimingOf(group, now)
 	const live = timing.live
-	const timingState = timing.known ? (live ? 'running' : 'total') : 'unavailable'
 	const rangeTitle = props.showRanges === true && timeNumberOf(group.firstAt) !== undefined && timeNumberOf(group.lastAt) !== undefined
 		? formatClock(group.firstAt) + ' → ' + formatClock(group.lastAt)
 		: undefined
-	const durationTitle = (timing.known
-		? live ? '本组运行计时（各次运行耗时累计）' : '本组运行总时长（各次运行耗时累计）'
-		: live ? '本组正在运行，但有成员缺少可用的耗时数据' : '本组未记录到可用的耗时数据')
-		+ (rangeTitle === undefined ? '' : ' · ' + rangeTitle)
+	const duration = timing.known
+		? React.createElement('span', {
+			className: 'dcg-cat-duration',
+			'data-timing': live ? 'running' : 'total',
+			title: (live ? '本组运行计时（各次运行耗时累计）' : '本组运行总时长（各次运行耗时累计）')
+				+ (rangeTitle === undefined ? '' : ' · ' + rangeTitle),
+			'aria-label': (live ? '本组运行计时 ' : '本组运行总时长 ') + timing.text,
+		}, timing.text)
+		: null
+	const labelTitle = !timing.known && rangeTitle !== undefined ? rangeTitle : undefined
 	const orderLabel = categoryOrderLabel(group.items)
 	return React.createElement('button', {
 		type: 'button',
@@ -1744,15 +1761,8 @@ function CategoryRow(props) {
 	},
 		chevron(open),
 		live ? React.createElement('span', { className: 'dcg-live-dot', 'aria-hidden': 'true' }) : null,
-		React.createElement('span', { className: 'dcg-cat-label' }, group.label),
-		React.createElement('span', {
-			className: 'dcg-cat-duration',
-			'data-timing': timingState,
-			title: durationTitle,
-			'aria-label': timing.known
-				? (live ? '本组运行计时 ' : '本组运行总时长 ') + timing.text
-				: live ? '本组运行计时未记时' : '本组运行总时长未记时',
-		}, timing.text),
+		React.createElement('span', { className: 'dcg-cat-label', title: labelTitle }, group.label),
+		duration,
 		orderLabel === '' ? null : React.createElement('span', { className: 'dcg-cat-order', title: '本轮时间序号范围：数字越小越早，同号时间相同' }, orderLabel),
 		React.createElement('span', { className: 'dcg-cat-count' }, '×' + group.count),
 		group.ok > 0 ? React.createElement('span', { className: 'dcg-stats' }, React.createElement('span', { className: 'dcg-ok' }, '✓' + group.ok)) : null,

@@ -71,7 +71,9 @@ jobs:
             'test-tools-cards.cjs',
             'test-cardea-rows.cjs',
             'test-core-time.cjs',
-            'test-rail-search.cjs'
+            'test-rail-search.cjs',
+            'test-remote-single-entry.cjs',
+            'test-remote-popup.cjs'
           )
           foreach ($test in $tests) {
             node "scripts/$test"

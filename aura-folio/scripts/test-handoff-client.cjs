@@ -128,9 +128,10 @@ function document(key, content, revisionValue, eol = 'lf', auto) {
   return auto === undefined ? base : { ...base, auto }
 }
 
-function createWorld({ items, documentsFor, save, startSession }) {
+function createWorld({ items, documentsFor, save, startSession, memory }) {
   const state = { items: items.map((item) => ({ ...item })) }
   const requests = []
+  const selectedPanels = []
   const windowListeners = new Map()
   const hooks = createHooks()
   const sandbox = {
@@ -158,6 +159,9 @@ function createWorld({ items, documentsFor, save, startSession }) {
         const id = new URL(url, 'http://fixture.invalid').searchParams.get('workspace')
         return response({ workspace: { id, title: id, path: 'fixture/' + id }, documents: await documentsFor(id) })
       }
+      if (url === '/auraf-handoff/memory') {
+        return response(typeof memory === 'function' ? await memory() : (memory || { memory: { usedBytes: 0, limitBytes: 1 } }))
+      }
       if (url === '/auraf-handoff/save' && save) return save(request.body, request)
       throw new Error('unexpected fixture request ' + url)
     },
@@ -174,17 +178,23 @@ function createWorld({ items, documentsFor, save, startSession }) {
     throw new Error('unexpected require: ' + name)
   })
   let Panel = null
+  let Overlay = null
   plugin.apply({
-    layout: { selectPanel() {} },
+    layout: { selectPanel(id) { selectedPanels.push(id) } },
     effect(effect) { effect() },
     slots: {
       inject(_name, handler) { handler() },
-      register(_definition, component) { if (typeof component === 'function' && component.name === 'HandoffPanel') Panel = component },
+      register(_definition, component) {
+        if (typeof component !== 'function') return
+        if (component.name === 'HandoffPanel') Panel = component
+        if (component.name === 'HeapAlert') Overlay = component
+      },
     },
   })
   assert.equal(typeof Panel, 'function', 'real handoff panel was registered')
+  assert.equal(typeof Overlay, 'function', 'real heap alert was registered')
   const panel = hooks.mount(Panel, { useWorkspaces: () => state.items, ...(startSession ? { startSession } : {}) })
-  return { state, requests, panel, windowListeners, hooks, Panel, sandbox }
+  return { state, requests, selectedPanels, panel, windowListeners, hooks, Panel, Overlay, sandbox }
 }
 
 async function settle(world) {
@@ -192,6 +202,13 @@ async function settle(world) {
   world.panel.flush()
   await tick()
   world.panel.flush()
+}
+
+async function settleOverlay(overlay) {
+  await tick()
+  overlay.flush()
+  await tick()
+  overlay.flush()
 }
 
 let passed = 0
@@ -878,6 +895,66 @@ async function main() {
       assert.equal(stateText(world.panel.element), '已保存')
       assert.match(textOf(byClass(world.panel.element, 'auraf-handoff-auto')[0]), /自动区块被改动，当前文字已原样保留。/)
       world.panel.unmount()
+    })
+
+    await check('heap alert stays silent below the warning line and appears with handoff action at 70 percent', async () => {
+      const world = createWorld({
+        items: [{ workspaceId: 'w', title: '项目' }],
+        documentsFor: () => [document('handoff', '# 交接\n', revision('a')), document('agents', null)],
+        memory: { memory: { usedBytes: 690, limitBytes: 1000, totalBytes: 1000, rssBytes: 2000, sampledAt: 1 } },
+      })
+      await settle(world)
+      const quiet = world.hooks.mount(world.Overlay, { openHandoff() { world.selectedPanels.push('auraf-handoff') } })
+      try {
+        await settleOverlay(quiet)
+        assert.equal(quiet.element, null)
+      } finally {
+        quiet.unmount()
+        world.panel.unmount()
+      }
+
+      const alertWorld = createWorld({
+        items: [{ workspaceId: 'w', title: '项目' }],
+        documentsFor: () => [document('handoff', '# 交接\n', revision('a')), document('agents', null)],
+        memory: { memory: { usedBytes: 700 * 1024 * 1024, limitBytes: 1000 * 1024 * 1024, totalBytes: 1000 * 1024 * 1024, rssBytes: 2000, sampledAt: 1 } },
+      })
+      await settle(alertWorld)
+      const overlay = alertWorld.hooks.mount(alertWorld.Overlay, { openHandoff() { alertWorld.selectedPanels.push('auraf-handoff') } })
+      try {
+        await settleOverlay(overlay)
+        const alert = findOne(overlay.element, (node) => node.props && node.props['data-auraf-heap-alert'] === 'warn')
+        assert.equal(alert.props.role, 'status')
+        assert.match(textOf(alert), /Host 堆内存偏高/)
+        assert.match(textOf(alert), /70%.*0\.7 \/ 1\.0 GiB/)
+        button(overlay.element, '去交接').props.onClick()
+        assert.deepEqual(alertWorld.selectedPanels, ['auraf-handoff'])
+        button(overlay.element, '稍后').props.onClick()
+        overlay.flush()
+        assert.equal(overlay.element, null)
+      } finally {
+        overlay.unmount()
+        alertWorld.panel.unmount()
+      }
+    })
+
+    await check('heap alert raises an assertive warning at 85 percent', async () => {
+      const world = createWorld({
+        items: [{ workspaceId: 'w', title: '项目' }],
+        documentsFor: () => [document('handoff', '# 交接\n', revision('a')), document('agents', null)],
+        memory: { memory: { usedBytes: 850 * 1024 * 1024, limitBytes: 1000 * 1024 * 1024, totalBytes: 1000 * 1024 * 1024, rssBytes: 2000, sampledAt: 1 } },
+      })
+      await settle(world)
+      const overlay = world.hooks.mount(world.Overlay, { openHandoff() {} })
+      try {
+        await settleOverlay(overlay)
+        const alert = findOne(overlay.element, (node) => node.props && node.props['data-auraf-heap-alert'] === 'urgent')
+        assert.equal(alert.props.role, 'alert')
+        assert.match(textOf(alert), /Host 堆内存即将耗尽/)
+        assert.match(textOf(alert), /85%/)
+      } finally {
+        overlay.unmount()
+        world.panel.unmount()
+      }
     })
 
     console.log(`\n${passed} client checks passed`)

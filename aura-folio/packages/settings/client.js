@@ -2,7 +2,7 @@
  * AuraFolio settings — organised by what the reader wants to do.
  *
  * 外观 / 阅读与过程 / 声音与提示 / 设备与连接 / 交接与规则 / 诊断. 外观 shows
- * one non-interactive North Light identity card; the palette follows only the
+ * one non-interactive Constructivist identity card; the palette follows only the
  * official light/dark appearance. Nothing here calls the official font setters;
  * the scoped theme typography lives in the theme plugin.
  */
@@ -47,10 +47,10 @@ window.__ModuleLoader__.load({
 .auraf-study-swatch { display:block; min-height:122px; position:relative; overflow:hidden; border-right:1px solid var(--dsw-alias-border-l1); }
 .auraf-study-swatch b { position:absolute; display:block; font-family:"Bahnschrift","Microsoft YaHei UI",sans-serif; font-weight:600; font-size:30px; letter-spacing:.02em; line-height:1; }
 .auraf-study-swatch b:last-child { white-space:nowrap; }
-.auraf-study-north .auraf-study-swatch { background:radial-gradient(circle at 79% 34%, #e6b56c 0 9px, rgba(230,181,108,.22) 10px 26px, transparent 31px), linear-gradient(90deg, transparent 0 54%, rgba(218,232,249,.26) 54% 55%, transparent 55% 100%), linear-gradient(180deg, transparent 0 64%, rgba(218,232,249,.24) 64% 65%, transparent 65% 100%), linear-gradient(135deg,#101c2e 0%,#274f78 100%); box-shadow:inset 0 -1px 0 rgba(15,31,56,.20); }
-.auraf-study-north .auraf-study-swatch b:first-child { color:#f8f4eb; left:26px; top:22px; font-family:"Noto Serif SC","Songti SC",serif; font-size:40px; font-weight:500; letter-spacing:.02em; text-shadow:0 1px 0 rgba(4,10,20,.35); }
-.auraf-study-north .auraf-study-swatch b:last-child { color:#b7d0f0; right:18px; bottom:16px; font-size:10px; letter-spacing:.18em; }
-.auraf-study-north .auraf-study-mark { background:#f1d49a; color:#352a17; }
+.auraf-study-constructivist .auraf-study-swatch { background:linear-gradient(45deg, #0b0b09 0 50%, #a33122 50% 100%), linear-gradient(90deg, rgba(235,225,204,.16) 1px, transparent 1px), linear-gradient(180deg, rgba(235,225,204,.16) 1px, transparent 1px), #0b0b09; background-size:100% 100%, 28px 28px, 28px 28px, 100% 100%; box-shadow:inset 0 -1px 0 rgba(235,225,204,.22); }
+.auraf-study-constructivist .auraf-study-swatch b:first-child { color:#ebe1cc; left:20px; top:16px; font-family:var(--auraf-display-font,"Bahnschrift","Microsoft YaHei UI",sans-serif); font-size:42px; font-weight:800; letter-spacing:-.04em; text-shadow:none; }
+.auraf-study-constructivist .auraf-study-swatch b:last-child { color:#f0d9a3; right:18px; bottom:14px; font-size:9px; letter-spacing:.18em; }
+.auraf-study-constructivist .auraf-study-mark { background:#b69a62; color:#171107; }
 .auraf-study-copy { padding:20px 24px; display:flex; flex-direction:column; justify-content:center; }
 .auraf-study-name { display:flex; align-items:baseline; gap:8px; font-size:18px; font-weight:650; }
 .auraf-study-latin { font-size:9px; letter-spacing:.13em; font-weight:700; color:var(--auraf-accent-text,var(--auraf-accent,var(--dsw-alias-brand-primary))); }
@@ -143,20 +143,20 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'auraf-set', 'data-auraf-settings': String(BUILD) },
         h('header', { className: 'auraf-set-head' },
           h('div', null,
-            h('div', { className: 'auraf-set-kicker' }, 'AuraFolio · Reader’s desk'),
+            h('div', { className: 'auraf-set-kicker' }, 'AuraFolio · Constructivist desk'),
             h('h1', { className: 'auraf-set-title' }, '设置'),
           ),
           h('span', { className: 'auraf-set-version' }, 'v' + props.version + ' · build ' + BUILD),
         ),
         h('section', { className: 'auraf-set-sec', 'aria-labelledby': 'auraf-appearance-title' },
           h('h2', { id: 'auraf-appearance-title' }, '外观'),
-          h('p', { className: 'auraf-set-lede' }, '北窗是唯一主题。只随官方「浅色 / 深色」切换，不再挑选皮肤。'),
-          h('div', { className: 'auraf-set-studies', role: 'group', 'aria-label': '唯一主题：北窗' },
-            h('div', { className: 'auraf-study auraf-study-north auraf-single-theme', 'data-single-theme': 'northlight' },
-              h('span', { className: 'auraf-study-swatch', 'aria-hidden': 'true' }, h('b', null, '窗'), h('b', null, 'NORTH LIGHT')),
+          h('p', { className: 'auraf-set-lede' }, '构成主义是唯一主题。只随官方「浅色 / 深色」切换，不再挑选皮肤。'),
+          h('div', { className: 'auraf-set-studies', role: 'group', 'aria-label': '唯一主题：构成主义' },
+            h('div', { className: 'auraf-study auraf-study-constructivist auraf-single-theme', 'data-single-theme': 'constructivist' },
+              h('span', { className: 'auraf-study-swatch', 'aria-hidden': 'true' }, h('b', null, '构'), h('b', null, 'CONSTRUCTIVIST')),
               h('span', { className: 'auraf-study-copy' },
-                h('span', { className: 'auraf-study-name' }, '北窗', h('span', { className: 'auraf-study-latin' }, 'NORTH LIGHT')),
-                h('span', { className: 'auraf-study-note' }, '暖纸、分层与冷蓝天光，合成一套阅读室。'),
+                h('span', { className: 'auraf-study-name' }, '构成主义', h('span', { className: 'auraf-study-latin' }, 'CONSTRUCTIVIST')),
+                h('span', { className: 'auraf-study-note' }, '工业黑、骨白与朱砂红，合成一座可操作的纪念碑。'),
               ),
               h('span', { className: 'auraf-study-mark' }, '唯一主题'),
             ),
@@ -262,7 +262,7 @@ window.__ModuleLoader__.load({
             h('summary', null, '诊断与版本'),
             h('div', { className: 'auraf-set-diagnostics' },
               h('div', null, h('span', null, '版本'), h('span', null, 'AuraFolio ' + props.version + ' · 设置界面 build ' + BUILD)),
-              h('div', null, h('span', null, '当前主题'), h('span', { 'data-diagnostic': 'study' }, '北窗 / NORTH LIGHT')),
+              h('div', null, h('span', null, '当前主题'), h('span', { 'data-diagnostic': 'study' }, '构成主义 / CONSTRUCTIVIST')),
               h('div', null, h('span', null, '主题设置'), h('span', null, '固定主题 · 不写官方颜色或字体偏好')),
               h('div', null, h('span', null, '阅读字形'), h('span', { 'data-diagnostic': 'fonts' }, conversationFontReport())),
               h('div', null, h('span', null, '动效'), h('span', null, motionOn ? '轻动效开启' : '仅保留必要的即时状态变化')),

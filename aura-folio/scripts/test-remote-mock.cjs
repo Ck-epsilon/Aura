@@ -97,7 +97,6 @@ async function main() {
       return unread
     },
   }))
-  remote.useLoopStore(() => ({ tasks: [{ id: 'loop-1' }] }))
   let info = null
   try {
     info = await remote.start({ port: mockPort, token: 'T', mode: 'direct6', address })
@@ -168,8 +167,8 @@ async function main() {
       assert.strictEqual(unreadWrite.status, 200)
       assert.deepStrictEqual(JSON.parse(unreadWrite.body).unread, ['session-a'])
     })
-    const loop = await request(info.localPort, 'GET', '/__aura/loop', { cookie })
-    check('loop state is served', () => assert.deepStrictEqual(JSON.parse(loop.body), { tasks: [{ id: 'loop-1' }] }))
+    const retiredLoop = await request(info.localPort, 'GET', '/__aura/loop', { cookie })
+    check('retired loop route is not served', () => assert.strictEqual(retiredLoop.status, 404))
     check('state exposes the pairing/request timestamps', () => {
       const state = remote.state()
       assert.ok(state.pairedAt > 0)

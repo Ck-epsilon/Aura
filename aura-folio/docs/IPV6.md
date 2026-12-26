@@ -69,7 +69,7 @@ IPv6 直连存在于历史 Electron 外壳与 Rust 桌面线；当前维护的�
    全部地址（含 IPv6），二维码默认生成 `http://[<地址>]:<端口>/__aura/smart?p=<配对码>`
    并指向选定的稳定 IPv6 地址；配置了 DDNS hostname 时改用 `http://<hostname>:<端口>`。
    扫码入口、官方 token 会话、反代和停止清理都与隧道模式共用同一份代码。
-4. **自测**：helper 收到**首个带正确配对码的 claim 请求**就立即记录 `pairedAt`；`lastRequestAt` 只在该 claim 带有效既有上游 cookie、token 登录成功，或后续已认证的 helper 辅助路径 `/__aura/unread`、`/__aura/loop`、`/__aura/candidates` 请求时更新；普通官方页面、API、WebSocket、`/__aura/ping` 与 `/__aura/smart` 不刷新它。
+4. **自测**：helper 收到**首个带正确配对码的 claim 请求**就立即记录 `pairedAt`；`lastRequestAt` 只在该 claim 带有效既有上游 cookie、token 登录成功，或后续已认证的 helper 辅助路径 `/__aura/unread`、`/__aura/candidates` 请求时更新；普通官方页面、API、WebSocket、`/__aura/ping` 与 `/__aura/smart` 不刷新它。
    后端直连自测阶段转 `verified`、记录 `verifiedAt` 并保存 `direct6` 偏好。这个 `verified` 只是后端成功判据，不是独立的已验证徽标或连接阶段切换：rail 在正常代理启动、返回 `connected` 时已显示「已连接」，早于手机请求；首扫成功后状态仍是「已连接」，但正常登录成功会更新 `lastRequestAt`，连接卡的「最近活动」会在之后一次轮询从「暂无」变为「刚刚」等时间文案（登录失败可能只记 `pairedAt`，该时间不更新）。
    代理起来时即保存 `remotePref` 与 `remoteMode: 'direct6'`，60 秒没有请求则失败、停止反代并清除
    `remotePref`（保留先前已验证的 `direct6`）。成功判据只证明“手机到达了本机反代”，不证明前端页面一定可用（见下文）。

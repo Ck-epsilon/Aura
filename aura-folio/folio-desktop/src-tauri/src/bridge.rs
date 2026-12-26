@@ -93,6 +93,143 @@ fn drainer_script(port: u16, token: &str) -> String {
   var host = window.location.hostname;
   if (host !== '127.0.0.1' && host !== 'localhost' && host !== 'tauri.localhost' && host !== '::1' && host !== '[::1]') return;
   window.__AURAFOLIO_DESKTOP__ = true;
+  // The official account client reads dshDesktop once, in its synchronous
+  // apply(), to choose Desktop's system-browser sign-in. Other official
+  // clients also treat mere presence as the full Electron bridge and change
+  // or hide their web UI. Folio only provides the account handoff, so expose
+  // the marker just while the official account package applies, then remove
+  // it before ordinary page code can observe it. The native side of the
+  // handoff is the `account-browser-open` operation below.
+  if (host !== 'tauri.localhost') {{
+    (function () {{
+      var accountId = '@deepseek-ai/dsh-client-ui-settings-account';
+      function hideUnsupportedOnboarding(ctx) {{
+        // Turning on the account package's sign-in mode also constructs its
+        // separate Desktop onboarding, which requires the Electron-only
+        // dshOnboarding bridge. Folio does not provide that feature. Present
+        // its config form as unavailable for this one apply call so the
+        // controller stays hidden and makes no settings writes.
+        var forms = ctx.configForms;
+        if (!forms || typeof forms.get !== 'function') return null;
+        var originalGet = forms.get;
+        var originalDescriptor = Object.getOwnPropertyDescriptor(forms, 'get');
+        var unavailable = {{
+          getSnapshot: function () {{
+            return {{
+              status: 'unavailable',
+              value: undefined,
+              base: undefined,
+              user: undefined,
+              revision: undefined,
+              writable: false
+            }};
+          }},
+          subscribe: function () {{ return function () {{}}; }},
+          mutate: function () {{ return Promise.resolve(false); }}
+        }};
+        var scopedGet = function (name) {{
+          return name === 'ui-settings-account'
+            ? unavailable
+            : originalGet.call(forms, name);
+        }};
+        function restore() {{
+          if (originalDescriptor) Object.defineProperty(forms, 'get', originalDescriptor);
+          else delete forms.get;
+        }};
+        try {{
+          Object.defineProperty(forms, 'get', {{
+            value: scopedGet,
+            writable: true,
+            enumerable: originalDescriptor ? originalDescriptor.enumerable : false,
+            configurable: true
+          }});
+          // Cordis wraps method reads in a traceable proxy, so this cannot be
+          // an identity check. Probe the one namespace whose behavior matters.
+          if (forms.get('ui-settings-account') !== unavailable) {{
+            restore();
+            return null;
+          }}
+        }} catch (_installFailed) {{
+          try {{ restore(); }} catch (_restoreFailed) {{}}
+          return null;
+        }}
+        return restore;
+      }}
+      function wrapAccountApply(exports) {{
+        if (!exports || typeof exports.apply !== 'function') return;
+        var apply = exports.apply;
+        exports.apply = function (ctx) {{
+          var restoreOnboarding = null;
+          try {{
+            try {{ restoreOnboarding = hideUnsupportedOnboarding(ctx); }} catch (_onboardingGuard) {{}}
+            if (restoreOnboarding === null) return apply.call(this, ctx);
+            Object.defineProperty(window, 'dshDesktop', {{
+              value: Object.freeze({{}}),
+              enumerable: false,
+              writable: false,
+              configurable: true
+            }});
+            return apply.call(this, ctx);
+          }} finally {{
+            if (restoreOnboarding) {{
+              try {{ restoreOnboarding(); }} catch (_restoreOnboarding) {{}}
+            }}
+            try {{ delete window.dshDesktop; }} catch (_restoreDesktopMode) {{}}
+          }}
+        }};
+      }}
+      function wrapAccountRegistration(registration) {{
+        if (!registration || registration.id !== accountId
+          || typeof registration.factory !== 'function') return registration;
+        var factory = registration.factory;
+        return Object.assign({{}}, registration, {{
+          factory: function (require) {{
+            var exports = factory.call(this, require);
+            try {{ wrapAccountApply(exports); }} catch (_wrapFailed) {{}}
+            return exports;
+          }}
+        }});
+      }}
+      function patchLoader(loader) {{
+        if (!loader || loader.__aurafScopedAccountLoader) return;
+        var load = loader.load;
+        if (typeof load !== 'function') return;
+        var patchedLoad = function (registration) {{
+          var wrapped = registration;
+          try {{ wrapped = wrapAccountRegistration(registration); }} catch (_wrapFailed) {{}}
+          return load.call(this, wrapped);
+        }};
+        // The module system replaces load() once its queue switches to live
+        // registration, so keep wrapping whatever implementation is installed.
+        Object.defineProperty(loader, 'load', {{
+          configurable: true,
+          enumerable: true,
+          get: function () {{ return patchedLoad; }},
+          set: function (nextLoad) {{
+            if (typeof nextLoad === 'function') load = nextLoad;
+          }}
+        }});
+        Object.defineProperty(loader, '__aurafScopedAccountLoader', {{ value: true }});
+      }}
+      if (window.__ModuleLoader__) {{
+        patchLoader(window.__ModuleLoader__);
+      }} else {{
+        Object.defineProperty(window, '__ModuleLoader__', {{
+          configurable: true,
+          get: function () {{ return undefined; }},
+          set: function (value) {{
+            Object.defineProperty(window, '__ModuleLoader__', {{
+              value: value,
+              writable: true,
+              enumerable: true,
+              configurable: true
+            }});
+            patchLoader(value);
+          }}
+        }});
+      }}
+    }})();
+  }}
   var endpoint = 'http://127.0.0.1:{port}/op';
   var token = '{token}';
   var nativeFetch = window.fetch ? window.fetch.bind(window) : null;
@@ -603,10 +740,6 @@ fn unread_state(state: &BridgeState) -> serde_json::Value {
     crate::store::unread_snapshot(&state.app_data)
 }
 
-fn loop_read(state: &BridgeState) -> serde_json::Value {
-    crate::store::loop_snapshot(&state.home)
-}
-
 /// Workspace roots for this operation. A missing or malformed registry means no
 /// trusted roots, never a fallback to a path the page supplied.
 fn workspace_roots(state: &BridgeState) -> Vec<PathBuf> {
@@ -724,8 +857,16 @@ fn dispatch(state: &BridgeState, op: &serde_json::Value) -> (bool, serde_json::V
             Ok(applied) => (true, applied),
             Err(error) => (false, serde_json::json!(error.to_string())),
         },
-        "loop-read" => (true, loop_read(state)),
         "open" => open_op(state, op),
+        "account-browser-open" => {
+            let Some(url) = op.get("url").and_then(|value| value.as_str()) else {
+                return (false, serde_json::json!("missing account browser URL"));
+            };
+            match crate::external_links::open_account_browser(url) {
+                Ok(()) => (true, serde_json::json!("opened")),
+                Err(error) => (false, serde_json::json!(error)),
+            }
+        }
         "read" => file_read(&workspace_roots(state), op),
         "stat" => file_stat(&workspace_roots(state), op),
         "remote-status" => (true, state.remote.status()),

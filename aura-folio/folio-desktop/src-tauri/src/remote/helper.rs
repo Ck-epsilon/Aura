@@ -244,7 +244,7 @@ fn build_reply(request: &mut Request, info: &Arc<Mutex<HelperInfo>>) -> Result<H
         };
     }
 
-    if path == "/__aura/unread" || path == "/__aura/loop" || path == "/__aura/candidates" {
+    if path == "/__aura/unread" || path == "/__aura/candidates" {
         let cookie = request_cookie(request);
         if !cookie_valid(state.upstream_port, &cookie) {
             return Ok(HttpReply::json(401, &json!({ "error": "unauthenticated" }))
@@ -253,12 +253,6 @@ fn build_reply(request: &mut Request, info: &Arc<Mutex<HelperInfo>>) -> Result<H
         state.last_request_at.store(now_ms(), Ordering::SeqCst);
         if path == "/__aura/unread" {
             return serve_unread(request, &state);
-        }
-        if path == "/__aura/loop" {
-            let payload = store::loop_snapshot(&state.home);
-            return Ok(HttpReply::json(200, &payload)
-                .header("cache-control", "no-store")
-                .header("referrer-policy", "no-referrer"));
         }
         let candidates: Vec<Value> = smart_candidates(&state.mode, &state.lan, &state.public_url)
             .into_iter()
@@ -853,61 +847,7 @@ li[data-state="ok"] .state{color:#9dcaff}
 #hint{margin-top:14px;font-size:11.5px;color:#8b857c}
 "#;
 
-    const SCRIPT: &str = r#"
-  var timeoutMs = 1400;
-  var best = null;
-  var done = false;
-  var currentOrigin = location.origin;
-  function probe(item) {
-    var started = Date.now();
-    var controller = new AbortController();
-    var timer = setTimeout(function () { controller.abort(); }, timeoutMs);
-    var url = item.url.replace(/\/+$/, '') + '/__aura/ping';
-    return fetch(url, { mode: 'no-cors', cache: 'no-store', signal: controller.signal })
-      .then(function () { clearTimeout(timer); return Date.now() - started; })
-      .catch(function () { clearTimeout(timer); return null; });
-  }
-  function mark(item, state, note) {
-    var node = document.querySelector('li[data-url="' + item.url + '"]');
-    if (!node) return;
-    node.setAttribute('data-state', state);
-    var label = node.querySelector('.state');
-    if (label) label.textContent = note;
-  }
-  function decide() {
-    var pending = config.candidates.map(function (item) {
-      return probe(item).then(function (ms) { return { item: item, ms: ms }; });
-    });
-    Promise.all(pending).then(function (results) {
-      var reachable = results.filter(function (entry) { return entry.ms !== null; });
-      reachable.sort(function (a, b) {
-        if (a.ms !== b.ms) return a.ms - b.ms;
-        return (b.item.priority || 0) - (a.item.priority || 0);
-      });
-      reachable.forEach(function (entry) { mark(entry.item, 'ok', entry.ms + ' ms'); });
-      results.forEach(function (entry) { if (entry.ms === null) mark(entry.item, 'fail', '不可达'); });
-      if (reachable.length === 0) {
-        // A secure page cannot probe http LAN addresses (mixed content / Private
-        // Network Access). Say so instead of blaming the network.
-        var secure = location.protocol === 'https:';
-        var triedLan = config.candidates.some(function (item) { return item.kind === 'lan'; });
-        document.getElementById('hint').textContent = secure && triedLan
-          ? '浏览器不允许 https 页面探测局域网地址；在家请用局域网二维码，或保持页面打开后再切网。'
-          : '三条线路都不可达。确认手机与本机在同一网络，或重开一次二维码。';
-        return;
-      }
-      best = reachable[0].item;
-      mark(best, 'best', '已选中');
-      done = true;
-      var target = best.url.replace(/\/+$/, '') + '/__aura/claim?p=' + encodeURIComponent(config.pair);
-      if (best.url === currentOrigin) target = '/__aura/claim?p=' + encodeURIComponent(config.pair);
-      document.getElementById('hint').textContent = '正在连接 ' + best.label.replace(/^[^·]+· /, '') + '…';
-      setTimeout(function () { location.replace(target); }, 120);
-    });
-  }
-  decide();
-  window.addEventListener('online', function () { if (!done) decide(); });
-"#;
+  const SCRIPT: &str = include_str!("smart-page.js");
 
     let mut html = String::with_capacity(6000 + data.len() + items.len());
     html.push_str("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">\n");
@@ -917,17 +857,17 @@ li[data-state="ok"] .state{color:#9dcaff}
     html.push_str("</title>\n<style>");
     html.push_str(CSS);
     html.push_str("</style></head><body><main>\n");
-    html.push_str("<h1>正在选择最快的线路</h1>\n");
-    html.push_str("<p>同一台手机，同一个二维码：局域网优先，其次 IPv6，最后公网隧道。</p>\n");
+    html.push_str("<h1>正在连接 AuraFolio</h1>\n");
+    html.push_str("<p>同一个二维码，自动检测实际可请求的线路；隧道可达时切换 Wi‑Fi／蜂窝后可刷新恢复。</p>\n");
     html.push_str("<ul id=\"list\">");
     html.push_str(&items);
     html.push_str("</ul>\n");
-    html.push_str("<div id=\"hint\">切换网络后如果页面停了，回到这个地址即可自动重选。</div>\n");
-    html.push_str("</main>\n<script>\n(function () {\n  var config = ");
+    html.push_str("<div id=\"hint\">优先使用跨网络可达的入口；仅在浏览器允许探测时可回退局域网。</div>\n");
+    html.push_str("</main>\n<script>\nwindow.__AURA_SMART_CONFIG__ = ");
     html.push_str(&data);
-    html.push_str(";\n");
+    html.push_str(";</script><script>");
     html.push_str(SCRIPT);
-    html.push_str("})();\n</script></body></html>");
+    html.push_str("\n</script></body></html>");
     html
 }
 
@@ -994,7 +934,7 @@ mod tests {
     }
 
     #[test]
-    fn smart_page_escapes_script_data_and_keeps_the_electron_template() {
+    fn smart_page_escapes_script_data_and_prefers_the_stable_entry() {
         let page = smart_page(
             &[SmartCandidate {
                 kind: "lan".into(),
@@ -1010,6 +950,10 @@ mod tests {
         assert!(page.contains("/__aura/ping"));
         assert!(!page.contains("</script>\n"));
         assert!(page.contains("replace(/\\/+$/, '')"));
+        assert!(page.contains("window.__AURA_SMART_CONFIG__"));
+        assert!(page.contains("continuityPriority"));
+        assert!(page.contains("自动检测实际可请求的线路"));
+        assert!(!page.contains("正在选择最快的线路"));
     }
 
     #[test]

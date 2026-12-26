@@ -1,5 +1,6 @@
 // Verify that the three AuraFolio preset overrides stay faithful to the
-// installed DSH release and differ only in the documented instruction candidates.
+// installed DSH release and differ only in the documented instruction candidates
+// and spawn-only subagent preset selection.
 // Run with DSH_INSTALL_DIR pointing at the @deepseek-ai/dsh installation.
 'use strict';
 
@@ -20,12 +21,20 @@ const expectedPatches = [
   './presets/standard.patch.yml',
   './presets/ptc.patch.yml',
   './presets/cordis.patch.yml',
+  './presets/deep-roles.patch.yml',
 ];
 const pkg = JSON.parse(fs.readFileSync(path.join(bundleDir, 'package.json'), 'utf8'));
 assert.deepEqual(pkg.dsh.bundle.patch, expectedPatches);
 assert.ok(pkg.files.includes('presets/*.patch.yml'), 'preset overrides must be present in the published bundle');
 
 const candidates = ['HANDOFF.md', 'AGENTS.md', 'CLAUDE.md'];
+const roleSelection = [
+  '              allowedAgentPresets:',
+  '                - deep-research',
+  '                - deep-planning',
+  '                - deep-execution',
+  '                - deep-independent-review',
+];
 const lines = (file) => {
   const all = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n').split('\n');
   while (all.length && (all[0] === '' || all[0].startsWith('#'))) all.shift();
@@ -51,11 +60,16 @@ for (const preset of ['standard', 'ptc', 'cordis']) {
   const at = positions[0];
   assert.deepEqual(ours.slice(at + 1, at + 4), candidates.map((name) => `            - ${name}`), `${preset}: candidate list changed`);
   const normalized = ours.toSpliced(at, 4);
-  if (JSON.stringify(normalized) !== JSON.stringify(base)) {
-    const j = normalized.findIndex((line, index) => line !== base[index]);
-    assert.fail(`${preset}: differs from official DSH ${testedDshVersion} beyond instruction candidates at normalized line ${j + 1}:\n  ours:     ${JSON.stringify(normalized[j])}\n  official: ${JSON.stringify(base[j])}`);
+  const selectionAt = normalized.indexOf('              modelDiscovery: true');
+  assert.notEqual(selectionAt, -1, `${preset}: spawn subagent config is missing`);
+  assert.deepEqual(normalized.slice(selectionAt + 1, selectionAt + 1 + roleSelection.length), roleSelection,
+    `${preset}: spawn subagent must expose the four roles without changing the omitted-preset default`);
+  const baseline = normalized.toSpliced(selectionAt + 1, roleSelection.length);
+  if (JSON.stringify(baseline) !== JSON.stringify(base)) {
+    const j = baseline.findIndex((line, index) => line !== base[index]);
+    assert.fail(`${preset}: differs from official DSH ${testedDshVersion} beyond instruction candidates and spawn role selection at normalized line ${j + 1}:\n  ours:     ${JSON.stringify(baseline[j])}\n  official: ${JSON.stringify(base[j])}`);
   }
-  console.log(`PASS ${preset}: one active override, official ${testedDshVersion} rows preserved, only candidates added`);
+  console.log(`PASS ${preset}: one active override, official ${testedDshVersion} rows preserved, only candidates and spawn role selection added`);
 }
 
 console.log(`PASS bundle: ${expectedPatches.length} ordered patches and packaged preset files`);

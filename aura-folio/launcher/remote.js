@@ -290,8 +290,6 @@ function caddyConfig({ listen, helperPort, upstreamPort }) {
 
 let unreadStoreProvider = null
 function useUnreadStore(provider) { unreadStoreProvider = typeof provider === 'function' ? provider : null }
-let loopStoreProvider = null
-function useLoopStore(provider) { loopStoreProvider = typeof provider === 'function' ? provider : null }
 
 function createRemote({
   userData, log, resourcesPath = process.resourcesPath, appDir = __dirname,
@@ -469,14 +467,6 @@ function createRemote({
       request.end()
     })
   }
-  function serveLoop(req, res) {
-    if (!loopStoreProvider) return false
-    let payload = null
-    try { payload = loopStoreProvider() } catch (_unreadable) { payload = { enabled: true, tasks: [] } }
-    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' })
-    res.end(JSON.stringify(payload))
-    return true
-  }
   function serveUnread(req, res, requestUrl) {
     const store = unreadStoreProvider ? unreadStoreProvider() : null
     if (!store) return false
@@ -544,7 +534,7 @@ function createRemote({
       }
       return
     }
-    if (requestUrl.pathname === '/__aura/unread' || requestUrl.pathname === '/__aura/loop' || requestUrl.pathname === '/__aura/candidates') {
+    if (requestUrl.pathname === '/__aura/unread' || requestUrl.pathname === '/__aura/candidates') {
       if (!(await cookieValid(upstreamPort, req.headers))) {
         reply(401, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }, JSON.stringify({ error: 'unauthenticated' }))
         return
@@ -552,10 +542,6 @@ function createRemote({
       lastRequestAt = Date.now()
       if (requestUrl.pathname === '/__aura/unread') {
         if (!serveUnread(req, res, requestUrl)) reply(404, { 'content-type': 'text/plain; charset=utf-8' }, '')
-        return
-      }
-      if (requestUrl.pathname === '/__aura/loop') {
-        if (!serveLoop(req, res)) reply(404, { 'content-type': 'text/plain; charset=utf-8' }, '')
         return
       }
       reply(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }, JSON.stringify({
@@ -1044,14 +1030,14 @@ function createRemote({
     stopping = false
   }
   return {
-    start, stop, retry, revokeDevices, useUnreadStore, useLoopStore,
+    start, stop, retry, revokeDevices, useUnreadStore,
     acknowledgeAddressChange() { addressChanged = false; addressWarning = '' },
     state: snapshot,
   }
 }
 
 module.exports = {
-  createRemote, useUnreadStore, useLoopStore,
+  createRemote, useUnreadStore,
   ensureCloudflared, resolveBundledCloudflared, bundledCloudflaredCandidates, cloudflaredKey,
   resolveCaddy, bundledCaddyCandidates, caddyConfig, freePort, waitPort,
   RETRY_DELAYS_MS, MAX_RETRIES, reconnectPlan, shouldAutoResume,

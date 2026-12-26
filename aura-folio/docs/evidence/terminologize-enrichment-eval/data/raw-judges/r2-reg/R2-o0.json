@@ -1,0 +1,28 @@
+{
+  "id": "R2",
+  "orientation": 0,
+  "label": "r2-reg",
+  "judgment": {
+    "left": {
+      "intent": 0,
+      "detail": 1,
+      "assumptions": 1,
+      "fidelity": 4,
+      "usability": 4
+    },
+    "right": {
+      "intent": 4,
+      "detail": 4,
+      "assumptions": 4,
+      "fidelity": 4,
+      "usability": 4
+    },
+    "preferred": "right",
+    "reason": "left 仅做了术语替换，几乎没有补全任务或未明说的需求；right 补出了最小可运行、完整代码交付物和 Python 3 默认假设，更符合可执行的完整委托要求。"
+  },
+  "raw": "{\"left\":{\"intent\":0,\"detail\":1,\"assumptions\":1,\"fidelity\":4,\"usability\":4},\"right\":{\"intent\":4,\"detail\":4,\"assumptions\":4,\"fidelity\":4,\"usability\":4},\"preferred\":\"right\",\"reason\":\"left 仅做了术语替换，几乎没有补全任务或未明说的需求；right 补出了最小可运行、完整代码交付物和 Python 3 默认假设，更符合可执行的完整委托要求。\"}",
+  "elapsedMs": 53247,
+  "judgeModel": "deepseek-v4-pro",
+  "judgeEffort": "max",
+  "completedAt": "2026-12-26T08:26:07.154Z"
+}

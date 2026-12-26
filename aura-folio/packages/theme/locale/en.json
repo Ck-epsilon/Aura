@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "AuraFolio theme",
-    "description": "North Light is the single theme: warm porcelain paper, cool north sky, four-pane window and a serif reading measure, following only official light/dark and extending into settings and main-page subpages. Official token overrides and theme styles alter DSH Web; it never writes official colour or font preferences and clears the retired skin choice.",
+    "description": "Constructivist is the single theme: industrial ink, bone type, a cinnabar main command, brass micro-labels, square geometry and condensed display type, extending into settings and main-page subpages. It follows only official light/dark, never writes official colour or font preferences, and clears the retired skin choice.",
     "detail": "docs/DETAIL.md"
   }
 }

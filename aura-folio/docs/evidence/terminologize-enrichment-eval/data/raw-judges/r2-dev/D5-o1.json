@@ -1,0 +1,28 @@
+{
+  "id": "D5",
+  "orientation": 1,
+  "label": "r2-dev",
+  "judgment": {
+    "left": {
+      "intent": 4,
+      "detail": 4,
+      "assumptions": 4,
+      "fidelity": 4,
+      "usability": 3
+    },
+    "right": {
+      "intent": 1,
+      "detail": 1,
+      "assumptions": 0,
+      "fidelity": 4,
+      "usability": 3
+    },
+    "preferred": "left",
+    "reason": "left 围绕减少 bug 的实际目标补出了根因自查、最小流程、检查清单和效果判断标准，并对未指定的语言与项目规模采用可调整的默认值，可直接推进；right 几乎只是礼貌复述原话并把信息收集推回用户，几乎没有补全任何细节或假设。"
+  },
+  "raw": "{\"left\":{\"intent\":4,\"detail\":4,\"assumptions\":4,\"fidelity\":4,\"usability\":3},\"right\":{\"intent\":1,\"detail\":1,\"assumptions\":0,\"fidelity\":4,\"usability\":3},\"preferred\":\"left\",\"reason\":\"left 围绕减少 bug 的实际目标补出了根因自查、最小流程、检查清单和效果判断标准，并对未指定的语言与项目规模采用可调整的默认值，可直接推进；right 几乎只是礼貌复述原话并把信息收集推回用户，几乎没有补全任何细节或假设。\"}",
+  "elapsedMs": 72748,
+  "judgeModel": "deepseek-v4-pro",
+  "judgeEffort": "max",
+  "completedAt": "2026-12-26T08:22:23.186Z"
+}

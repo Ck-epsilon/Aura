@@ -13,7 +13,7 @@
     "aurafolio"
   ],
   "type": "module",
-  "description": "AuraFolio bundle: one profile entry declares the theme, core, rail, settings, tools, Cardea, loop, workspace handoff, terminology send, and Da Fei Yu chat packages; its patch also sets authentication-token cookieMaxAgeDays to 365 and lets the official instruction loader read HANDOFF.md.",
+  "description": "AuraFolio bundle: one profile entry declares the theme, core, rail, settings, tools, Cardea, Da Fei Yu chat, workspace handoff, and terminology send packages, plus four deep subagent presets; its patch also sets authentication-token cookieMaxAgeDays to 365 and lets the official instruction loader read HANDOFF.md.",
   "exports": {
     ".": "./index.js",
     "./locale/*.json": "./locale/*.json",
@@ -30,7 +30,6 @@
   "peerDependencies": {
     "@aurafolio/cardea": "*",
     "@aurafolio/core": "*",
-    "@aurafolio/loop": "*",
     "@aurafolio/handoff": "*",
     "@aurafolio/rail": "*",
     "@aurafolio/settings": "*",
@@ -42,7 +41,6 @@
   "devDependencies": {
     "@aurafolio/cardea": "link:../cardea",
     "@aurafolio/core": "link:../core",
-    "@aurafolio/loop": "link:../loop",
     "@aurafolio/handoff": "link:../handoff",
     "@aurafolio/rail": "link:../rail",
     "@aurafolio/settings": "link:../settings",
@@ -57,7 +55,8 @@
         "./cordis.patch.yml",
         "./presets/standard.patch.yml",
         "./presets/ptc.patch.yml",
-        "./presets/cordis.patch.yml"
+        "./presets/cordis.patch.yml",
+        "./presets/deep-roles.patch.yml"
       ]
     }
   }

@@ -10,11 +10,13 @@
 - **历史验收：** [Folio 0.3.0 验收记录](docs/evidence/2026-12-20-folio-desktop-0.3.0.md)；0.3.1 的构建、签名、安装、实启与回滚证据记录在工作区本地。
 - **下载与隐私：** [DOWNLOAD.md](docs/DOWNLOAD.md) · [PRIVACY.md](docs/PRIVACY.md) · [CODE_SIGNING_POLICY.md](docs/CODE_SIGNING_POLICY.md)。
 
-> **本版发布范围：** Folio Desktop 0.3.5 的签名安装资源包含 `@aurafolio/bundle` 加九个增强，见 [RELEASE-0.3.5.md](folio-desktop/RELEASE-0.3.5.md)。0.3.3 及更早版本的发布说明与验证记录保留为历史；源码发布包不等于每一台机器已安装并验收该版本。
+> **已发布 0.3.5 的发布范围：** Folio Desktop 0.3.5 的签名安装资源包含 `@aurafolio/bundle` 加九个增强，见 [RELEASE-0.3.5.md](folio-desktop/RELEASE-0.3.5.md)。0.3.3 及更早版本的发布说明与验证记录保留为历史；源码发布包不等于每一台机器已安装并验收该版本。
+
+> **当前源码的 Loop 移除：** `@aurafolio/loop`、Folio `/loop`、`loop_delay`、`loop-read`、`/__aura/loop` 和 rail 的循环展示均已移除；旧 profile 中残留的受管链接由启动迁移清理。已签名的 0.3.5 安装包仍保留当时随包的 Loop，属于历史发布物，不代表当前源码仍提供该能力。
 
 ## 保留的官方增强
 
-Folio Desktop 0.3.5 的签名安装资源包含十个 `@aurafolio/*` 包，由官方 Host 通过 `@aurafolio/bundle` 加载。版本号 0.1.x 是这些包自己的版本，桌面壳是 0.3.5，两者不混写。当前源码工作树的 bundle 还加入了 `@aurafolio/dafeiyu`（大肥鱼聊天桌宠）：聊天、名字与性格、独立记忆、清空确认、可调整大小（默认缩小 20%），可选的 DSH 官方语音输入和默认关闭的回复朗读，以及会新建真实 DSH 会话的受限代办 MVP（默认只读，可单次确认后改默认工作区文件）；使用说明、存储、计费、权限边界和素材许可见 [docs/DAFEIYU.md](docs/DAFEIYU.md)。它**尚未进入 0.3.5 的签名发布资源**。
+当前 `folio-desktop` 的随包清单包含十个 `@aurafolio/*` 包，由官方 Host 通过 `@aurafolio/bundle` 加载；在原有九个包之外新增了 `@aurafolio/dafeiyu`（大肥鱼聊天桌宠）：聊天、名字与性格、独立记忆、清空确认、可调整大小（默认缩小 20%），可选的 DSH 官方语音输入和默认关闭的回复朗读，以及会新建真实 DSH 会话的受限代办 MVP（默认只读，可单次确认后改默认工作区文件）。使用说明、存储、计费、权限边界和素材许可见 [docs/DAFEIYU.md](docs/DAFEIYU.md)。版本号 0.1.x 是这些包自己的版本，桌面壳已是 0.3.5，二者不混写。它**尚未进入 0.3.5 的签名发布资源**。
 
 | 包 | 作用 |
 |---|---|
@@ -22,10 +24,10 @@ Folio Desktop 0.3.5 的签名安装资源包含十个 `@aurafolio/*` 包，由�
 | `rail` | 独立项目栈主面板、会话头部状态入口、手机远程面板与官方侧栏入口 |
 | `cardea` | 按类聚合的过程台账、工具/推理/上下文与失败统计 |
 | `tools` | read / bash / pwsh / edit / write / apply_patch 的工具卡展示 |
-| `theme` | 唯一主题「北窗 / North Light」：暖瓷纸、冷蓝天光、四格窗、统一衬线标题与 39rem 窄书页，并延伸到设置弹层和主页面子页；只随官方浅色／深色切换，深色表面已压得更深。不再提供 AuraFolio 皮肤选择或旧主题服务，见[单一主题实现记录](docs/evidence/2026-12-24-northlight-single-theme.md) |
-| `settings` | 官方设置里的 AuraFolio 分节：唯一静态北窗身份卡、轻动效、纸叠厚度、声音与提示及诊断 |
+| `dafeiyu` | 大肥鱼聊天桌宠：聊天、名字与性格、独立记忆、清空确认、官方语音输入和默认关闭的回复朗读、可调大小与受限 DSH 代办；见 [DAFEIYU.md](docs/DAFEIYU.md) |
+| `theme` | 唯一主题「构成主义 / Constructivist」：工业黑、骨白、朱砂红主命令、铜色微标签、直角板、压缩展示字与 39rem 正文书页，覆盖设置弹层和主页面／递归子页面；只随官方浅色／深色切换。不再提供 AuraFolio 皮肤选择或旧主题服务，见[构成主义主题记录](docs/evidence/2026-12-26-constructivist-theme.md) |
+| `settings` | 官方设置里的 AuraFolio 分节：唯一静态构成主义身份卡、轻动效、纸叠厚度、声音与提示及诊断 |
 | `core` | 输入框行为与共享小工具 |
-| `loop` | 会话内循环的 Host 侧提示词投递 |
 | `handoff` | 交接与规则：当前源码分支在每个合格的本机普通顶层轮次自然收尾时自动整理并写入当前工作区根的 `HANDOFF.md`，可审阅、编辑、保存；会额外调用当前模型路由，把 `role/source` 为 user/user 或 assistant/model 的文字（user 来源可能含官方插件生成的续跑／附注）及已有交接交给当前模型提供方。`AGENTS.md` 仍仅显式保存。官方指令加载器读取；不建独立账本、索引或记忆工具。已签名 0.3.5 不含该自动整理改动 |
 | `terminologize` | 输入区工具栏的「术语化」按钮：点开独立弹窗，查看本包内置的 `reframe → sharpen` 两步状态，手动检查、修改结果，再显式发送到当前会话。不拦截原生发送，没有开关、二次确认或 3 秒超时 |
 

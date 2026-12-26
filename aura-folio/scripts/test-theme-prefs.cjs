@@ -259,10 +259,10 @@ for (const retired of ['redfield', 'stone', 'northlight', 'unknown']) {
   try {
     assert.equal(env.localStorage.getItem('auraf.aesthetic.study'), null, `retired study choice ${retired} must be cleared`)
     const migrated = env.document.getElementById('auraf-aesthetic')
-    assert.ok(migrated, `North Light stylesheet missing after retired value ${retired}`)
+    assert.ok(migrated, `Constructivist stylesheet missing after retired value ${retired}`)
     assert.equal(migrated.dataset.owner, 'aurafolio-theme')
     assert.equal(migrated.dataset.study, undefined, 'the single theme must not expose a skin selector state')
-    assert.match(migrated.textContent, /NORTH LIGHT/)
+    assert.match(migrated.textContent, /CONSTRUCTIVIST/)
     assert.equal('aurafolioTheme' in migration.services, false, 'the removed theme-switching service must not be provided')
     assert.equal(env.listeners.get('window:storage')?.size || 0, 0, 'the theme must not listen for cross-tab skin changes')
   } finally {
@@ -279,9 +279,9 @@ try {
   assert.equal('aurafThemeMotion' in dom.dataset, false, 'default motion leaves the opt-out unset')
 
   const shown = env.document.getElementById('auraf-aesthetic')
-  assert.ok(shown, 'the North Light stylesheet was not installed')
+  assert.ok(shown, 'the Constructivist stylesheet was not installed')
   assert.equal(shown.dataset.owner, 'aurafolio-theme')
-  assert.equal(shown.dataset.study, undefined, 'North Light is not selected from a list of studies')
+  assert.equal(shown.dataset.study, undefined, 'Constructivist is not selected from a list of studies')
   assert.equal('aurafolioTheme' in first.services, false, 'no theme switcher service should be published')
   assert.equal(first.tokenRegistrations.length, 1, 'the theme should register its token set once')
   const registration = first.tokenRegistrations[0]
@@ -292,20 +292,20 @@ try {
       '--auraf-dur-1', '--auraf-dur-2', '--auraf-dur-3',
       '--auraf-space-1', '--auraf-space-2', '--auraf-space-3', '--auraf-space-4',
     ],
-    'only the seven non-colour tokens may sit under the North Light palette',
+    'only the seven non-colour tokens may sit under the constructivist palette',
   )
   for (const [name, value] of Object.entries(registration.tokens)) {
     assert.match(value.light, /^\d+(?:px|ms)$/, `${name} light value must be a size or duration`)
     assert.equal(value.dark, value.light, `${name} must not carry a scheme-dependent palette value`)
   }
   assert.doesNotMatch(JSON.stringify(registration.tokens), /#[\da-f]{3,8}|rgba?\(|hsla?\(/i)
-  assertSkinCss(shown.textContent, 'northlight')
+  assertSkinCss(shown.textContent, 'constructivist')
   assert.match(shown.textContent, /\[data-chat-flow\]\s*\{\s*max-width:\s*39rem !important;/)
-  assert.match(shown.textContent, /--auraf-accent:\s*#2a5b91 !important;/)
-  assert.match(shown.textContent, /--dsw-specific-sidebar-fill:\s*#e3eaf2 !important;/)
-  assert.match(shown.textContent, /--auraf-heading-font:\s*var\(--nl-serif\) !important;/)
-  assert.match(shown.textContent, /--dsw-alias-bg-base:\s*#060b13 !important;/, 'deep-night base must ship in the actual stylesheet')
-  assert.match(shown.textContent, /--nl-sun:\s*#d2a25e;/, 'the quieter night sun must ship in the actual stylesheet')
+  assert.match(shown.textContent, /--auraf-accent:\s*#a33122 !important;/)
+  assert.match(shown.textContent, /--dsw-specific-sidebar-fill:\s*#e0d4b9 !important;/)
+  assert.match(shown.textContent, /--auraf-heading-font:\s*var\(--auraf-display-font\) !important;/)
+  assert.match(shown.textContent, /--dsw-alias-bg-base:\s*#0b0b09 !important;/, 'industrial ink base must ship in the actual stylesheet')
+  assert.match(shown.textContent, /--ct-label-bg:\s*#b69a62;/, 'the brass micro-label must ship in the actual stylesheet')
   assert.doesNotMatch(shown.textContent, /--rf-/, 'overridden cinnabar-era decoration variables must not ship')
 
   // Live false switches <html> immediately; true restores normal motion.
@@ -346,9 +346,9 @@ try {
   assert.equal(activeSubscriptions, 1, 'remount must not duplicate the subscription')
   assert.equal(dom.dataset.aurafThemeMotion, 'off', 'remount reads the current false preference')
   const remounted = env.document.getElementById('auraf-aesthetic')
-  assert.ok(remounted, 'remount must install North Light again')
+  assert.ok(remounted, 'remount must install Constructivist again')
   assert.equal(remounted.dataset.study, undefined, 'a remount must not resurrect a persistent skin')
-  assertSkinCss(remounted.textContent, 'northlight')
+  assertSkinCss(remounted.textContent, 'constructivist')
   prefs.set({ motion: true })
   assert.equal('aurafThemeMotion' in dom.dataset, false)
   assert.equal(activeSubscriptions, 1)
@@ -361,14 +361,14 @@ assert.equal('aurafThemeMotion' in dom.dataset, false)
 // --- Missing core service / missing inject API degrades to default motion ---
 const orphan = mountTheme({ withCore: false })
 assert.equal(orphan.aurafolioInjectCalls, 1)
-assert.ok(env.document.getElementById('auraf-aesthetic'), 'North Light still installs without core')
+assert.ok(env.document.getElementById('auraf-aesthetic'), 'Constructivist still installs without core')
 assert.equal('aurafolioTheme' in orphan.services, false)
 assert.equal(activeSubscriptions, 0)
 assert.equal('aurafThemeMotion' in dom.dataset, false, 'missing core leaves theme transitions as-is')
 orphan.dispose()
 
 const noInject = mountTheme({ withCore: false, omitInject: true })
-assert.ok(env.document.getElementById('auraf-aesthetic'), 'North Light still installs without an inject API')
+assert.ok(env.document.getElementById('auraf-aesthetic'), 'Constructivist still installs without an inject API')
 assert.equal('aurafThemeMotion' in dom.dataset, false)
 noInject.dispose()
 assert.equal(activeSubscriptions, 0)
@@ -379,8 +379,8 @@ const originalRemoveItem = env.localStorage.removeItem
 env.localStorage.removeItem = () => { throw new Error('storage denied') }
 try {
   const denied = mountTheme({ withCore: false })
-  assert.ok(env.document.getElementById('auraf-aesthetic'), 'denied legacy cleanup must not block North Light')
-  assertSkinCss(env.document.getElementById('auraf-aesthetic').textContent, 'northlight')
+  assert.ok(env.document.getElementById('auraf-aesthetic'), 'denied legacy cleanup must not block Constructivist')
+  assertSkinCss(env.document.getElementById('auraf-aesthetic').textContent, 'constructivist')
   denied.dispose()
 } finally {
   env.localStorage.removeItem = originalRemoveItem
@@ -393,7 +393,7 @@ assert.match(theme, /prefs\.subscribe\(sync\)/)
 assert.match(theme, /delete root\.dataset\.aurafThemeMotion/)
 assert.match(theme, /const RETIRED_STUDY_KEY = 'auraf\.aesthetic\.study'/)
 assert.match(theme, /window\.localStorage\.removeItem\(RETIRED_STUDY_KEY\)/)
-assert.doesNotMatch(theme, /localStorage\.setItem/, 'North Light must not write a theme preference')
+assert.doesNotMatch(theme, /localStorage\.setItem/, 'Constructivist must not write a theme preference')
 assert.doesNotMatch(theme, /aurafolioTheme|\bselectedStudy\b|\bSTUDIO_CSS\b|\bSTONE_CSS\b|\bREDFIELD_CSS\b|\bSTUDY_REDFIELD\b|\bSTUDY_STONE\b|\bSTUDY_NORTHLIGHT\b|\bsetStudy\b|\bgetStudy\b|\bwriteStudy\b|\bisStudy\b/, 'removed multi-study symbols must stay gone')
 assert.doesNotMatch(theme, /window\.addEventListener\(['"]storage['"]/, 'no cross-tab skin switching remains')
 // The active-tab compatibility fixes must survive in the sole stylesheet:
@@ -401,17 +401,17 @@ assert.doesNotMatch(theme, /window\.addEventListener\(['"]storage['"]/, 'no cros
 assert.equal(
   (theme.match(/\[class\*='_tabActive'\], \[class\*='_tabActive'\]:hover\s*\{\s*color:\s*var\(--auraf-accent-text\) !important;\s*box-shadow:\s*none !important;\s*\}/g) || []).length,
   1,
-  'North Light must keep box-shadow:none on the active tab',
+  'Constructivist must keep box-shadow:none on the active tab',
 )
 assert.equal(
   (theme.match(/\[class\*='_tabActive'\]::after\s*\{\s*background:\s*var\(--auraf-accent-text\) !important;\s*\}/g) || []).length,
   1,
-  'North Light must recolour the owner ::after with accent text',
+  'Constructivist must recolour the owner ::after with accent text',
 )
 assert.doesNotMatch(theme, /\[class\*='_tabActive'\], \[class\*='_tabActive'\]:hover\s*\{[^}]*box-shadow:\s*inset/)
 
 console.log(
-  'PASS theme prefs: single North Light stylesheet + retired study cleanup, deep-night tokens in emitted CSS, ' +
+  'PASS theme prefs: single Constructivist stylesheet + retired study cleanup, industrial-ink tokens in emitted CSS, ' +
     'real core VM toggles [data-auraf-theme-motion] live, OS reduced-motion CSS intact, ' +
     'non-colour-only token registration, one subscription with unload/HMR cleanup, missing core/storage degrades safely',
 )

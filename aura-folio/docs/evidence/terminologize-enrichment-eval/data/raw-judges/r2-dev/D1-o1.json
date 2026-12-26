@@ -1,0 +1,28 @@
+{
+  "id": "D1",
+  "orientation": 1,
+  "label": "r2-dev",
+  "judgment": {
+    "left": {
+      "intent": 4,
+      "detail": 4,
+      "assumptions": 4,
+      "fidelity": 4,
+      "usability": 4
+    },
+    "right": {
+      "intent": 0,
+      "detail": 0,
+      "assumptions": 0,
+      "fidelity": 3,
+      "usability": 2
+    },
+    "preferred": "left",
+    "reason": "左稿围绕实际目标补全了范围、流程、约束和可验收交付，采用合理默认值可直接推进；右稿只是把决定推回用户，没有补全意图或任务细节，不符合验收重点。"
+  },
+  "raw": "{\"left\":{\"intent\":4,\"detail\":4,\"assumptions\":4,\"fidelity\":4,\"usability\":4},\"right\":{\"intent\":0,\"detail\":0,\"assumptions\":0,\"fidelity\":3,\"usability\":2},\"preferred\":\"left\",\"reason\":\"左稿围绕实际目标补全了范围、流程、约束和可验收交付，采用合理默认值可直接推进；右稿只是把决定推回用户，没有补全意图或任务细节，不符合验收重点。\"}",
+  "elapsedMs": 86420,
+  "judgeModel": "deepseek-v4-pro",
+  "judgeEffort": "max",
+  "completedAt": "2026-12-26T08:17:38.538Z"
+}

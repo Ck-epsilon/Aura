@@ -6,7 +6,7 @@
   },
   "private": true,
   "type": "module",
-  "description": "AuraFolio North Light, the single reading-room theme for DSH Web: warm porcelain paper, cool window light, serif reading and deep-night surfaces. Official light/dark only; no skin picker or theme preference.",
+  "description": "AuraFolio Constructivist, the single theme for DSH Web: industrial ink, bone type, a cinnabar main command, brass micro-labels, square geometry and condensed display type. Official light/dark only; no skin picker or theme preference.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

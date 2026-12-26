@@ -53,11 +53,11 @@
 - `dsh plugin add <目录>` = pnpm 链接安装 + （若声明 `dsh.bundle`）写入 `dsh.profile.bundles`。
 - **bundle 插入的行加载「bundle 自己声明的包」**（0.2.3-alpha.2 `bundle-row-package-selection`）：
   bundle 的 `dependencies` 里声明了子包、但 bundle 目录没有 `node_modules` 时，这些行
-  **不再回退到 profile 里的副本**，启动时报 `9 entries did not activate ... Cannot find
-  package '@aurafolio/theme'`。
+  **不再回退到 profile 里的副本**，启动时报 `entries did not activate ... Cannot find
+  package '@aurafolio/theme'`（移除 Loop 前该清单有 9 条，当时报错为 `9 entries...`）。
 - 因此 `@aurafolio/bundle` 的子包声明必须放在 `peerDependencies`（+ 本地 `devDependencies`
   用 `link:`），让行从 profile 解析。正确配方（一条命令）：
-  `dsh plugin --profile web add <core> <rail> <tools> <theme> <settings> <cardea> <loop> <handoff> <terminologize> <bundle>`
+  `dsh plugin --profile web add <core> <rail> <tools> <theme> <settings> <cardea> <handoff> <terminologize> <bundle>`
 - bundle 的 `link:` 依赖**不会**被自动装进 profile 根 → 必须显式 add 每个子包；
   子包不声明 `dsh.bundle` 时 CLI 会提示按普通依赖安装，不会被当作 profile 层。
 

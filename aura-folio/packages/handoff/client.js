@@ -24,7 +24,7 @@ window.__ModuleLoader__.load({
 .auraf-handoff * { box-sizing:border-box; }
 .auraf-handoff-inner { max-width:960px; margin:0 auto; }
 .auraf-handoff-head { display:flex; align-items:flex-end; gap:18px; padding-bottom:17px; margin-bottom:17px; border-bottom:1px solid var(--dsw-alias-border-l1); flex-wrap:wrap; }
-.auraf-handoff-kicker { font-size:10px; letter-spacing:.18em; font-weight:750; color:var(--auraf-accent,var(--dsw-alias-brand-primary)); margin-bottom:7px; text-transform:uppercase; }
+.auraf-handoff-kicker { font-size:10px; letter-spacing:.18em; font-weight:750; color:var(--auraf-accent-text,var(--dsw-alias-brand-primary)); margin-bottom:7px; text-transform:uppercase; }
 .auraf-handoff h1 { font-family:var(--auraf-heading-font,"Bahnschrift","Microsoft YaHei UI",sans-serif); font-size:clamp(26px,3.8vw,36px); line-height:1.08; letter-spacing:-.015em; margin:0; font-weight:820; }
 .auraf-handoff-sub { color:var(--dsw-alias-label-secondary); font-size:12px; line-height:1.6; padding-bottom:3px; }
 .auraf-handoff-bar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px; }
@@ -33,8 +33,8 @@ window.__ModuleLoader__.load({
 .auraf-handoff-btn { cursor:pointer; min-height:34px; padding:6px 12px; background:transparent; color:var(--dsw-alias-label-primary); border:1px solid var(--dsw-alias-border-l2); border-radius:var(--auraf-r-control,8px); font:12px inherit; line-height:1.4; }
 .auraf-handoff-btn:hover:not(:disabled) { border-color:var(--auraf-accent-text,var(--auraf-accent,var(--dsw-alias-brand-primary))); color:var(--auraf-accent-text,var(--auraf-accent,var(--dsw-alias-brand-primary))); }
 .auraf-handoff-btn:disabled { opacity:.45; cursor:default; }
-.auraf-handoff-btn.primary { background:var(--auraf-accent,var(--dsw-alias-brand-primary)); border-color:var(--auraf-accent,var(--dsw-alias-brand-primary)); color:var(--auraf-paper,#fff); font-weight:650; }
-.auraf-handoff-btn.primary:hover:not(:disabled) { color:var(--auraf-paper,#fff); background:var(--auraf-action-hover,var(--auraf-accent,var(--dsw-alias-brand-primary))); }
+.auraf-handoff-btn.primary { background:var(--auraf-accent,var(--dsw-alias-brand-primary)); border-color:var(--auraf-accent,var(--dsw-alias-brand-primary)); color:var(--auraf-on-accent,#fff); font-weight:650; }
+.auraf-handoff-btn.primary:hover:not(:disabled) { color:var(--auraf-on-accent,#fff); background:var(--auraf-action-hover,var(--auraf-accent,var(--dsw-alias-brand-primary))); }
 .auraf-handoff button:focus-visible, .auraf-handoff select:focus-visible, .auraf-handoff textarea:focus-visible { outline:2px solid var(--auraf-focus,var(--auraf-accent-text,var(--dsw-alias-brand-primary))); outline-offset:2px; }
 .auraf-handoff-tabs { display:flex; gap:4px; padding:4px; width:max-content; max-width:100%; background:var(--dsw-alias-bg-layer-1); border:1px solid var(--dsw-alias-border-l1); border-radius:var(--auraf-r-card,12px); margin-bottom:13px; }
 .auraf-handoff-tab { border:0; border-radius:calc(var(--auraf-r-control,8px) - 1px); padding:7px 13px; background:transparent; color:var(--dsw-alias-label-secondary); cursor:pointer; font:12px inherit; }
@@ -66,6 +66,15 @@ window.__ModuleLoader__.load({
 .auraf-handoff-go-hint { color:var(--dsw-alias-label-secondary); font-size:12px; line-height:1.65; margin-top:2px; }
 .auraf-handoff-go-action { display:flex; flex-direction:column; align-items:flex-end; gap:4px; }
 .auraf-handoff-go-state { color:var(--dsw-alias-label-secondary); font-size:11px; line-height:1.5; max-width:360px; text-align:right; }
+.auraf-heap-alert { position:fixed; z-index:2147483000; right:20px; bottom:20px; display:flex; align-items:center; gap:12px; max-width:min(560px,calc(100vw - 40px)); padding:11px 13px; border:1px solid var(--dsw-alias-state-warning-primary,#b7791f); border-radius:var(--auraf-r-card,12px); background:var(--dsw-alias-bg-layer-1,#222); color:var(--dsw-alias-label-primary,#eee); box-shadow:0 10px 30px rgba(0,0,0,.24); font:12px/1.5 inherit; }
+.auraf-heap-alert.urgent { border-color:var(--dsw-alias-state-error-primary,#b33); }
+.auraf-heap-alert-copy { flex:1; min-width:0; }
+.auraf-heap-alert-copy strong { display:block; font-size:13px; margin-bottom:2px; }
+.auraf-heap-alert-copy span { color:var(--dsw-alias-label-secondary); }
+.auraf-heap-alert-actions { display:flex; gap:6px; flex:0 0 auto; }
+.auraf-heap-alert button { cursor:pointer; min-height:30px; padding:4px 9px; border-radius:var(--auraf-r-control,8px); border:1px solid var(--dsw-alias-border-l2); background:transparent; color:inherit; font:12px inherit; }
+.auraf-heap-alert button.primary { color:var(--auraf-on-accent,#fff); background:var(--auraf-accent,var(--dsw-alias-brand-primary)); border-color:var(--auraf-accent,var(--dsw-alias-brand-primary)); }
+.auraf-heap-alert button:focus-visible { outline:2px solid var(--auraf-focus,var(--dsw-alias-brand-primary)); outline-offset:2px; }
 @media (max-width:640px) { .auraf-handoff { padding:22px 14px 48px; } .auraf-handoff-editor { padding:14px; height:50vh; } .auraf-handoff-file small { display:block; margin:3px 0 0; } }
 @media (prefers-reduced-motion:reduce) { .auraf-handoff * { animation:none !important; transition:none !important; } }
 `
@@ -187,6 +196,76 @@ window.__ModuleLoader__.load({
       }
       if (!body) throw new Error('工作区文件服务返回了无法识别的响应。')
       return body
+    }
+
+    const HEAP_POLL_MS = 15000
+    const HEAP_WARN_PERCENT = 70
+    const HEAP_URGENT_PERCENT = 85
+
+    function heapAlertFor(memory) {
+      if (!memory || typeof memory !== 'object') return null
+      const used = Number(memory.usedBytes)
+      const limit = Number(memory.limitBytes)
+      if (!Number.isFinite(used) || !Number.isFinite(limit) || used < 0 || limit <= 0) return null
+      const ratio = used / limit
+      if (ratio < HEAP_WARN_PERCENT / 100) return null
+      return {
+        level: ratio >= HEAP_URGENT_PERCENT / 100 ? 'urgent' : 'warn',
+        percent: Math.min(100, Math.round(ratio * 100)),
+        usedBytes: used,
+        limitBytes: limit,
+      }
+    }
+
+    function heapGiB(bytes) {
+      const value = Number(bytes) / (1024 * 1024 * 1024)
+      return Number.isFinite(value) ? value.toFixed(1) : '?'
+    }
+
+    function useHostHeap() {
+      const [memory, setMemory] = React.useState(null)
+      React.useEffect(() => {
+        let cancelled = false
+        let timer
+        const poll = async () => {
+          try {
+            const response = await fetch('/auraf-handoff/memory', { cache: 'no-store', credentials: 'same-origin' })
+            if (response.ok) {
+              const body = await response.json()
+              if (!cancelled && body && body.memory) setMemory(body.memory)
+            }
+          } catch (_heapUnavailable) {}
+          if (!cancelled) timer = setTimeout(poll, HEAP_POLL_MS)
+        }
+        poll()
+        return () => { cancelled = true; if (timer !== undefined) clearTimeout(timer) }
+      }, [])
+      return memory
+    }
+
+    function HeapAlert(props) {
+      const memory = useHostHeap()
+      const alert = heapAlertFor(memory)
+      const level = alert ? alert.level : ''
+      const [dismissed, setDismissed] = React.useState('')
+      React.useEffect(() => {
+        if (!level && dismissed) setDismissed('')
+      }, [level, dismissed])
+      if (!alert || dismissed === level) return null
+      const urgent = level === 'urgent'
+      return h('div', {
+        className: 'auraf-heap-alert' + (urgent ? ' urgent' : ''),
+        role: urgent ? 'alert' : 'status',
+        'aria-live': urgent ? 'assertive' : 'polite',
+        'data-auraf-heap-alert': level,
+      },
+      h('div', { className: 'auraf-heap-alert-copy' },
+        h('strong', null, urgent ? 'Host 堆内存即将耗尽' : 'Host 堆内存偏高'),
+        h('span', null, ' 已用 ' + alert.percent + '%（' + heapGiB(alert.usedBytes) + ' / ' + heapGiB(alert.limitBytes) + ' GiB）。' +
+          (urgent ? '请先交接到新会话再继续，当前会话可能随时断开。' : '建议现在交接到新会话，避免继续变长后断开。'))),
+      h('div', { className: 'auraf-heap-alert-actions' },
+        h('button', { type: 'button', className: 'primary', onClick: props.openHandoff }, '去交接'),
+        h('button', { type: 'button', onClick: () => setDismissed(level) }, '稍后')))
     }
 
     function HandoffPanel(props) {
@@ -526,6 +605,17 @@ window.__ModuleLoader__.load({
           inject: () => ({ startSession }),
         }, HandoffPanel))
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 32, label: () => '交接' }, DocIcon))
+        ctx.slots.inject('shell.overlay', () => {
+          try {
+            return ctx.slots.register({
+              name: 'shell.overlay', id: 'auraf-heap-alert', order: 900,
+              inject: () => ({ openHandoff: open }),
+            }, HeapAlert)
+          } catch (error) {
+            console.error('[aurafolio] heap alert registration failed', error)
+            return () => {}
+          }
+        })
       },
     }
   },

@@ -18,7 +18,8 @@ use crate::bootstrap::PROFILE;
 /// Packages which shipped with AuraFolio and were deliberately removed.
 /// Adding a name here is a migration decision: it must only contain our own
 /// former payload packages, never an arbitrary plugin with a similar name.
-const RETIRED_PACKAGES: &[(&str, &str)] = &[("@aurafolio/review", "review")];
+const RETIRED_PACKAGES: &[(&str, &str)] =
+    &[("@aurafolio/review", "review"), ("@aurafolio/loop", "loop")];
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct MigrationReport {
@@ -275,20 +276,28 @@ mod tests {
             "name": "web",
             "dependencies": {
                 "@aurafolio/review": "link:C:/Users/person/AppData/Local/Folio/packages/review",
+                "@aurafolio/loop": "link:C:/Users/person/AppData/Local/Folio/packages/loop",
                 "@aurafolio/rail": "link:C:/Users/person/AppData/Local/Folio/packages/rail",
                 "@someone/else": "link:C:/elsewhere/package"
             },
-            "dsh": {"profile": {"bundles": ["@aurafolio/bundle", "@aurafolio/review", "@other/bundle"]}},
+            "dsh": {"profile": {"bundles": ["@aurafolio/bundle", "@aurafolio/review", "@aurafolio/loop", "@other/bundle"]}},
             "private": {"keep": true}
         }))
         .unwrap();
         fs::write(&path, &original).unwrap();
 
         let report = migrate_retired_profile_entries(&home, &app_data).unwrap();
-        assert_eq!(report.removed_dependencies, ["@aurafolio/review"]);
-        assert_eq!(report.removed_selections, ["@aurafolio/review"]);
+        assert_eq!(
+            report.removed_dependencies,
+            ["@aurafolio/review", "@aurafolio/loop"]
+        );
+        assert_eq!(
+            report.removed_selections,
+            ["@aurafolio/review", "@aurafolio/loop"]
+        );
         let after: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert!(after["dependencies"].get("@aurafolio/review").is_none());
+        assert!(after["dependencies"].get("@aurafolio/loop").is_none());
         assert_eq!(
             after["dependencies"]["@aurafolio/rail"],
             "link:C:/Users/person/AppData/Local/Folio/packages/rail"
