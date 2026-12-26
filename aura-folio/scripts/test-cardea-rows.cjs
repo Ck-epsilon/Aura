@@ -70,6 +70,13 @@ assert.match(expandableRow, /aria-expanded="false"/)
 assert.equal(expandableRow.includes('data-static'), false)
 assert.equal(expandableRow.includes('tool result'), false, 'body stays hidden until expanded')
 
+const summaryRow = render({ preview: 'read src/app.js', body: 'FULL BODY', ordinal: 7 }, { showMeta: false, showOrdinal: true })
+assert.match(summaryRow, /class="dcg-item-text"[^>]*>read src\/app\.js</)
+assert.match(summaryRow, /title="read src\/app\.js"/)
+assert.equal(summaryRow.includes('FULL BODY'), false, 'the summary never replaces the collapsed full-body boundary')
+assert.equal(summaryRow.includes('dcg-item-time'), false, 'compact hides timing metadata but keeps the summary')
+assert.equal(render({ preview: 'should not show', body: 'tool result' }, { showPreview: false }).includes('should not show'), false, 'showPreview:false still suppresses the summary')
+
 const ordinalRow = render({ ordinal: 7, body: '' }, { showOrdinal: true })
 assert.match(ordinalRow, />#7<\/span>/)
 assert.match(ordinalRow, /title="本轮时间次序：数字越小越早，同号时间相同"/)
@@ -104,8 +111,39 @@ assert.ok(orderedBody.indexOf('>later-call</span>') < orderedBody.indexOf('>earl
 assert.equal(orderedBody.includes('dcg-item-clock'), false, 'standard density keeps absolute clocks off')
 const withoutOrdinal = renderToStaticMarkup(React.createElement(CategoryBody, { group: orderedGroup, showMeta: false, showText: false, showOrdinal: false, showClock: false }))
 assert.equal(withoutOrdinal.includes('dcg-item-ord'), false, 'ordinal display remains controlled by the density helper')
-assert.equal(withoutOrdinal.includes('dcg-item-time'), false, 'compact density still hides durations')
+assert.equal(withoutOrdinal.includes('dcg-item-text'), false, 'showText:false still suppresses previews')
+assert.equal(withoutOrdinal.includes('dcg-item-time'), false, 'showMeta:false still hides durations')
+const compactBody = renderToStaticMarkup(React.createElement(CategoryBody, { group: orderedGroup, showMeta: false, showText: true, showOrdinal: true, showClock: false }))
+assert.match(compactBody, /class="dcg-item-text"[^>]*>echo new</)
+assert.match(compactBody, /class="dcg-item-text"[^>]*>echo old</)
+assert.equal(compactBody.includes('dcg-item-time'), false, 'compact previews do not also reveal durations')
+assert.deepEqual([...compactBody.matchAll(/class="dcg-item-ord"[^>]*>([^<]+)</g)].map((match) => match[1]), ['#5', '#2'], 'timed compact rows keep their ordinals alongside previews')
 
+const reasoningGroup = {
+  key: 'think',
+  label: '思考',
+  think: true,
+  items: [{
+    key: 'reasoning-1',
+    type: 'think',
+    name: '思考',
+    preview: '先确认 <根因> & 回滚点',
+    body: '完整推理正文不应出现在折叠行',
+    state: 'ok',
+    startedAt: undefined,
+    ordinal: undefined,
+    images: [],
+    depth: 0,
+  }],
+}
+const compactThinking = renderToStaticMarkup(React.createElement(CategoryBody, { group: reasoningGroup, showMeta: false, showText: true, showReasoningPreview: true, showOrdinal: true, showClock: false }))
+assert.match(compactThinking, /class="dcg-item-text"[^>]*>先确认 &lt;根因&gt; &amp; 回滚点</)
+assert.equal(compactThinking.includes('完整推理正文不应出现在折叠行'), false, 'the compact thinking summary is not its full body')
+assert.equal(compactThinking.includes('未记时'), false, 'an untimed thinking row has no placeholder beside its summary')
+const gatedThinking = renderToStaticMarkup(React.createElement(CategoryBody, { group: reasoningGroup, showMeta: false, showText: true, showReasoningPreview: false, showOrdinal: true, showClock: false }))
+assert.equal(gatedThinking.includes('先确认'), false, 'the reasoning-preview gate still applies when explicitly disabled')
+
+assert.match(source, /\.dcg-item-text\{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap\}/, 'preview shrinks only the free space, not the item name beside it')
 assert.match(source, /\.dcg-item:not\(\[data-static\]\):hover\{/, 'only actionable rows get hover affordance')
 const theme = fs.readFileSync(path.join(root, 'packages', 'theme', 'client.js'), 'utf8')
 const themeHover = theme.match(/\.dcg-item[^\n]*:hover \{/g) || []
@@ -277,8 +315,10 @@ const standardMarkup = renderExpandedWithPolicy(standardPolicy)
 const detailedMarkup = renderExpandedWithPolicy(detailedPolicy)
 const itemOrdinals = (markup) => [...markup.matchAll(/class="dcg-item-ord"[^>]*>([^<]+)</g)].map((match) => match[1])
 const categoryDurations = (markup) => [...markup.matchAll(/class="dcg-cat-duration"[^>]*>([^<]+)</g)].map((match) => match[1])
+const itemPreviews = (markup) => [...markup.matchAll(/class="dcg-item-text"[^>]*>([^<]+)</g)].map((match) => match[1])
 for (const [label, markup] of [['compact', compactMarkup], ['standard', standardMarkup], ['detailed', detailedMarkup]]) {
   assert.deepEqual(itemOrdinals(markup), ['#1', '#2'], label + ' Turn rows carry time ordinals through the real renderer')
+  assert.deepEqual(itemPreviews(markup).sort(), ['read', 'think'], label + ' Turn rows show one argument summary per item through the real renderer')
   assert.equal(markup.includes('dcg-order'), false, label + ' Turn rows keep the ordering legend out of the ledger')
   assert.deepEqual(categoryDurations(markup), ['1s000ms', '500ms'], label + ' Turn rows show one final duration per category')
   assert.equal((markup.match(/class="dcg-cat-duration"/g) || []).length, 2, label + ' category timings do not duplicate')
@@ -291,6 +331,42 @@ assert.equal(standardMarkup.includes('dcg-item-clock'), false, 'standard hides a
 assert.equal(detailedMarkup.includes('dcg-item-time'), true, 'detailed shows durations')
 assert.equal(detailedMarkup.includes('dcg-item-clock'), true, 'detailed shows absolute clocks')
 assert.match(openMarkup, /class="dcg-proc-duration">3s200ms</, 'the turn header uses the same millisecond-aware duration ladder')
+
+const compactReasoningBody = '完整推理正文不应出现在折叠行'
+const compactReasoningNode = {
+  kind: 'assistant-step',
+  anchorSeq: 21,
+  location: { kind: 'turn', turn: { turn: 1, status: 'closed' } },
+  data: {
+    status: 'settled',
+    turn: 1,
+    step: 1,
+    time: 5000,
+    blocks: [{ kind: 'reasoning', text: '先确认 <根因> & 回滚点\n\n' + '细节'.repeat(150) + compactReasoningBody }],
+  },
+}
+const compactReasoningSnapshot = { order: ['reasoning-row'], nodes: new Map([['reasoning-row', compactReasoningNode]]), legacy: { partial: null } }
+function renderReasoningWithPolicy(policy) {
+  forcedState = { turn: 1, keys: { think: true } }
+  try {
+    return renderToStaticMarkup(React.createElement(TurnStatusView, {
+      node: turnNode,
+      useChat: (selector) => selector(compactReasoningSnapshot),
+      turnProcess: { open: true, setOpen() {} },
+      cardeaFold: true,
+      cardeaMotion: true,
+      cardeaPolicy: policy,
+    }))
+  } finally {
+    forcedState = undefined
+  }
+}
+const compactReasoningMarkup = renderReasoningWithPolicy(compactPolicy)
+assert.match(compactReasoningMarkup, /class="dcg-item-text"[^>]*>先确认 &lt;根因&gt; &amp; 回滚点 细节/, 'compact shows the real reasoning item preview in the Turn ledger')
+assert.equal(compactReasoningMarkup.includes(compactReasoningBody), false, 'the reasoning summary never leaks the clipped full body')
+assert.equal(compactReasoningMarkup.includes('未记时'), false, 'an untimed compact reasoning row shows its summary without a timing placeholder')
+assert.equal(compactReasoningMarkup.includes('dcg-item-ord'), false, 'an untimed compact reasoning row also gets no invented ordinal')
+assert.equal(compactReasoningMarkup.includes('dcg-item-time'), false, 'the reasoning preview does not turn on compact timing metadata')
 
 const finishedTimingGroup = {
   key: 'tool:pwsh',
