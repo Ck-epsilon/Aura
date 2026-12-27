@@ -49,7 +49,7 @@ $env:CARGO_TARGET_DIR='E:\workspaces\Aura-repo\aura-folio\folio-desktop\src-taur
 cargo test --locked --release --lib
 ```
 
-2026-12-27 的结果：`pnpm test` 40 passed / 1 skipped；`cargo test --release --lib` 208 passed / 1 ignored。JS 定向：handoff-auto 23、handoff 15、handoff-client 16、rail-actions 87、rail-unread 30、dsh-compat 8 通过；handoff-presets 三个 preset 全 PASS；theme prefs PASS；tools-cards、cardea PASS。不是在 `main` 上跑公开发布 CI。
+2026-12-27 的结果：`pnpm test` 40 passed / 1 skipped；F-01 修复后 `cargo test --release --lib` **210 passed / 1 ignored**（修复前 208；新增 npm 参数与 warning 解析两条测试）。JS 定向：handoff-auto 23、handoff 15、handoff-client 16、rail-actions 87、rail-unread 30、dsh-compat 8 通过；handoff-presets 三个 preset 全 PASS；theme prefs PASS；tools-cards、cardea PASS。不是在 `main` 上跑公开发布 CI。
 
 ## 2. 构建未签名 0.3.7 并登记哈希
 

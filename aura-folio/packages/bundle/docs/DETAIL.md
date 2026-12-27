@@ -27,14 +27,14 @@
 根补丁还配置两类官方已有行：
 
 - `authentication-token.config.cookieMaxAgeDays: 365`：延长官方 token 会话 cookie 有效期；校验、吊销仍归官方。
-- 三个 `standard.patch.yml`、`ptc.patch.yml`、`cordis.patch.yml` 不是新增的重复预设：它们按官方 `preset-standard`、`preset-ptc`、`preset-cordis` 的 id 覆盖完整预设行，逐项保留官方 `0.3.0-rc.4` 的配置，只给嵌套的官方 `agent-instructions` 添加 `instructionFileCandidates: [HANDOFF.md, AGENTS.md, CLAUDE.md]`（保留 `maxBytes: 65536`），并在这三份 preset 的 `tool-subagent`（spawn）上添加同一份角色选择配置。这样才能改变实际生效的嵌套加载器；bundle 不创建顶层 `agent-instructions` 行，也不改官方原本没有该加载器的 `chat`、`minimal`。`node scripts/test-handoff-presets.cjs` 在 `DSH_INSTALL_DIR` 指向 rc.4 时逐行校验三份副本除该候选块和这段 spawn 角色选择外与官方一致。普通升级不会自动同步这些静态副本，须先刷新并重验。
+- 三个 `standard.patch.yml`、`ptc.patch.yml`、`cordis.patch.yml` 不是新增的重复预设：它们按官方 `preset-standard`、`preset-ptc`、`preset-cordis` 的 id 覆盖完整预设行，逐项保留官方 `0.4.0-rc.1` 的配置，只给嵌套的官方 `agent-instructions` 添加 `instructionFileCandidates: [HANDOFF.md, AGENTS.md, CLAUDE.md]`（保留 `maxBytes: 65536`），并在这三份 preset 的 `tool-subagent`（spawn）上添加同一份角色选择配置。这样才能改变实际生效的嵌套加载器；bundle 不创建顶层 `agent-instructions` 行，也不改官方原本没有该加载器的 `chat`、`minimal`。`node scripts/test-handoff-presets.cjs` 在 `DSH_INSTALL_DIR` 指向 0.4.0-rc.1 时逐行校验三份副本除该候选块和这段 spawn 角色选择外与官方一致。普通升级不会自动同步这些静态副本，须先刷新并重验。
 - 候选由官方 DSH 在首个符合条件的步骤读取并放入持久会话上下文，属于工作区指导；Folio 不把交接文件当作高于系统指令或用户要求的权限。官方也会读取用户全局、父目录链和嵌套同名候选。本源码分支的 `handoff` 插件在合格轮次自然收尾时通过模型路由生成摘要，有效自动区块原位更新，手改正文保留并在文末追加新区块，保持区块外手写文字（混合或裸 CR 换行按共享保存器统一为 LF）；失败保留旧稿。完整边界见 [交接说明](../../handoff/docs/DETAIL.md)。
 
 `handoff` API 对每份文档设置独立的 1 MiB 字节上限，以保留换行和原始字节哈希作版本比较；保存时检测冲突，不自动覆盖外部更新。自动更新也先读 revision、生成后再校验，并在保存时以同一队列与原子替换落盘；自动区块正文上限 24 KiB，写入后的整个 `HANDOFF.md` 上限 60 KiB。`AGENTS.md` 的官方加载预算与 Folio 编辑上限是两个不同限制。
 
 ## 四个默认子智能体角色
 
-`presets/deep-roles.patch.yml` 用 `insert` 新增四个 `@deepseek-ai/dsh-agent-preset`，复用 rc.4 已安装的官方 persona、指令、技能、文件和网页工具；Folio 没有另写工具执行器。`preset-standard`、`preset-ptc`、`preset-cordis` 的 spawn `subagent` 工具都列出这四个 id，调用方显式选择角色；省略 `agent_preset` 时保持 DSH 原生继承行为，不强制默认某个新角色，以免改变已有子智能体的权限和工具面。`subagent_fork` 不支持独立 preset，仍继承父 preset。角色 `id` 是模型可见的稳定名称，中文 `name` 和用途 `description` 只用于展示。
+`presets/deep-roles.patch.yml` 用 `insert` 新增四个 `@deepseek-ai/dsh-agent-preset`，复用 0.4.0-rc.1 已安装的官方 persona、指令、技能、文件和网页工具；Folio 没有另写工具执行器。`preset-standard`、`preset-ptc`、`preset-cordis` 的 spawn `subagent` 工具都列出这四个 id，调用方显式选择角色；省略 `agent_preset` 时保持 DSH 原生继承行为，不强制默认某个新角色，以免改变已有子智能体的权限和工具面。`subagent_fork` 不支持独立 preset，仍继承父 preset。角色 `id` 是模型可见的稳定名称，中文 `name` 和用途 `description` 只用于展示。
 
 | preset id | 名称 | 角色职责与工具选择 |
 |---|---|---|
@@ -43,9 +43,9 @@
 | `deep-execution` | 深度执行 | 在工作区检查、修改、运行检查并复核最终 diff。除三个只读角色的工具外，还允许 `write`、`edit`、`apply_patch`、当前平台的 `pwsh`（Windows）或 `bash`（非 Windows），以及 `job_output`、`job_list`、`job_kill`。 |
 | `deep-independent-review` | 深度独立审查 | 用独立上下文只读核验原始要求、实现、测试和文档，优先返回带位置与证据的缺陷。工具与深度检索相同，不接收继承的作者上下文，也不能修改或执行。 |
 
-“只读”在文件/命令工具面强制成立：每个角色先在 preset scope 安装官方 `@deepseek-ai/dsh-tool-registry-native` 的 `allow` 清单，再挂载对应官方工具插件，所以宿主继承的额外工具也在该角色内被过滤；三个只读角色的 `dsh-tool-fs` 关闭 `write`、`edit`、`applyPatch` 且不挂 bash/pwsh 或 jobs。执行角色的只读文件配置保持开启，只启用当前平台的一份 shell（`disabled` 由平台表达式选择），因此当前 Windows 的可见命令工具是 `pwsh`。所有角色都没有递归委派入口：不挂 `subagent`、`subagent_fork`、`workflow`、计划模式、目标/时间表、插件管理、向用户提问或 `present` 等编排/界面工具。rc.4 给每个 in-process 子智能体固定注入可向其他 agent 发消息的上下文，因此四个角色挂了官方 `dsh-tool-subagent-control`（`interrupt: false`），但 allow 只放行 `send_message` 和 `list_agents`：子智能体可以按注入的协议发消息并发现收件人，不能中断其他 agent，`wait_agent` 也不出现在模型工具表中。`send_message` 会唤醒或影响同一子智能体树里的其他 agent，因此这里的“只读”仅指没有文件写工具和 shell，不是零副作用；`list_agents` 只读树状态。这是模型工具面的边界，不是 OS 文件沙箱；执行角色的修改权限仍由宿主当前会话的 sandbox/permission 设置决定。
+“只读”在文件/命令工具面强制成立：每个角色先在 preset scope 安装官方 `@deepseek-ai/dsh-tool-registry-native` 的 `allow` 清单，再挂载对应官方工具插件，所以宿主继承的额外工具也在该角色内被过滤；三个只读角色的 `dsh-tool-fs` 关闭 `write`、`edit`、`applyPatch` 且不挂 bash/pwsh 或 jobs。执行角色的只读文件配置保持开启，只启用当前平台的一份 shell（`disabled` 由平台表达式选择），因此当前 Windows 的可见命令工具是 `pwsh`。所有角色都没有递归委派入口：不挂 `subagent`、`subagent_fork`、`workflow`、计划模式、目标/时间表、插件管理、向用户提问或 `present` 等编排/界面工具。0.4.0-rc.1 给每个 in-process 子智能体固定注入可向其他 agent 发消息的上下文，因此四个角色挂了官方 `dsh-tool-subagent-control`（`interrupt: false`），但 allow 只放行 `send_message` 和 `list_agents`：子智能体可以按注入的协议发消息并发现收件人，不能中断其他 agent，`wait_agent` 也不出现在模型工具表中。`send_message` 会唤醒或影响同一子智能体树里的其他 agent，因此这里的“只读”仅指没有文件写工具和 shell，不是零副作用；`list_agents` 只读树状态。这是模型工具面的边界，不是 OS 文件沙箱；执行角色的修改权限仍由宿主当前会话的 sandbox/permission 设置决定。
 
-`web_search` / `web_fetch` 是否出现在某个 Agent 的实际工具表由 rc.4 `dsh-tool-web` 的模型路由就绪检查决定，`read_image` 随宿主附件服务条件注册；不在 `allow` 清单里的宿主工具不可能由该角色调用，但清单里的条件工具也可能在服务未就绪时不出现。三个只读角色没有 shell，因此能做源码、文档、测试和证据审查，不能自行跑测试或复现运行时缺陷；rc.4 的权限是会话级的，没有 preset 级只读命令工具，要“只读地跑测试”只能信任提示词或另做进程隔离，不应当作已强制的只读能力。`node scripts/test-deep-roles.cjs` 在 `DSH_INSTALL_DIR` 指向 rc.4 时检查默认加载顺序、四个 id、职责说明、工具插件配置和精确的 native allow 清单；运行时实际可见工具另按 DSH 加载结果核验。
+`web_search` / `web_fetch` 是否出现在某个 Agent 的实际工具表由 0.4.0-rc.1 `dsh-tool-web` 的模型路由就绪检查决定，`read_image` 随宿主附件服务条件注册；不在 `allow` 清单里的宿主工具不可能由该角色调用，但清单里的条件工具也可能在服务未就绪时不出现。三个只读角色没有 shell，因此能做源码、文档、测试和证据审查，不能自行跑测试或复现运行时缺陷；0.4.0-rc.1 的权限是会话级的，没有 preset 级只读命令工具，要“只读地跑测试”只能信任提示词或另做进程隔离，不应当作已强制的只读能力。`node scripts/test-deep-roles.cjs` 在 `DSH_INSTALL_DIR` 指向 0.4.0-rc.1 时检查默认加载顺序、四个 id、职责说明、工具插件配置和精确的 native allow 清单；运行时实际可见工具另按 DSH 加载结果核验。
 
 ## 与 Folio Desktop 的装载关系
 
