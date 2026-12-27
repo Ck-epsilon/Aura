@@ -130,7 +130,14 @@ window.__ModuleLoader__.load({
       }
     }
 
-    async function consumeProgress(response, onPhase) {
+    function historySummary(history) {
+      const messages = Number.isInteger(history?.messages) ? history.messages : 0
+      const images = Number.isInteger(history?.images) ? history.images : 0
+      if (messages <= 0) return ''
+      return `本次会参考当前会话中 ${messages} 条相关历史消息${images > 0 ? `（含 ${images} 张历史图片）` : ''}。`
+    }
+
+    async function consumeProgress(response, onPhase, onContext) {
       if (!response.ok) {
         let detail = ''
         try {
@@ -160,6 +167,12 @@ window.__ModuleLoader__.load({
         }
         if (event?.type === 'phase') {
           if ((event.phase === 'reframe' || event.phase === 'sharpen') && onPhase) onPhase(event.phase)
+        } else if (event?.type === 'context') {
+          const messages = Number(event.history?.messages)
+          const images = Number(event.history?.images)
+          if (onContext && Number.isFinite(messages) && messages >= 0 && Number.isFinite(images) && images >= 0) {
+            onContext({ messages: Math.floor(messages), images: Math.floor(images) })
+          }
         } else if (event?.type === 'result') {
           if (typeof event.text !== 'string' || !event.text.trim()) throw new Error('本地服务没有返回最终稿')
           finalText = event.text
@@ -186,8 +199,9 @@ window.__ModuleLoader__.load({
       return finalText
     }
 
-    async function requestTerminologize(text, images, signal, onPhase) {
+    async function requestTerminologize(text, images, signal, onPhase, sessionId, onContext) {
       const payload = { text }
+      if (sessionId) payload.sessionId = sessionId
       if (images?.length) {
         payload.images = images.map((image) => ({
           type: 'image',
@@ -203,7 +217,7 @@ window.__ModuleLoader__.load({
         body: JSON.stringify(payload),
         signal,
       })
-      return consumeProgress(response, onPhase)
+      return consumeProgress(response, onPhase, onContext)
     }
 
     function modelKeyFor(route) {
@@ -906,12 +920,24 @@ html[data-auraf-theme-motion='off'] .auraf-term-spinner { animation: none !impor
         try {
           const images = await serializeImages(serializeDraftAttachments, attachmentIds)
           if (runRef.current !== attempt || attempt.controller.signal.aborted) return
-          const finalText = await requestTerminologize(text, images, attempt.controller.signal, (stage) => {
-            if (runRef.current !== attempt) return
-            setDialog((current) => current && current.id === attempt.id && current.status === 'working'
-              ? { ...current, stage }
-              : current)
-          })
+          const finalText = await requestTerminologize(
+            text,
+            images,
+            attempt.controller.signal,
+            (stage) => {
+              if (runRef.current !== attempt) return
+              setDialog((current) => current && current.id === attempt.id && current.status === 'working'
+                ? { ...current, stage }
+                : current)
+            },
+            attempt.sessionId,
+            (history) => {
+              if (runRef.current !== attempt) return
+              setDialog((current) => current && current.id === attempt.id && current.status === 'working'
+                ? { ...current, history }
+                : current)
+            },
+          )
           if (runRef.current !== attempt) return
           runRef.current = null
           setDialog((current) => current && current.id === attempt.id
@@ -930,12 +956,13 @@ html[data-auraf-theme-motion='off'] .auraf-term-spinner { animation: none !impor
       function startAttempt(snapshot) {
         abortRun()
         sendingRef.current = false
-        const attempt = { id: snapshot.id, controller: new AbortController() }
+        const attempt = { id: snapshot.id, sessionId: snapshot.sessionId, controller: new AbortController() }
         runRef.current = attempt
         setDialog({
           ...snapshot,
           status: 'working',
           stage: 'reframe',
+          history: null,
           result: '',
           edited: '',
           error: '',
@@ -1204,6 +1231,15 @@ html[data-auraf-theme-motion='off'] .auraf-term-spinner { animation: none !impor
             'data-auraf-terminologize-images': imageCount,
           }, `本次会连同 ${imageCount} 张图片一起理解；最终只改写文字，发送时原图片仍保留。`)
         : null
+      const historyNoteText = historySummary(dialog.history)
+      const historyNote = historyNoteText
+        ? h('p', {
+            className: 'auraf-term-attachments',
+            role: 'status',
+            'data-auraf-terminologize-history': dialog.history.messages,
+            'data-auraf-terminologize-history-images': dialog.history.images,
+          }, historyNoteText)
+        : null
 
       let bodyContent
       if (dialog.status === 'done') {
@@ -1313,7 +1349,7 @@ html[data-auraf-theme-motion='off'] .auraf-term-spinner { animation: none !impor
               'data-auraf-terminologize-action': 'dismiss',
               onClick: () => dismiss(true),
             }, '×')),
-          h('div', { className: 'auraf-term-body' }, steps, imageNote, bodyContent),
+          h('div', { className: 'auraf-term-body' }, steps, imageNote, historyNote, bodyContent),
           h('div', { className: 'auraf-term-footer' },
             h('p', {
               id: HINT_ID,
@@ -1384,6 +1420,7 @@ html[data-auraf-theme-motion='off'] .auraf-term-spinner { animation: none !impor
         modelLabel,
         parseModelKey,
         reasoningEffortsFor,
+        historySummary,
         requestTerminologize,
         requestTermSettings,
         saveTermSettings,

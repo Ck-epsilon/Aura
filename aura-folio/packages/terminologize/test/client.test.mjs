@@ -19,6 +19,7 @@ const {
   classifySendKey,
   consumeProgress,
   findModelOption,
+  historySummary,
   imageUploadIssue,
   inputEligibility,
   modelKeyFor,
@@ -221,10 +222,41 @@ test('the request body includes images when present and keeps text-only requests
   }
   try {
     const image = { type: 'image', mediaType: 'image/png', data: 'AA==', name: '界面.png' }
-    assert.equal(await requestTerminologize('请参考图片。', [image], new AbortController().signal), '最终稿')
-    assert.deepEqual(bodies[0], { text: '请参考图片。', images: [image] })
+    assert.equal(
+      await requestTerminologize('请参考图片。', [image], new AbortController().signal, undefined, 'session-a'),
+      '最终稿',
+    )
+    assert.deepEqual(bodies[0], { text: '请参考图片。', sessionId: 'session-a', images: [image] })
     assert.equal(await requestTerminologize('纯文字。', [], new AbortController().signal), '最终稿')
     assert.deepEqual(bodies[1], { text: '纯文字。' })
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('progress context events carry selected history counts and format the dialog summary', async () => {
+  const contexts = []
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => eventResponse([
+    { type: 'context', history: { messages: 4, images: 1 } },
+    { type: 'phase', phase: 'reframe' },
+    { type: 'phase', phase: 'sharpen' },
+    { type: 'result', text: '最终稿' },
+  ])
+  try {
+    const finalText = await requestTerminologize(
+      '请补充缩写。',
+      [],
+      new AbortController().signal,
+      undefined,
+      'session-a',
+      (history) => contexts.push(history),
+    )
+    assert.equal(finalText, '最终稿')
+    assert.deepEqual(contexts, [{ messages: 4, images: 1 }])
+    assert.equal(historySummary({ messages: 4, images: 1 }), '本次会参考当前会话中 4 条相关历史消息（含 1 张历史图片）。')
+    assert.equal(historySummary({ messages: 2, images: 0 }), '本次会参考当前会话中 2 条相关历史消息。')
+    assert.equal(historySummary(null), '')
   } finally {
     globalThis.fetch = originalFetch
   }

@@ -6,7 +6,7 @@
   },
   "private": true,
   "type": "module",
-  "description": "AuraFolio terminology dialog and model settings: a dedicated reframe-to-sharpen flow for draft requests with optional images, manual review, editing, and deliberate sending.",
+  "description": "AuraFolio terminology dialog and model settings: a dedicated reframe-to-sharpen flow for draft requests with optional images, relevant current-session history, manual review, editing, and deliberate sending.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -15,6 +15,7 @@
   },
   "files": [
     "index.js",
+    "history.js",
     "prompts.js",
     "client.js",
     "locale/*.json",
