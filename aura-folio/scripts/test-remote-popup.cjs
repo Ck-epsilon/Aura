@@ -603,6 +603,33 @@ async function testLanOnlyFallback() {
     Boolean(buttonIn(tree, 'data-auraf-remote-retry')) && !buttonIn(tree, 'data-auraf-remote-stop'),
   )
   disconnected.mount.unmount()
+
+  const reconnecting = popupMount(() => {})
+  queue = reconnecting.app.bridge.take()
+  reconnecting.app.bridge.settle(queue[0].id, true, {
+    active: true,
+    phase: 'reconnecting',
+    mode: 'auto',
+    capabilities: { auto: true },
+    qr: '',
+    lanOnly: false,
+    reconnectAttempt: 1,
+    lanWarning: '局域网备用未就绪：UAC 提权被取消，Windows 防火墙未放行 Caddy',
+  })
+  await reconnecting.mount.settle()
+  tree = reconnecting.mount.tree
+  check(
+    'a reconnecting warning does not show a state-specific recovery suffix',
+    String(tree.props.line).includes('重连中') &&
+      String(tree.props.line).includes('局域网备用未就绪') &&
+      !String(tree.props.line).includes('断开手机远程后重新开启可重试') &&
+      !String(tree.props.line).includes('点击重试会重新开启并再次申请防火墙'),
+  )
+  check(
+    'a reconnecting warning keeps stop and retry actions available',
+    Boolean(buttonIn(tree, 'data-auraf-remote-stop')) && Boolean(buttonIn(tree, 'data-auraf-remote-retry')),
+  )
+  reconnecting.mount.unmount()
 }
 
 async function testQrRefresh() {

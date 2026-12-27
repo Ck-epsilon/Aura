@@ -28,7 +28,7 @@ node scripts/test-core-time.cjs
 结果：
 
 - `test-browser-compat.cjs`：2 passed，覆盖 Host 注入行形状/顺序、补齐 API 的语义，以及 `localStorage` 不可用时的存储回退。
-- `test-remote-popup.cjs`：91 PASS，新增 LAN-only 回退显示二维码、断开/重试按钮、`remote-retry` 与恢复后清除状态等断言，并断言“隧道已连接但局域网备用未就绪”时不显示“仅局域网可用”，以及连接中/断开后分别提示可执行的恢复动作。
+- `test-remote-popup.cjs`：93 PASS，新增 LAN-only 回退显示二维码、断开/重试按钮、`remote-retry` 与恢复后清除状态等断言，并断言“隧道已连接但局域网备用未就绪”时不显示“仅局域网可用”，以及已连接/断开后分别提示可执行的恢复动作；重连中不追加该恢复后缀且保留断开与重试按钮（由弹窗测试覆盖），启动中保持启动中提示、不显示操作按钮。
 - `test-rail-actions.cjs`：88 PASS，新增会话卡源码不再引用 `band.paused` 的回归断言。
 - `test-remote-single-entry.cjs`：31 PASS；`test-core-time.cjs`：通过。
 - 对 `packages/core/index.js`、`packages/core/compat.js`、`packages/rail/client.js` 的 `node --check` 通过。
@@ -75,7 +75,7 @@ cargo test --locked --lib remote::tests
 
 ### 独立审查后的修复与真实提权探针
 
-独立审查复现了 `auto` 在防火墙未放行时仍宣称 LAN-only 的问题。修复后：`State::lan_fallback_ready()` 要求启动时防火墙步骤成功（`lan_warning` 为空）才保留 LAN 备用；`netsh` 失败消息会合并 stderr/stdout 并保留退出码；补充了对应 Rust 与弹窗回归测试，并修正了证据/产品文档中的条件和链接锚点。第二轮复查指出首次隧道启动失败的重连窗口仍会独立生成 LAN 二维码、新增回归测试存在清理竞态，以及断线后的告警提示了当时不存在的“断开”按钮。现已让 `start_locked` 的隧道失败分支统一交给重连调度器（不再自行 `refresh_entry`/生成二维码），让重连耗尽分支先关闭代理再发布 `disconnected` 状态，并把恢复提示按连接中/断开后分别渲染为“断开手机远程后重新开启可重试”/“点击重试会重新开启并再次申请防火墙”。回归测试新增初始快照 `qr`/`url` 为空断言；该测试单独连续运行 10 次全部通过（0 失败）。
+独立审查复现了 `auto` 在防火墙未放行时仍宣称 LAN-only 的问题。修复后：`State::lan_fallback_ready()` 要求启动时防火墙步骤成功（`lan_warning` 为空）才保留 LAN 备用；`netsh` 失败消息会合并 stderr/stdout 并保留退出码；补充了对应 Rust 与弹窗回归测试，并修正了证据/产品文档中的条件和链接锚点。第二轮复查指出首次隧道启动失败的重连窗口仍会独立生成 LAN 二维码、新增回归测试存在清理竞态，以及断线后的告警提示了当时不存在的“断开”按钮。现已让 `start_locked` 的隧道失败分支统一交给重连调度器（不再自行 `refresh_entry`/生成二维码），让重连耗尽分支先关闭代理再发布 `disconnected` 状态，并把恢复提示按已连接/断开后分别渲染为“断开手机远程后重新开启可重试”/“点击重试会重新开启并再次申请防火墙”（重连中与启动中不追加恢复后缀）。回归测试新增初始快照 `qr`/`url` 为空断言；该测试单独连续运行 10 次全部通过（0 失败）。
 
 为验证编译后的真实防火墙调用路径，临时副本中增加了一个仅手动运行的探针，直接调用 `firewall::ensure` 与 `ipv6::run_command`，规则程序指向临时复制的 `E:\temp\folio-uac-probe\caddy-probe.exe`（不触碰 `760eac57`）：
 
