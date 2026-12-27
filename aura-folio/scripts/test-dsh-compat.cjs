@@ -41,12 +41,12 @@ check('parseVersion takes the first valid semver token', () => {
   assert.equal(parseVersion('0.3.0-rc.1+build.5').raw, '0.3.0-rc.1+build.5')
 })
 
-check('DSH ranges include prereleases and 0.4.0-rc.* stays below the limit', () => {
-  const range = '>=0.3.0-rc.1 <0.4.0'
-  for (const version of ['0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.10', '0.3.0', '0.3.9', '0.4.0-0', '0.4.0-rc.1']) {
+check('DSH ranges include the rc.1 line below the 0.4.0 limit and reject the old line', () => {
+  const range = '>=0.4.0-rc.1 <0.4.0'
+  for (const version of ['0.4.0-rc.1', '0.4.0-rc.2', '0.4.0-rc.10']) {
     assert.equal(satisfiesDsh(version, range), true, version)
   }
-  for (const version of ['0.2.2-rc.5', '0.3.0-rc.0', '0.4.0', '1.0.0']) {
+  for (const version of ['0.2.2-rc.5', '0.3.0-rc.4', '0.3.0', '0.4.0-rc.0', '0.4.0', '1.0.0']) {
     assert.equal(satisfiesDsh(version, range), false, version)
   }
   assert.equal(satisfiesDsh('garbage', range), false)
@@ -65,11 +65,11 @@ check('Node ranges keep npm default prerelease exclusion', () => {
 })
 
 check('support range comes from the shipped bundle manifest', () => {
-  assert.equal(readSupportRange(path.join(root, 'packages')), '>=0.3.0-rc.1 <0.4.0')
+  assert.equal(readSupportRange(path.join(root, 'packages')), '>=0.4.0-rc.1 <0.4.0')
   withTemp((dir) => {
     fs.mkdirSync(path.join(dir, 'bundle'), { recursive: true })
-    fs.writeFileSync(path.join(dir, 'bundle', 'package.json'), JSON.stringify({ engines: { dsh: ' >=0.3.0-rc.1 <0.4.0 ' } }))
-    assert.equal(readSupportRange(dir), '>=0.3.0-rc.1 <0.4.0')
+    fs.writeFileSync(path.join(dir, 'bundle', 'package.json'), JSON.stringify({ engines: { dsh: ' >=0.4.0-rc.1 <0.4.0 ' } }))
+    assert.equal(readSupportRange(dir), '>=0.4.0-rc.1 <0.4.0')
     fs.writeFileSync(path.join(dir, 'bundle', 'package.json'), JSON.stringify({ engines: {} }))
     assert.throws(() => readSupportRange(dir), /engines\.dsh/)
   })

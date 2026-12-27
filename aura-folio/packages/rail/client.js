@@ -6619,7 +6619,7 @@ const titleStyle = {
         // route supplies the candidate list and ping endpoint.
         if (!isDesktopPage()) {
           try {
-            ctx.inject(['remote.remoteConnection'], (scoped) => {
+            ctx.inject(['remote:remoteConnection'], (scoped) => {
               try {
                 scoped.effect(
                   () => installTransportFailover(scoped.remote.remoteConnection),

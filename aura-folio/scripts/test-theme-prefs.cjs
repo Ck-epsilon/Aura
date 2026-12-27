@@ -143,7 +143,7 @@ function mountTheme(options = {}) {
   const plugin = env.themeSpec.factory()
   assert.equal(
     JSON.stringify(plugin.inject),
-    JSON.stringify(['theme', 'timer']),
+    JSON.stringify(['theme', 'std:timer']),
     'core must stay an optional injection, not a required one',
   )
   const ctx = {
@@ -153,12 +153,14 @@ function mountTheme(options = {}) {
         return () => {}
       },
     },
-    timer: {
-      interval() {
-        return () => {}
-      },
-      timeout() {
-        return () => {}
+    std: {
+      timer: {
+        interval() {
+          return () => {}
+        },
+        timeout() {
+          return () => {}
+        },
       },
     },
     effect(fn) {

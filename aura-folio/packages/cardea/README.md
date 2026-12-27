@@ -65,7 +65,7 @@ Cardea 随 AuraFolio 安装，不再单独发布到 DSH 插件市场。开发环
 dsh plugin --profile web add <core> <rail> <tools> <theme> <settings> <cardea> <handoff> <terminologize> <bundle>
 ```
 
-兼容区间为 `engines.dsh: ">=0.3.0-rc.1 <0.4.0"`。
+兼容区间为 `engines.dsh: ">=0.4.0-rc.1 <0.4.0"`。
 
 ## 依赖的契约（改版时先看这里）
 

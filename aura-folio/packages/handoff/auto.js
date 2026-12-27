@@ -290,11 +290,31 @@ function isOrdinaryUserSession(session) {
   return true
 }
 
-function findWorkspace(registry, cwd) {
+function workspaceDirectory(registry, workspace) {
+  if (!workspace) return ''
+  const environments = registry && registry.environments
+  if (typeof workspace.defaultEnvironmentId === 'string'
+    && environments && typeof environments.mainDirectory === 'function') {
+    const directory = environments.mainDirectory(workspace.defaultEnvironmentId)
+    if (typeof directory === 'string' && directory) return directory
+  }
+  // DSH 0.3: Workspace.path. Kept for the old fallback while rc.1 uses the
+  // environment-owned directory. Do not use this as an rc.1 lookup fallback.
+  return typeof workspace.path === 'string' ? workspace.path : ''
+}
+
+function findWorkspace(registry, session, cwd) {
+  if (registry && typeof registry.resolveBySession === 'function') {
+    let workspace
+    try { workspace = registry.resolveBySession(session && session.id) } catch (_resolveFailed) { return undefined }
+    if (!workspace) return undefined
+    const root = workspaceDirectory(registry, workspace)
+    return root ? { id: String(workspace.id || ''), root } : undefined
+  }
   let list
   try { list = registry && typeof registry.list === 'function' ? registry.list() : [] } catch (_listFailed) { return undefined }
   for (const workspace of Array.isArray(list) ? list : []) {
-    const root = workspace && typeof workspace.path === 'string' ? workspace.path : ''
+    const root = workspaceDirectory(registry, workspace)
     if (!root) continue
     if (samePath(root, cwd)) return { id: String(workspace.id || ''), root }
   }
@@ -387,7 +407,7 @@ export function createAutoHandoff({ llm, workspaceRegistry, defaultModel, workin
     const session = agent && agent.session
     if (!isOrdinaryUserSession(session)) return
     const directory = sessionDirectory(session, workingDirectory)
-    const workspace = findWorkspace(workspaceRegistry, directory)
+    const workspace = findWorkspace(workspaceRegistry, session, directory)
     if (!workspace) return
     const key = homeKey(workspace.root)
     const previous = lanes.get(key)

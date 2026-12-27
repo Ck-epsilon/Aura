@@ -263,6 +263,14 @@ export async function saveDocument(root, rawKey, input, options = {}) {
   })
 }
 
+function workspaceDirectory(registry, workspace) {
+  if (workspace && typeof workspace.defaultEnvironmentId === 'string'
+    && registry && registry.environments && typeof registry.environments.mainDirectory === 'function') {
+    return registry.environments.mainDirectory(workspace.defaultEnvironmentId)
+  }
+  return workspace && typeof workspace.path === 'string' ? workspace.path : ''
+}
+
 function workspaceOfId(registry, id) {
   if (typeof id !== 'string' || id.length < 1 || id.length > 160) fail(400, 'workspace_required', '缺少有效的项目标识。')
   let workspace
@@ -272,7 +280,7 @@ function workspaceOfId(registry, id) {
     workspace = undefined
   }
   if (!workspace) fail(404, 'workspace_unknown', '这个项目不在当前工作区登记中。')
-  const declared = String(workspace.path || '')
+  const declared = String(workspaceDirectory(registry, workspace) || '')
   if (declared === '' || !path.isAbsolute(declared)) fail(404, 'workspace_unknown', '项目目录不可用。')
   const cwd = path.resolve(declared)
   const title = String(workspace.title || path.basename(cwd) || '项目')

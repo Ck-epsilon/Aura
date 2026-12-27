@@ -6,7 +6,7 @@
 
 ## 包与加载边界
 
-- [`package.json`](../package.json) 声明 `@aurafolio/rail`、版本 `0.1.4`、`private:true`、ESM，以及 `engines.dsh` 为 `>=0.3.0-rc.1 <0.4.0`。这是 rail 的包版本，不等于 Folio Desktop 的版本。
+- [`package.json`](../package.json) 声明 `@aurafolio/rail`、版本 `0.1.4`、`private:true`、ESM，以及 `engines.dsh` 为 `>=0.4.0-rc.1 <0.4.0`。这是 rail 的包版本，不等于 Folio Desktop 的版本。
 - `exports` 导出 Host 入口、`./client`、locale 与图标；`files` 随包带客户端、[补丁](../cordis.patch.yml)、locale、docs、图标。补丁只插入一条记录：`id: aurafolio-rail`、`name: '@aurafolio/rail'`。
 - [Host 入口](../index.js)的 `apply()` 为空，注释也写明渲染完全在客户端。`dsh.client` 声明 `platform:"web"`、`immediately:false`、`inject:["@aurafolio/core"]`；客户端返回的注入列表是 `aurafolio`、`slots`、`uiWorkspace`、`workspaces`、`layout`、`remote`。另有可选注入 `sidebarRight` 和手机端的 `remote.remoteConnection`，不是另一套独立后端。
 - 工作台读官方客户端已有的工作区、会话摘要与状态数据，并通过 `uiWorkspace`、`workspaces`、`layout` 的入口打开会话、切换面板或执行工作区与会话操作。rail 不启动自己的 Host，也不拥有会话历史、模型调用或工具执行。
