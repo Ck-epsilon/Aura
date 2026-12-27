@@ -351,6 +351,81 @@ const titleStyle = {
       }
     }
 
+    // Hovering a truncated session name carries it to the far edge at a steady
+    // pace and leaves it there until the pointer leaves. Names that already fit
+    // never move. The animation itself lives in the rail stylesheet below, so
+    // reduced-motion and AuraFolio's own motion preference can replace travel
+    // with an instant reveal.
+    const MARQUEE_MIN_REVEAL_PX = 8
+    const MARQUEE_PX_PER_MS = 0.03
+    function marqueeTravel(text) {
+      if (text.dataset.aurafMarquee === 'active') return
+      const range = text.scrollWidth - text.clientWidth
+      if (!(range > MARQUEE_MIN_REVEAL_PX)) return
+      text.style.setProperty('--auraf-marquee-range', `${range}px`)
+      text.style.setProperty('--auraf-marquee-duration', `${Math.round(range / MARQUEE_PX_PER_MS)}ms`)
+      text.dataset.aurafMarquee = 'active'
+    }
+    function marqueeRest(text) {
+      delete text.dataset.aurafMarquee
+      text.style.removeProperty('--auraf-marquee-range')
+      text.style.removeProperty('--auraf-marquee-duration')
+    }
+    function marqueePointerEnter(event) {
+      if (event.pointerType === 'touch') return
+      marqueeTravel(event.currentTarget)
+    }
+    function marqueePointerLeave(event) {
+      marqueeRest(event.currentTarget)
+    }
+    function HoverMarqueeText(props) {
+      const { children, className, ...rest } = props
+      return h(
+        'span',
+        {
+          className: 'auraf-marquee' + (className ? ' ' + className : ''),
+          ...rest,
+          onPointerEnter: marqueePointerEnter,
+          onPointerLeave: marqueePointerLeave,
+        },
+        h('span', { className: 'auraf-marquee-travel' }, children),
+      )
+    }
+    // The card title rests as a two-line clamp. Only a title the clamp actually
+    // cuts off switches to one line and travels; a name that fits in two lines
+    // stays still even if it would not fit on one line.
+    function cardMarqueeTravel(text) {
+      if (text.dataset.aurafMarquee === 'active' || text.dataset.aurafMarquee === 'measure') return
+      const inner = text.firstElementChild
+      if (!inner || inner.scrollHeight <= text.clientHeight + 1) return
+      text.dataset.aurafMarquee = 'measure'
+      const range = text.scrollWidth - text.clientWidth
+      if (!(range > MARQUEE_MIN_REVEAL_PX)) {
+        delete text.dataset.aurafMarquee
+        return
+      }
+      text.style.setProperty('--auraf-marquee-range', `${range}px`)
+      text.style.setProperty('--auraf-marquee-duration', `${Math.round(range / MARQUEE_PX_PER_MS)}ms`)
+      text.dataset.aurafMarquee = 'active'
+    }
+    function cardMarqueePointerEnter(event) {
+      if (event.pointerType === 'touch') return
+      cardMarqueeTravel(event.currentTarget)
+    }
+    function HoverMarqueeCardTitle(props) {
+      const { children, className, ...rest } = props
+      return h(
+        'span',
+        {
+          className: 'auraf-card-marquee' + (className ? ' ' + className : ''),
+          ...rest,
+          onPointerEnter: cardMarqueePointerEnter,
+          onPointerLeave: marqueePointerLeave,
+        },
+        h('span', { className: 'auraf-marquee-travel' }, children),
+      )
+    }
+
     // One row of the stack's cross-project title search. The project label is
     // deliberately single-line: a long workspace name must not paint across the
     // session title. Full label/title remain in tooltips and the accessible name.
@@ -394,16 +469,10 @@ const titleStyle = {
           label,
         ),
         h(
-          'span',
+          HoverMarqueeText,
           {
             title,
-            style: {
-              flex: '1 1 auto',
-              minWidth: 0,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            },
+            style: { flex: '1 1 auto', minWidth: 0 },
           },
           title,
         ),
@@ -2554,6 +2623,15 @@ const titleStyle = {
       window.__aurafFmtTime = fmtTime
       window.__aurafUpdatedAtMs = updatedAtMs
       window.__aurafGlobalSearchRow = GlobalSearchResultRow
+      window.__aurafSessionCard = SessionCard
+      window.__aurafSessionList = SessionList
+      window.__aurafMarquee = {
+        travel: marqueeTravel,
+        rest: marqueeRest,
+        text: HoverMarqueeText,
+        card: HoverMarqueeCardTitle,
+        cardTravel: cardMarqueeTravel,
+      }
       window.__aurafAskOf = askDataOf
       window.__aurafIsMainView = isMainView
       window.__aurafUnreadRows = unreadRowsFor
@@ -3174,21 +3252,18 @@ const titleStyle = {
             },
           },
           h(
-            'div',
+            HoverMarqueeCardTitle,
             {
               style: {
                 fontWeight: latest ? 600 : 500,
                 fontSize: '13px',
                 lineHeight: '18px',
                 // 尺寸预算：标题固定两行（36px），一行也占两行——三行会把 104px 的
-                // 卡面撑破（36+9+16 已贴着 75px 的内容高），所以上限就是两行。
-                minHeight: '36px',
+                // 卡面撑破（36+9+16 已贴着 75px 的内容高），所以上限就是两行；
+                // 被两行截断的名称只在悬浮时改为单行滚动，卡片高度保持不变。
+                height: '36px',
                 flex: '0 0 auto',
-                overflow: 'hidden',
-                display: '-webkit-box',
-                WebkitLineClamp: '2',
-                WebkitBoxOrient: 'vertical',
-                wordBreak: 'break-word',
+                minWidth: 0,
               },
             },
             titleOf(session),
@@ -3410,13 +3485,9 @@ const titleStyle = {
                     'span',
                     { style: { flex: '1 1 auto', minWidth: 0, display: 'flex', gap: '8px', alignItems: 'baseline' } },
                     h(
-                      'span',
+                      HoverMarqueeText,
                       {
                         style: {
-                          minWidth: 0,
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
                           color: sessionIdOf(session) === latestId ? PAPER.accentText : 'inherit',
                           fontWeight: sessionIdOf(session) === latestId ? 600 : 400,
                         },
@@ -6761,6 +6832,27 @@ const titleStyle = {
             '  60% { opacity: 1 }',
             '  to { transform: none; opacity: 1 }',
             '}',
+            // A clipped session name rests with its ellipsis. While hovered, the
+            // inner run carries it to the measured far edge, then holds there.
+            // Both ends fade while text still hides; the trailing fade lifts on
+            // arrival so the last character reads at full strength.
+            '@keyframes auraf-marquee-arrive { to { mask-image: linear-gradient(to right, transparent, #000 12px) } }',
+            '@keyframes auraf-marquee-travel { to { transform: translateX(calc(-1 * var(--auraf-marquee-range))) } }',
+            '.auraf-marquee { display:block; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }',
+            '.auraf-marquee[data-auraf-marquee="active"] { text-overflow:clip; -webkit-mask-image:linear-gradient(to right, transparent, #000 12px, #000 calc(100% - 12px), transparent); mask-image:linear-gradient(to right, transparent, #000 12px, #000 calc(100% - 12px), transparent); animation:auraf-marquee-arrive 0s var(--auraf-marquee-duration) forwards }',
+            '.auraf-marquee[data-auraf-marquee="active"] > .auraf-marquee-travel { display:inline-block; animation:auraf-marquee-travel var(--auraf-marquee-duration) linear forwards }',
+            '.auraf-card-marquee { display:block; min-width:0; height:36px; overflow:hidden }',
+            '.auraf-card-marquee > .auraf-marquee-travel { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; white-space:normal; overflow-wrap:anywhere }',
+            '.auraf-card-marquee[data-auraf-marquee="measure"] > .auraf-marquee-travel, .auraf-card-marquee[data-auraf-marquee="active"] > .auraf-marquee-travel { display:inline-block; overflow:visible; white-space:nowrap; -webkit-line-clamp:unset }',
+            '.auraf-card-marquee[data-auraf-marquee="measure"] { white-space:nowrap }',
+            '.auraf-card-marquee[data-auraf-marquee="active"] { text-overflow:clip; -webkit-mask-image:linear-gradient(to right, transparent, #000 12px, #000 calc(100% - 12px), transparent); mask-image:linear-gradient(to right, transparent, #000 12px, #000 calc(100% - 12px), transparent); animation:auraf-marquee-arrive 0s var(--auraf-marquee-duration) forwards }',
+            '.auraf-card-marquee[data-auraf-marquee="active"] > .auraf-marquee-travel { animation:auraf-marquee-travel var(--auraf-marquee-duration) linear forwards }',
+            '@media (prefers-reduced-motion: reduce) { .auraf-marquee[data-auraf-marquee="active"] { -webkit-mask-image:linear-gradient(to right, transparent, #000 12px); mask-image:linear-gradient(to right, transparent, #000 12px); animation:none } .auraf-marquee[data-auraf-marquee="active"] > .auraf-marquee-travel { animation:none; transform:translateX(calc(-1 * var(--auraf-marquee-range))) } }',
+            'html[data-auraf-theme-motion="off"] .auraf-marquee[data-auraf-marquee="active"] { -webkit-mask-image:linear-gradient(to right, transparent, #000 12px); mask-image:linear-gradient(to right, transparent, #000 12px); animation:none }',
+            'html[data-auraf-theme-motion="off"] .auraf-marquee[data-auraf-marquee="active"] > .auraf-marquee-travel { animation:none; transform:translateX(calc(-1 * var(--auraf-marquee-range))) }',
+            '@media (prefers-reduced-motion: reduce) { .auraf-card-marquee[data-auraf-marquee="active"] { -webkit-mask-image:linear-gradient(to right, transparent, #000 12px); mask-image:linear-gradient(to right, transparent, #000 12px); animation:none } .auraf-card-marquee[data-auraf-marquee="active"] > .auraf-marquee-travel { animation:none; transform:translateX(calc(-1 * var(--auraf-marquee-range))) } }',
+            'html[data-auraf-theme-motion="off"] .auraf-card-marquee[data-auraf-marquee="active"] { -webkit-mask-image:linear-gradient(to right, transparent, #000 12px); mask-image:linear-gradient(to right, transparent, #000 12px); animation:none }',
+            'html[data-auraf-theme-motion="off"] .auraf-card-marquee[data-auraf-marquee="active"] > .auraf-marquee-travel { animation:none; transform:translateX(calc(-1 * var(--auraf-marquee-range))) }',
             // Objects, not divs: a file lifts when the pointer is over it, and the
             // drawer shows a dashed grab-handle when it has keyboard focus.
             '.auraf-card { transition: transform var(--auraf-dur-1,120ms) cubic-bezier(0.2,0,0,1), box-shadow var(--auraf-dur-1,120ms) }',
@@ -8026,21 +8118,24 @@ const titleStyle = {
               dot.dataset.motion = motionOn ? 'on' : 'off'
               dot.setAttribute('aria-hidden', 'true')
               if (state !== 'ask' && state !== 'running' && state !== 'new') dot.style.visibility = 'hidden'
-              const text = document.createElement('span')
-              text.dataset.motion = motionOn ? 'on' : 'off'
+              const titleWrap = document.createElement('span')
+              titleWrap.className = 'auraf-marquee'
               // A running title owns its own colour through the animation; letting the
               // "current session" tint through made the crest interpolate from blue to
               // warm white — which is why it still looked blue.
-              text.style.cssText =
-                'flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' +
+              titleWrap.style.cssText =
+                'flex:1 1 auto;min-width:0' +
                 (current && state !== 'running' ? ';color:var(--auraf-state-run, #1e5b78)' : '')
+              const text = document.createElement('span')
+              text.className = 'auraf-marquee-travel'
+              text.dataset.motion = motionOn ? 'on' : 'off'
               // Only the SESSION row pulses: the workspace row is the container, and
               // its state is an aggregate (it says "this project has work", not "this
               // row is working"). Animating both made the whole list look alive.
               if (state === 'running' && level === 1) {
                 // Same gesture as the fold's category labels: characters pressed in
                 // sequence, warm-white halo at the crest.
-                text.className = 'auraf-run-title'
+                text.classList.add('auraf-run-title')
                 const chars = Array.from(String(label))
                 chars.forEach((character, index) => {
                   const glyph = document.createElement('i')
@@ -8051,7 +8146,12 @@ const titleStyle = {
               } else {
                 text.textContent = label
               }
-              row.append(dot, text)
+              titleWrap.append(text)
+              if (level === 1) {
+                titleWrap.addEventListener('pointerenter', marqueePointerEnter)
+                titleWrap.addEventListener('pointerleave', marqueePointerLeave)
+              }
+              row.append(dot, titleWrap)
               row.addEventListener('mouseenter', () => {
                 row.style.background = 'var(--dsw-alias-bg-layer-2)'
               })

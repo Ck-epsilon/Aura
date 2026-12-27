@@ -72,6 +72,7 @@ jobs:
             'test-cardea-rows.cjs',
             'test-core-time.cjs',
             'test-rail-search.cjs',
+            'test-rail-marquee.cjs',
             'test-remote-single-entry.cjs',
             'test-remote-popup.cjs'
           )

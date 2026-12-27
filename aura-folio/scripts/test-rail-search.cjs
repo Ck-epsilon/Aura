@@ -59,7 +59,6 @@ const attr = (tag, name) => {
   return match ? match[1] : ''
 }
 const labelTag = spans[0][1]
-const titleTag = spans[1][1]
 assert.equal(spans[0][2], longLabel, 'project label is complete in the markup')
 assert.equal(attr(labelTag, 'title'), longLabel, 'project hover text has the full value')
 const labelStyle = attr(labelTag, 'style')
@@ -74,9 +73,14 @@ for (const rule of [
   assert.equal(labelStyle.includes(rule), true, 'project column must contain ' + rule)
 }
 assert.equal(spans[1][2], longTitle, 'title still has the complete title')
-assert.equal(attr(titleTag, 'title'), longTitle, 'a visually clipped title stays available on hover')
-assert.equal(attr(titleTag, 'style').includes('text-overflow:ellipsis'), true)
-assert.equal(attr(titleTag, 'style').includes('min-width:0'), true)
+const titleWrapper = html.match(
+  /<span class="auraf-marquee"([^>]*)><span class="auraf-marquee-travel">([^<]*)<\/span><\/span>/,
+)
+assert.ok(titleWrapper, 'the clipped title is wrapped by the hover marquee')
+assert.equal(titleWrapper[2], longTitle)
+assert.equal(attr('<span' + titleWrapper[1] + '>', 'title'), longTitle, 'a visually clipped title stays available on hover')
+assert.equal(attr('<span' + titleWrapper[1] + '>', 'style').includes('flex:1 1 auto'), true)
+assert.equal(attr('<span' + titleWrapper[1] + '>', 'style').includes('min-width:0'), true)
 assert.equal(spans[2][2], time)
 
 // Normal React escaping still applies to hostile-looking persisted values.
