@@ -8,7 +8,7 @@
 - 同一兼容层在 `localStorage` 为 `null` 或不可读写时，将其回退到可用的 `sessionStorage`；两者都不可用时使用仅在当前页面内存存活的对象。已有正常浏览器存储不受影响。
 - 修复 `packages/rail/client.js` 中「运行中」会话卡仍在引用已随 Loop 移除的 `band.paused`，导致 `ReferenceError: band is not defined`、会话卡渲染崩溃的问题。
 - 新增 Windows 局域网备用放行（`folio-desktop/src-tauri/src/remote/firewall.rs` 及 `remote.rs` 接线）：`lan`/`auto` 模式在存在局域网候选、启动 Caddy 前检查 `AuraFolio LAN <8 位路径哈希>` 防火墙规则；不存在时通过 UAC 添加仅允许当前 `caddy.exe`、TCP、`localsubnet`、任意本地端口的入站放行规则并复用。非 Windows 只给手动说明。`lan` 模式下 UAC 取消或失败则不启动；`auto` 模式失败仍启动隧道，并在快照中给出 `lanWarning`，但不会把 LAN 当作可用备用。
-- `auto` 模式下隧道故障重连期间及重试耗尽后，只有在启动时防火墙步骤已成功（Windows 上为规则已存在或已成功添加）、Caddy 与 helper 仍可用且存在局域网候选时，才保留局域网监听、入口和二维码，快照增加 `lanOnly`；rail 显示“已连接 · 仅局域网可用（公网隧道暂时不可用）”，并提供调用 `remote-retry` 的“重试公网隧道”按钮，隧道恢复会清除 `lanOnly`。防火墙未放行时，隧道重试耗尽后会断开、清二维码并关闭代理；随后点“重试”会重新走启动流程并再次执行防火墙检查/申请。`remote-retry` 在 `lanOnly` 状态下只重试隧道；断开后的重试才会重新申请防火墙。
+- `auto` 模式下隧道故障重连期间及重试耗尽后，只有在启动时防火墙步骤已成功（Windows 上为规则已存在或已成功添加）、Caddy 与 helper 仍可用且存在局域网候选时，才保留局域网监听、入口和二维码（包括首次隧道启动失败后的重连窗口），快照增加 `lanOnly`；rail 显示“已连接 · 仅局域网可用（公网隧道暂时不可用）”，并提供调用 `remote-retry` 的“重试公网隧道”按钮，隧道恢复会清除 `lanOnly`。防火墙未放行时，隧道重试耗尽后会断开、清二维码并关闭代理；随后点“重试”会重新走启动流程并再次执行防火墙检查/申请。`remote-retry` 在 `lanOnly` 状态下只重试隧道；断开后的重试才会重新申请防火墙。
 - 测试：新增 `scripts/test-browser-compat.cjs` 并接入 `.github/workflows/aura-folio.yml` 与 `.github/workflows/folio-desktop-feed.yml`；扩展 `scripts/test-remote-popup.cjs` 与 `scripts/test-rail-actions.cjs`；在 `remote.rs` 与 `remote/firewall.rs` 增加 Rust 定向测试。
 
 ## 可复现验证
@@ -28,7 +28,7 @@ node scripts/test-core-time.cjs
 结果：
 
 - `test-browser-compat.cjs`：2 passed，覆盖 Host 注入行形状/顺序、补齐 API 的语义，以及 `localStorage` 不可用时的存储回退。
-- `test-remote-popup.cjs`：89 PASS，新增 LAN-only 回退显示二维码、断开/重试按钮、`remote-retry` 与恢复后清除状态等断言，并断言“隧道已连接但局域网备用未就绪”时不显示“仅局域网可用”。
+- `test-remote-popup.cjs`：91 PASS，新增 LAN-only 回退显示二维码、断开/重试按钮、`remote-retry` 与恢复后清除状态等断言，并断言“隧道已连接但局域网备用未就绪”时不显示“仅局域网可用”，以及连接中/断开后分别提示可执行的恢复动作。
 - `test-rail-actions.cjs`：88 PASS，新增会话卡源码不再引用 `band.paused` 的回归断言。
 - `test-remote-single-entry.cjs`：31 PASS；`test-core-time.cjs`：通过。
 - 对 `packages/core/index.js`、`packages/core/compat.js`、`packages/rail/client.js` 的 `node --check` 通过。
@@ -75,7 +75,7 @@ cargo test --locked --lib remote::tests
 
 ### 独立审查后的修复与真实提权探针
 
-独立审查复现了 `auto` 在防火墙未放行时仍宣称 LAN-only 的问题。修复后：`State::lan_fallback_ready()` 要求启动时防火墙步骤成功（`lan_warning` 为空）才保留 LAN 备用；`netsh` 失败消息会合并 stderr/stdout 并保留退出码；补充了对应 Rust 与弹窗回归测试，并修正了证据/产品文档中的条件和链接锚点。
+独立审查复现了 `auto` 在防火墙未放行时仍宣称 LAN-only 的问题。修复后：`State::lan_fallback_ready()` 要求启动时防火墙步骤成功（`lan_warning` 为空）才保留 LAN 备用；`netsh` 失败消息会合并 stderr/stdout 并保留退出码；补充了对应 Rust 与弹窗回归测试，并修正了证据/产品文档中的条件和链接锚点。第二轮复查指出首次隧道启动失败的重连窗口仍会独立生成 LAN 二维码、新增回归测试存在清理竞态，以及断线后的告警提示了当时不存在的“断开”按钮。现已让 `start_locked` 的隧道失败分支统一交给重连调度器（不再自行 `refresh_entry`/生成二维码），让重连耗尽分支先关闭代理再发布 `disconnected` 状态，并把恢复提示按连接中/断开后分别渲染为“断开手机远程后重新开启可重试”/“点击重试会重新开启并再次申请防火墙”。回归测试新增初始快照 `qr`/`url` 为空断言；该测试单独连续运行 10 次全部通过（0 失败）。
 
 为验证编译后的真实防火墙调用路径，临时副本中增加了一个仅手动运行的探针，直接调用 `firewall::ensure` 与 `ipv6::run_command`，规则程序指向临时复制的 `E:\temp\folio-uac-probe\caddy-probe.exe`（不触碰 `760eac57`）：
 

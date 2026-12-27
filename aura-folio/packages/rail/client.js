@@ -4691,6 +4691,14 @@ const titleStyle = {
           : disconnected
             ? '已断开' + (live.lastError ? '：' + live.lastError : '')
             : ''
+      const lanWarningText = live.lanWarning
+        ? live.lanWarning +
+          (connected
+            ? '（断开手机远程后重新开启可重试）'
+            : disconnected
+              ? '（点击重试会重新开启并再次申请防火墙）'
+              : '')
+        : ''
       const statusLine =
         line ||
         (live.addressChanged
@@ -4702,7 +4710,7 @@ const titleStyle = {
         live.addressWarning ||
         (live.urlChanged ? '隧道已重连，地址已更新，请重新扫码' : '') ||
         (live.resumeError ? '自动恢复失败：' + live.resumeError : '') ||
-        [statusText, live.lanWarning].filter(Boolean).join(' · ')
+        [statusText, lanWarningText].filter(Boolean).join(' · ')
 
       const modeCard = (mode, title, subtitle, locked) =>
         h(

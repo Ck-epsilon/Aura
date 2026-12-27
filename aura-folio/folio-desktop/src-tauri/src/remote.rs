@@ -1763,7 +1763,7 @@ impl RemoteService {
                     return Err(format!("局域网直连启动失败：{error}"));
                 }
                 Err(error) => {
-                    lan_warning = format!("局域网备用未就绪：{error}；断开手机远程后重新开启可重试");
+                    lan_warning = format!("局域网备用未就绪：{error}");
                     crate::log(&format!("remote: {lan_warning}"));
                 }
             }
@@ -1916,19 +1916,11 @@ impl RemoteService {
                 }
                 Err(error) => {
                     let reason = format!("cloudflared 启动失败：{error}");
+                    let no_lan = wanted == "auto" && lan.is_empty();
                     self.schedule_reconnect_locked(&reason);
-                    if wanted == "auto" && !lan.is_empty() {
-                        {
-                            let mut state = lock_or_recover(&self.core.state);
-                            refresh_entry(&mut state);
-                            state.qr = qr_svg(&state.smart_entry);
-                        }
-                        crate::log("remote: tunnel unavailable; LAN-only entry");
-                    } else if wanted == "auto" {
-                        {
-                            let mut state = lock_or_recover(&self.core.state);
-                            state.last_error = "未发现局域网地址，且隧道不可用".to_string();
-                        }
+                    if no_lan {
+                        let mut state = lock_or_recover(&self.core.state);
+                        state.last_error = "未发现局域网地址，且隧道不可用".to_string();
                     }
                     return Ok(());
                 }
@@ -2148,15 +2140,18 @@ impl RemoteService {
                     return;
                 }
                 let last_error = {
+                    let state = lock_or_recover(&self.core.state);
+                    state.last_error.clone()
+                };
+                self.close_proxy_locked();
+                {
                     let mut state = lock_or_recover(&self.core.state);
                     state.phase = "disconnected".to_string();
                     state.retry_exhausted = true;
                     state.reconnect_attempt = attempt;
                     state.retry_at = 0;
-                    state.last_error.clone()
-                };
+                }
                 crate::log(&format!("remote: {last_error}; retry budget exhausted"));
-                self.close_proxy_locked();
             }
         }
     }
@@ -4975,6 +4970,10 @@ mod tests {
 
         let snapshot = service.start("auto");
         assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert_eq!(snapshot["phase"], "reconnecting", "{snapshot}");
+        assert_eq!(snapshot["lanOnly"], false, "{snapshot}");
+        assert_eq!(snapshot["qr"], "", "{snapshot}");
+        assert_eq!(snapshot["url"], "", "{snapshot}");
         assert!(snapshot["lanWarning"]
             .as_str()
             .is_some_and(|warning| warning.contains("UAC")), "{snapshot}");
