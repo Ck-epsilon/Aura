@@ -3223,7 +3223,7 @@ const titleStyle = {
                       flex: '0 0 auto',
                       // 运行是蓝的（与胶囊的 running 点同一个色），不是绿：绿已经被
                       // 「有结果没看过」占用了，一张卡上不能有两个绿。
-                      color: band.paused ? 'var(--dsw-alias-label-secondary)' : 'var(--auraf-state-run, #7cb8ff)',
+                      color: 'var(--auraf-state-run, #7cb8ff)',
                       fontWeight: 600,
                       fontVariantNumeric: 'tabular-nums',
                     },
@@ -4683,7 +4683,9 @@ const titleStyle = {
       const statusText = connected
         ? phase === 'waiting'
           ? '已连接 · 等待手机首次扫码'
-          : '已连接'
+          : live.lanOnly
+            ? '已连接 · 仅局域网可用（公网隧道暂时不可用）'
+            : '已连接'
         : reconnecting
           ? '重连中（第 ' + (live.reconnectAttempt || 1) + ' / 3 次）'
           : disconnected
@@ -4700,7 +4702,7 @@ const titleStyle = {
         live.addressWarning ||
         (live.urlChanged ? '隧道已重连，地址已更新，请重新扫码' : '') ||
         (live.resumeError ? '自动恢复失败：' + live.resumeError : '') ||
-        statusText
+        [statusText, live.lanWarning].filter(Boolean).join(' · ')
 
       const modeCard = (mode, title, subtitle, locked) =>
         h(
@@ -4864,7 +4866,7 @@ const titleStyle = {
           ),
         )
       }
-      if (modal && (modal.failed || disconnected || reconnecting)) {
+      if (modal && (modal.failed || disconnected || reconnecting || live.lanOnly)) {
         actions.push(
           h(
             'button',
@@ -4879,13 +4881,13 @@ const titleStyle = {
                 // so remote-retry would answer "no recoverable connection";
                 // start a fresh IPv6 test instead.
                 if (modal.mode === 'direct6') chooseMode('direct6')
-                else if (disconnected || reconnecting) retry()
+                else if (disconnected || reconnecting || live.lanOnly || live.retryExhausted) retry()
                 else chooseMode('auto')
               },
               disabled: Boolean(busy),
               style: { fontSize: '13px' },
             },
-            busy === 'retry' ? '正在重试…' : '重试',
+            busy === 'retry' ? '正在重试…' : live.lanOnly && connected ? '重试公网隧道' : '重试',
           ),
         )
       }

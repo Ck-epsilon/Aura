@@ -497,6 +497,63 @@ async function testDirect6Timeout() {
   mount.unmount()
 }
 
+async function testLanOnlyFallback() {
+  let closed = 0
+  const { app, mount } = popupMount(() => { closed += 1 })
+  let queue = app.bridge.take()
+  app.bridge.settle(queue[0].id, true, {
+    active: true,
+    phase: 'connected',
+    mode: 'auto',
+    capabilities: { auto: true },
+    qr: '<svg data-test="lan-only-qr"></svg>',
+    lanOnly: true,
+    retryExhausted: true,
+    lastError: 'cloudflared exited',
+    lanWarning: '局域网备用未就绪：UAC 提权被取消',
+  })
+  await mount.settle()
+  let tree = mount.tree
+  check('a LAN-only fallback keeps its QR visible', tree.props.modal.qr === '<svg data-test="lan-only-qr"></svg>')
+  check(
+    'a LAN-only fallback is identified and shows the firewall warning',
+    String(tree.props.line).includes('仅局域网可用') && String(tree.props.line).includes('局域网备用未就绪'),
+  )
+  check(
+    'a LAN-only fallback offers both disconnect and tunnel retry',
+    Boolean(buttonIn(tree, 'data-auraf-remote-stop')) && Boolean(buttonIn(tree, 'data-auraf-remote-retry')),
+  )
+  const retry = buttonIn(tree, 'data-auraf-remote-retry')
+  if (retry) retry.props.onClick()
+  await mount.settle()
+  queue = app.bridge.take()
+  check('LAN-only retry asks remote-retry instead of reopening auto', queue.length === 1 && queue[0].op === 'remote-retry', queue)
+  if (queue.length) {
+    app.bridge.settle(queue[0].id, true, {
+      active: true,
+      phase: 'connected',
+      mode: 'auto',
+      capabilities: { auto: true },
+      qr: '<svg data-test="recovered-qr"></svg>',
+      lanOnly: false,
+      retryExhausted: false,
+      lanWarning: '',
+    })
+  }
+  await mount.settle()
+  tree = mount.tree
+  check(
+    'a recovered tunnel clears LAN-only status and hides the retry action',
+    !String(tree.props.line).includes('仅局域网可用') && tree.props.modal.qr === '<svg data-test="recovered-qr"></svg>' &&
+      !buttonIn(tree, 'data-auraf-remote-retry'),
+  )
+  app.bridge.take() // the post-retry remote-status refresh is expected
+  tree.props.onClose()
+  await mount.settle()
+  check('closing a LAN-only popup leaves the fallback running', closed === 1 && app.bridge.take().length === 0)
+  mount.unmount()
+}
+
 async function testQrRefresh() {
   const { app, mount } = popupMount(() => {})
   let queue = app.bridge.take()
@@ -664,6 +721,7 @@ function testSourceShape() {
   await testStopAndExistingConnection()
   await testStartFailureAndRetry()
   await testReconnectAndExhausted()
+  await testLanOnlyFallback()
   await testDirect6Timeout()
   await testQrRefresh()
   await testStopWhileClosing()

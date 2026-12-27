@@ -73,7 +73,8 @@ jobs:
             'test-core-time.cjs',
             'test-rail-search.cjs',
             'test-remote-single-entry.cjs',
-            'test-remote-popup.cjs'
+            'test-remote-popup.cjs',
+            'test-browser-compat.cjs'
           )
           foreach ($test in $tests) {
             node "scripts/$test"

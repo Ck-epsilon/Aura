@@ -9,6 +9,7 @@
 // window: the Electron tests drove a real Caddy and a mock upstream, and this
 // module grows the same seams (binary overrides, LAN provider, timers).
 mod helper;
+mod firewall;
 
 use std::fmt::Write as _;
 use std::io::Read;
@@ -63,6 +64,7 @@ type LanProvider = Arc<dyn Fn(u16) -> Vec<LanCandidate> + Send + Sync>;
 type Ipv6Detector = Arc<dyn Fn() -> ipv6::Detection + Send + Sync>;
 type Ipv6Prober = Arc<dyn Fn() -> ipv6::Probe + Send + Sync>;
 type Ipv6FirewallRunner = Arc<dyn Fn(&ipv6::CommandSpec, u64) -> ipv6::CommandOutput + Send + Sync>;
+type LanFirewallRunner = Arc<dyn Fn(&ipv6::CommandSpec, u64) -> ipv6::CommandOutput + Send + Sync>;
 
 #[derive(Clone)]
 pub(crate) struct RemoteOptions {
@@ -83,6 +85,7 @@ pub(crate) struct RemoteOptions {
     ipv6_detector: Option<Ipv6Detector>,
     ipv6_prober: Option<Ipv6Prober>,
     ipv6_firewall_runner: Option<Ipv6FirewallRunner>,
+    lan_firewall_runner: Option<LanFirewallRunner>,
     ipv6_test_timeout_ms: u64,
     ipv6_test_poll_ms: u64,
     address_watch_ms: u64,
@@ -151,6 +154,7 @@ impl RemoteOptions {
             ipv6_detector: None,
             ipv6_prober: None,
             ipv6_firewall_runner: None,
+            lan_firewall_runner: None,
             ipv6_test_timeout_ms: ipv6::TEST_TIMEOUT_MS,
             ipv6_test_poll_ms: DIRECT6_TEST_POLL_MS,
             address_watch_ms: DEFAULT_ADDRESS_WATCH_MS,
@@ -187,6 +191,12 @@ impl RemoteOptions {
         }));
         options.ipv6_firewall_runner = Some(Arc::new(|_, _| ipv6::CommandOutput {
             code: ipv6::UAC_CANCELLED,
+            stdout: String::new(),
+            stderr: String::new(),
+            error: String::new(),
+        }));
+        options.lan_firewall_runner = Some(Arc::new(|_, _| ipv6::CommandOutput {
+            code: 0,
             stdout: String::new(),
             stderr: String::new(),
             error: String::new(),
@@ -347,6 +357,8 @@ struct State {
     reconnect_attempt: u64,
     retry_exhausted: bool,
     retry_at: u64,
+    lan_only: bool,
+    lan_warning: String,
     previous_url: String,
     url_changed: bool,
     address: String,
@@ -383,6 +395,8 @@ impl State {
             reconnect_attempt: 0,
             retry_exhausted: false,
             retry_at: 0,
+            lan_only: false,
+            lan_warning: String::new(),
             previous_url: String::new(),
             url_changed: false,
             address: String::new(),
@@ -598,6 +612,20 @@ impl RemoteService {
         }
     }
 
+    fn ensure_lan_firewall(
+        &self,
+        caddy_binary: &Path,
+    ) -> Result<firewall::LanFirewallOutcome, String> {
+        let plan = firewall::plan(&self.core.options.platform, caddy_binary);
+        firewall::ensure(&plan, &|command, timeout_ms| {
+            if let Some(runner) = &self.core.options.lan_firewall_runner {
+                runner(command, timeout_ms)
+            } else {
+                ipv6::run_command(command, timeout_ms)
+            }
+        })
+    }
+
     fn direct6_snapshot(&self) -> Value {
         let test = lock_or_recover(&self.core.direct6_test).clone();
         let remote = self.snapshot_now();
@@ -646,6 +674,8 @@ impl RemoteService {
             "reconnectAttempt": state.reconnect_attempt,
             "retryExhausted": state.retry_exhausted,
             "retryAt": state.retry_at,
+            "lanOnly": state.lan_only,
+            "lanWarning": state.lan_warning,
             "addressChanged": state.address_changed,
             "addressChangedFrom": state.address_changed_from,
             "addressChangedTo": state.address_changed_to,
@@ -1628,6 +1658,8 @@ impl RemoteService {
             state.reconnect_attempt = 0;
             state.retry_exhausted = false;
             state.retry_at = 0;
+            state.lan_only = false;
+            state.lan_warning.clear();
             state.previous_url.clear();
             state.url_changed = false;
             state.address.clear();
@@ -1697,6 +1729,34 @@ impl RemoteService {
                 session.lan_port = listener_port;
             }
         }
+        let lan = match wanted.as_str() {
+            "lan" | "auto" | "direct6" => self.lan_candidates(listener_port),
+            _ => Vec::new(),
+        };
+        let mut lan_warning = String::new();
+        if matches!(wanted.as_str(), "lan" | "auto") && !lan.is_empty() {
+            match self.ensure_lan_firewall(&caddy_binary) {
+                Ok(outcome) => {
+                    if outcome.mode == "auto" {
+                        crate::log(&format!(
+                            "remote: LAN firewall {} ({})",
+                            if outcome.added { "added" } else { "ready" },
+                            outcome.rule
+                        ));
+                    } else if !outcome.note.is_empty() {
+                        crate::log(&format!("remote: LAN firewall: {}", outcome.note));
+                    }
+                }
+                Err(error) if wanted == "lan" => {
+                    self.stop_locked("start failed", false);
+                    return Err(format!("局域网直连启动失败：{error}"));
+                }
+                Err(error) => {
+                    lan_warning = format!("局域网备用未就绪：{error}");
+                    crate::log(&format!("remote: {lan_warning}"));
+                }
+            }
+        }
 
         if let Err(error) = fs_create_dir(&self.core.app_data) {
             self.stop_locked("start failed", false);
@@ -1739,10 +1799,6 @@ impl RemoteService {
         };
         self.spawn_guard(GuardKind::Caddy, generation, caddy_pid, entry_epoch);
 
-        let lan = match wanted.as_str() {
-            "lan" | "auto" | "direct6" => self.lan_candidates(listener_port),
-            _ => Vec::new(),
-        };
         let public_url = if wanted == "lan" {
             lan.first().map(|item| item.url.clone()).unwrap_or_default()
         } else if wanted == "direct6" {
@@ -1753,6 +1809,7 @@ impl RemoteService {
         {
             let mut state = lock_or_recover(&self.core.state);
             state.lan = lan.clone();
+            state.lan_warning = lan_warning;
             state.public_url = public_url.clone();
             if wanted == "direct6" {
                 state.address = spec.address.clone();
@@ -1832,6 +1889,7 @@ impl RemoteService {
                         let mut state = lock_or_recover(&self.core.state);
                         state.tunnel = Some(tunnel);
                         state.public_url = url.clone();
+                        state.lan_only = false;
                         state.generation
                     };
                     self.spawn_guard(GuardKind::Tunnel, generation, tunnel_pid, entry_epoch);
@@ -1875,6 +1933,7 @@ impl RemoteService {
             refresh_entry(&mut state);
             state.qr = qr_svg(&state.smart_entry);
             state.phase = "connected".to_string();
+            state.lan_only = false;
             state.failure_count = 0;
             state.reconnect_attempt = 0;
             state.retry_exhausted = false;
@@ -1920,6 +1979,8 @@ impl RemoteService {
             state.reconnect_attempt = 0;
             state.retry_exhausted = false;
             state.retry_at = 0;
+            state.lan_only = false;
+            state.lan_warning.clear();
             state.previous_url.clear();
             state.url_changed = false;
             state.address.clear();
@@ -1973,6 +2034,7 @@ impl RemoteService {
             state.pairing.clear();
             state.lan.clear();
             state.smart_entry.clear();
+            state.lan_only = false;
             (helper, caddy, tunnel)
         };
         if let Some(helper) = helper {
@@ -1990,7 +2052,7 @@ impl RemoteService {
 
     fn schedule_reconnect_locked(&self, reason: &str) {
         self.core.stable_epoch.fetch_add(1, Ordering::SeqCst);
-        let (plan, helper_info) = {
+        let (plan, helper_info, lan_fallback) = {
             let mut state = lock_or_recover(&self.core.state);
             if state.session.is_none() {
                 return;
@@ -2006,7 +2068,22 @@ impl RemoteService {
                 state.previous_url = state.public_url.clone();
             }
             state.public_url.clear();
-            state.qr.clear();
+            let lan_fallback = state.mode == "auto"
+                && !state.lan.is_empty()
+                && state.caddy.is_some()
+                && state.helper.is_some();
+            state.lan_only = lan_fallback;
+            if state.mode == "auto" {
+                if lan_fallback {
+                    refresh_entry(&mut state);
+                    state.qr = qr_svg(&state.smart_entry);
+                } else {
+                    state.smart_entry.clear();
+                    state.qr.clear();
+                }
+            } else {
+                state.qr.clear();
+            }
             state.failure_count = state.failure_count.saturating_add(1);
             let delays = if self.core.options.retry_delays_ms.is_empty() {
                 DEFAULT_RETRY_DELAYS_MS.to_vec()
@@ -2015,7 +2092,7 @@ impl RemoteService {
             };
             let plan = reconnect_plan(state.failure_count, &delays);
             let helper_info = state.helper.as_ref().map(|handle| handle.info.clone());
-            (plan, helper_info)
+            (plan, helper_info, lan_fallback)
         };
         match plan {
             ReconnectPlan::Retry { delay_ms, attempt } => {
@@ -2047,6 +2124,21 @@ impl RemoteService {
                     ReconnectPlan::Retry { attempt, .. } => attempt,
                     ReconnectPlan::None => state_attempt(&self.core.state),
                 };
+                if lan_fallback {
+                    let last_error = {
+                        let mut state = lock_or_recover(&self.core.state);
+                        state.phase = "connected".to_string();
+                        state.retry_exhausted = true;
+                        state.reconnect_attempt = attempt;
+                        state.retry_at = 0;
+                        state.lan_only = true;
+                        state.last_error.clone()
+                    };
+                    crate::log(&format!(
+                        "remote: {last_error}; tunnel retries exhausted; LAN fallback remains available"
+                    ));
+                    return;
+                }
                 let last_error = {
                     let mut state = lock_or_recover(&self.core.state);
                     state.phase = "disconnected".to_string();
@@ -2210,6 +2302,7 @@ impl RemoteService {
             refresh_entry(&mut state);
             state.qr = qr_svg(&state.smart_entry);
             state.phase = "connected".to_string();
+            state.lan_only = false;
             state.reconnect_attempt = 0;
             state.retry_exhausted = false;
             state.last_error.clear();
@@ -4011,6 +4104,12 @@ mod tests {
             ipv6_detector: None,
             ipv6_prober: None,
             ipv6_firewall_runner: None,
+            lan_firewall_runner: Some(Arc::new(|_, _| ipv6::CommandOutput {
+                code: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+                error: String::new(),
+            })),
             ipv6_test_timeout_ms: 60_000,
             ipv6_test_poll_ms: 1_000,
             address_watch_ms: 0,
@@ -4642,7 +4741,7 @@ mod tests {
     }
 
     #[test]
-    fn failed_tunnel_uses_lan_then_exhausts_and_manual_retry_restarts() {
+    fn failed_tunnel_keeps_lan_fallback_and_manual_retry_reconnects() {
         let mock = MockDsh::start();
         let options = RemoteOptions {
             lan_provider: Some(test_lan_provider()),
@@ -4663,6 +4762,8 @@ mod tests {
         assert_eq!(snapshot["active"], true);
         assert_eq!(snapshot["retryExhausted"], false);
         assert_eq!(snapshot["reconnectAttempt"], 1);
+        assert_eq!(snapshot["lanOnly"], true);
+        assert!(snapshot["qr"].as_str().is_some_and(|qr| !qr.is_empty()));
         let port = snapshot["localPort"].as_u64().unwrap() as u16;
         let pairing = snapshot["pairing"].as_str().unwrap().to_string();
         assert_eq!(
@@ -4690,42 +4791,144 @@ mod tests {
         assert_eq!(mock.logins(), 0);
 
         let exhausted = wait_until(Duration::from_secs(10), || {
-            service.status()["phase"] == "disconnected"
+            service.status()["retryExhausted"] == true
+                && service.status()["phase"] == "connected"
+                && service.status()["lanOnly"] == true
         });
         let status = service.status();
         assert!(exhausted, "{status}");
         assert_eq!(status["retryExhausted"], true);
-        assert_eq!(status["active"], false);
-        assert_eq!(status["localPort"], 0);
+        assert_eq!(status["phase"], "connected");
+        assert_eq!(status["active"], true);
+        assert_eq!(status["lanOnly"], true);
+        assert_eq!(status["localPort"], port);
         assert_eq!(status["retryAt"], 0);
         assert_eq!(status["reconnectAttempt"], 2);
-        assert_eq!(status["url"], "");
-        assert!(status["candidates"].as_array().unwrap().is_empty());
+        assert_eq!(
+            status["url"],
+            format!("http://192.168.1.9:{port}/__aura/smart?p={pairing}")
+        );
+        assert!(!status["qr"].as_str().unwrap().is_empty());
+        let remaining = status["candidates"].as_array().unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0]["kind"], "lan");
         assert!(status["lastError"]
             .as_str()
             .is_some_and(|error| error.contains("cloudflared")));
-        let cleaned = wait_until(Duration::from_secs(3), || {
-            !harness.app_data.join("remote-caddy.json").exists()
-                && TcpStream::connect_timeout(
-                    &SocketAddr::from(([127, 0, 0, 1], port)),
-                    Duration::from_millis(100),
-                )
-                .is_err()
-        });
-        assert!(
-            cleaned,
-            "Caddy kept listening after the retry budget ran out: {}",
-            service.status()
+        let ping = phone_call(&agent, port, "GET", "/__aura/ping", &[], None);
+        assert_eq!(ping.status, 204);
+        let smart = phone_call(
+            &agent,
+            port,
+            "GET",
+            &format!("/__aura/smart?p={pairing}"),
+            &[],
+            None,
         );
+        assert_eq!(smart.status, 200);
+        assert!(smart.body.contains("http://192.168.1.9"));
+        assert!(!smart.body.contains("trycloudflare"));
+        assert!(harness.app_data.join("remote-caddy.json").exists());
 
         let retried = service.retry();
         assert_eq!(retried["phase"], "reconnecting", "{retried}");
         assert_eq!(retried["active"], true);
         assert_eq!(retried["retryExhausted"], false);
+        assert_eq!(retried["lanOnly"], true);
         assert!(retried["localPort"].as_u64().unwrap() > 0);
         assert!(retried["url"]
             .as_str()
             .is_some_and(|url| url.starts_with("http://192.168.1.9:")));
+    }
+
+    #[test]
+    fn lan_mode_stops_when_firewall_approval_is_cancelled() {
+        let mock = MockDsh::start();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let runner_calls = calls.clone();
+        let options = RemoteOptions {
+            platform: "win32".to_string(),
+            lan_provider: Some(test_lan_provider()),
+            lan_firewall_runner: Some(Arc::new(move |spec, _| {
+                runner_calls.fetch_add(1, Ordering::SeqCst);
+                ipv6::CommandOutput {
+                    code: if spec.script.is_some() {
+                        ipv6::UAC_CANCELLED
+                    } else {
+                        1
+                    },
+                    stdout: String::new(),
+                    stderr: String::new(),
+                    error: String::new(),
+                }
+            })),
+            ..test_options()
+        };
+        let harness = RemoteHarness::new("lan-firewall-cancel", options);
+        let service = &harness.service;
+        service.set_host(mock.port, "T".to_string(), 1);
+
+        let snapshot = service.start("lan");
+        assert_eq!(snapshot["phase"], "idle", "{snapshot}");
+        assert_eq!(snapshot["active"], false);
+        assert_eq!(snapshot["localPort"], 0);
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert!(snapshot["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("局域网直连启动失败") && error.contains("UAC")));
+        assert!(!harness.app_data.join("remote-caddy.json").exists());
+    }
+
+    #[test]
+    fn auto_mode_keeps_tunnel_and_reports_missing_lan_firewall() {
+        let mock = MockDsh::start();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let runner_calls = calls.clone();
+        let options = RemoteOptions {
+            platform: "win32".to_string(),
+            lan_provider: Some(test_lan_provider()),
+            tunnel_override: Some(PathBuf::from("node")),
+            tunnel_override_args: Some(vec![
+                "-e".to_string(),
+                "console.log('https://fake-tunnel.trycloudflare.com'); setTimeout(() => {}, 60000)"
+                    .to_string(),
+            ]),
+            tunnel_timeout_ms: 5_000,
+            retry_delays_ms: vec![200, 400],
+            stable_reset_ms: 5_000,
+            guard_poll_ms: 20,
+            lan_firewall_runner: Some(Arc::new(move |spec, _| {
+                runner_calls.fetch_add(1, Ordering::SeqCst);
+                ipv6::CommandOutput {
+                    code: if spec.script.is_some() {
+                        ipv6::UAC_CANCELLED
+                    } else {
+                        1
+                    },
+                    stdout: String::new(),
+                    stderr: String::new(),
+                    error: String::new(),
+                }
+            })),
+            ..test_options()
+        };
+        let harness = RemoteHarness::new("auto-firewall-cancel", options);
+        let service = &harness.service;
+        service.set_host(mock.port, "T".to_string(), 1);
+
+        let snapshot = service.start("auto");
+        assert_eq!(snapshot["phase"], "connected", "{snapshot}");
+        assert_eq!(snapshot["active"], true);
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert!(snapshot["lanWarning"]
+            .as_str()
+            .is_some_and(|warning| warning.contains("局域网备用未就绪") && warning.contains("UAC")));
+        assert!(snapshot["url"]
+            .as_str()
+            .is_some_and(|url| url.starts_with("https://fake-tunnel.trycloudflare.com/")));
+        let candidates = snapshot["candidates"].as_array().unwrap();
+        assert!(candidates.iter().any(|item| item["kind"] == "lan"));
+        assert!(candidates.iter().any(|item| item["kind"] == "tunnel"));
     }
 
     #[test]
