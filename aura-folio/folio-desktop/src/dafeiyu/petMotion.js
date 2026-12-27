@@ -1,19 +1,51 @@
-// A small, manifest-timed idle programme for when nobody is clicking the pet.
-// The pauses below are measured from the end of the previous clip. Every clip
-// used here is already present in PetSprite's bundled atlases.
-export const IDLE_FIDGET_PLAN = [
-  { clip: 'shift', pauseBefore: 900 },
-  { clip: 'stretch', pauseBefore: 1400 },
-  { clip: 'peek', pauseBefore: 1500 },
-  { clip: 'tail-sway', pauseBefore: 1300 },
-  { clip: 'dance', pauseBefore: 1800 },
-  { clip: 'sleep', pauseBefore: 2100 },
-  { clip: 'wake', pauseBefore: 250 },
-  { clip: 'wave', pauseBefore: 1200 },
-  { clip: 'proud', pauseBefore: 1200 },
-  { clip: 'curtsy', pauseBefore: 1300 },
-  { clip: 'settle', pauseBefore: 1450 },
+// A quiet, manifest-timed idle programme for when nobody is clicking the pet.
+// Pauses are measured from the end of the previous clip. Every clip below is
+// already present in PetSprite's bundled atlases; sleep/wake are deliberately
+// left to the real local-time sleep state so a daytime fidget never looks like
+// the pet fell asleep.
+export const IDLE_GAP_MS = { min: 20_000, max: 45_000 }
+export const IDLE_FIDGET_CLIPS = [
+  'shift',
+  'settle',
+  'stretch',
+  'peek',
+  'tail-sway',
+  'wave',
+  'proud',
+  'curtsy',
+  'dance',
 ]
+
+function clampRandom(random) {
+  const value = Number(random())
+  if (!Number.isFinite(value)) return 0.5
+  return Math.min(1, Math.max(0, value))
+}
+
+/**
+ * Build one calm idle pass with uneven pauses and a clip order that does not
+ * immediately repeat. Callers can inject `random` for deterministic tests.
+ */
+export function createIdlePlan(random = Math.random, count = 7) {
+  if (!Number.isInteger(count) || count < 1) {
+    throw new Error('idle plan needs at least one fidget')
+  }
+  const plan = []
+  let previous = ''
+  for (let index = 0; index < count; index += 1) {
+    const choices = IDLE_FIDGET_CLIPS.filter((clip) => clip !== previous)
+    const clip = choices[Math.floor(clampRandom(random) * choices.length) % choices.length]
+    const span = IDLE_GAP_MS.max - IDLE_GAP_MS.min
+    const pauseBefore = Math.round(IDLE_GAP_MS.min + span * clampRandom(random))
+    plan.push({ clip, pauseBefore })
+    previous = clip
+  }
+  return plan
+}
+
+// A stable fallback for callers/tests that only need a representative plan.
+// PetSprite generates a fresh random plan for every mounted pet session.
+export const IDLE_FIDGET_PLAN = createIdlePlan(() => 0.5, 7)
 
 /**
  * Turn relative pauses into one looping clock. The caller supplies durations

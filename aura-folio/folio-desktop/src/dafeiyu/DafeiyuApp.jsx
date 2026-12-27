@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { PetSprite, petClipDuration } from './PetSprite.jsx';
+import manifest from './assets/manifest.v4.json';
+import { ATLAS_SOURCES, PetSprite, petClipDuration } from './PetSprite.jsx';
 import { WhaleSpeechBubble } from './WhaleSpeechBubble.jsx';
 import { MicrophoneCapture, audioBase64 } from './speechRecording.js';
 import {
@@ -16,6 +18,35 @@ import {
   segmentReplySpeech,
   speechOutputFailureText,
 } from './speechOutput.js';
+import { preloadHitmasks } from './petHitmask.js';
+import { buildWindowRegion } from './petHitRegion.js';
+import {
+  CALL_CONNECT_DELAY_MS,
+  CALL_CONNECTED,
+  CALL_DIALING,
+  CALL_IDLE,
+  IDLE_CALL,
+  callElapsedSeconds,
+  connectCallSession,
+  hangUpCallSession,
+  startCallSession,
+} from './petCall.js';
+import {
+  WAKE_SEQUENCE,
+  isNightTime,
+  nightKeyFor,
+  readAwakeNightKey,
+  shouldStartSleep,
+  writeAwakeNightKey,
+} from './petSleep.js';
+import {
+  SPEECH_BUBBLE_TTL_MS,
+  fallbackGreeting,
+  greetingAlreadyShown,
+  localGreetingPeriod,
+  localTimeLabel,
+  markGreetingShown,
+} from './petUi.js';
 import './dafeiyu.css';
 
 const SIZE_OPTIONS = [70, 80, 90, 100, 110, 120];
@@ -98,6 +129,14 @@ function MicrophoneIcon() {
   );
 }
 
+function PhoneIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M7.2 4.5 9.8 7a1.5 1.5 0 0 1 .2 1.9l-1.2 2a12.7 12.7 0 0 0 4.3 4.3l2-1.2a1.5 1.5 0 0 1 1.9.2l2.5 2.6a1.5 1.5 0 0 1 0 2.1l-.8.8a2.8 2.8 0 0 1-3.4.5A16.3 16.3 0 0 1 4.1 9.1a2.8 2.8 0 0 1 .5-3.4l.8-.8a1.4 1.4 0 0 1 1.8-.4Z" />
+    </svg>
+  );
+}
+
 function StopIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -106,9 +145,14 @@ function StopIcon() {
   );
 }
 
-function SettingsSheet({ pet, onClose, onChanged, voiceOutputStatus }) {
+function SettingsSheet({
+  pet,
+  onClose,
+  onChanged,
+  voiceOutputStatus,
+  onRequestDisable,
+}) {
   const [name, setName] = useState(pet.profile.name);
-  const [personality, setPersonality] = useState(pet.profile.personality);
   const [saving, setSaving] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -118,15 +162,16 @@ function SettingsSheet({ pet, onClose, onChanged, voiceOutputStatus }) {
   const [sizeSaving, setSizeSaving] = useState(false);
   const [sizeMessage, setSizeMessage] = useState('');
   const [sizeError, setSizeError] = useState('');
+  const [proactiveSaving, setProactiveSaving] = useState(false);
+  const [proactiveMessage, setProactiveMessage] = useState('');
+  const [proactiveError, setProactiveError] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const nameInput = useRef(null);
 
   const limits = pet.limits;
   const trimmedName = name.trim();
-  const trimmedPersonality = personality.trim();
   const nameLength = countChars(trimmedName);
-  const personalityLength = countChars(trimmedPersonality);
   const nameError = nameLength === 0
     ? '名字不能为空。'
     : nameLength > limits.name
@@ -134,15 +179,10 @@ function SettingsSheet({ pet, onClose, onChanged, voiceOutputStatus }) {
       : /[\p{Cc}]/u.test(trimmedName)
         ? '名字里不能有换行或其他控制字符。'
         : '';
-  const personalityError = personalityLength === 0
-    ? '性格不能为空。'
-    : personalityLength > limits.personality
-      ? `性格最多 ${limits.personality} 个字。`
-      : '';
-  const busy = saving || clearing || voiceSaving || sizeSaving;
+  const busy = saving || clearing || voiceSaving || sizeSaving || proactiveSaving;
   const selectedSize = pet.sizePercent ?? 80;
-  const dirty = trimmedName !== pet.profile.name || trimmedPersonality !== pet.profile.personality;
-  const canSave = dirty && !busy && !nameError && !personalityError;
+  const dirty = trimmedName !== pet.profile.name;
+  const canSave = dirty && !busy && !nameError;
 
   useEffect(() => {
     nameInput.current?.focus();
@@ -174,10 +214,8 @@ function SettingsSheet({ pet, onClose, onChanged, voiceOutputStatus }) {
     try {
       const next = await invoke('dafeiyu_save_profile', {
         name: trimmedName,
-        personality: trimmedPersonality,
       });
       setName(next.profile.name);
-      setPersonality(next.profile.personality);
       setConfirmClear(false);
       onChanged(next);
       setMessage('已保存。下一条消息会用上新设定。');
@@ -202,7 +240,7 @@ function SettingsSheet({ pet, onClose, onChanged, voiceOutputStatus }) {
       const next = await invoke('dafeiyu_clear_memory');
       onChanged(next);
       setConfirmClear(false);
-      setMessage('聊天记忆已清空，名字和性格仍然保留。');
+      setMessage('聊天记忆已清空，名字和其他设置仍然保留。');
     } catch (clearError) {
       setError(readableError(clearError));
     } finally {
@@ -244,10 +282,29 @@ function SettingsSheet({ pet, onClose, onChanged, voiceOutputStatus }) {
     }
   }
 
+  async function toggleProactiveGreeting(event) {
+    const enabled = event.target.checked;
+    setProactiveSaving(true);
+    setProactiveMessage('');
+    setProactiveError('');
+    try {
+      const next = await invoke('dafeiyu_set_proactive_greeting', { enabled });
+      onChanged(next);
+      setProactiveMessage(enabled
+        ? '已打开主动打招呼。每天最多主动问候一次，睡眠和通话时不会打扰。'
+        : '已关闭主动打招呼。');
+    } catch (saveError) {
+      setProactiveError(readableError(saveError));
+    } finally {
+      setProactiveSaving(false);
+    }
+  }
+
   return (
     <div className="settings-overlay" role="presentation">
       <section
         className="settings-panel"
+        data-hit-region
         role="dialog"
         aria-modal="true"
         aria-labelledby="settings-title"
@@ -255,7 +312,7 @@ function SettingsSheet({ pet, onClose, onChanged, voiceOutputStatus }) {
         <header className="settings-header">
           <div>
             <p className="settings-eyebrow">大肥鱼的小档案</p>
-            <h2 id="settings-title">名字、性格、大小、记忆与声音</h2>
+            <h2 id="settings-title">名字、大小、记忆与声音</h2>
           </div>
           <button
             type="button"
@@ -270,6 +327,34 @@ function SettingsSheet({ pet, onClose, onChanged, voiceOutputStatus }) {
         </header>
 
         <div className="settings-scroll">
+          <section className="pet-enabled-section" aria-labelledby="pet-enabled-title">
+            <div className="memory-heading">
+              <div>
+                <p className="settings-eyebrow">显示与活动</p>
+                <h3 id="pet-enabled-title">显示大肥鱼</h3>
+              </div>
+              <label className="voice-switch">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={pet.enabled}
+                  onChange={(event) => {
+                    if (!event.target.checked) onRequestDisable();
+                  }}
+                  disabled={busy}
+                  aria-describedby="pet-enabled-help"
+                />
+                <span className="voice-switch-track" aria-hidden="true"><span /></span>
+                <span>{pet.enabled ? '已打开' : '已关闭'}</span>
+              </label>
+            </div>
+            <p id="pet-enabled-help" className="memory-copy">
+              关闭前会先确认并播放委屈动作；关闭后停止显示和活动。需要重新打开时，从托盘菜单选择「显示大肥鱼（桌宠开关）」。
+            </p>
+          </section>
+
+          <hr className="settings-rule" />
+
           <form className="settings-form" onSubmit={saveProfile}>
             <div className="settings-field">
               <div className="field-label-row">
@@ -292,28 +377,6 @@ function SettingsSheet({ pet, onClose, onChanged, voiceOutputStatus }) {
               />
               <p id="dafeiyu-name-help" className="field-help">
                 {nameError || '它会用这个名字称呼自己。'}
-              </p>
-            </div>
-
-            <div className="settings-field">
-              <div className="field-label-row">
-                <label htmlFor="dafeiyu-personality">性格</label>
-                <span className={personalityError ? 'field-count is-over' : 'field-count'}>
-                  {personalityLength}/{limits.personality}
-                </span>
-              </div>
-              <textarea
-                id="dafeiyu-personality"
-                className="settings-textarea"
-                value={personality}
-                onChange={(event) => edited(setPersonality, event.target.value)}
-                rows={5}
-                disabled={busy}
-                aria-describedby="dafeiyu-personality-help"
-                aria-invalid={Boolean(personalityError)}
-              />
-              <p id="dafeiyu-personality-help" className="field-help">
-                {personalityError || '按这里的性格说话；保存后，下一条消息生效。'}
               </p>
             </div>
 
@@ -391,7 +454,7 @@ function SettingsSheet({ pet, onClose, onChanged, voiceOutputStatus }) {
 
             {confirmClear && (
               <div className="clear-confirm" role="group" aria-label="确认清空聊天记忆">
-                <p>确定清空全部 {pet.messages.length} 条消息吗？名字和性格会保留。</p>
+                <p>确定清空全部 {pet.messages.length} 条消息吗？名字和其他设置会保留。</p>
                 <div className="confirm-actions">
                   <button
                     type="button"
@@ -412,6 +475,34 @@ function SettingsSheet({ pet, onClose, onChanged, voiceOutputStatus }) {
                 </div>
               </div>
             )}
+          </section>
+
+          <hr className="settings-rule" />
+
+          <section className="proactive-section" aria-labelledby="proactive-title">
+            <div className="memory-heading">
+              <div>
+                <p className="settings-eyebrow">每天最多一次 · 默认打开</p>
+                <h3 id="proactive-title">主动打招呼</h3>
+              </div>
+              <label className={`voice-switch${proactiveSaving ? ' is-saving' : ''}`}>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={pet.proactiveGreetingEnabled}
+                  onChange={toggleProactiveGreeting}
+                  disabled={busy}
+                  aria-describedby="proactive-help"
+                />
+                <span className="voice-switch-track" aria-hidden="true"><span /></span>
+                <span>{pet.proactiveGreetingEnabled ? '已打开' : '关闭'}</span>
+              </label>
+            </div>
+            <p id="proactive-help" className="memory-copy">
+              每天第一次见到你时，大肥鱼会主动用一句问候打个招呼。睡眠、通话、关闭确认或你正在操作面板时不会打扰；气泡 10 秒后自动收起，不会自动朗读。
+            </p>
+            {proactiveMessage && <p className="settings-message" role="status">{proactiveMessage}</p>}
+            {proactiveError && <p className="settings-error" role="alert">{proactiveError}</p>}
           </section>
 
           <hr className="settings-rule" />
@@ -487,6 +578,20 @@ export default function DafeiyuApp() {
   const [voicePhase, setVoicePhase] = useState('idle');
   const [voiceNotice, setVoiceNotice] = useState(null);
   const [recordSeconds, setRecordSeconds] = useState(0);
+  const [bubbleEpoch, setBubbleEpoch] = useState(0);
+  const [sleepState, setSleepState] = useState('awake');
+  const [clockNow, setClockNow] = useState(() => new Date());
+  const [awakeNightKey, setAwakeNightKey] = useState(
+    () => readAwakeNightKey(window.localStorage),
+  );
+  const [call, setCall] = useState(IDLE_CALL);
+  const [callText, setCallText] = useState('');
+  const [callNotice, setCallNotice] = useState('');
+  const [callElapsed, setCallElapsed] = useState(0);
+  const [disableConfirmOpen, setDisableConfirmOpen] = useState(false);
+  const [disabling, setDisabling] = useState(false);
+  const [disableError, setDisableError] = useState('');
+  const [greetingPending, setGreetingPending] = useState(false);
   const petButton = useRef(null);
   const transcriptionEpoch = useRef(0);
   const pointerDrag = useRef(null);
@@ -500,21 +605,99 @@ export default function DafeiyuApp() {
   const readerRef = useRef(null);
   const audioContextRef = useRef(null);
   const voiceOutputCatalogRef = useRef(null);
+  const callRef = useRef(IDLE_CALL);
+  const callAttemptRef = useRef(0);
+  const confirmOpenRef = useRef(false);
+  const preConfirmUiRef = useRef(null);
+  const hitMaskRef = useRef(null);
+  const regionFrameRef = useRef(0);
+  const voicePurposeRef = useRef('draft');
+  const greetingTokenRef = useRef(0);
+  const greetingDayRef = useRef('');
+  const readStateRef = useRef(null);
+  const requestDisableRef = useRef(null);
+  const scheduleRegionRef = useRef(null);
 
-  async function readState() {
-    setLoading(true);
+  async function readState(silent = false) {
+    if (!silent) setLoading(true);
     setLoadError('');
     try {
-      setPet(await invoke('dafeiyu_state'));
+      const next = await invoke('dafeiyu_state');
+      setPet(next);
+      setClockNow(new Date());
     } catch (error) {
       setLoadError(readableError(error));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
+  readStateRef.current = readState;
 
   useEffect(() => {
     void readState();
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    let unlisteners = [];
+    (async () => {
+      try {
+        const refresh = await listen('dafeiyu-state-changed', () => {
+          void readStateRef.current?.(true);
+        });
+        const confirm = await listen('dafeiyu-request-disable', () => {
+          requestDisableRef.current?.();
+        });
+        if (alive) unlisteners = [refresh, confirm];
+        else {
+          refresh();
+          confirm();
+        }
+      } catch {
+        // The 1s pending-disable poll below remains available if an event
+        // permission is unavailable in an older shell.
+      }
+    })();
+    const refreshOnFocus = () => {
+      void readStateRef.current?.(true);
+    };
+    window.addEventListener('focus', refreshOnFocus);
+    return () => {
+      alive = false;
+      window.removeEventListener('focus', refreshOnFocus);
+      for (const unlisten of unlisteners) unlisten();
+    };
+  }, []);
+
+  useEffect(() => {
+    const tick = () => setClockNow(new Date());
+    tick();
+    const timer = window.setInterval(tick, 5000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!pet?.enabled) return undefined;
+    const check = async () => {
+      try {
+        if (await invoke('dafeiyu_take_disable_request')) requestDisableRef.current?.();
+      } catch {
+        // The event listener is the primary path; polling only closes a race.
+      }
+    };
+    const timer = window.setInterval(check, 1000);
+    return () => window.clearInterval(timer);
+  }, [pet?.enabled]);
+
+  useEffect(() => {
+    void preloadHitmasks(manifest, ATLAS_SOURCES).catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -621,8 +804,24 @@ export default function DafeiyuApp() {
   const voicePhaseBusy = voicePhase !== 'idle';
   const listening = voicePhase === 'starting' || voicePhase === 'recording';
   const thinking = sending || voicePhase === 'transcribing';
-  const canSend = Boolean(pet) && !sending && !voicePhaseBusy && text.trim().length > 0 && !tooLong;
-  const visual = thinking ? 'think' : reaction;
+  const canSend = Boolean(pet)
+    && !sending
+    && !voicePhaseBusy
+    && !greetingPending
+    && text.trim().length > 0
+    && !tooLong;
+  const waking = sleepState === 'waking';
+  const sleeping = sleepState === 'sleeping';
+  const callActive = call.phase !== CALL_IDLE;
+  const visual = disableConfirmOpen
+    ? reaction
+    : sleeping
+      ? 'sleep'
+      : waking
+        ? (reaction === 'wake' || reaction === 'stretch' ? reaction : 'wake')
+        : thinking
+          ? 'think'
+          : reaction;
   const dragged = reaction === 'drag';
   const maxRecordSeconds = Number(speechCatalog?.maxDurationSeconds) > 0
     ? Number(speechCatalog.maxDurationSeconds)
@@ -631,19 +830,272 @@ export default function DafeiyuApp() {
     ? '正在醒来…'
     : loadError && !pet
       ? '暂时还没醒来'
-      : voicePhase === 'transcribing'
-        ? '正把声音写成字…'
-        : listening
-          ? '竖着耳朵听你说…'
-            : sending
-              ? '托着腮帮想呢…'
-              : readingPhase !== 'idle'
-                ? '正慢慢念给你听…'
-                : dragged
-                  ? '轻一点，晕乎乎的…'
-                  : '在桌边陪你';
+      : sleeping
+        ? '已经睡着了…'
+        : waking
+          ? '揉揉眼睛，起来了…'
+          : call.phase === CALL_DIALING
+            ? '正在接通电话…'
+            : call.phase === CALL_CONNECTED
+              ? `通话中 ${elapsedText(callElapsed)}`
+              : greetingPending
+                ? '正想先跟你问声好…'
+                : voicePhase === 'transcribing'
+                  ? '正把声音写成字…'
+                  : listening
+                    ? '竖着耳朵听你说…'
+                    : sending
+                      ? '托着腮帮想呢…'
+                      : readingPhase !== 'idle'
+                        ? '正慢慢念给你听…'
+                        : dragged
+                          ? '轻一点，晕乎乎的…'
+                          : '在桌边陪你';
+
+  const syncWindowRegion = useCallback(async () => {
+    if (document.querySelector('.dafeiyu-app')?.dataset.petEnabled === 'false') return
+    const controls = []
+    let animating = false
+    for (const element of document.querySelectorAll('[data-hit-region]')) {
+      if (!(element instanceof HTMLElement)) continue
+      if (!element.getClientRects().length) continue
+      const rect = element.getBoundingClientRect()
+      if (rect.width > 0 && rect.height > 0) controls.push(rect)
+      if (element.getAnimations?.().some((animation) => animation.playState === 'running')) {
+        animating = true
+      }
+    }
+    const spriteRect = petButton.current
+      ?.querySelector('.pet-sprite')
+      ?.getBoundingClientRect() ?? null
+    const rects = buildWindowRegion({
+      mask: hitMaskRef.current,
+      spriteRect,
+      controls,
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+    })
+    const nextFrame = () => {
+      if (!animating) return
+      window.requestAnimationFrame(() => { void syncWindowRegion() })
+    }
+    if (!rects.length) {
+      nextFrame()
+      return
+    }
+    try {
+      await invoke('dafeiyu_set_hit_region', { rects })
+    } catch {
+      // Browser previews and non-Windows shells have no native region API.
+    }
+    nextFrame()
+  }, [])
+
+  const scheduleRegionUpdate = useCallback(() => {
+    window.cancelAnimationFrame(regionFrameRef.current)
+    regionFrameRef.current = window.requestAnimationFrame(() => {
+      void syncWindowRegion()
+    })
+  }, [syncWindowRegion])
+  scheduleRegionRef.current = scheduleRegionUpdate
+
+  const handleHitmask = useCallback((mask) => {
+    hitMaskRef.current = mask
+    scheduleRegionUpdate()
+  }, [scheduleRegionUpdate])
 
   useEffect(() => {
+    scheduleRegionUpdate()
+  })
+
+  useEffect(() => {
+    window.addEventListener('resize', scheduleRegionUpdate)
+    const root = document.querySelector('.dafeiyu-app')
+    let observer = null
+    if (root && typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(scheduleRegionUpdate)
+      observer.observe(root)
+    }
+    return () => {
+      window.removeEventListener('resize', scheduleRegionUpdate)
+      observer?.disconnect()
+    }
+  }, [scheduleRegionUpdate, pet?.enabled, optionsOpen, settingsOpen, call.phase, disableConfirmOpen, speechBubble, loading])
+
+  useEffect(() => {
+    if (!speechBubble) return undefined
+    const timer = window.setTimeout(() => {
+      setSpeechBubble((current) => (current === speechBubble ? '' : current))
+    }, SPEECH_BUBBLE_TTL_MS)
+    return () => window.clearTimeout(timer)
+  }, [speechBubble, bubbleEpoch])
+
+  useEffect(() => {
+    if (!readingNotice) return undefined
+    const timer = window.setTimeout(() => setReadingNotice(null), SPEECH_BUBBLE_TTL_MS)
+    return () => window.clearTimeout(timer)
+  }, [readingNotice])
+
+  useEffect(() => {
+    if (!sendError) return undefined
+    const timer = window.setTimeout(() => setSendError(''), SPEECH_BUBBLE_TTL_MS)
+    return () => window.clearTimeout(timer)
+  }, [sendError])
+
+  useEffect(() => {
+    if (!pet?.enabled || loading) return
+    if (
+      sleepState !== 'awake'
+      || call.phase !== CALL_IDLE
+      || disableConfirmOpen
+      || optionsOpen
+      || settingsOpen
+      || sending
+      || voicePhase !== 'idle'
+    ) return
+    if (!shouldStartSleep(clockNow, awakeNightKey)) return
+    stopReading()
+    setReadingNotice(null)
+    setSpeechBubble('')
+    setSendError('')
+    setReaction('idle')
+    setAnimationEpoch((epoch) => epoch + 1)
+    setSleepState('sleeping')
+  }, [
+    clockNow,
+    awakeNightKey,
+    pet?.enabled,
+    loading,
+    sleepState,
+    call.phase,
+    disableConfirmOpen,
+    optionsOpen,
+    settingsOpen,
+    sending,
+    voicePhase,
+  ])
+
+  useEffect(() => {
+    if (sleepState !== 'waking') return undefined
+    const clip = reaction === 'wake' || reaction === 'stretch' ? reaction : WAKE_SEQUENCE[0]
+    if (clip !== reaction) {
+      setReaction(clip)
+      setAnimationEpoch((epoch) => epoch + 1)
+      return undefined
+    }
+    const duration = petClipDuration(clip)
+    const timer = window.setTimeout(() => {
+      if (clip === WAKE_SEQUENCE[0]) {
+        setReaction(WAKE_SEQUENCE[1])
+        setAnimationEpoch((epoch) => epoch + 1)
+      } else {
+        setReaction('idle')
+        setAnimationEpoch((epoch) => epoch + 1)
+        setSleepState('awake')
+      }
+    }, duration + 30)
+    return () => window.clearTimeout(timer)
+  }, [sleepState, reaction, animationEpoch])
+
+  useEffect(() => {
+    if (!disableConfirmOpen) return undefined
+    if (reaction !== 'sorry' && reaction !== 'pout') return undefined
+    const duration = petClipDuration(reaction)
+    const timer = window.setTimeout(() => {
+      if (!confirmOpenRef.current) return
+      setReaction((current) => (current === 'sorry' ? 'pout' : 'sorry'))
+      setAnimationEpoch((epoch) => epoch + 1)
+    }, duration + 20)
+    return () => window.clearTimeout(timer)
+  }, [disableConfirmOpen, reaction, animationEpoch])
+
+  useEffect(() => {
+    if (call.phase !== CALL_DIALING) return undefined
+    const attempt = call.attempt
+    const timer = window.setTimeout(() => {
+      if (callRef.current.phase !== CALL_DIALING || callRef.current.attempt !== attempt) return
+      commitCall(connectCallSession(callRef.current, attempt, Date.now()))
+      setCallNotice('接通了，可以说话或打字。')
+      changeReaction('wave')
+    }, CALL_CONNECT_DELAY_MS)
+    return () => window.clearTimeout(timer)
+  }, [call.phase, call.attempt])
+
+  useEffect(() => {
+    if (call.phase !== CALL_CONNECTED) {
+      setCallElapsed(0)
+      return undefined
+    }
+    const tick = () => setCallElapsed(callElapsedSeconds(callRef.current, Date.now()))
+    tick()
+    const timer = window.setInterval(tick, 1000)
+    return () => window.clearInterval(timer)
+  }, [call.phase, call.attempt])
+
+  useEffect(() => {
+    if (!pet?.enabled) {
+      greetingTokenRef.current += 1
+      return
+    }
+    if (
+      !pet.proactiveGreetingEnabled
+      || loading
+      || sleepState !== 'awake'
+      || isNightTime(clockNow)
+      || greetingPending
+      || sending
+      || voicePhase !== 'idle'
+      || call.phase !== CALL_IDLE
+      || disableConfirmOpen
+      || optionsOpen
+      || settingsOpen
+    ) return
+    const dayKey = clockNow.toDateString()
+    if (greetingAlreadyShown(window.localStorage, clockNow) || greetingDayRef.current === dayKey) return
+    greetingDayRef.current = dayKey
+    const token = greetingTokenRef.current + 1
+    greetingTokenRef.current = token
+    setGreetingPending(true)
+    void (async () => {
+      try {
+        const result = await invoke('dafeiyu_greet', {
+          localPeriod: localGreetingPeriod(clockNow),
+          localTime: localTimeLabel(clockNow),
+        })
+        if (token !== greetingTokenRef.current) return
+        if (!result?.state || typeof result.greeting !== 'string' || !result.greeting.trim()) {
+          throw new Error('主动问候通道返回了无法读取的结果。')
+        }
+        setPet((current) => (current ? { ...current, messages: result.state.messages } : result.state))
+        showBubble(result.greeting)
+        changeReaction('wave')
+        markGreetingShown(window.localStorage, clockNow)
+      } catch {
+        if (token !== greetingTokenRef.current) return
+        showBubble(fallbackGreeting(pet.profile.name, clockNow))
+        changeReaction('wave')
+        markGreetingShown(window.localStorage, clockNow)
+      } finally {
+        if (token === greetingTokenRef.current) setGreetingPending(false)
+      }
+    })()
+  }, [
+    pet?.enabled,
+    pet?.proactiveGreetingEnabled,
+    pet?.profile.name,
+    loading,
+    sleepState,
+    clockNow,
+    greetingPending,
+    sending,
+    voicePhase,
+    call.phase,
+    disableConfirmOpen,
+    optionsOpen,
+    settingsOpen,
+  ])
+
+  useEffect(() => {
+    if (sleepState === 'waking' || disableConfirmOpen) return undefined;
     if (reaction === 'idle' || thinking) return undefined;
     const duration = reaction === 'drag' ? 1200 : petClipDuration(reaction);
     if (!duration) {
@@ -652,7 +1104,7 @@ export default function DafeiyuApp() {
     }
     const timer = window.setTimeout(() => setReaction('idle'), duration + 50);
     return () => window.clearTimeout(timer);
-  }, [reaction, animationEpoch, thinking]);
+  }, [reaction, animationEpoch, thinking, sleepState, disableConfirmOpen]);
 
   useEffect(() => {
     if (voicePhase !== 'recording') return undefined;
@@ -809,6 +1261,211 @@ export default function DafeiyuApp() {
     setAnimationEpoch((epoch) => epoch + 1);
   }
 
+  function showBubble(value) {
+    setSpeechBubble(value);
+    setBubbleEpoch((epoch) => epoch + 1);
+  }
+
+  function commitCall(next) {
+    callRef.current = next;
+    setCall(next);
+  }
+
+  function startCall() {
+    if (
+      !pet?.enabled
+      || callRef.current.phase !== CALL_IDLE
+      || sleepState !== 'awake'
+      || disableConfirmOpen
+      || sending
+      || voicePhase !== 'idle'
+      || greetingPending
+      || loading
+    ) return;
+    stopReading();
+    setReadingNotice(null);
+    callAttemptRef.current += 1;
+    const next = startCallSession(
+      callRef.current,
+      { reaction, optionsOpen, speechBubble, sendError },
+      Date.now(),
+      callAttemptRef.current,
+    );
+    if (next === callRef.current) return;
+    commitCall(next);
+    setCallText('');
+    setCallNotice('');
+    setCallElapsed(0);
+    setVoiceNotice(null);
+    setOptionsOpen(false);
+    setSpeechBubble('');
+    setSendError('');
+    setReaction('idle');
+    window.setTimeout(() => petButton.current?.focus(), 0);
+  }
+
+  function hangUpCall(restore = true) {
+    const current = callRef.current;
+    if (current.phase === CALL_IDLE) return;
+    commitCall(hangUpCallSession(current));
+    setCallText('');
+    setCallNotice('');
+    setCallElapsed(0);
+    setVoiceNotice(null);
+    stopReading();
+    setReadingNotice(null);
+    voicePurposeRef.current = 'draft';
+    if (voicePhase !== 'idle') void cancelRecording();
+    if (restore) {
+      const pre = current.preCall;
+      if (pre) {
+        setOptionsOpen(Boolean(pre.optionsOpen));
+        setReaction(pre.reaction ?? 'idle');
+        setAnimationEpoch((epoch) => epoch + 1);
+        setSpeechBubble(pre.speechBubble ?? '');
+        if (pre.speechBubble) setBubbleEpoch((epoch) => epoch + 1);
+        setSendError(pre.sendError ?? '');
+      }
+    }
+    window.setTimeout(() => petButton.current?.focus(), 0);
+  }
+
+  async function submitCallMessage(rawText, { fromVoice = false } = {}) {
+    const trimmed = rawText.trim();
+    const current = callRef.current;
+    if (
+      !trimmed
+      || current.phase !== CALL_CONNECTED
+      || sending
+      || (!fromVoice && voicePhase !== 'idle')
+      || !pet
+    ) return;
+    if (countChars(trimmed) > pet.limits.message) {
+      setSendError(`一句话最多 ${pet.limits.message} 个字。`);
+      return;
+    }
+    const attempt = current.attempt;
+    stopReading();
+    setReadingNotice(null);
+    if (pet.voiceOutputEnabled) primeAudio();
+    setSending(true);
+    setSendError('');
+    setSpeechBubble('');
+    setCallText('');
+    setCallNotice('正在想怎么回你…');
+    setReaction('idle');
+    try {
+      const next = await invoke('dafeiyu_send', { text: trimmed });
+      const reply = next.messages[next.messages.length - 1]?.text ?? '';
+      setPet(next);
+      if (callRef.current.phase === CALL_CONNECTED && callRef.current.attempt === attempt) {
+        showBubble(reply);
+        setCallNotice(next.voiceOutputEnabled
+          ? '回复到了，正在说给你听…'
+          : '回复到了，文字显示在上方气泡里。');
+        changeReaction('happy');
+        if (next.voiceOutputEnabled && reply) readReply(reply);
+      }
+    } catch (error) {
+      if (callRef.current.phase === CALL_CONNECTED && callRef.current.attempt === attempt) {
+        setCallNotice('');
+        setSendError(readableError(error));
+      }
+    } finally {
+      setSending(false);
+    }
+  }
+
+  function wakePet() {
+    if (
+      sleepState !== 'sleeping'
+      || disableConfirmOpen
+      || callRef.current.phase !== CALL_IDLE
+      || loading
+    ) return;
+    const key = nightKeyFor(clockNow);
+    if (key) {
+      setAwakeNightKey(key);
+      writeAwakeNightKey(window.localStorage, key);
+    }
+    stopReading();
+    setReadingNotice(null);
+    setSpeechBubble('');
+    setSendError('');
+    setOptionsOpen(false);
+    setSettingsOpen(false);
+    setSleepState('waking');
+    setReaction(WAKE_SEQUENCE[0]);
+    setAnimationEpoch((epoch) => epoch + 1);
+  }
+
+  function requestDisable() {
+    // A tray click or duplicate event must never queue a second dialog after
+    // the user answers this one. Consume any pending native request here.
+    void invoke('dafeiyu_take_disable_request').catch(() => undefined);
+    if (!pet?.enabled || confirmOpenRef.current) return;
+    confirmOpenRef.current = true;
+    greetingTokenRef.current += 1;
+    setGreetingPending(false);
+    stopReading();
+    setReadingNotice(null);
+    if (voicePhase !== 'idle') void cancelRecording();
+    if (sleepState === 'waking') setSleepState('awake');
+    const activeCall = callRef.current.phase !== CALL_IDLE;
+    const callPre = activeCall ? callRef.current.preCall : null;
+    if (activeCall) hangUpCall(false);
+    const base = activeCall && callPre
+      ? {
+          reaction: callPre.reaction ?? 'idle',
+          optionsOpen: Boolean(callPre.optionsOpen),
+          settingsOpen: false,
+          speechBubble: callPre.speechBubble ?? '',
+          sendError: callPre.sendError ?? '',
+        }
+      : { reaction, optionsOpen, settingsOpen, speechBubble, sendError };
+    preConfirmUiRef.current = base;
+    setOptionsOpen(false);
+    setSettingsOpen(false);
+    setSpeechBubble('');
+    setSendError('');
+    setDisableError('');
+    setDisableConfirmOpen(true);
+    setReaction('sorry');
+    setAnimationEpoch((epoch) => epoch + 1);
+  }
+
+  function cancelDisable() {
+    if (disabling) return;
+    confirmOpenRef.current = false;
+    setDisableConfirmOpen(false);
+    setDisableError('');
+    setDisabling(false);
+    const base = preConfirmUiRef.current;
+    if (base) {
+      setSettingsOpen(Boolean(base.settingsOpen));
+      setOptionsOpen(Boolean(base.optionsOpen) && !base.settingsOpen);
+      setReaction(base.reaction ?? 'idle');
+      setAnimationEpoch((epoch) => epoch + 1);
+      setSpeechBubble(base.speechBubble ?? '');
+      if (base.speechBubble) setBubbleEpoch((epoch) => epoch + 1);
+      setSendError(base.sendError ?? '');
+    }
+  }
+
+  async function confirmDisable() {
+    if (disabling) return;
+    setDisabling(true);
+    setDisableError('');
+    try {
+      const next = await invoke('dafeiyu_set_enabled', { enabled: false });
+      setDisabling(false);
+      setPet(next);
+    } catch (error) {
+      setDisableError(readableError(error));
+      setDisabling(false);
+    }
+  }
+
   function openOptions(event) {
     // A drag starts on the same button as a click. Keep only the click that
     // follows a real short press; keyboard activation has detail === 0.
@@ -816,7 +1473,7 @@ export default function DafeiyuApp() {
       skipPetClick.current = false;
       return;
     }
-    if (!pet) return;
+    if (!pet || sleeping || waking || callActive || disableConfirmOpen) return;
     setOptionsOpen(true);
   }
 
@@ -846,7 +1503,14 @@ export default function DafeiyuApp() {
   }
 
   function beginPetDrag(event) {
-    if (event.button !== 0 || event.isPrimary === false) return;
+    if (
+      event.button !== 0
+      || event.isPrimary === false
+      || sleeping
+      || waking
+      || callActive
+      || disableConfirmOpen
+    ) return;
     skipPetClick.current = false;
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -876,7 +1540,14 @@ export default function DafeiyuApp() {
   async function sendMessage(event) {
     event?.preventDefault();
     const trimmed = text.trim();
-    if (!trimmed || sending || voicePhaseBusy || !pet) return;
+    if (
+      !trimmed
+      || sending
+      || voicePhaseBusy
+      || !pet
+      || greetingPending
+      || callRef.current.phase !== CALL_IDLE
+    ) return;
     if (countChars(trimmed) > pet.limits.message) {
       setSendError(`一句话最多 ${pet.limits.message} 个字。`);
       return;
@@ -900,7 +1571,8 @@ export default function DafeiyuApp() {
         setText('');
         setOperatorMode(false);
         setOperatorWaitSession(outcome.status === 'waiting' && outcome.sessionId ? outcome.sessionId : '');
-        setSpeechBubble(operatorOutcomeText(outcome));
+        if (confirmOpenRef.current) return;
+        showBubble(operatorOutcomeText(outcome));
         changeReaction(outcome.status === 'replied' ? 'happy' : 'idle');
         if (outcome.status === 'replied' && outcome.reply && pet.voiceOutputEnabled) readReply(outcome.reply);
         return;
@@ -909,7 +1581,8 @@ export default function DafeiyuApp() {
       const reply = next.messages[next.messages.length - 1]?.text ?? '';
       setPet(next);
       setText('');
-      setSpeechBubble(reply);
+      if (confirmOpenRef.current) return;
+      showBubble(reply);
       changeReaction('happy');
       if (next.voiceOutputEnabled && reply) readReply(reply);
     } catch (error) {
@@ -939,7 +1612,7 @@ export default function DafeiyuApp() {
         return;
       }
       setOperatorWaitSession(outcome.status === 'waiting' && outcome.sessionId ? outcome.sessionId : '');
-      setSpeechBubble(operatorOutcomeText(outcome));
+      showBubble(operatorOutcomeText(outcome));
       changeReaction(outcome.status === 'replied' ? 'happy' : 'idle');
       if (outcome.status === 'replied' && outcome.reply && pet.voiceOutputEnabled) readReply(outcome.reply);
     } catch (error) {
@@ -965,7 +1638,7 @@ export default function DafeiyuApp() {
       }
       setOperatorWaitSession('');
       setOperatorMode(false);
-      setSpeechBubble(operatorOutcomeText(outcome));
+      showBubble(operatorOutcomeText(outcome));
     } catch (error) {
       setSendError(readableError(error));
     } finally {
@@ -989,18 +1662,8 @@ export default function DafeiyuApp() {
     setOperatorMode((value) => !value);
   }
 
-  async function hide() {
-    stopReading();
-    setReadingNotice(null);
-    setOptionsOpen(false);
-    setSpeechBubble('');
-    setSendError('');
-    if (voicePhase !== 'idle') await cancelRecording();
-    try {
-      await invoke('dafeiyu_hide');
-    } catch (error) {
-      setSendError(readableError(error));
-    }
+  function hide() {
+    requestDisable();
   }
 
   function openSettings() {
@@ -1017,6 +1680,7 @@ export default function DafeiyuApp() {
 
   async function cancelRecording() {
     transcriptionEpoch.current += 1;
+    voicePurposeRef.current = 'draft';
     const capture = recorderRef.current;
     recorderRef.current = null;
     recordingSelectionRef.current = null;
@@ -1034,8 +1698,12 @@ export default function DafeiyuApp() {
 
   async function startRecording() {
     if (sending || voicePhase !== 'idle') return;
+    const callVoice = voicePurposeRef.current === 'call';
+    if (callVoice && callRef.current.phase !== CALL_CONNECTED) return;
+    if (!callVoice && callRef.current.phase !== CALL_IDLE) return;
     if (!voiceReady.canRecord) {
       setVoiceNotice({ tone: 'error', text: voiceReady.text });
+      voicePurposeRef.current = 'draft';
       return;
     }
     stopReading();
@@ -1060,6 +1728,7 @@ export default function DafeiyuApp() {
         recordingSelectionRef.current = null;
         setVoicePhase('idle');
         setRecordSeconds(0);
+        voicePurposeRef.current = 'draft';
         setVoiceNotice({ tone: 'error', text: recordingFailureText(error) });
       });
       if (recorderRef.current !== capture) {
@@ -1074,6 +1743,7 @@ export default function DafeiyuApp() {
       recordingSelectionRef.current = null;
       setVoicePhase('idle');
       setRecordSeconds(0);
+      voicePurposeRef.current = 'draft';
       if (error?.kind !== 'cancelled') {
         setVoiceNotice({ tone: 'error', text: recordingFailureText(error) });
       }
@@ -1112,6 +1782,12 @@ export default function DafeiyuApp() {
         setVoiceNotice({ tone: 'info', text: '没有听清这段话，草稿没有变化。可以再录一次。' });
         return;
       }
+      if (voicePurposeRef.current === 'call') {
+        setVoicePhase('idle');
+        setRecordSeconds(0);
+        await submitCallMessage(transcript, { fromVoice: true });
+        return;
+      }
       const nextDraft = appendTranscript(text, transcript);
       setText(nextDraft);
       const limit = pet?.limits.message ?? Number.MAX_SAFE_INTEGER;
@@ -1142,6 +1818,42 @@ export default function DafeiyuApp() {
     }
   }
 
+  function startDraftRecording() {
+    voicePurposeRef.current = 'draft';
+    void startRecording();
+  }
+
+  function startCallRecording() {
+    if (callRef.current.phase !== CALL_CONNECTED || sending || voicePhase !== 'idle') return;
+    voicePurposeRef.current = 'call';
+    void startRecording();
+  }
+
+  useEffect(() => {
+    if (pet?.enabled !== false) return;
+    greetingTokenRef.current += 1;
+    setGreetingPending(false);
+    stopReading();
+    setReadingNotice(null);
+    if (voicePhase !== 'idle') void cancelRecording();
+    setOptionsOpen(false);
+    setSettingsOpen(false);
+    confirmOpenRef.current = false;
+    setDisableConfirmOpen(false);
+    setDisableError('');
+    setDisabling(false);
+    if (callRef.current.phase !== CALL_IDLE) {
+      commitCall(hangUpCallSession(callRef.current));
+      setCallText('');
+      setCallNotice('');
+      setCallElapsed(0);
+    }
+    setSpeechBubble('');
+    setSendError('');
+    setReaction('idle');
+    setSleepState('awake');
+  }, [pet?.enabled]);
+
   const microphoneLabel = voicePhase === 'recording'
     ? '停止录音并用 DSH 官方语音转写'
     : voicePhase === 'starting'
@@ -1161,10 +1873,20 @@ export default function DafeiyuApp() {
             ? `用 DSH 官方语音输入：${voiceReady.text}`
             : voiceReady.text;
   const windowScale = (pet?.sizePercent ?? 80) / 100;
+  const canStartCall = Boolean(pet?.enabled)
+    && sleepState === 'awake'
+    && !callActive
+    && !sending
+    && !voicePhaseBusy
+    && !greetingPending
+    && !disableConfirmOpen
+    && !loading;
+  requestDisableRef.current = requestDisable;
 
   return (
     <div
       className="dafeiyu-app"
+      data-pet-enabled={pet?.enabled === false ? 'false' : 'true'}
       style={{
         '--pet-scale': windowScale,
         width: `${100 / windowScale}vw`,
@@ -1172,9 +1894,9 @@ export default function DafeiyuApp() {
       }}
     >
       <div className="pet-window">
-        <div className="pet-base" inert={settingsOpen || undefined}>
+        <div className="pet-base" inert={settingsOpen || disableConfirmOpen || undefined}>
           {!pet ? (
-            <div className="pet-boot" aria-live="polite">
+            <div className="pet-boot" data-hit-region aria-live="polite">
               {loadError ? (
                 <>
                   <div className="boot-mark" aria-hidden="true">…</div>
@@ -1192,30 +1914,52 @@ export default function DafeiyuApp() {
                 </>
               )}
             </div>
-          ) : (
+          ) : !pet.enabled ? null : (
             <>
               <section
                 className="pet-stage"
                 aria-label={`${name}的动作`}
-                inert={optionsOpen || undefined}
+                inert={optionsOpen || callActive || disableConfirmOpen || undefined}
               >
                 <button
                   ref={petButton}
                   type="button"
                   className="pet-tap"
-                  onClick={openOptions}
+                  onClick={(event) => {
+                    if (sleeping) {
+                      if (skipPetClick.current && (event?.detail ?? 0) > 0) {
+                        skipPetClick.current = false;
+                        return;
+                      }
+                      wakePet();
+                      return;
+                    }
+                    openOptions(event);
+                  }}
                   onPointerDown={beginPetDrag}
                   onPointerMove={movePetDrag}
                   onPointerUp={(event) => finishPointerDrag(event.pointerId)}
                   onPointerCancel={(event) => finishPointerDrag(event.pointerId)}
                   onLostPointerCapture={(event) => finishPointerDrag(event.pointerId)}
-                  aria-haspopup="dialog"
-                  aria-expanded={optionsOpen}
-                  aria-controls="pet-options"
-                  aria-label={`打开${name}的对话与设置`}
-                  title="点一下，和大肥鱼说话"
+                  aria-haspopup={sleeping || waking ? undefined : 'dialog'}
+                  aria-expanded={sleeping || waking ? undefined : optionsOpen}
+                  aria-controls={sleeping || waking ? undefined : 'pet-options'}
+                  aria-label={sleeping
+                    ? `唤醒${name}`
+                    : waking
+                      ? `${name}正在醒来`
+                      : `打开${name}的对话与设置`}
+                  title={sleeping
+                    ? '点一下，叫醒大肥鱼'
+                    : waking
+                      ? '正在揉眼睛、起身…'
+                      : '点一下，和大肥鱼说话'}
                 >
-                  <PetSprite action={visual} replay={animationEpoch} />
+                  <PetSprite
+                    action={visual}
+                    replay={animationEpoch}
+                    onHitmask={handleHitmask}
+                  />
                 </button>
               </section>
 
@@ -1260,6 +2004,7 @@ export default function DafeiyuApp() {
                   <section
                     id="pet-options"
                     className="pet-options"
+                    data-hit-region
                     role="dialog"
                     aria-modal="false"
                     aria-label={`${name}的对话与设置`}
@@ -1303,8 +2048,8 @@ export default function DafeiyuApp() {
                           className="icon-button"
                           onClick={openSettings}
                           disabled={!pet || sending || voicePhaseBusy}
-                          aria-label="打开名字、性格、大小、记忆与声音设置"
-                          title={sending || voicePhaseBusy ? '等大肥鱼忙完再改设定' : '名字、性格、大小、记忆与声音'}
+                          aria-label="打开名字、大小、记忆与声音设置"
+                          title={sending || voicePhaseBusy ? '等大肥鱼忙完再改设定' : '名字、大小、记忆与声音'}
                         >
                           <SettingsIcon />
                         </button>
@@ -1312,8 +2057,8 @@ export default function DafeiyuApp() {
                           type="button"
                           className="icon-button hide-button"
                           onClick={hide}
-                          aria-label="把大肥鱼藏到 Folio 托盘"
-                          title="藏到托盘，想见时从 Folio 托盘菜单找回来"
+                          aria-label="关闭大肥鱼（会先确认）"
+                          title="关闭大肥鱼（会先确认；可从托盘重新打开）"
                         >
                           <span aria-hidden="true">—</span>
                         </button>
@@ -1467,10 +2212,22 @@ export default function DafeiyuApp() {
                           />
                           <button
                             type="button"
+                            className="call-button"
+                            onClick={startCall}
+                            disabled={!canStartCall}
+                            aria-label={`给${name}打电话（应用内语音或文字通话）`}
+                            title={canStartCall
+                              ? '应用内语音/文字通话，不拨打真实电话号码'
+                              : '现在不能发起通话'}
+                          >
+                            <PhoneIcon />
+                          </button>
+                          <button
+                            type="button"
                             className={`mic-button${voicePhase === 'recording' ? ' is-recording' : ''}`}
                             onClick={() => {
                               if (voicePhase === 'recording') void stopRecording();
-                              else if (voicePhase === 'idle') void startRecording();
+                              else if (voicePhase === 'idle') startDraftRecording();
                             }}
                             disabled={sending
                               || voicePhase === 'starting'
@@ -1507,6 +2264,148 @@ export default function DafeiyuApp() {
                   </section>
                 </div>
               )}
+
+              {callActive && (
+                <div className="pet-call-layer">
+                  <section
+                    className="pet-call-panel"
+                    data-hit-region
+                    role="dialog"
+                    aria-label={`与${name}的通话`}
+                  >
+                    <header className="pet-call-header">
+                      <div className="pet-call-identity">
+                        <span className={`call-dot is-${call.phase}`} aria-hidden="true" />
+                        <div>
+                          <p className="settings-eyebrow">应用内通话 · 不拨打真实电话</p>
+                          <h2 className="pet-call-title">
+                            {call.phase === CALL_DIALING
+                              ? `正在给${name}打电话…`
+                              : `和${name}通话中`}
+                          </h2>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="call-hangup"
+                        onClick={() => hangUpCall()}
+                        aria-label="挂断电话"
+                        title="挂断并回到通话前的状态"
+                      >
+                        挂断
+                      </button>
+                    </header>
+                    <div className="pet-call-body">
+                      <div className="pet-call-status" role="status" aria-live="polite">
+                        <span>
+                          {call.phase === CALL_DIALING
+                            ? '正在接通…'
+                            : `通话中 ${elapsedText(callElapsed)}`}
+                        </span>
+                        {callNotice && <span className="pet-call-notice">{callNotice}</span>}
+                      </div>
+                      {voicePhaseBusy && (
+                        <div className={`voice-bar is-${voicePhase}`} role="status" aria-live="polite">
+                          <span className={`voice-dot${voicePhase === 'recording' ? ' is-live' : ''}`} aria-hidden="true" />
+                          <span className="voice-bar-copy">
+                            {voicePhase === 'starting'
+                              ? '正在打开麦克风…'
+                              : voicePhase === 'recording'
+                                ? `正在听你说… ${elapsedText(recordSeconds)} / ${elapsedText(maxRecordSeconds)}`
+                                : '正在用 DSH 官方语音转写…'}
+                          </span>
+                          <button type="button" className="voice-cancel" onClick={() => void cancelRecording()}>
+                            取消
+                          </button>
+                        </div>
+                      )}
+                      {voiceNotice && (
+                        <p
+                          className={`voice-notice is-${voiceNotice.tone}`}
+                          role={voiceNotice.tone === 'error' ? 'alert' : 'status'}
+                        >
+                          {voiceNotice.text}
+                        </p>
+                      )}
+                      {call.phase === CALL_CONNECTED && (
+                        <form
+                          className="call-compose"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            void submitCallMessage(callText);
+                          }}
+                        >
+                          <input
+                            className="settings-input call-input"
+                            value={callText}
+                            onChange={(event) => {
+                              setCallText(event.target.value);
+                              if (sendError) setSendError('');
+                            }}
+                            placeholder={voiceReady.canRecord
+                              ? `对${name}说点什么，或点麦克风说话…`
+                              : `对${name}说点什么…`}
+                            disabled={sending || voicePhase === 'transcribing'}
+                            aria-label="通话中输入想说的话"
+                          />
+                          <button
+                            type="button"
+                            className={`mic-button${voicePhase === 'recording' ? ' is-recording' : ''}`}
+                            onClick={() => {
+                              if (voicePhase === 'recording') void stopRecording();
+                              else if (voicePhase === 'idle') startCallRecording();
+                            }}
+                            disabled={sending
+                              || voicePhase === 'starting'
+                              || voicePhase === 'transcribing'
+                              || (voicePhase === 'idle' && !voiceReady.canRecord)}
+                            aria-label={microphoneLabel}
+                            aria-pressed={voicePhase === 'recording'}
+                            title={microphoneTitle}
+                          >
+                            {voicePhase === 'recording'
+                              ? <StopIcon />
+                              : voicePhase === 'starting' || voicePhase === 'transcribing'
+                                ? <Spinner />
+                                : <MicrophoneIcon />}
+                          </button>
+                          <button
+                            type="submit"
+                            className="send-button"
+                            disabled={!callText.trim() || sending || voicePhaseBusy}
+                            aria-label="在通话中发送"
+                            title="发送（Enter）"
+                          >
+                            {sending ? <Spinner /> : <SendIcon />}
+                          </button>
+                        </form>
+                      )}
+                      <p className="call-help">
+                        {call.phase === CALL_DIALING
+                          ? '正在把应用内对话和语音通道接起来，不会拨出真实电话号码。'
+                          : pet?.voiceOutputEnabled
+                            ? '可以对麦克风说话，也可以打字；回复会显示在气泡里，并按现有「回复朗读」设置尝试朗读。'
+                            : voiceReady.canRecord
+                              ? '可以对麦克风说话，也可以打字；回复会显示在气泡里。「回复朗读」关闭时不会出声。'
+                              : '官方语音输入未就绪时仍可打字通话；回复会显示在气泡里。'}
+                      </p>
+                      {readingPhase !== 'idle' && (
+                        <div className="voice-bar is-reading" role="status" aria-live="polite">
+                          <span className="voice-dot is-speaking" aria-hidden="true" />
+                          <span className="voice-bar-copy">
+                            {readingPhase === 'preparing'
+                              ? '正在用 DSH 官方语音准备朗读…'
+                              : '正在朗读这条回复…'}
+                          </span>
+                          <button type="button" className="voice-cancel" onClick={stopReading}>
+                            停止
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </section>
+                </div>
+              )}
             </>
           )}
         </div>
@@ -1517,7 +2416,50 @@ export default function DafeiyuApp() {
             onClose={closeSettings}
             onChanged={setPet}
             voiceOutputStatus={voiceOutputStatus}
+            onRequestDisable={requestDisable}
           />
+        )}
+
+        {disableConfirmOpen && pet && (
+          <div className="pet-confirm-layer" role="presentation">
+            <section
+              className="disable-confirm"
+              data-hit-region
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="disable-confirm-title"
+              aria-describedby="disable-confirm-help"
+            >
+              <span className="confirm-seal" aria-hidden="true">鱼</span>
+              <p className="settings-eyebrow">先确认一下</p>
+              <h2 id="disable-confirm-title">真的要把{name}关掉吗？</h2>
+              <p id="disable-confirm-help" className="disable-confirm-copy">
+                关掉后会停止显示和活动。想再见时，可以从托盘菜单选择「显示大肥鱼（桌宠开关）」重新打开。
+              </p>
+              {disableError && (
+                <p className="settings-error" role="alert">{disableError}</p>
+              )}
+              <div className="disable-confirm-actions">
+                <button
+                  type="button"
+                  className="primary-button"
+                  onClick={cancelDisable}
+                  disabled={disabling}
+                  autoFocus
+                >
+                  再陪陪我
+                </button>
+                <button
+                  type="button"
+                  className="danger-button"
+                  onClick={() => void confirmDisable()}
+                  disabled={disabling}
+                >
+                  {disabling ? <><Spinner /> 正在关闭…</> : '确定关闭'}
+                </button>
+              </div>
+            </section>
+          </div>
         )}
       </div>
     </div>

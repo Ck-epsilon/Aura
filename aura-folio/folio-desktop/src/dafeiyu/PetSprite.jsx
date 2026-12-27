@@ -12,12 +12,13 @@ import storyTailUrl from './assets/story-tail-256.webp'
 import inbetweenSleepUrl from './assets/inbetween-sleep-256.webp'
 import expressionsUrl from './assets/expressions-256.webp'
 import actionsUrl from './assets/actions-256.webp'
-import { IDLE_FIDGET_PLAN, buildIdleTimeline, idleMotionAt } from './petMotion.js'
+import { createIdlePlan, buildIdleTimeline, idleMotionAt } from './petMotion.js'
+import { frameHitmask } from './petHitmask.js'
 
 // Only the drawings this tiny companion uses are bundled. The source project's
 // frames/times (manifest.v4.json) are the timing authority; do not substitute
 // older hand-written clip tables.
-const ATLAS_SOURCES = {
+export const ATLAS_SOURCES = {
   'idle-front': { url: idleFrontUrl, width: 512 },
   'dense-wave': { url: denseWaveUrl, width: 512 },
   reactions: { url: reactionsUrl, width: 256 },
@@ -57,8 +58,6 @@ function clipDuration(name) {
   const clip = manifest.clips[name]
   return clip ? clip.times.reduce((sum, ms) => sum + ms, 0) : 0
 }
-
-const idleTimeline = buildIdleTimeline(IDLE_FIDGET_PLAN, clipDuration)
 
 export function petClipDuration(name) {
   return clipDuration(name)
@@ -100,7 +99,7 @@ function frameStyle({ atlas: atlasName, frame }) {
   }
 }
 
-function sampleAt(action, elapsed) {
+function sampleAt(action, elapsed, idleTimeline) {
   if (action !== 'idle') return { clip: action, ...frameAt(action, elapsed) }
   const motion = idleMotionAt(elapsed, idleTimeline)
   return { clip: motion.clip, ...frameAt(motion.clip, motion.elapsed) }
@@ -111,15 +110,16 @@ function sampleAt(action, elapsed) {
  * CSS sprite (not video): every drawing is transparent WebP from the source
  * sheet, and all timing comes from manifest.v4.json.
  */
-export function PetSprite({ action = 'idle', replay = 0 }) {
-  const [sample, setSample] = useState(() => sampleAt(action, 0))
+export function PetSprite({ action = 'idle', replay = 0, onHitmask }) {
+  const [idleTimeline] = useState(() => buildIdleTimeline(createIdlePlan(), clipDuration))
+  const [sample, setSample] = useState(() => sampleAt(action, 0, idleTimeline))
 
   useEffect(() => {
     let animationFrame = 0
     let lastKey = ''
     const start = performance.now()
     const paint = (elapsed) => {
-      const next = sampleAt(action, elapsed)
+      const next = sampleAt(action, elapsed, idleTimeline)
       const key = `${next.clip}:${next.atlas}:${next.frame}`
       if (key !== lastKey) {
         lastKey = key
@@ -136,7 +136,24 @@ export function PetSprite({ action = 'idle', replay = 0 }) {
     }
     animationFrame = window.requestAnimationFrame(tick)
     return () => window.cancelAnimationFrame(animationFrame)
-  }, [action, replay])
+  }, [action, replay, idleTimeline])
+
+  useEffect(() => {
+    if (!onHitmask) return undefined
+    let alive = true
+    const atlas = manifest.atlases[sample.atlas]
+    const source = ATLAS_SOURCES[sample.atlas]
+    if (!atlas || !source) return undefined
+    frameHitmask({
+      atlasName: sample.atlas,
+      atlas,
+      source,
+      frame: sample.frame,
+    }).then((mask) => {
+      if (alive) onHitmask(mask)
+    }).catch(() => undefined)
+    return () => { alive = false }
+  }, [sample.atlas, sample.frame, onHitmask])
 
   return (
     <div

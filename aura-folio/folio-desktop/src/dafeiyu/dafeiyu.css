@@ -288,7 +288,8 @@ html[data-surface="dafeiyu"] #root {
 
 .icon-button svg,
 .send-button svg,
-.mic-button svg {
+.mic-button svg,
+.call-button svg {
   width: 18px;
   height: 18px;
   fill: none;
@@ -665,8 +666,6 @@ html[data-surface="dafeiyu"] #root {
   -webkit-user-select: none;
   filter: drop-shadow(0 9px 9px rgba(43, 78, 124, 0.2));
   transform-origin: 50% 92%;
-  animation: pet-sprite-breathe 3.4s ease-in-out infinite;
-  will-change: transform;
 }
 
 .pet-chat {
@@ -905,13 +904,30 @@ html[data-surface="dafeiyu"] #root {
   transition: transform 0.12s ease, background 0.15s ease, color 0.15s ease;
 }
 
-.mic-button:hover:not(:disabled) {
+.call-button {
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  color: #4f7a70;
+  background: rgba(63, 124, 108, 0.11);
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.mic-button:hover:not(:disabled),
+.call-button:hover:not(:disabled) {
   color: #385c8e;
   background: rgba(76, 111, 157, 0.17);
   transform: translateY(-1px);
 }
 
-.mic-button:disabled {
+.mic-button:disabled,
+.call-button:disabled {
   color: rgba(81, 100, 127, 0.4);
   background: rgba(89, 112, 147, 0.08);
   cursor: default;
@@ -1629,6 +1645,232 @@ html[data-surface="dafeiyu"] #root {
   outline: none;
 }
 
+/* In-app call panel: a local conversation surface, never a telephony UI. */
+.pet-call-layer {
+  position: absolute;
+  z-index: 18;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 1px 1px;
+  pointer-events: none;
+}
+
+.pet-call-panel {
+  pointer-events: auto;
+  width: 100%;
+  max-height: calc(100% - 138px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  border-radius: 26px;
+  background: linear-gradient(180deg, rgba(255, 251, 244, 0.98), rgba(248, 246, 241, 0.97));
+  box-shadow:
+    0 22px 46px -18px rgba(33, 56, 87, 0.33),
+    inset 0 1px 0 rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(18px);
+  animation: pet-options-in 0.17s ease-out;
+}
+
+.pet-call-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 12px 8px 14px;
+}
+
+.pet-call-identity {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.pet-call-identity > div {
+  min-width: 0;
+}
+
+.pet-call-title {
+  margin: 0;
+  overflow: hidden;
+  color: var(--pet-ink);
+  font-family: var(--pet-serif);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.call-dot {
+  flex: 0 0 10px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #d49a63;
+  box-shadow: 0 0 0 4px rgba(212, 154, 99, 0.15);
+  animation: pet-pulse 1.2s ease-in-out infinite;
+}
+
+.call-dot.is-connected {
+  background: #5a9b84;
+  box-shadow: 0 0 0 4px rgba(90, 155, 132, 0.15);
+}
+
+.call-hangup {
+  flex: 0 0 auto;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 999px;
+  color: #fff8f3;
+  background: linear-gradient(145deg, #c36f62, #a9544a);
+  box-shadow: 0 6px 13px -9px rgba(122, 49, 39, 0.7);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.call-hangup:hover {
+  filter: brightness(1.05);
+}
+
+.pet-call-body {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 0 12px 12px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.pet-call-status {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+  color: #4f6380;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.pet-call-notice {
+  color: #71819a;
+  font-size: 10.5px;
+  text-align: right;
+}
+
+.pet-call-body .voice-bar,
+.pet-call-body .voice-notice {
+  margin: 0;
+}
+
+.call-compose {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.call-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 8px 10px;
+}
+
+.call-help {
+  margin: 0 2px;
+  color: var(--pet-ink-faint);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.pet-confirm-layer {
+  position: absolute;
+  z-index: 60;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 1px 1px;
+  pointer-events: none;
+}
+
+.disable-confirm {
+  pointer-events: auto;
+  width: 100%;
+  padding: 15px 18px 15px;
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  border-radius: 26px;
+  background: linear-gradient(180deg, #fffaf2, #f5f1eb);
+  box-shadow:
+    0 22px 48px -18px rgba(33, 56, 87, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  text-align: center;
+  animation: pet-sheet-in 0.16s ease-out;
+}
+
+.confirm-seal {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  margin: 0 auto 5px;
+  border-radius: 11px;
+  color: #fffaf0;
+  background: linear-gradient(145deg, #6e8fbd, #466792);
+  box-shadow: 0 6px 12px -7px rgba(40, 68, 107, 0.65);
+  font-family: var(--pet-serif);
+  font-size: 16px;
+}
+
+.disable-confirm h2 {
+  margin: 2px 0 6px;
+  color: var(--pet-ink);
+  font-family: var(--pet-serif);
+  font-size: 19px;
+  line-height: 1.35;
+}
+
+.disable-confirm-copy {
+  margin: 0 0 11px;
+  color: var(--pet-ink-soft);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.disable-confirm-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.disable-confirm .settings-error {
+  margin: 0 0 10px;
+}
+
+.pet-enabled-section,
+.proactive-section,
+.voice-output-section {
+  display: block;
+}
+
+.pet-enabled-section .memory-copy,
+.proactive-section .memory-copy {
+  margin-top: 5px;
+}
+
+.pet-enabled-section .settings-message,
+.pet-enabled-section .settings-error,
+.proactive-section .settings-message,
+.proactive-section .settings-error {
+  margin-top: 7px;
+}
+
 @keyframes pet-pulse {
   0%, 100% { opacity: 0.6; transform: scale(0.9); }
   50% { opacity: 1; transform: scale(1.15); }
@@ -1646,11 +1888,6 @@ html[data-surface="dafeiyu"] #root {
 @keyframes pet-breathe {
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.045); }
-}
-
-@keyframes pet-sprite-breathe {
-  0%, 100% { transform: translateY(0) scale(1); }
-  50% { transform: translateY(-3px) scale(1.018, 1.028); }
 }
 
 @keyframes pet-record-glow {
@@ -1675,16 +1912,5 @@ html[data-surface="dafeiyu"] #root {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
-  }
-}
-
-@layer motion {
-  @media (prefers-reduced-motion: reduce) {
-    /* 大肥鱼的呼吸与眨眼是桌宠本体，不是装饰动效；用户明确要求可见动作，
-       因此即使系统偏好减少动效，本体仍保留较慢的呼吸。其余界面动效仍收敛。
-       launcher.css 的全局减弱动效重置在 motion 层，故这里进入同一层。 */
-    .dafeiyu-app .pet-sprite {
-      animation: pet-sprite-breathe 4.2s ease-in-out infinite !important;
-    }
   }
 }

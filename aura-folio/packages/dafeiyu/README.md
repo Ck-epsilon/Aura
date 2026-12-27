@@ -4,14 +4,16 @@ Folio 大肥鱼桌宠的内部通道，只接受 Folio 自启 Host 注入的随�
 （`x-folio-dafeiyu-token`）。没有 `FOLIO_DAFEIYU_TOKEN` 时不注册任何路由。
 
 - `POST /auraf-dafeiyu/chat`：用 DSH 当前默认模型完成一次不带 `sessionId`、工具或
-  Agent 的模型调用。名字、性格和对话记忆由 Folio 桌面程序保存在
-  `%APPDATA%\dev.aurafolio.folio\dafeiyu`；本包不读写 DSH 会话或存储。
+  Agent 的模型调用。名字、内部核心性格文本和对话记忆由 Folio 桌面程序保存在
+  `%APPDATA%\dev.aurafolio.folio\dafeiyu`；核心性格文本不会通过桌面状态或设置界面
+  暴露给用户。本包不读写 DSH 会话或存储。
 - `GET /auraf-dafeiyu/speech`：可选地读取 DSH 官方 `speechController.catalog()`；
   官方语音输入插件未启用时返回 `{available:false}`，不影响文字聊天。
 - `POST /auraf-dafeiyu/speech`：把桌宠录好的 WAV 交给 DSH 官方
   `speechController.transcribe()`，复用官方 `speechToText` provider。本包不调用
-  聊天模型、不写 Session/附件，也不把录音或转写写入桌面记忆；结果只交给桌宠放进
-  可编辑草稿，用户按发送后才进入桌宠自己的对话历史。
+  聊天模型、不写 Session/附件，也不把录音或转写写入桌面记忆；普通聊天里结果交给
+  桌宠放进可编辑草稿，用户按发送后才进入桌宠自己的对话历史；应用内通话里，录音
+  结束后的转写会作为当前通话消息发送。
 - `GET /auraf-dafeiyu/speech-output`：只读列出 DSH 官方 `ctx.textToSpeech` 的
   provider 就绪情况，供桌宠“回复朗读”显示；没有官方朗读插件或未选 provider 时
   返回 `{available:false, reason}`，不影响文字聊天。
@@ -21,7 +23,8 @@ Folio 大肥鱼桌宠的内部通道，只接受 Folio 自启 Host 注入的随�
   本包不落盘音频、不写 Session、不把朗读加到模型请求；没有服务返回 503，上游
   失败保留官方错误码。是否朗读由桌宠自己的 `settings.json`
   （`voiceOutputEnabled`，默认 `false`）决定，不是本包的全局开关；同一个
-  `settings.json` 还保存 Folio 窗口大小 `sizePercent`（默认 `80`）。
+  `settings.json` 还保存 Folio 窗口大小 `sizePercent`（默认 `80`）、显示开关
+  `enabled`（默认 `true`）与主动打招呼 `proactiveGreetingEnabled`（默认 `true`）。
 - `POST /auraf-dafeiyu/operator`：在 DSH 默认工作区新建一个名为「大肥鱼代办」的真实
   会话，通过 `sessionController.create()`、`prompt()`、`rename()` 和 `wait()` 把用户
   明确委派的一件事交给 DSH Agent。返回 `{sessionId, status, reply}`；`status` 为

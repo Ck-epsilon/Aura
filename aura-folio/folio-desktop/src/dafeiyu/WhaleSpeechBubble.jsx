@@ -13,6 +13,7 @@ export function WhaleSpeechBubble({
   return (
     <div
       className={`pet-speech pet-whale-bubble is-${kind}`}
+      data-hit-region
       role={role}
       aria-label={ariaLabel}
     >

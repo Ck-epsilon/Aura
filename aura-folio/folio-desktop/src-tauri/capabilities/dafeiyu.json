@@ -1,7 +1,11 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "dafeiyu",
-  "description": "仅大肥鱼自己的本地窗口：允许拖动无边框窗口。聊天、名字、性格、记忆都由受窗口标签保护的专用命令完成，不授予主窗口或官方 Host 页面任何额外权限。",
+  "description": "仅大肥鱼自己的本地窗口：允许拖动无边框窗口及接收托盘开关/关闭确认事件。聊天、名字、记忆与启停状态都由受窗口标签保护的专用命令完成，不授予主窗口或官方 Host 页面任何额外权限。",
   "windows": ["dafeiyu"],
-  "permissions": ["core:window:allow-start-dragging"]
+  "permissions": [
+    "core:window:allow-start-dragging",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
 }
