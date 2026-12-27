@@ -4,7 +4,7 @@
 
 ## 本包实际交付什么
 
-- `package.json` 声明 `private: true`、`type: "module"`，要求 DSH `>=0.4.0-rc.1 <0.4.0`。这是兼容声明，不代表每个预发布或补丁版本均已实测；下面三份官方预设副本和四个新角色预设只按 DSH `0.3.0-rc.4` 核对，升级时须重新对照官方声明。
+- `package.json` 声明 `private: true`、`type: "module"`，要求 DSH `>=0.4.0-rc.1 <0.4.0`。这是兼容声明，不代表每个预发布或补丁版本均已实测；下面三份官方预设副本和四个新角色预设已按 DSH `0.4.0-rc.1` 的官方预设核对（`scripts/test-handoff-presets.cjs`），升级时须重新对照官方声明。
 - `dsh.bundle.patch` 是有序数组：先 `./cordis.patch.yml` 汇总 AuraFolio 行及官方 cookie 配置，再依次覆盖 `./presets/standard.patch.yml`、`./presets/ptc.patch.yml`、`./presets/cordis.patch.yml`，最后用 `./presets/deep-roles.patch.yml` 插入四个角色预设。
 - 发布清单含入口 `index.js`、根补丁、`presets/*.patch.yml`、locale、本详情所在的 `docs` 与图标。`index.js` 的 `apply()` 为空；包本身不注册工具、槽位、命令、服务、路由或存储。
 - 当前 bundle 声明八个实现包：`theme`、`core`、`cardea`、`rail`、`tools`、`settings`、`handoff`、`terminologize`。没有记忆实现包。

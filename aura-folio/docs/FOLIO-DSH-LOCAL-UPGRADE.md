@@ -62,6 +62,8 @@ node node_modules\@tauri-apps\cli\tauri.js bundle --config src-tauri\tauri.unsig
 
 - 最终 exe 13,911,040 bytes，version 0.3.7，sha256 `A41DE255C21AF5C2B40180F4BDB5A9F24A63CED36C824021F03BDB1D369B4D67`。
 - **这是构建产物的 hash，不等于安装后的 hash。** NSIS 安装会把 exe 内三字节的 `TAURI_BUNDLE_TYPE_VAR` 标记从 `UNK` 改成 `NSS`：最终安装文件等长，SHA-256 为 `726B7585DF0465FE492E73CB7D555F41EC2E51171922AC8563F4B92696CCAEBA`。不要把它当损坏或篡改；验收用 FileVersion 0.3.7、真实启动日志和实际 Host 行为。
+- 安装命令必须保留 npm 11.19 的 install-scripts 警告：传 `--loglevel=warn`，**不能传 `--loglevel=error`**，否则 `npm warn install-scripts ... --allow-scripts=<names>` 被吞掉，`skipped_install_scripts` 永远返回空，rebuild 分支静默不触发。交付前门禁 F-01 已实测并修复；回归测试覆盖警告文本→名单解析→无名单时失败。
+- 验收 live 还要核对 `C:\Users\cxk\AppData\Local\Folio\packages` 相对该 commit 的资源清单/哈希。只查 exe 版本或 hash 不够：22:06 后另一个并发分支改写过 live packages，虽然进程仍是 0.3.7 + rc.1，但已不是冻结候选的精确产物。
 - 最终 NSIS 36,652,303 bytes，version 0.3.7，sha256 `39B73AAA01E892986FA9D97ED08F0FE5B6C056A683BA7B50BA8EA5A8D0A577EF`。
 - 工作树在 E: 的 `.aurafolio` 下有 Low integrity / `DENY DeleteChild` ACL：从那里直接执行安装器会 `EPERM`（npm cache、改备份名等）。**先复制安装器到 `C:\Users\cxk\AppData\Local\Temp` 的普通目录再运行**。构建产物已被去 `LA`。
 - 改产品代码后要重新构建；改 `docs` 不重建，除非要让文档进随包资源。

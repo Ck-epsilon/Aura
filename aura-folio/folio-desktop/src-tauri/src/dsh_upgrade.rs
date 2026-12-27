@@ -1405,18 +1405,25 @@ pub(crate) fn rollback_upgrade(
     )
 }
 
-fn install_target(plan: &UpgradePlan) -> Result<(bool, Vec<String>), String> {
+fn npm_install_args(plan: &UpgradePlan) -> Vec<String> {
     let package = format!("{DSH_PACKAGE}@{}", plan.target_version);
-    let args = vec![
+    vec![
         "install".to_string(),
         "--global".to_string(),
         "--prefix".to_string(),
         plain_string(&plan.installation.prefix),
         "--no-audit".to_string(),
         "--no-fund".to_string(),
-        "--loglevel=error".to_string(),
+        // npm 11.19+ hides the install-scripts warning below warn; that
+        // warning is the only source of the --allow-scripts list we need for
+        // the rebuild below. Do not pass --loglevel=error here again.
+        "--loglevel=warn".to_string(),
         package,
-    ];
+    ]
+}
+
+fn install_target(plan: &UpgradePlan) -> Result<(bool, Vec<String>), String> {
+    let args = npm_install_args(plan);
     let output = command_output(
         &plan.installation.npm,
         &args,
@@ -2277,5 +2284,49 @@ mod tests {
             fs::read_to_string(deepest.join("payload.txt")).unwrap(),
             "level 11"
         );
+    }
+
+    #[test]
+    fn npm_install_keeps_install_script_warnings_visible() {
+        let (_temp, plan, _home, _app_data) = setup();
+        let args = npm_install_args(&plan);
+        assert!(args.contains(&"--loglevel=warn".to_string()));
+        assert!(!args.iter().any(|arg| arg == "--loglevel=error"));
+        let expected = format!("@deepseek-ai/dsh@{}", plan.target_version);
+        assert_eq!(
+            args.last().map(String::as_str),
+            Some(expected.as_str())
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn npm_install_script_warning_yields_the_exact_allow_list_or_fails() {
+        let status = Command::new("cmd")
+            .args(["/D", "/C", "exit 0"])
+            .status()
+            .unwrap();
+        let warning = "npm warn install-scripts 1 packages have install scripts not yet covered by allowScripts:\n\
+npm warn install-scripts   node-pty@1.2.0-beta.15 (install: node scripts/prebuild.js)\n\
+npm warn install-scripts Run `npm install -g --allow-scripts=node-pty` to allow these scripts once";
+        let output = Output {
+            status,
+            stdout: Vec::new(),
+            stderr: warning.as_bytes().to_vec(),
+        };
+        assert_eq!(skipped_install_scripts(&output), vec!["node-pty".to_string()]);
+        assert!(npm_says_install_scripts_were_skipped(&output));
+
+        let malformed = "npm warn install-scripts 1 packages have install scripts not yet covered by allowScripts:\n";
+        let output = Output {
+            status: Command::new("cmd")
+                .args(["/D", "/C", "exit 0"])
+                .status()
+                .unwrap(),
+            stdout: Vec::new(),
+            stderr: malformed.as_bytes().to_vec(),
+        };
+        assert!(skipped_install_scripts(&output).is_empty());
+        assert!(npm_says_install_scripts_were_skipped(&output));
     }
 }
