@@ -27,6 +27,8 @@ import {
 } from '../src/dafeiyu/petSleep.js'
 import {
   SPEECH_BUBBLE_TTL_MS,
+  asyncResultDisposition,
+  createVisibleEffectQueue,
   fallbackGreeting,
   greetingAlreadyShown,
   localGreetingPeriod,
@@ -148,6 +150,25 @@ test('speech bubbles expire after 10 seconds and greeting is bounded to once per
   markGreetingShown(storage, evening)
   assert.equal(greetingAlreadyShown(storage, evening), true)
   assert.equal(greetingAlreadyShown(storage, new Date(2026, 11, 28, 9, 0, 0)), false)
+  assert.deepEqual(asyncResultDisposition({ enabled: true, confirming: false }), { visible: true, defer: false })
+  assert.deepEqual(asyncResultDisposition({ enabled: true, confirming: true }), { visible: false, defer: true })
+  assert.deepEqual(asyncResultDisposition({ enabled: false, confirming: false }), { visible: false, defer: false })
+  assert.deepEqual(asyncResultDisposition({ enabled: false, confirming: true }), { visible: false, defer: false })
+  const queue = createVisibleEffectQueue()
+  const direct = queue.offer({ bubble: '直接显示' }, { enabled: true, confirming: false })
+  assert.equal(direct.visible, true)
+  assert.equal(direct.defer, false)
+  const deferred = queue.offer({ bubble: '取消后回放' }, { enabled: true, confirming: true })
+  assert.deepEqual(deferred, { visible: false, defer: true })
+  queue.offer({ bubble: '第二个结果' }, { enabled: true, confirming: true })
+  assert.deepEqual(queue.drain(), [{ bubble: '取消后回放' }, { bubble: '第二个结果' }])
+  assert.deepEqual(queue.drain(), [])
+  queue.offer({ bubble: '确认关闭则丢弃' }, { enabled: true, confirming: true })
+  queue.clear()
+  assert.deepEqual(queue.drain(), [])
+  const discarded = queue.offer({ bubble: '已关闭' }, { enabled: false, confirming: false })
+  assert.deepEqual(discarded, { visible: false, defer: false })
+  assert.deepEqual(queue.drain(), [])
 })
 
 test('desktop settings source no longer renders or edits the core personality prompt', async () => {

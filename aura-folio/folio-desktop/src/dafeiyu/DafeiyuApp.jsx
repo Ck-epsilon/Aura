@@ -41,6 +41,7 @@ import {
 } from './petSleep.js';
 import {
   SPEECH_BUBBLE_TTL_MS,
+  createVisibleEffectQueue,
   fallbackGreeting,
   greetingAlreadyShown,
   localGreetingPeriod,
@@ -609,6 +610,10 @@ export default function DafeiyuApp() {
   const callAttemptRef = useRef(0);
   const enabledRef = useRef(true);
   const confirmOpenRef = useRef(false);
+  const pendingConfirmEffectsRef = useRef(null);
+  if (!pendingConfirmEffectsRef.current) {
+    pendingConfirmEffectsRef.current = createVisibleEffectQueue();
+  }
   const preConfirmUiRef = useRef(null);
   const hitMaskRef = useRef(null);
   const regionFrameRef = useRef(0);
@@ -1269,6 +1274,27 @@ export default function DafeiyuApp() {
     setBubbleEpoch((epoch) => epoch + 1);
   }
 
+  function applyVisibleEffect(effect) {
+    if (!effect) return;
+    if (effect.error) {
+      setSendError(effect.error);
+      return;
+    }
+    if (effect.bubble) showBubble(effect.bubble);
+    if (effect.reaction) changeReaction(effect.reaction);
+    if (effect.readReply) readReply(effect.readReply);
+  }
+
+  function queueOrApplyEffect(effect) {
+    const disposition = pendingConfirmEffectsRef.current.offer(effect, {
+      enabled: enabledRef.current,
+      confirming: confirmOpenRef.current,
+    });
+    if (disposition.visible) {
+      applyVisibleEffect(effect);
+    }
+  }
+
   function commitCall(next) {
     callRef.current = next;
     setCall(next);
@@ -1431,6 +1457,7 @@ export default function DafeiyuApp() {
         }
       : { reaction, optionsOpen, settingsOpen, speechBubble, sendError };
     preConfirmUiRef.current = base;
+    pendingConfirmEffectsRef.current.clear();
     setOptionsOpen(false);
     setSettingsOpen(false);
     setSpeechBubble('');
@@ -1457,6 +1484,8 @@ export default function DafeiyuApp() {
       if (base.speechBubble) setBubbleEpoch((epoch) => epoch + 1);
       setSendError(base.sendError ?? '');
     }
+    const pending = pendingConfirmEffectsRef.current.drain();
+    for (const effect of pending) applyVisibleEffect(effect);
   }
 
   async function confirmDisable() {
@@ -1572,35 +1601,34 @@ export default function DafeiyuApp() {
     try {
       if (operatorMode) {
         const outcome = await invoke('dafeiyu_operator', { text: trimmed, workspaceWrite: operatorWrite });
-        if (!enabledRef.current) return;
         if (!outcome?.ok) {
-          if (!confirmOpenRef.current) setSendError(operatorOutcomeText(outcome));
+          queueOrApplyEffect({ error: operatorOutcomeText(outcome) });
           return;
         }
-        if (confirmOpenRef.current) return;
         setText('');
         setOperatorMode(false);
         setOperatorWaitSession(outcome.status === 'waiting' && outcome.sessionId ? outcome.sessionId : '');
-        showBubble(operatorOutcomeText(outcome));
-        changeReaction(outcome.status === 'replied' ? 'happy' : 'idle');
-        if (outcome.status === 'replied' && outcome.reply && pet.voiceOutputEnabled) readReply(outcome.reply);
+        queueOrApplyEffect({
+          bubble: operatorOutcomeText(outcome),
+          reaction: outcome.status === 'replied' ? 'happy' : 'idle',
+          readReply: outcome.status === 'replied' && outcome.reply && pet.voiceOutputEnabled
+            ? outcome.reply
+            : '',
+        });
         return;
       }
       const next = await invoke('dafeiyu_send', { text: trimmed });
-      if (!enabledRef.current) return;
       const reply = next.messages[next.messages.length - 1]?.text ?? '';
-      if (confirmOpenRef.current) {
-        setPet(next);
-        setText('');
-        return;
-      }
-      setPet(next);
       setText('');
-      showBubble(reply);
-      changeReaction('happy');
-      if (next.voiceOutputEnabled && reply) readReply(reply);
+      if (!enabledRef.current) return;
+      setPet(next);
+      queueOrApplyEffect({
+        bubble: reply,
+        reaction: 'happy',
+        readReply: next.voiceOutputEnabled && reply ? reply : '',
+      });
     } catch (error) {
-      if (enabledRef.current && !confirmOpenRef.current) setSendError(readableError(error));
+      queueOrApplyEffect({ error: readableError(error) });
     } finally {
       setOperatorWrite(false);
       setSending(false);
@@ -1620,19 +1648,21 @@ export default function DafeiyuApp() {
     setReaction('idle');
     try {
       const outcome = await invoke('dafeiyu_operator_wait', { sessionId: operatorWaitSession });
-      if (!enabledRef.current) return;
-      if (confirmOpenRef.current) return;
       if (!outcome?.ok) {
         setOperatorWaitSession('');
-        setSendError(operatorOutcomeText(outcome));
+        queueOrApplyEffect({ error: operatorOutcomeText(outcome) });
         return;
       }
       setOperatorWaitSession(outcome.status === 'waiting' && outcome.sessionId ? outcome.sessionId : '');
-      showBubble(operatorOutcomeText(outcome));
-      changeReaction(outcome.status === 'replied' ? 'happy' : 'idle');
-      if (outcome.status === 'replied' && outcome.reply && pet.voiceOutputEnabled) readReply(outcome.reply);
+      queueOrApplyEffect({
+        bubble: operatorOutcomeText(outcome),
+        reaction: outcome.status === 'replied' ? 'happy' : 'idle',
+        readReply: outcome.status === 'replied' && outcome.reply && pet.voiceOutputEnabled
+          ? outcome.reply
+          : '',
+      });
     } catch (error) {
-      if (enabledRef.current && !confirmOpenRef.current) setSendError(readableError(error));
+      queueOrApplyEffect({ error: readableError(error) });
     } finally {
       setSending(false);
     }
@@ -1648,17 +1678,15 @@ export default function DafeiyuApp() {
     setReaction('idle');
     try {
       const outcome = await invoke('dafeiyu_operator_cancel', { sessionId: operatorWaitSession });
-      if (!enabledRef.current) return;
-      if (confirmOpenRef.current) return;
       if (!outcome?.ok) {
-        setSendError(operatorOutcomeText(outcome));
+        queueOrApplyEffect({ error: operatorOutcomeText(outcome) });
         return;
       }
       setOperatorWaitSession('');
       setOperatorMode(false);
-      showBubble(operatorOutcomeText(outcome));
+      queueOrApplyEffect({ bubble: operatorOutcomeText(outcome), reaction: 'idle' });
     } catch (error) {
-      if (enabledRef.current && !confirmOpenRef.current) setSendError(readableError(error));
+      queueOrApplyEffect({ error: readableError(error) });
     } finally {
       setSending(false);
     }
@@ -1857,6 +1885,7 @@ export default function DafeiyuApp() {
     setOptionsOpen(false);
     setSettingsOpen(false);
     confirmOpenRef.current = false;
+    pendingConfirmEffectsRef.current.clear();
     setDisableConfirmOpen(false);
     setDisableError('');
     setDisabling(false);

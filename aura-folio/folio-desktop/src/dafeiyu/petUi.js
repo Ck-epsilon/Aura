@@ -5,6 +5,36 @@ export function speechBubbleShouldClose(openedAt, now) {
   return openedAt > 0 && now - openedAt >= SPEECH_BUBBLE_TTL_MS
 }
 
+/**
+ * Decide what to do with an async result after the user started closing the
+ * pet. State (history, wait session, cleared draft) must always converge; only
+ * the visible/audio side effects are deferred or suppressed.
+ */
+export function asyncResultDisposition({ enabled, confirming }) {
+  if (!enabled) return { visible: false, defer: false }
+  if (confirming) return { visible: false, defer: true }
+  return { visible: true, defer: false }
+}
+
+export function createVisibleEffectQueue() {
+  let pending = []
+  return {
+    offer(effect, state) {
+      const disposition = asyncResultDisposition(state)
+      if (disposition.defer) pending.push(effect)
+      return disposition
+    },
+    drain() {
+      const drained = pending
+      pending = []
+      return drained
+    },
+    clear() {
+      pending = []
+    },
+  }
+}
+
 export function localGreetingPeriod(date) {
   const hour = date.getHours()
   if (hour < 5) return '凌晨'
