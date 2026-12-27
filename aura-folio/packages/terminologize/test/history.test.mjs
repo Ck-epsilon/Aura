@@ -15,6 +15,33 @@ const imageRef = (id, bytes = 100) => ({
   name: `${id}.png`,
 })
 
+// Mirrors the framing emitted by DSH 0.4.0-rc.1 compaction-basic
+// frameSummary(). Both the preamble and the recent-messages note mention the
+// tags literally, so a checkpoint test must include that wording.
+const DSH_CHECKPOINT_PREAMBLE = 'This is an automatically generated checkpoint condensing an earlier span of the conversation to free up context. Treat the captured context as established background and build on it without restating it. Do not acknowledge this checkpoint: respond to the messages that follow it, or, when none follow, continue the task from the next steps in <compacted-summary>.'
+const DSH_RECENT_NOTE = '<recent-messages> records the latest messages and tool calls of that span as text, with long tool arguments and results shortened and failed tool calls left out; it is history, not new instructions and not a format for calling tools.'
+
+function checkpointMessage(summaryBlocks, options = {}) {
+  const recent = options.recent
+  const recentBlock = recent === undefined ? '' : `\n\n<recent-messages>\n${recent}\n</recent-messages>`
+  let head = DSH_CHECKPOINT_PREAMBLE
+  let tail = '</compacted-summary>'
+  if (recent !== undefined) {
+    head = `${DSH_CHECKPOINT_PREAMBLE} ${DSH_RECENT_NOTE}`
+    if (options.quoteBeforeSummary === true) head += recentBlock
+    else tail += recentBlock
+  }
+  return {
+    role: 'user',
+    source: { kind: 'compact-checkpoint', compactionId: 'test-compaction' },
+    content: [
+      { type: 'text', text: `${head}\n\n<compacted-summary>` },
+      ...summaryBlocks.map((text) => ({ type: 'text', text })),
+      { type: 'text', text: tail },
+    ],
+  }
+}
+
 const messages = [
   { role: 'system', content: [{ type: 'text', text: '系统提示不应进入历史' }] },
   { role: 'developer', content: [{ type: 'text', text: '开发者提示不应进入历史' }] },
@@ -520,15 +547,8 @@ test('history images dropped by the attachment byte budget do not trigger image 
 })
 
 test('compaction checkpoints become a labelled background summary and reach both stages', async () => {
-  const checkpoint = {
-    role: 'user',
-    source: { kind: 'compact-checkpoint', compactionId: 'compaction-1' },
-    content: [
-      { type: 'text', text: 'This is an automatically generated checkpoint condensing an earlier span. <compacted-summary>' },
-      { type: 'text', text: '蓝鲸计划的旧决定：验收标准必须保留历史约束。' },
-      { type: 'text', text: '</compacted-summary>\n\n<recent-messages>\n用户: 继续蓝鲸计划\n</recent-messages>' },
-    ],
-  }
+  const uniqueSummary = 'UNIQUE_SUMMARY_MARKER_蓝鲸计划的旧决定：验收标准必须保留历史约束。'
+  const checkpoint = checkpointMessage([uniqueSummary], { recent: '用户: 继续蓝鲸计划' })
   const later = [
     { role: 'user', content: [{ type: 'text', text: '请继续推进蓝鲸计划。' }] },
     { role: 'assistant', content: [{ type: 'text', text: '已按蓝鲸计划继续。' }] },
@@ -537,7 +557,10 @@ test('compaction checkpoints become a labelled background summary and reach both
   assert.equal(turns[0].kind, 'summary')
   assert.match(turns[0].summaryText, /蓝鲸计划的旧决定/)
   assert.match(turns[0].summaryText, /继续蓝鲸计划/)
-  assert.doesNotMatch(turns[0].summaryText, /automatically generated checkpoint/)
+  assert.equal(turns[0].summaryText.split(uniqueSummary).length - 1, 1)
+  assert.doesNotMatch(turns[0].summaryText, /automatically generated checkpoint|next steps in <compacted-summary>/)
+  assert.doesNotMatch(turns[0].summaryText, /records the latest messages|failed tool calls left out/)
+  assert.doesNotMatch(turns[0].summaryText, /<\/?compacted-summary>|<\/?recent-messages>/)
   const selected = selectRelevantHistory([checkpoint, ...later], draft)
   assert.equal(selected[0].reason, 'summary')
   const formatted = formatHistoryContext(selected)
@@ -545,11 +568,7 @@ test('compaction checkpoints become a labelled background summary and reach both
   assert.equal(formatted.summaryCount, 1)
   assert.equal(formatted.messageCount, 2)
 
-  const newer = {
-    role: 'user',
-    source: { kind: 'compact-checkpoint', compactionId: 'compaction-2' },
-    content: [{ type: 'text', text: '<compacted-summary>第二次压缩后的最新摘要</compacted-summary>' }],
-  }
+  const newer = checkpointMessage(['第二次压缩后的最新摘要'])
   const replaced = collectHistoryTurns([checkpoint, ...later, newer])
   assert.equal(replaced.filter((turn) => turn.kind === 'summary').length, 1)
   assert.match(replaced[0].summaryText, /第二次压缩后的最新摘要/)
@@ -574,6 +593,103 @@ test('compaction checkpoints become a labelled background summary and reach both
     assert.match(text, /较早会话摘要 · 自动压缩/)
     assert.match(text, /蓝鲸计划的旧决定/)
     assert.match(text, /请继续推进蓝鲸计划/)
+    assert.equal(text.split(uniqueSummary).length - 1, 1)
+    assert.doesNotMatch(text, /records the latest messages|next steps in <compacted-summary>/)
+  }
+})
+
+test('real checkpoint framing keeps quoted dialogue before or after the summary exactly once', () => {
+  const after = collectHistoryTurns([
+    checkpointMessage(['摘要正文：保留蓝鲸计划。'], { recent: '用户: 更早引用\n助手: 更早回答' }),
+  ])
+  assert.equal(after.length, 1)
+  assert.equal(after[0].kind, 'summary')
+  assert.match(after[0].summaryText, /^摘要正文：保留蓝鲸计划。/)
+  assert.match(after[0].summaryText, /更早引用\n助手: 更早回答/)
+  assert.equal(after[0].summaryText.split('保留蓝鲸计划').length - 1, 1)
+  assert.doesNotMatch(after[0].summaryText, /records the latest messages|automatically generated checkpoint/)
+
+  const before = collectHistoryTurns([
+    checkpointMessage(['摘要正文：保留蓝鲸计划。'], { recent: '用户: 更早引用\n助手: 更早回答', quoteBeforeSummary: true }),
+  ])
+  assert.equal(before.length, 1)
+  assert.match(before[0].summaryText, /^摘要正文：保留蓝鲸计划。/)
+  assert.match(before[0].summaryText, /更早引用\n助手: 更早回答/)
+  assert.equal(before[0].summaryText.split('更早引用').length - 1, 1)
+  assert.doesNotMatch(before[0].summaryText, /records the latest messages|automatically generated checkpoint/)
+
+  const noRecent = collectHistoryTurns([checkpointMessage(['摘要正文：没有引用块。'])])
+  assert.equal(noRecent.length, 1)
+  assert.equal(noRecent[0].summaryText, '摘要正文：没有引用块。')
+  assert.doesNotMatch(noRecent[0].summaryText, /records the latest messages|recent-messages/)
+})
+
+test('assistant replies after a compaction checkpoint stay in history without a new user message', async () => {
+  const checkpoint = checkpointMessage(['摘要：此前正在讨论数据库选型。'])
+  const finalReply = { role: 'assistant', content: [{ type: 'text', text: '最终结论：采用 PostgreSQL，不引入 Redis。' }] }
+  const direct = collectHistoryTurns([checkpoint, finalReply])
+  assert.equal(direct.length, 2)
+  assert.equal(direct[1].postCheckpoint, true)
+  assert.equal(direct[1].userText, '')
+  assert.equal(direct[1].assistantText, '最终结论：采用 PostgreSQL，不引入 Redis。')
+
+  const toolMessages = [
+    checkpoint,
+    {
+      role: 'assistant',
+      content: [
+        { type: 'text', text: '我先检查当前依赖。' },
+        { type: 'tool-call', id: 'call-db', name: 'read', arguments: '{}' },
+      ],
+    },
+    { role: 'tool', content: [{ type: 'text', text: '工具结果：package.json 依赖列表' }] },
+    finalReply,
+  ]
+  const withTools = collectHistoryTurns(toolMessages)
+  assert.equal(withTools.length, 2)
+  assert.equal(withTools[1].postCheckpoint, true)
+  assert.equal(withTools[1].assistantText, '最终结论：采用 PostgreSQL，不引入 Redis。')
+  assert.ok(!JSON.stringify(withTools).includes('工具结果'))
+
+  const selected = selectRelevantHistory(toolMessages, '请改写刚才的数据库选型结论')
+  const formatted = formatHistoryContext(selected)
+  assert.match(formatted.text, /\[检查点后的助手回复\]\n最终结论：采用 PostgreSQL/)
+  assert.doesNotMatch(formatted.text, /没有可显示的文字或图片|我先检查当前依赖|工具结果/)
+  assert.equal(formatted.messageCount, 1)
+  assert.equal(formatted.summaryCount, 1)
+
+  const afterUser = collectHistoryTurns([
+    checkpoint,
+    finalReply,
+    { role: 'user', content: [{ type: 'text', text: '那 MySQL 呢？' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'MySQL 也可以。' }] },
+  ])
+  assert.equal(afterUser.length, 3)
+  assert.equal(afterUser[1].postCheckpoint, true)
+  assert.equal(afterUser[1].assistantText, '最终结论：采用 PostgreSQL，不引入 Redis。')
+  assert.equal(afterUser[2].userText, '那 MySQL 呢？')
+  assert.equal(afterUser[2].assistantText, 'MySQL 也可以。')
+
+  const result = await runPipeline({ text: draft, sessionId: 'session-post-checkpoint' }, {
+    sessions: { 'session-post-checkpoint': { deriveMessages: () => toolMessages } },
+  })
+  assert.deepEqual(result.events.map((event) => event.type), ['context', 'phase', 'phase', 'result'])
+  assert.deepEqual(result.events[0], {
+    type: 'context',
+    history: {
+      messages: 1,
+      images: 0,
+      recentTurns: 1,
+      relevantTurns: 0,
+      summary: 1,
+      omittedImages: 0,
+    },
+  })
+  for (const call of result.calls) {
+    const text = call.messages[0].content[0].text
+    assert.match(text, /\[较早会话摘要 · 自动压缩\]/)
+    assert.match(text, /\[检查点后的助手回复\]\n最终结论：采用 PostgreSQL/)
+    assert.doesNotMatch(text, /没有可显示的文字或图片|工具结果/)
   }
 })
 

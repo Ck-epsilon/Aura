@@ -67,16 +67,75 @@ function textBlocks(message) {
   return parts.join('\n')
 }
 
-function checkpointSummaryText(message) {
-  const raw = textBlocks(message)
-  if (!raw) return ''
-  const summary = raw.match(/<compacted-summary>([\s\S]*?)<\/compacted-summary>/i)
-  const recent = raw.match(/<recent-messages>([\s\S]*?)<\/recent-messages>/i)
-  if (!summary) return raw
+function recentMessagesFrom(text, preferLast = false) {
+  if (typeof text !== 'string' || !text) return ''
+  const openTag = '<recent-messages>'
+  const closeTag = '</recent-messages>'
+  const openAt = preferLast ? text.lastIndexOf(openTag) : text.indexOf(openTag)
+  if (openAt < 0) return ''
+  const closeAt = preferLast
+    ? text.lastIndexOf(closeTag)
+    : text.indexOf(closeTag, openAt + openTag.length)
+  if (closeAt <= openAt) return ''
+  return text.slice(openAt + openTag.length, closeAt).trim()
+}
+
+function composeCheckpointText(summary, recent) {
   const parts = []
-  if (summary[1].trim()) parts.push(summary[1].trim())
-  if (recent?.[1]?.trim()) parts.push(`（压缩记录中保留的较早对话）\n${recent[1].trim()}`)
+  if (summary) parts.push(summary)
+  if (recent) parts.push(`（压缩记录中保留的较早对话）\n${recent}`)
   return parts.join('\n\n')
+}
+
+function checkpointSummaryText(message) {
+  const blocks = (Array.isArray(message?.content) ? message.content : [])
+    .filter((block) => block?.type === 'text' && typeof block.text === 'string')
+    .map((block) => block.text)
+  if (blocks.length === 0) return ''
+  const openTag = '<compacted-summary>'
+  const closeTag = '</compacted-summary>'
+  const openIndex = blocks.findIndex((text) => text.trimEnd().endsWith(openTag))
+  let closeIndex = -1
+  if (openIndex >= 0) {
+    closeIndex = blocks.findIndex((text, index) => index > openIndex && text.trimStart().startsWith(closeTag))
+    if (closeIndex < 0) {
+      closeIndex = blocks.findIndex((text, index) => index > openIndex && text.includes(closeTag))
+    }
+  }
+  if (openIndex >= 0 && closeIndex > openIndex) {
+    const openBlock = blocks[openIndex]
+    const openAt = openBlock.lastIndexOf(openTag)
+    const beforeOpen = openBlock.slice(0, openAt)
+    const closeBlock = blocks[closeIndex]
+    const closeAt = closeBlock.indexOf(closeTag)
+    const parts = []
+    const afterOpen = openBlock.slice(openAt + openTag.length).trim()
+    if (afterOpen) parts.push(afterOpen)
+    for (let index = openIndex + 1; index < closeIndex; index += 1) parts.push(blocks[index])
+    const beforeClose = closeBlock.slice(0, closeAt).trim()
+    if (beforeClose) parts.push(beforeClose)
+    const summary = parts.join('\n').trim()
+    const afterClose = closeBlock.slice(closeAt + closeTag.length)
+    let recent = recentMessagesFrom(afterClose)
+    if (!recent) {
+      // quoteBeforeSummary puts the quoted dialogue before the summary. The
+      // recent-messages note itself mentions the literal tag, so prefer the
+      // last opening tag in the head when looking for that quoted block.
+      const head = [...blocks.slice(0, openIndex), beforeOpen].join('\n')
+      recent = recentMessagesFrom(head, true)
+    }
+    return composeCheckpointText(summary, recent)
+  }
+  const raw = blocks.join('\n').trim()
+  if (!raw) return ''
+  const openAt = raw.lastIndexOf(openTag)
+  const closeAt = openAt >= 0 ? raw.indexOf(closeTag, openAt + openTag.length) : -1
+  if (openAt < 0 || closeAt <= openAt) return raw
+  const summary = raw.slice(openAt + openTag.length, closeAt).trim()
+  const beforeOpen = raw.slice(0, openAt)
+  const afterClose = raw.slice(closeAt + closeTag.length)
+  const recent = recentMessagesFrom(afterClose) || recentMessagesFrom(beforeOpen, true)
+  return composeCheckpointText(summary, recent)
 }
 
 function userTextBlocks(message) {
@@ -110,6 +169,8 @@ function imageBlocks(message) {
 export function collectHistoryTurns(messages) {
   const turns = []
   let current = null
+  let afterCheckpoint = false
+  let checkpointAssistant = null
   for (const message of Array.isArray(messages) ? messages : []) {
     if (message?.role === 'user') {
       const sourceKind = message.source?.kind
@@ -118,6 +179,8 @@ export function collectHistoryTurns(messages) {
         // latest checkpoint as a clearly labelled background summary, never as
         // a human turn or as a new instruction.
         current = null
+        afterCheckpoint = true
+        checkpointAssistant = null
         turns.length = 0
         const summaryText = checkpointSummaryText(message)
         if (summaryText) {
@@ -127,9 +190,14 @@ export function collectHistoryTurns(messages) {
       }
       const dialogue = sourceKind === undefined || DIALOGUE_SOURCE_KINDS.has(sourceKind)
       if (!dialogue) {
-        if (NON_DIALOGUE_TURN_KINDS.has(sourceKind)) current = null
+        if (NON_DIALOGUE_TURN_KINDS.has(sourceKind)) {
+          current = null
+          afterCheckpoint = false
+        }
         continue
       }
+      afterCheckpoint = false
+      checkpointAssistant = null
       const userText = userTextBlocks(message)
       const images = imageBlocks(message)
       // A dialogue prompt with only files/offloaded images still starts a
@@ -140,10 +208,21 @@ export function collectHistoryTurns(messages) {
         assistantText: '',
       }
       turns.push(current)
-    } else if (message?.role === 'assistant' && current) {
+    } else if (message?.role === 'assistant') {
       const text = textBlocks(message)
-      // Keep the turn's final assistant text, not intermediate tool-step chatter.
-      if (text) current.assistantText = text
+      if (current) {
+        // Keep the turn's final assistant text, not intermediate tool-step chatter.
+        if (text) current.assistantText = text
+      } else if (afterCheckpoint && text) {
+        // An open-turn auto-compaction can replace the earlier part of the
+        // current turn while keeping its unread tool steps. The assistant's
+        // final reply then follows the checkpoint without a new user message.
+        if (!checkpointAssistant) {
+          checkpointAssistant = { postCheckpoint: true, userText: '', images: [], assistantText: '' }
+          turns.push(checkpointAssistant)
+        }
+        checkpointAssistant.assistantText = text
+      }
     }
   }
   return turns.filter((turn) => turn.kind === 'summary'
@@ -340,6 +419,18 @@ export function formatHistoryContext(turns, options = {}) {
         images: [],
         messages: 0,
         summaries: 1,
+      })
+      continue
+    }
+    if (turn?.postCheckpoint) {
+      const assistantText = clipText(turn.assistantText, maxMessageChars)
+      if (!assistantText) continue
+      sections.push({
+        kind: 'dialogue',
+        text: ['[检查点后的助手回复]', assistantText].join('\n'),
+        images: [],
+        messages: 1,
+        summaries: 0,
       })
       continue
     }
