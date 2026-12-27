@@ -61,6 +61,7 @@ node node_modules\@tauri-apps\cli\tauri.js bundle --config src-tauri\tauri.unsig
 ```
 
 - 最终 exe 13,911,040 bytes，version 0.3.7，sha256 `A41DE255C21AF5C2B40180F4BDB5A9F24A63CED36C824021F03BDB1D369B4D67`。
+- **这是构建产物的 hash，不等于安装后的 hash。** NSIS 安装会把 exe 内三字节的 `TAURI_BUNDLE_TYPE_VAR` 标记从 `UNK` 改成 `NSS`：最终安装文件等长，SHA-256 为 `726B7585DF0465FE492E73CB7D555F41EC2E51171922AC8563F4B92696CCAEBA`。不要把它当损坏或篡改；验收用 FileVersion 0.3.7、真实启动日志和实际 Host 行为。
 - 最终 NSIS 36,652,303 bytes，version 0.3.7，sha256 `39B73AAA01E892986FA9D97ED08F0FE5B6C056A683BA7B50BA8EA5A8D0A577EF`。
 - 工作树在 E: 的 `.aurafolio` 下有 Low integrity / `DENY DeleteChild` ACL：从那里直接执行安装器会 `EPERM`（npm cache、改备份名等）。**先复制安装器到 `C:\Users\cxk\AppData\Local\Temp` 的普通目录再运行**。构建产物已被去 `LA`。
 - 改产品代码后要重新构建；改 `docs` 不重建，除非要让文档进随包资源。
@@ -85,14 +86,14 @@ node node_modules\@tauri-apps\cli\tauri.js bundle --config src-tauri\tauri.unsig
 3. `/S` 静默安装 0.3.7 NSIS；检查安装目录 exe 的 FileVersion 是 0.3.7，并记 SHA。
 4. 启动新的 0.3.7 exe（普通环境，`DSH_HOME=C:\Users\cxk\.dsh`、PATH 带 Node 24.22.3 和 npm 全局前缀）。**不要**在它的环境里设临时的 `DSH_PROFILE_DIR`/`DSH_WEB_URL`/`DSH_SESSION_ID`。
 5. 读新启动的 `folio-launcher.log` 增量：应当先有 `starting pinned DSH update 0.3.0-rc.4 -> 0.4.0-rc.1`，再 `DSH upgraded ...`，再 `official profile ready`、`spawned ... host`、`official Host reported ready on loopback port ...`。第一次等 20–30 分钟（备份 4.3GB + 43k 文件逐个 hash；`sync_all` 较慢）。
-6. 核对：安装 exe 0.3.7 + 哈希；`dsh --version` == `0.4.0-rc.1`；npm 全局 package manifest 同版本；新 Folio PID 与 Hash；新 Host PID/端口、Loopback 连接存在；`storages\workspace.json` 与 `schedule.json` 的 unit.version 从 2 变 3（rc.1 正常迁移）；launcher 日志没有 `launch stopped`。将结果写进 `.aurafolio\folio-rc1-rollout\LIVE-CUTOVER-STATUS.json` / `LIVE-CUTOVER-REPORT.md`。
+6. 核对：安装 exe 0.3.7（安装后 hash 是 726B…）、`dsh --version` == `0.4.0-rc.1`、npm 全局 package manifest 同版本；新 Folio PID 与 Hash；新 Host PID/端口、Loopback 连接存在；`storages\workspace.json` 的 unit.version 从 2 变 3。`schedule.json` 在 rc.1 仍可为 v2：rc.1 `dsh-schedule` 的 domain 是 `version: 3, compatibleVersions: [1,2]`，能读就不必强求变 3（`schedule_list` 成功即是）。launcher 日志没有 `launch stopped`。将结果写进 `.aurafolio\folio-rc1-rollout\LIVE-CUTOVER-STATUS.json` / `LIVE-CUTOVER-REPORT.md`。
 7. 仅当上述全部满足才算完成。若发生 `launch stopped` 或 20–30 分钟没有 `official Host reported ready`：停新 Folio/Host → 还原旧安装目录、全局 dsh 包与 shim、DSH home（含 junction）和 appdata → 启动 0.3.6 → 核对 `dsh --version` 回到 rc.4。不要把失败留成“新 Folio + 不兼容旧 DSH”。
 
 不要做的：
 
 - 不要用 `npm install -g` 的手工命令替代新 Folio 的 pinned 自动升级来掩盖 `dsh_upgrade` 的真实路径；若需手工替代必须明确记为偏差并保留前一步静止快照。
 - 不要清 live profile 的 `node_modules`；只对隔离副本做。
-- 不要把 `.dsh` 的 junction 指向的目标复制进备份；只记录 target，恢复时用 `mklink /J`/`New-Item -ItemType Junction` 重建。
+- 不要把 `.dsh` 的 junction 指向的目标复制进备份；只记录 target，恢复时用 `mklink /J` 重建，或在本机 PowerShell 7.7 用 `New-Item -ItemType Junction -Path <destination> -Value <target>`。**不要用 `-Target`**（PS 7.7 会报参数集无法解析）；`Split-Path -LiteralPath ... -Parent` 同样参数集冲突，用 `[IO.Path]::GetDirectoryName()`。删除旧 home 绝不能用 robocopy `/MIR`（实测会连 junction 目标一起删）：先重命名整个 `.dsh`，再 `/E /XJ` 复制快照、重建 13 个 junction。
 - 不要改 `HKCU\...\Run\Folio Desktop` 或删除用户会话、模型设置、凭据。
 - 不要在切换前改当前 `main` 分支；改动留在 worktree 分支并写明提交和未合并状态。
 
