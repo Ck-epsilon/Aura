@@ -6,7 +6,7 @@
   },
   "private": true,
   "type": "module",
-  "description": "AuraFolio terminology dialog: a composer toolbar button opens a dedicated reframe-to-sharpen flow for manual review, editing, and deliberate sending.",
+  "description": "AuraFolio terminology dialog and model settings: a dedicated reframe-to-sharpen flow for draft requests with optional images, manual review, editing, and deliberate sending.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

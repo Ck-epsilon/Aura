@@ -3,9 +3,10 @@
 维护规则：每次开工前用 `cordis_inspect_query` 取真实契约；dsh 升级时按此表定位
 `docs/upgrade-guide/v<旧版本>/` 条目。
 
-> 这张表按**代码实际注册的槽位**维护，不按设计文档。2026-12-23 加入 `terminologize` 后为
-> **9 个不同槽位**（共 11 个注册点，`main` 与 `sidebar.panellist`、`conversation.session.header.actions`
-> 各注册两次）；其余槽位仍是 2026-12-14 的校验。旧表写的 `conversation.composer.dock` **从未注册**（只留在 theme 的
+> 这张表按**代码实际注册的槽位**维护，不按设计文档。2026-12-23 加入 `terminologize`、2026-12-27 再为它加入自己的
+> 设置页后，本表覆盖 **9 个不同槽位**（`settings.section` 由 `@aurafolio/settings` 与 `@aurafolio/terminologize`
+> 各注册一次，`main`、`sidebar.panellist`、`conversation.session.header.actions` 各有多个注册点）；
+> 其余槽位仍是 2026-12-14 的校验。旧表写的 `conversation.composer.dock` **从未注册**（只留在 theme 的
 > DETAIL.md 文案里）；旧表把 `openSession` / `formatRelative` 当成标准 prop，实际
 > `openSession` 来自 `ctx.uiWorkspace.openSession`、`formatRelative` 来自
 > `ctx.aurafolio.formatRelative`，都是 rail 自己组装的 props，不是槽位契约。
@@ -18,10 +19,11 @@
 | 主面板 | `main`（keyed `aurafolio` / `auraf-remote`） | `@aurafolio/rail` | 低 | ✅ 项目栈面板出内容（工作区/会话/时间） |
 | 官方侧栏入口 | `sidebar.panellist`（list；**不替换 `sidebar`**） | `@aurafolio/rail` | 中 | ✅ 项目栈 / 手机远程 两个入口 |
 | 设置页 | `settings.section`（list，none） | `@aurafolio/settings` | 低 | ✅ 设置里出现 AuraFolio 页（build 299） |
+| 术语化设置页 | `settings.section`（list；`aurafolio-terminologize` order 42；模块为 `@aurafolio/terminologize` 的插件行也会认领它作为该行配置入口） | `@aurafolio/terminologize` | 中（通过 `ctx.fiber.entry` 与可选的 `ctx.get('configEditor')` 把 `config.model` / `config.reasoningEffort` 写回该插件行；模型目录来自 `ctx.llm` 的提供方/模型列表与 `resolveModelInfo`，无编辑器时只读） | ✅ 2026-12-27 隔离 DSH 0.4.0-rc.1 真实验证：设置页显示、保存与刷新后回读正常，配置写回 profile，两阶段请求收到所选模型与 `reasoning_effort: max`（[记录](evidence/2026-12-27-folio-terminologize-model-settings.md)） |
 | 会话头左侧 | `conversation.header.leading`（**single**，0.3 契约） | `@aurafolio/rail` | 中（单座；与其它占位者冲突会抛错，当前官方无占位） | ✅ 会话头 chip 正常；长期自有座位或与官方协调策略待定 |
 | 会话头动作 | `conversation.session.header.actions`（list；`auraf-prev` order -6、`auraf-chip` order -4） | `@aurafolio/rail` | 中（窄行会被 `.titleCluster` 裁剪） | ✅ 窄屏已改 |
 | Chat 节点 | `conversation.chat.node`（keyed `turn-process`，`priority:-1`；读 `usePresentation`） | `@aurafolio/cardea` | 高（占位即替换） | ✅ 0.3.0-rc.1：四模式折叠语义接入；完全展开无隐藏规则、官方过程行与程序调用可见；台账用 `turnProcess.open`；Cardea 无独立折叠开关，官方策略让位时仍保留只读台账头。程序子调用纯逻辑通过，真实 `run_code` 浏览器回归待补；空闲 rAF 151→0（见 `evidence/2026-12-15-cardea-v2.md`） |
-| 输入区工具栏 | `conversation.input.left`（list；`auraf-terminologize` order -5；消费 `useInput` / `inputActions` / `sessionId`） | `@aurafolio/terminologize` | 中（弹窗依赖官方输入状态、快照与草稿/提交动作；不走原生发送按钮路径，样式挂在 portal 与主题 token 上） | ✅ 2026-12-25 隔离 UI 复核通过（[记录](evidence/2026-12-25-folio-terminologize-dialog-ui.md)）；提示词对照评测早于这次弹窗改版，rubric 与候选提示同源，不是独立效度证明（[评测](evidence/2026-12-24-folio-terminologize-real-eval.md)） |
+| 输入区工具栏 | `conversation.input.left`（list；`auraf-terminologize` order -5；消费 `useInput` / `inputActions` / `sessionId`，并经 `ctx.conversation` 读取/串行化当前草稿附件及订阅上传状态） | `@aurafolio/terminologize` | 中（弹窗依赖官方输入状态、草稿附件与上传状态读取、快照与草稿/提交动作；不走原生发送按钮路径，样式挂在 portal 与主题 token 上） | ✅ 2026-12-25 隔离 UI 复核通过（[记录](evidence/2026-12-25-folio-terminologize-dialog-ui.md)）；2026-12-27 图片链路在隔离 DSH 0.4.0-rc.1 的 UI 与本地 loopback 模型上验证，限真实单图草稿、生成/上传等待/发送与普通文件禁用提示（[记录](evidence/2026-12-27-folio-terminologize-images.md)）。模型质量评测的效度边界见[评测](evidence/2026-12-24-folio-terminologize-real-eval.md) |
 
 ## 标准 prop 依赖（不是槽位，但同样会变）
 

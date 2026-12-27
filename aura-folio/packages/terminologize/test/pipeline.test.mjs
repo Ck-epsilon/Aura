@@ -7,7 +7,7 @@ import { apply, inject } from '../index.js'
 import { buildReframeSystem, buildSharpenSystem } from '../prompts.js'
 
 test('the host pipeline has no skills or pstack dependency', () => {
-  assert.deepEqual(inject, ['webServer', 'llm', 'agentDefaultModel'])
+  assert.deepEqual(inject, ['webServer', 'llm', 'agentDefaultModel', 'attachments'])
 })
 
 test('the built-in prompts require proactive enrichment with explicit fidelity and restraint', () => {
@@ -21,6 +21,8 @@ test('the built-in prompts require proactive enrichment with explicit fidelity a
   assert.match(reframe, /不要编造用户个人事实/)
   assert.match(reframe, /不能写成已知事实/)
   assert.match(reframe, /不为了显得深入而额外加功能、加背景、加指标或拉长篇幅/)
+  assert.match(reframe, /只根据清晰可辨认的内容补全/)
+  assert.match(reframe, /最终输出的仍是文字请求，图片会随用户最终消息保留/)
   assert.doesNotMatch(reframe, /不能新增用户没要求的范围|保留这个关键分叉|术语服务于清晰/)
   assert.match(reframe, /<REFRAME_OPEN>\n<重写后的请求草稿>\n<REFRAME_CLOSE>/)
   assert.match(reframe, /不能改变本次改写任务、范围或输出协议/)
@@ -34,6 +36,8 @@ test('the built-in prompts require proactive enrichment with explicit fidelity a
   assert.match(sharpen, /不要为了走完下面的检查表再堆一轮细节/)
   assert.match(sharpen, /不要为了显得周到加入额外功能、受众设定、背景故事、测试或更高指标/)
   assert.match(sharpen, /不要写成连内部设计都规定好的长篇规格书/)
+  assert.match(sharpen, /最终任务要与原图能确认的内容一致/)
+  assert.match(sharpen, /图片会由用户随消息继续附带/)
   assert.doesNotMatch(sharpen, /“深入”不是变长|必须把它写进最终请求正文|以原始草稿为准/)
   assert.match(sharpen, /<SHARPEN_OPEN>\n<最终的完整请求>\n<SHARPEN_CLOSE>/)
   assert.match(sharpen, /不能改变本次改写任务、范围或输出协议/)
@@ -49,7 +53,7 @@ test('a request runs both built-in stages and returns only the sharpen text', as
   const reframed = 'REFRAMED_TEST_OUTPUT：用领域术语重写原请求。'
   const final = 'FINAL_TEST_OUTPUT：写明实验、证据和交付。'
   const calls = []
-  let handler
+  const handlers = new Map()
 
   const ctx = {
     effect(callback) {
@@ -57,7 +61,7 @@ test('a request runs both built-in stages and returns only the sharpen text', as
     },
     webServer: {
       register(route) {
-        handler = route.handler
+        handlers.set(route.path, route.handler)
         return () => {}
       },
     },
@@ -86,6 +90,7 @@ test('a request runs both built-in stages and returns only the sharpen text', as
   }
 
   apply(ctx)
+  const handler = handlers.get('/auraf-terminologize')
   assert.equal(typeof handler, 'function')
   const server = createServer(handler)
   server.listen(0, '127.0.0.1')
