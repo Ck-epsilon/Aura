@@ -106,14 +106,15 @@ pub(crate) fn plan(platform: &str, caddy_path: &Path) -> LanFirewallPlan {
 }
 
 fn message_for(output: &CommandOutput) -> String {
-    let text = if !output.stderr.trim().is_empty() {
-        output.stderr.trim()
-    } else if !output.error.trim().is_empty() {
-        output.error.trim()
-    } else {
+    let pieces: Vec<&str> = [output.stderr.trim(), output.stdout.trim(), output.error.trim()]
+        .into_iter()
+        .filter(|text| !text.is_empty())
+        .collect();
+    if pieces.is_empty() {
         return format!("netsh 退出码 {}", output.code);
-    };
-    text.chars().take(300).collect()
+    }
+    let detail: String = pieces.join(" ").chars().take(300).collect();
+    format!("netsh 退出码 {}：{detail}", output.code)
 }
 
 pub(crate) fn ensure(
@@ -224,6 +225,33 @@ mod tests {
             }
         });
         assert!(cancelled.unwrap_err().contains("UAC"));
+    }
+
+    #[test]
+    fn netsh_stdout_failure_keeps_the_reason() {
+        let caddy = Path::new(r"C:\Program Files\Folio\caddy.exe");
+        let plan = plan("win32", caddy);
+        let error = ensure(&plan, &|spec, _| {
+            if spec.script.is_some() {
+                CommandOutput {
+                    code: 1,
+                    stdout: "'bogus' is not a valid argument for this command.".to_string(),
+                    stderr: String::new(),
+                    error: String::new(),
+                }
+            } else {
+                CommandOutput {
+                    code: 1,
+                    stdout: "No rules match the specified criteria.".to_string(),
+                    stderr: String::new(),
+                    error: String::new(),
+                }
+            }
+        })
+        .expect_err("add should fail");
+        assert!(error.contains("设置 Windows 防火墙失败"), "{error}");
+        assert!(error.contains("netsh 退出码 1"), "{error}");
+        assert!(error.contains("not a valid argument"), "{error}");
     }
 
     #[test]

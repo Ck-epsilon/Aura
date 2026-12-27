@@ -510,14 +510,14 @@ async function testLanOnlyFallback() {
     lanOnly: true,
     retryExhausted: true,
     lastError: 'cloudflared exited',
-    lanWarning: '局域网备用未就绪：UAC 提权被取消',
+    lanWarning: '',
   })
   await mount.settle()
   let tree = mount.tree
   check('a LAN-only fallback keeps its QR visible', tree.props.modal.qr === '<svg data-test="lan-only-qr"></svg>')
   check(
-    'a LAN-only fallback is identified and shows the firewall warning',
-    String(tree.props.line).includes('仅局域网可用') && String(tree.props.line).includes('局域网备用未就绪'),
+    'a LAN-only fallback is identified',
+    String(tree.props.line).includes('仅局域网可用'),
   )
   check(
     'a LAN-only fallback offers both disconnect and tunnel retry',
@@ -552,6 +552,29 @@ async function testLanOnlyFallback() {
   await mount.settle()
   check('closing a LAN-only popup leaves the fallback running', closed === 1 && app.bridge.take().length === 0)
   mount.unmount()
+
+  const tunnelOnly = popupMount(() => {})
+  queue = tunnelOnly.app.bridge.take()
+  tunnelOnly.app.bridge.settle(queue[0].id, true, {
+    active: true,
+    phase: 'connected',
+    mode: 'auto',
+    capabilities: { auto: true },
+    qr: '<svg data-test="tunnel-qr"></svg>',
+    lanOnly: false,
+    lanWarning: '局域网备用未就绪：UAC 提权被取消',
+  })
+  await tunnelOnly.mount.settle()
+  tree = tunnelOnly.mount.tree
+  check(
+    'a tunnel connection with an unavailable LAN backup never claims LAN-only',
+    String(tree.props.line).includes('局域网备用未就绪') && !String(tree.props.line).includes('仅局域网可用'),
+  )
+  check(
+    'a tunnel connection with an unavailable LAN backup offers no tunnel retry',
+    !buttonIn(tree, 'data-auraf-remote-retry'),
+  )
+  tunnelOnly.mount.unmount()
 }
 
 async function testQrRefresh() {

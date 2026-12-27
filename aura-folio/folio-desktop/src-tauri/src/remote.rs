@@ -416,6 +416,17 @@ impl State {
             && self.caddy.is_some()
             && (!self.public_url.is_empty() || !self.smart_entry.is_empty())
     }
+
+    fn lan_fallback_ready(&self) -> bool {
+        // The LAN listener can exist while Windows still blocks it. Only
+        // advertise LAN-only when the startup firewall step succeeded; a
+        // failed approval clears this until the next start retries it.
+        self.mode == "auto"
+            && self.lan_warning.is_empty()
+            && !self.lan.is_empty()
+            && self.caddy.is_some()
+            && self.helper.is_some()
+    }
 }
 
 struct Core {
@@ -1752,7 +1763,7 @@ impl RemoteService {
                     return Err(format!("局域网直连启动失败：{error}"));
                 }
                 Err(error) => {
-                    lan_warning = format!("局域网备用未就绪：{error}");
+                    lan_warning = format!("局域网备用未就绪：{error}；断开手机远程后重新开启可重试");
                     crate::log(&format!("remote: {lan_warning}"));
                 }
             }
@@ -2068,10 +2079,7 @@ impl RemoteService {
                 state.previous_url = state.public_url.clone();
             }
             state.public_url.clear();
-            let lan_fallback = state.mode == "auto"
-                && !state.lan.is_empty()
-                && state.caddy.is_some()
-                && state.helper.is_some();
+            let lan_fallback = state.lan_fallback_ready();
             state.lan_only = lan_fallback;
             if state.mode == "auto" {
                 if lan_fallback {
@@ -4919,6 +4927,7 @@ mod tests {
         let snapshot = service.start("auto");
         assert_eq!(snapshot["phase"], "connected", "{snapshot}");
         assert_eq!(snapshot["active"], true);
+        assert_eq!(snapshot["lanOnly"], false);
         assert_eq!(calls.load(Ordering::SeqCst), 2);
         assert!(snapshot["lanWarning"]
             .as_str()
@@ -4929,6 +4938,74 @@ mod tests {
         let candidates = snapshot["candidates"].as_array().unwrap();
         assert!(candidates.iter().any(|item| item["kind"] == "lan"));
         assert!(candidates.iter().any(|item| item["kind"] == "tunnel"));
+    }
+
+    #[test]
+    fn auto_mode_without_lan_firewall_does_not_advertise_lan_only() {
+        let mock = MockDsh::start();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let runner_calls = calls.clone();
+        let options = RemoteOptions {
+            platform: "win32".to_string(),
+            lan_provider: Some(test_lan_provider()),
+            tunnel_override: Some(PathBuf::from("node")),
+            tunnel_override_args: Some(vec!["-e".to_string(), "process.exit(1)".to_string()]),
+            tunnel_timeout_ms: 2_000,
+            retry_delays_ms: vec![180, 300],
+            stable_reset_ms: 5_000,
+            guard_poll_ms: 20,
+            lan_firewall_runner: Some(Arc::new(move |spec, _| {
+                runner_calls.fetch_add(1, Ordering::SeqCst);
+                ipv6::CommandOutput {
+                    code: if spec.script.is_some() {
+                        ipv6::UAC_CANCELLED
+                    } else {
+                        1
+                    },
+                    stdout: String::new(),
+                    stderr: String::new(),
+                    error: String::new(),
+                }
+            })),
+            ..test_options()
+        };
+        let harness = RemoteHarness::new("auto-firewall-cancel-tunnel-fail", options);
+        let service = &harness.service;
+        service.set_host(mock.port, "T".to_string(), 1);
+
+        let snapshot = service.start("auto");
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert!(snapshot["lanWarning"]
+            .as_str()
+            .is_some_and(|warning| warning.contains("UAC")), "{snapshot}");
+
+        let exhausted = wait_until(Duration::from_secs(10), || {
+            service.status()["retryExhausted"] == true
+                && service.status()["phase"] == "disconnected"
+        });
+        let status = service.status();
+        assert!(exhausted, "{status}");
+        assert_eq!(status["phase"], "disconnected", "{status}");
+        assert_eq!(status["active"], false, "{status}");
+        assert_eq!(status["localPort"], 0, "{status}");
+        assert_eq!(status["lanOnly"], false, "{status}");
+        assert_eq!(status["qr"], "", "{status}");
+        assert_eq!(status["url"], "", "{status}");
+        assert!(status["lanWarning"]
+            .as_str()
+            .is_some_and(|warning| warning.contains("UAC")), "{status}");
+        assert!(status["lastError"]
+            .as_str()
+            .is_some_and(|error| error.contains("cloudflared")), "{status}");
+        assert!(!harness.app_data.join("remote-caddy.json").exists());
+
+        let before = calls.load(Ordering::SeqCst);
+        let retried = service.retry();
+        assert_eq!(retried["lanOnly"], false, "{retried}");
+        assert!(
+            calls.load(Ordering::SeqCst) > before,
+            "manual retry did not run the firewall step again: {retried}"
+        );
     }
 
     #[test]
