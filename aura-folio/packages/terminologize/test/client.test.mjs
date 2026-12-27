@@ -238,7 +238,18 @@ test('progress context events carry selected history counts and format the dialo
   const contexts = []
   const originalFetch = globalThis.fetch
   globalThis.fetch = async () => eventResponse([
-    { type: 'context', history: { messages: 4, images: 1 } },
+    {
+      type: 'context',
+      history: {
+        messages: 5,
+        images: 1,
+        recentTurns: 2,
+        relevantTurns: 1,
+        summary: 1,
+        omittedImages: 2,
+        imageOmission: 'provider',
+      },
+    },
     { type: 'phase', phase: 'reframe' },
     { type: 'phase', phase: 'sharpen' },
     { type: 'result', text: '最终稿' },
@@ -253,7 +264,35 @@ test('progress context events carry selected history counts and format the dialo
       (history) => contexts.push(history),
     )
     assert.equal(finalText, '最终稿')
-    assert.deepEqual(contexts, [{ messages: 4, images: 1 }])
+    assert.deepEqual(contexts, [{
+      messages: 5,
+      images: 1,
+      recentTurns: 2,
+      relevantTurns: 1,
+      summary: 1,
+      omittedImages: 2,
+      imageOmission: 'provider',
+    }])
+    assert.equal(
+      historySummary({
+        messages: 5,
+        images: 1,
+        recentTurns: 2,
+        relevantTurns: 1,
+        summary: 1,
+        omittedImages: 2,
+        imageOmission: 'provider',
+      }),
+      '本次会参考当前会话中 5 条历史消息（含最近 2 轮与 1 轮相关旧消息，含 1 张历史图片），以及较早会话的自动压缩摘要。另有 2 张历史图片未附带（当前模型或提供方的图片限制）。',
+    )
+    assert.equal(
+      historySummary({ messages: 2, images: 0, recentTurns: 1, relevantTurns: 0, summary: 0, omittedImages: 1, imageOmission: 'model' }),
+      '本次会参考当前会话中 2 条历史消息（含最近 1 轮）。另有 1 张历史图片未附带（当前术语化模型不支持或未确认支持图片）。',
+    )
+    assert.equal(
+      historySummary({ messages: 0, images: 0, recentTurns: 0, relevantTurns: 0, summary: 1, omittedImages: 0 }),
+      '本次会参考当前会话中较早会话的自动压缩摘要。',
+    )
     assert.equal(historySummary({ messages: 4, images: 1 }), '本次会参考当前会话中 4 条相关历史消息（含 1 张历史图片）。')
     assert.equal(historySummary({ messages: 2, images: 0 }), '本次会参考当前会话中 2 条相关历史消息。')
     assert.equal(historySummary(null), '')

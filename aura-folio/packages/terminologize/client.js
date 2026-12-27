@@ -133,8 +133,38 @@ window.__ModuleLoader__.load({
     function historySummary(history) {
       const messages = Number.isInteger(history?.messages) ? history.messages : 0
       const images = Number.isInteger(history?.images) ? history.images : 0
-      if (messages <= 0) return ''
-      return `本次会参考当前会话中 ${messages} 条相关历史消息${images > 0 ? `（含 ${images} 张历史图片）` : ''}。`
+      const summary = Number.isInteger(history?.summary) ? history.summary : 0
+      if (messages <= 0 && summary <= 0) return ''
+      const recentTurns = Number.isInteger(history?.recentTurns) ? history.recentTurns : null
+      const relevantTurns = Number.isInteger(history?.relevantTurns) ? history.relevantTurns : null
+      const omitted = Number.isInteger(history?.omittedImages) ? history.omittedImages : 0
+      let text
+      if (messages > 0) {
+        if (recentTurns !== null && relevantTurns !== null) {
+          const parts = []
+          if (recentTurns > 0) parts.push(`最近 ${recentTurns} 轮`)
+          if (relevantTurns > 0) parts.push(`${relevantTurns} 轮相关旧消息`)
+          const counts = parts.length > 0 ? `（含${parts.join('与 ')}${images > 0 ? `，含 ${images} 张历史图片` : ''}）` : ''
+          text = `本次会参考当前会话中 ${messages} 条历史消息${counts}`
+        } else {
+          text = `本次会参考当前会话中 ${messages} 条相关历史消息${images > 0 ? `（含 ${images} 张历史图片）` : ''}`
+        }
+        if (summary > 0) text += '，以及较早会话的自动压缩摘要'
+        text += '。'
+      } else {
+        text = `本次会参考当前会话中${summary > 1 ? ` ${summary} 段` : ''}较早会话的自动压缩摘要。`
+      }
+      if (omitted > 0) {
+        const reason = history?.imageOmission === 'model'
+          ? '（当前术语化模型不支持或未确认支持图片）'
+          : history?.imageOmission === 'provider'
+            ? '（当前模型或提供方的图片限制）'
+            : history?.imageOmission === 'budget'
+              ? '（超出本次图片预算）'
+              : '（受当前环境图片限额限制）'
+        text += `另有 ${omitted} 张历史图片未附带${reason}。`
+      }
+      return text
     }
 
     async function consumeProgress(response, onPhase, onContext) {
@@ -171,7 +201,15 @@ window.__ModuleLoader__.load({
           const messages = Number(event.history?.messages)
           const images = Number(event.history?.images)
           if (onContext && Number.isFinite(messages) && messages >= 0 && Number.isFinite(images) && images >= 0) {
-            onContext({ messages: Math.floor(messages), images: Math.floor(images) })
+            const history = { messages: Math.floor(messages), images: Math.floor(images) }
+            for (const key of ['recentTurns', 'relevantTurns', 'summary', 'omittedImages']) {
+              const value = Number(event.history?.[key])
+              if (Number.isFinite(value) && value >= 0) history[key] = Math.floor(value)
+            }
+            if (['model', 'provider', 'budget'].includes(event.history?.imageOmission)) {
+              history.imageOmission = event.history.imageOmission
+            }
+            onContext(history)
           }
         } else if (event?.type === 'result') {
           if (typeof event.text !== 'string' || !event.text.trim()) throw new Error('本地服务没有返回最终稿')
@@ -1238,6 +1276,8 @@ html[data-auraf-theme-motion='off'] .auraf-term-spinner { animation: none !impor
             role: 'status',
             'data-auraf-terminologize-history': dialog.history.messages,
             'data-auraf-terminologize-history-images': dialog.history.images,
+            'data-auraf-terminologize-history-summary': dialog.history.summary ?? 0,
+            'data-auraf-terminologize-history-omitted': dialog.history.omittedImages ?? 0,
           }, historyNoteText)
         : null
 

@@ -7,15 +7,20 @@ export const HISTORY_LIMITS = Object.freeze({
   recentTurns: 2,
   maxChars: 12000,
   maxMessageChars: 2000,
+  maxSummaryChars: 4000,
   maxImages: 4,
 })
 
 const TURN_OVERHEAD = 96
+const SUMMARY_OVERHEAD = 64
+const ORDER_NOTE_OVERHEAD = 180
 const IMAGE_NOTE_OVERHEAD = 220
 const MIN_OLDER_TURN_SCORE = 3
+const RELEVANT_BUDGET_SHARE = 0.6
 const SEGMENTER = new Intl.Segmenter('zh', { granularity: 'word' })
 const CJK_CHAR = /^[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]$/u
 const REMINDER_BLOCK = /^<system-reminder(?:\s[^>]*)?>[\s\S]*<\/system-reminder>$/i
+const COMPACT_CHECKPOINT_KIND = 'compact-checkpoint'
 
 // DSH's compaction-basic treats these user-role sources as dialogue input.
 // Keep the same set so answers to questions, IM, agent, schedule and goal
@@ -62,6 +67,18 @@ function textBlocks(message) {
   return parts.join('\n')
 }
 
+function checkpointSummaryText(message) {
+  const raw = textBlocks(message)
+  if (!raw) return ''
+  const summary = raw.match(/<compacted-summary>([\s\S]*?)<\/compacted-summary>/i)
+  const recent = raw.match(/<recent-messages>([\s\S]*?)<\/recent-messages>/i)
+  if (!summary) return raw
+  const parts = []
+  if (summary[1].trim()) parts.push(summary[1].trim())
+  if (recent?.[1]?.trim()) parts.push(`（压缩记录中保留的较早对话）\n${recent[1].trim()}`)
+  return parts.join('\n\n')
+}
+
 function userTextBlocks(message) {
   const content = Array.isArray(message?.content) ? message.content : []
   const parts = []
@@ -96,6 +113,18 @@ export function collectHistoryTurns(messages) {
   for (const message of Array.isArray(messages) ? messages : []) {
     if (message?.role === 'user') {
       const sourceKind = message.source?.kind
+      if (sourceKind === COMPACT_CHECKPOINT_KIND) {
+        // A compaction checkpoint replaces the earlier surface. Keep only the
+        // latest checkpoint as a clearly labelled background summary, never as
+        // a human turn or as a new instruction.
+        current = null
+        turns.length = 0
+        const summaryText = checkpointSummaryText(message)
+        if (summaryText) {
+          turns.push({ kind: 'summary', summaryText, userText: '', assistantText: '', images: [] })
+        }
+        continue
+      }
       const dialogue = sourceKind === undefined || DIALOGUE_SOURCE_KINDS.has(sourceKind)
       if (!dialogue) {
         if (NON_DIALOGUE_TURN_KINDS.has(sourceKind)) current = null
@@ -117,7 +146,10 @@ export function collectHistoryTurns(messages) {
       if (text) current.assistantText = text
     }
   }
-  return turns.filter((turn) => turn.userText || turn.assistantText || turn.images.length > 0)
+  return turns.filter((turn) => turn.kind === 'summary'
+    || turn.userText
+    || turn.assistantText
+    || turn.images.length > 0)
 }
 
 function tokensFor(text) {
@@ -138,20 +170,39 @@ function tokensFor(text) {
 
 /**
  * Choose prior turns worth showing to the terminology stages: the newest few
- * turns are always kept, older turns need a shared meaningful term, and a
- * character budget bounds the total. Returned turns stay in chronological order.
+ * turns are kept when they fit, older turns need a shared meaningful term and
+ * get a reserved share of the budget so long recent chatter cannot starve them,
+ * and a code-point budget bounds the total. Returned turns stay in chronological
+ * order. A compaction summary is always kept as a separate background item.
  */
 export function selectRelevantHistory(messages, draft, options = {}) {
   const maxTurns = options.maxTurns ?? HISTORY_LIMITS.maxTurns
   const recentTurns = Math.max(0, options.recentTurns ?? HISTORY_LIMITS.recentTurns)
   const maxChars = options.maxChars ?? HISTORY_LIMITS.maxChars
   const maxMessageChars = options.maxMessageChars ?? HISTORY_LIMITS.maxMessageChars
+  const maxSummaryChars = options.maxSummaryChars ?? HISTORY_LIMITS.maxSummaryChars
   if (!(maxTurns > 0) || !(maxChars > 0)) return []
   const turns = collectHistoryTurns(messages)
   if (turns.length === 0) return []
 
+  const summary = turns.find((turn) => turn.kind === 'summary')
+  const dialogue = []
+  turns.forEach((turn, index) => {
+    if (turn.kind !== 'summary') dialogue.push({ turn, index })
+  })
+  let usedChars = 0
+  let selectedSummary = null
+  if (summary) {
+    const text = clipText(summary.summaryText, Math.max(0, Math.min(maxSummaryChars, maxChars - SUMMARY_OVERHEAD)))
+    if (text) {
+      selectedSummary = { ...summary, summaryText: text, reason: 'summary', index: 0 }
+      usedChars += codePointLength(text) + SUMMARY_OVERHEAD
+    }
+  }
+  if (dialogue.length === 0) return selectedSummary ? [selectedSummary] : []
+
   const draftTokens = tokensFor(draft)
-  const turnTokens = turns.map((turn) => tokensFor(`${turn.userText}\n${turn.assistantText}`))
+  const turnTokens = dialogue.map(({ turn }) => tokensFor(`${turn.userText}\n${turn.assistantText}`))
   const frequency = new Map()
   for (const tokens of turnTokens) {
     for (const token of tokens.keys()) frequency.set(token, (frequency.get(token) ?? 0) + 1)
@@ -160,125 +211,229 @@ export function selectRelevantHistory(messages, draft, options = {}) {
     let score = 0
     for (const [token, weight] of draftTokens) {
       if (!tokens.has(token)) continue
-      const idf = Math.log((turns.length + 1) / ((frequency.get(token) ?? 1) + 1)) + 1
+      const idf = Math.log((dialogue.length + 1) / ((frequency.get(token) ?? 1) + 1)) + 1
       score += weight * idf
     }
     return score
   })
 
-  const recentStart = Math.max(0, turns.length - recentTurns)
-  const priorities = []
-  for (let index = turns.length - 1; index >= recentStart; index -= 1) priorities.push(index)
-  const older = []
+  const recentStart = Math.max(0, dialogue.length - recentTurns)
+  const recentCandidates = []
+  for (let index = dialogue.length - 1; index >= recentStart; index -= 1) recentCandidates.push(index)
+  const olderCandidates = []
   for (let index = 0; index < recentStart; index += 1) {
-    if (scores[index] >= MIN_OLDER_TURN_SCORE) older.push(index)
+    if (scores[index] >= MIN_OLDER_TURN_SCORE) olderCandidates.push(index)
   }
-  older.sort((left, right) => scores[right] - scores[left] || right - left)
-  priorities.push(...older)
-
+  olderCandidates.sort((left, right) => scores[right] - scores[left] || right - left)
+  const costs = dialogue.map(({ turn }) => dialogueTurnCost(turn, maxMessageChars))
+  const reserveOrderNote = dialogue.some(({ turn }) => (turn.images?.length ?? 0) > 0) ? ORDER_NOTE_OVERHEAD : 0
+  const available = maxChars - usedChars - reserveOrderNote
+  if (!(available > 0)) return selectedSummary ? [selectedSummary] : []
   const chosen = new Set()
-  let usedChars = 0
-  for (const index of priorities) {
-    if (chosen.size >= maxTurns) break
-    const turn = turns[index]
-    const cost = Math.min(turn.userText.length, maxMessageChars)
-      + Math.min(turn.assistantText.length, maxMessageChars)
-      + TURN_OVERHEAD
-      + (turn.images.length > 0 ? IMAGE_NOTE_OVERHEAD : 0)
-    if (usedChars + cost > maxChars) continue
-    chosen.add(index)
-    usedChars += cost
+  const reasons = new Map()
+  let usedDialogue = 0
+  const take = (position, reason) => {
+    if (chosen.has(position) || chosen.size >= maxTurns) return false
+    if (usedDialogue + costs[position] > available) return false
+    chosen.add(position)
+    reasons.set(position, reason)
+    usedDialogue += costs[position]
+    return true
   }
-  return [...chosen]
-    .sort((left, right) => left - right)
-    .map((index) => ({ ...turns[index], index }))
+
+  // Reserve part of the budget for older turns that actually match the draft.
+  // Without this, two very long recent turns can consume the whole window and
+  // silently drop an older decision that the draft explicitly refers to.
+  const olderReserve = recentCandidates.length > 0
+    ? Math.min(available, Math.floor(available * RELEVANT_BUDGET_SHARE))
+    : available
+  const olderTurnCap = Math.max(0, maxTurns - recentCandidates.length)
+  let olderUsed = 0
+  for (const position of olderCandidates) {
+    if (chosen.size >= olderTurnCap) break
+    if (olderUsed + costs[position] > olderReserve) continue
+    if (take(position, 'relevant')) olderUsed += costs[position]
+  }
+  for (const position of recentCandidates) {
+    take(position, 'recent')
+  }
+  for (const position of olderCandidates) {
+    if (chosen.has(position)) continue
+    take(position, 'relevant')
+  }
+  const selectedDialogue = [...chosen]
+    .sort((left, right) => dialogue[left].index - dialogue[right].index)
+    .map((position) => ({
+      ...dialogue[position].turn,
+      index: dialogue[position].index,
+      reason: reasons.get(position),
+    }))
+  return selectedSummary ? [selectedSummary, ...selectedDialogue] : selectedDialogue
+}
+
+function codePointLength(value) {
+  return Array.from(String(value ?? '')).length
 }
 
 function clipText(value, limit) {
   const text = String(value ?? '').trim()
   if (!text || !(limit > 0)) return ''
-  if (text.length <= limit) return text
   const chars = Array.from(text)
   if (chars.length <= limit) return text
-  if (limit <= 16) return `${chars.slice(0, limit).join('')}…`
+  if (limit === 1) return '…'
+  if (limit <= 16) return `${chars.slice(0, limit - 1).join('')}…`
   const keep = limit - 1
   const head = Math.ceil(keep * 0.65)
   const tail = keep - head
   return `${chars.slice(0, head).join('')}…${tail > 0 ? chars.slice(-tail).join('') : ''}`
 }
 
+function dialogueTurnCost(turn, maxMessageChars) {
+  return codePointLength(clipText(turn.userText, maxMessageChars))
+    + codePointLength(clipText(turn.assistantText, maxMessageChars))
+    + TURN_OVERHEAD
+    + ((turn.images?.length ?? 0) > 0 ? IMAGE_NOTE_OVERHEAD : 0)
+}
+
+function omissionReasonText(reason) {
+  if (reason === 'model') return '当前术语化模型不支持或未确认支持图片'
+  if (reason === 'provider') return '当前模型或提供方的图片限制'
+  if (reason === 'budget') return '本次图片预算'
+  return '当前环境的图片限制'
+}
+
 /**
- * Render selected turns as a bounded, clearly labelled transcript and apply the
- * image budget. The current draft images always occupy the first positions;
- * historical images follow in chronological order and are numbered in the text.
+ * Render selected summaries/turns as a bounded, clearly labelled transcript and
+ * apply the image budget. The final text is capped in Unicode code points,
+ * including labels, order notes and image notes. Current draft images always
+ * occupy the first positions; historical images follow in chronological order.
  */
 export function formatHistoryContext(turns, options = {}) {
+  const maxChars = options.maxChars ?? HISTORY_LIMITS.maxChars
   const maxMessageChars = options.maxMessageChars ?? HISTORY_LIMITS.maxMessageChars
+  const maxSummaryChars = options.maxSummaryChars ?? HISTORY_LIMITS.maxSummaryChars
   const currentImageCount = Math.max(0, options.currentImageCount ?? 0)
   const currentImageBytes = Math.max(0, options.currentImageBytes ?? 0)
   const maxImagesPerMessage = options.maxImagesPerMessage ?? Infinity
   const maxMessageImageBytes = options.maxMessageImageBytes ?? Infinity
   const maxImages = Math.max(0, options.maxImages ?? HISTORY_LIMITS.maxImages)
+  const includeHistoryImages = options.includeHistoryImages !== false
+  const requestedOmission = options.imageOmission
   const imageLimit = Math.max(0, Math.min(maxImages, maxImagesPerMessage - currentImageCount))
   let remainingBytes = Number.isFinite(maxMessageImageBytes)
     ? maxMessageImageBytes - currentImageBytes
     : Infinity
 
-  const images = []
   let usedImages = 0
-  let messageCount = 0
   const sections = []
+  let omittedImageCount = 0
+  let budgetOmissionSeen = false
+  let ordinal = 0
 
-  for (const [ordinal, turn] of (Array.isArray(turns) ? turns : []).entries()) {
+  for (const turn of (Array.isArray(turns) ? turns : [])) {
+    if (turn?.kind === 'summary') {
+      const summaryText = clipText(turn.summaryText, Math.max(0, Math.min(maxSummaryChars, maxChars - SUMMARY_OVERHEAD)))
+      if (!summaryText) continue
+      sections.push({
+        kind: 'summary',
+        text: [`[较早会话摘要 · 自动压缩]`, summaryText].join('\n'),
+        images: [],
+        messages: 0,
+        summaries: 1,
+      })
+      continue
+    }
+    ordinal += 1
+    const turnImages = Array.isArray(turn?.images) ? turn.images : []
     const included = []
     let omitted = 0
-    for (const ref of turn.images ?? []) {
-      const bytes = typeof ref?.bytes === 'number' && Number.isFinite(ref.bytes) ? ref.bytes : 0
-      if (usedImages < imageLimit && bytes <= remainingBytes) {
-        included.push(ref)
-        images.push({ type: 'image', attachment: ref })
-        usedImages += 1
-        remainingBytes -= bytes
-      } else {
-        omitted += 1
+    if (includeHistoryImages) {
+      for (const ref of turnImages) {
+        const bytes = typeof ref?.bytes === 'number' && Number.isFinite(ref.bytes) ? ref.bytes : 0
+        if (usedImages < imageLimit && bytes <= remainingBytes) {
+          included.push(ref)
+          usedImages += 1
+          remainingBytes -= bytes
+        } else {
+          omitted += 1
+          omittedImageCount += 1
+          budgetOmissionSeen = true
+        }
       }
+    } else {
+      omitted = turnImages.length
+      omittedImageCount += omitted
     }
 
     const userText = clipText(turn.userText, maxMessageChars)
     const assistantText = clipText(turn.assistantText, maxMessageChars)
-    const lines = [`[历史 ${ordinal + 1} · 用户]`]
+    const lines = [`[历史 ${ordinal} · 用户]`]
     if (userText) lines.push(userText)
-    else if (included.length === 0) lines.push('（这条用户消息没有可显示的文字或图片）')
+    else if (included.length === 0 && omitted === 0) lines.push('（这条用户消息没有可显示的文字或图片）')
     if (included.length > 0) {
       const startIndex = currentImageCount + usedImages - included.length + 1
       const endIndex = currentImageCount + usedImages
       const span = included.length === 1 ? `第 ${startIndex} 张` : `第 ${startIndex}–${endIndex} 张`
       lines.push(`（附带 ${included.length} 张历史图片：对应本次输入图片顺序的${span}${omitted > 0 ? `；另有 ${omitted} 张未附带` : ''}）`)
     } else if (omitted > 0) {
-      lines.push(`（此条用户消息的 ${omitted} 张历史图片因图片预算未附带）`)
+      lines.push(includeHistoryImages
+        ? `（此条用户消息的 ${omitted} 张历史图片因图片预算未附带）`
+        : `（此条用户消息含 ${omitted} 张历史图片；因${omissionReasonText(requestedOmission)}未附带）`)
     }
-    messageCount += 1
+    let messages = 1
     if (assistantText) {
-      lines.push('', `[历史 ${ordinal + 1} · 助手]`, assistantText)
-      messageCount += 1
+      lines.push('', `[历史 ${ordinal} · 助手]`, assistantText)
+      messages += 1
     }
-    sections.push(lines.join('\n'))
+    sections.push({ kind: 'dialogue', text: lines.join('\n'), images: included, messages, summaries: 0 })
   }
 
-  const order = images.length > 0
-    ? [
-        currentImageCount > 0
-          ? `图片顺序：前 ${currentImageCount} 张是当前草稿的图片；其后 ${images.length} 张是下列历史摘录附带的图片，按历史从早到晚排列。`
-          : `图片顺序：下列历史摘录附带的 ${images.length} 张图片从第 1 张起按历史从早到晚排列。`,
-        '历史中只有未被上下文压缩省略且未超出本次图片预算的图片会被附带。',
-        '',
-      ].join('\n')
-    : ''
+  const compose = (entries) => {
+    const imageCount = entries.reduce((total, entry) => total + entry.images.length, 0)
+    const order = imageCount > 0
+      ? [
+          currentImageCount > 0
+            ? `图片顺序：前 ${currentImageCount} 张是当前草稿的图片；其后 ${imageCount} 张是下列历史摘录附带的图片，按历史从早到晚排列。`
+            : `图片顺序：下列历史摘录附带的 ${imageCount} 张图片从第 1 张起按历史从早到晚排列。`,
+          '历史中只有未被上下文压缩省略且未超出本次图片预算的图片会被附带。',
+          '',
+        ].join('\n')
+      : ''
+    return order + entries.map((entry) => entry.text).join('\n\n')
+  }
+
+  let active = sections.slice()
+  while (active.length > 0 && codePointLength(compose(active)) > maxChars) {
+    let dropIndex = -1
+    for (let index = active.length - 1; index >= 0; index -= 1) {
+      if (active[index].kind === 'dialogue') {
+        dropIndex = index
+        break
+      }
+    }
+    if (dropIndex < 0) dropIndex = active.length - 1
+    const [dropped] = active.splice(dropIndex, 1)
+    if (dropped.images.length > 0) {
+      omittedImageCount += dropped.images.length
+      budgetOmissionSeen = true
+    }
+  }
+  let text = compose(active)
+  if (codePointLength(text) > maxChars) text = Array.from(text).slice(0, maxChars).join('')
+  const images = active.flatMap((entry) => entry.images)
+  const imageOmission = omittedImageCount > 0
+    ? includeHistoryImages
+      ? (budgetOmissionSeen ? 'budget' : requestedOmission)
+      : (requestedOmission ?? 'model')
+    : undefined
 
   return {
-    text: order + sections.join('\n\n'),
-    images,
-    messageCount,
+    text,
+    images: images.map((ref) => ({ type: 'image', attachment: ref })),
+    messageCount: active.reduce((total, entry) => total + entry.messages, 0),
+    summaryCount: active.reduce((total, entry) => total + entry.summaries, 0),
     imageCount: images.length,
+    omittedImageCount,
+    ...(imageOmission ? { imageOmission } : {}),
   }
 }

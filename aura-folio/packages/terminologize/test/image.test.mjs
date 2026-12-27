@@ -201,21 +201,21 @@ test('image budget and provider image rejections become actionable errors', asyn
   )
   assert.deepEqual(budget.events.map((event) => event.type), ['phase', 'error'])
   assert.match(budget.events.at(-1).message, /单次请求图片预算/)
-  assert.match(budget.events.at(-1).message, /不会自动省略或丢弃图片/)
+  assert.match(budget.events.at(-1).message, /不会自动丢弃当前草稿图片/)
 
   const rejected = await runPipeline(
     { text: '请分析这张图。', images: [png] },
     { finishFailure: { code: 'UNSUPPORTED_CONTENT', message: 'pi-ai model does not support image input' } },
   )
   assert.deepEqual(rejected.events.map((event) => event.type), ['phase', 'error'])
-  assert.match(rejected.events.at(-1).message, /没有接受这次图片输入/)
+  assert.match(rejected.events.at(-1).message, /没有接受当前草稿的图片输入/)
   assert.match(rejected.events.at(-1).message, /直接使用原生发送/)
 
   const providerDetail = await runPipeline(
     { text: '请分析这张图。', images: [png] },
     { finishFailure: { code: 'HTTP_400', message: 'provider rejected image payload' } },
   )
-  assert.match(providerDetail.events.at(-1).message, /没有接受这次图片输入/)
+  assert.match(providerDetail.events.at(-1).message, /没有接受当前草稿的图片输入/)
 })
 
 test('unsupported image formats and oversized text are rejected before a model call', async () => {

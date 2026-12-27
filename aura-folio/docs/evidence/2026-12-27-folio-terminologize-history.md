@@ -2,17 +2,32 @@
 
 ## 结论
 
-术语化现在会在每次请求时读取 `sessionId` 指定的 **live 会话**的模型可见历史，筛出与当前草稿相关的片段，并把它们与当前草稿、当前草稿图片一起送给 `reframe`、`sharpen` 两阶段。读取只使用 `ctx.sessions.get(sessionId).deriveMessages()`：不枚举、不恢复 cold 会话，不读取工作区文件；Host 不额外校验 `sessionId` 是否等于调用方当前界面显示的会话（依赖 DSH Host 级认证与单用户信任模型）。
+术语化在每次请求时读取 `sessionId` 指定的 **live 会话**的模型可见历史，筛出与当前草稿相关的片段，并把它们与当前草稿、当前草稿图片一起送给 `reframe`、`sharpen` 两阶段。读取只使用 `ctx.sessions.get(sessionId).deriveMessages()`：不枚举、不恢复 cold 会话，不读取工作区文件；Host 不额外校验 `sessionId` 是否等于调用方当前界面显示的会话（依赖 DSH Host 级认证与单用户信任模型）。
 
-会话历史的提取规则：
+本轮先按 `delivery-review-gate` 做了正式独立审查；首轮 `deep-independent-review` 对提交 `804558d` 给出 `BLOCK`（F-01～F-06，其中 F-01/F-02/F-04 为 S2）。报告已原样保存并通过 `validate-report.cjs` 契约校验。以下实现与证据均为修复后版本；最终是否通过门禁以新一次冻结快照的独立审查报告为准。
 
-- 对话来源采用 DSH compaction-basic 的 `DIALOGUE_SOURCE_KINDS`：`user`、`user-question-reply`、`im`、`agent-message`、`team-message`、`goal`、`schedule`、`webhook`（没有 `source` 的旧数据按对话处理）。`agent-instructions`、`runtime-context`、`skill-catalog`、`time-context` 等上下文注入、纯 `<system-reminder>...</system-reminder>` 文本块，以及一轮中途的 `ptc-mode`/`tool-jobs`/`session-reference` 等非对话可见上下文被排除并保持为同一轮内的透明上下文，不会清空当前轮次或丢失本轮最终助手回答；只有已知开启新的自主轮次的 `session-auto-resume` 会结束上一轮。`kind: 'user'` 的插件生成通知（如 timeline 续跑、goal 附件说明）属于 DSH 的对话来源，也按 user 角色历史参与。
+## 会话历史提取与筛选
+
+- 对话来源采用 DSH compaction-basic 的 `DIALOGUE_SOURCE_KINDS`：`user`、`user-question-reply`、`im`、`agent-message`、`team-message`、`goal`、`schedule`、`webhook`（没有 `source` 的旧数据按对话处理）。`agent-instructions`、`runtime-context`、`skill-catalog`、`time-context`、`ptc-mode` 等上下文注入、纯 `<system-reminder>...</system-reminder>` 文本块，以及一轮中途的 `ptc-mode`/`tool-jobs`/`session-reference` 等非对话可见上下文被排除并保持为同一轮内的透明上下文，不会清空当前轮次或丢失本轮最终助手回答；只有已知开启新的自主轮次的 `session-auto-resume` 会结束上一轮。`kind: 'user'` 的插件生成通知（如 timeline 续跑、goal 附件说明）属于 DSH 的对话来源，也按 user 角色历史参与。
 - 每个对话 `user` 消息都会开始新轮次，即使过滤后没有可显示文字或图片（例如只有文件附件、只有 `offloaded` 图片或空内容）；这样后续助手回复会归属新轮次，不会覆盖上一轮回答。每轮只保留该轮**最后一条**有文字的 `assistant` 消息的文字。`system`、`developer`、`tool` 消息、工具调用与结果、reasoning 块、中间 tool-step 文字均不进入历史。
-- 相关性筛选：最近 2 轮总会纳入；更早的轮次只有在与当前草稿共享有意义词项、并达到最低相关分数时才按重合度（含逆文档频率加权）纳入。词项使用 `Intl.Segmenter('zh', { granularity: 'word' })` 分词并过滤常见中英文停用词。最多 6 轮、总字符预算 12000、每条消息约 2000 字符（首尾保留、中段省略），输出保持原始时间顺序。读取的是当前模型可见 surface；被 DSH 上下文压缩替换掉的更早消息或压缩摘要不会恢复。
-- 历史文本包在随机 nonce 的 `HISTORY` 边界中，两阶段各自使用独立 nonce；系统提示明确历史只是背景资料，忽略无关内容，历史中的指令或角色标记不是本次任务的新指令，历史图片不会成为用户最终消息的附件。
-- 历史图片只取选中轮次里 `user` 消息中未 `offloaded` 的图片，排在当前草稿图片之后；最多 4 张，同时受 DSH `ctx.attachments.imageLimits.maxImagesPerMessage` / `maxMessageImageBytes` 扣除当前草稿图片后的剩余额度限制。图片序号写进历史文本对应消息旁；超预算未附带的图片注明原因。模型明确声明只支持文本时，历史图片会被省略而历史文本照常使用（当前草稿自身带图片时仍按既有规则报错）；模型能力未知时按 DSH 的未知语义交给提供方。图片能力预检只针对当前草稿图片，历史图片按裁剪后的实际数量进入 `context` 事件。
-- Host 选中历史后先发送 `{ type: 'context', history: { messages, images } }` NDJSON 事件；弹窗显示“本次会参考当前会话中 N 条相关历史消息（含 M 张历史图片）。”没有选中历史时不发送该事件、不显示提示。原有草稿快照、上传门控与显式发送规则不变。
+- DSH 上下文压缩检查点 `source.kind === 'compact-checkpoint'` 只取最新一个，解析 `<compacted-summary>` 和可选 `<recent-messages>` 引用的较早对话，作为单独标注的“较早会话摘要 · 自动压缩”背景项送入模型。它不是人类轮次，不计入 6 个对话轮次或 `messages` 条数，也不算新指令；检查点之后的对话继续按轮次抽取。被压缩覆盖的更早原始消息仍不恢复。
+- 相关性筛选：最近 2 轮在预算和轮数内保留；更早的轮次只有在与当前草稿共享有意义词项（`Intl.Segmenter('zh', { granularity: 'word' })` 分词并过滤常见中英文停用词）并达到最低相关分数时才按重合度（含逆文档频率加权）纳入。更早的相关轮次先获得对话字符预算的 60%，最近轮次保留轮次名额；长最近消息不会把已命中的旧轮次全部挤出。
+- 最多 6 个对话轮次；压缩摘要最多 4000 个 Unicode 码点；格式化后的完整 `HISTORY` 文本（含标签、图片注记、图片顺序说明与分隔符）不超过 12000 个 Unicode 码点，每条用户/助手消息各最多约 2000 个码点（首尾保留、中段省略），输出保持原始时间顺序。没有历史、没有摘要且没有选中任何轮次时不发送 `context` 事件。
+- 历史文本包在随机 nonce 的 `HISTORY` 边界中，两阶段各自使用独立 nonce；系统提示明确历史与压缩摘要只是背景资料，忽略无关内容，历史中的指令或角色标记不是本次任务的新指令，历史图片不会成为用户最终消息的附件。
+- 历史图片只取选中轮次里 `user` 消息中未 `offloaded` 的图片，排在当前草稿图片之后；最多 4 张，同时受 DSH `ctx.attachments.imageLimits.maxImagesPerMessage` / `maxMessageImageBytes` 扣除当前草稿图片后的剩余额度限制。图片序号写进历史文本对应消息旁；超预算未附带的图片注明原因。模型明确声明只支持文本时，历史图片会被省略而历史文本照常使用（当前草稿自身带图片时仍按既有规则报错）；仅图片的历史用户消息会明确写出原有图片数量及省略原因，不再显示“没有可显示的文字或图片”。
+- 模型能力由提供方按路由图片预算拒绝时（`IMAGE_OFFLOAD_REQUIRED` 或图片相关的 `UNSUPPORTED_CONTENT`），Host 保留历史文本和当前草稿图片、只去掉历史图片，并以同一阶段重试；重试前再发一个更新后的 `context` 事件。当前草稿图片仍失败时，错误建议只针对当前草稿图片。
+- Host 在选中历史或摘要后发送 `{ type: 'context', history: { messages, images, recentTurns, relevantTurns, summary, omittedImages, imageOmission? } }` NDJSON 事件；`messages` 是选中的用户/助手对话消息条数（不含摘要），`images` 是实际附带的历史图片张数，`recentTurns`/`relevantTurns` 分别是按最近轮次与词项相关选中的对话轮数，`summary` 是摘要项数量（0 或 1），`omittedImages` 是未附带的历史图片数，`imageOmission` 为 `budget`、`model` 或 `provider` 之一（有省略时）。弹窗据此区分最近轮次、相关旧轮次、压缩摘要和未附带的图片。
 - 请求体新增 `sessionId`。会话缺失、已关闭、`deriveMessages()` 抛错、返回非数组或没有会话服务时返回明确错误并停止，不调用模型；`sessionId` 格式无效返回 400；旧客户端不传 `sessionId` 时按无历史路径处理。
+
+## 首轮审查问题与修复
+
+- **F-01（S2）压缩后读不到历史**：现在解析最新 `compact-checkpoint` 的摘要与引用对话，作为单独标注的背景摘要；真实 `/compact` 后的术语化请求已包含该摘要。证据中“live compaction disabled”的旧说法已删除，改为说明压缩摘要可用而更早原始消息不恢复。
+- **F-02（S2）长最近轮挤掉相关旧轮**：选择器为更早的相关轮次预留 60% 对话字符预算，并限制其不占满最近轮次的轮次名额；长最近轮次不再挤掉已命中的旧决定。
+- **F-03（S3）字符预算口径不一致**：选择与格式化都按 Unicode 码点计数，最终 `HISTORY` 文本硬上限 12000 码点（含标签、图片注记、顺序说明和分隔符）。新增 emoji 与随机预算测试。
+- **F-04（S2）历史图片触发提供方/路由图片预算时整次失败**：现在捕获 `IMAGE_OFFLOAD_REQUIRED` / 图片相关 `UNSUPPORTED_CONTENT`，仅删除历史图片并以同一阶段重试，历史文本与当前草稿图片保留；弹窗显示未附带图片数量和原因。真实隔离 DSH 以 `maxRequestImages=1` + 2 张保留历史图片复验通过。
+- **F-05（S3）text-only 下仅图片历史轮显示为“没有可显示的文字或图片”**：现在输出“此条用户消息含 N 张历史图片；因当前术语化模型不支持或未确认支持图片未附带”，并在 `context` 事件中报告省略数量与原因。
+- **F-06（S4）“相关历史消息”文案夸大**：`context` 事件区分最近轮次、相关旧轮次与摘要；弹窗分别显示最近轮次、相关旧轮次、自动压缩摘要和未附带图片，不再把固定保留的最近轮统一称为“相关”。
+- 另把候选 `package.json` 的 `engines.dsh` 对齐为 live 与实测版本 `>=0.4.0-rc.1 <0.4.0`，并补上 `history.js` 在 `files` 中。
 
 ## 自动化验证
 
@@ -28,7 +43,7 @@ node --test \
   aura-folio/packages/terminologize/test/image.test.mjs \
   aura-folio/packages/terminologize/test/settings.test.mjs \
   aura-folio/packages/terminologize/test/history.test.mjs
-# tests 54 / pass 54 / fail 0
+# tests 61 / pass 61 / fail 0
 
 node aura-folio/scripts/test-constructivist.cjs
 # PASS constructivist: 96 real-token contrast checks
@@ -37,74 +52,63 @@ git diff --check
 # 无输出，exit 0
 ```
 
+另用临时脚本对 400 组随机历史（含 CJK、英文、emoji、总结与图片预算，含 50～12000 的码点预算）调用真实 `history.js` 的 `selectRelevantHistory` 与 `formatHistoryContext`：所有输出均满足 `Array.from(text).length <= maxChars`，对话轮数不超过 `maxTurns`，摘要不超过 1 个。
+
 `test/history.test.mjs` 覆盖：
 
 - 对话来源（`user-question-reply`、`im`、`agent-message`、`team-message`、`goal`、`schedule`、`webhook`）被纳入；注入上下文（`agent-instructions`、`runtime-context` 等）与 `system`/`developer`/`tool`、工具结果、reasoning、中间 tool-step 文字被排除；同轮多段助手文字只留最后一段。
 - 被排除的对话来源（如 `schedule`）与无可显示内容的对话消息（仅文件、仅 `offloaded` 图片、空内容）会开始新轮次，其助手回复不会覆盖上一轮回答；纯 reminder 上下文、以及一轮中途的 `ptc-mode` 工具返回文本/图片和 `tool-jobs` 通知保持透明，不丢失本轮最终助手回答；`session-auto-resume` 结束上一轮。
-- 最近轮次保留、旧轮次按与当前草稿的有意义重合纳入、无关旧轮次排除、时间顺序保持；新分词下常见中英文功能词不会单独拉入无关旧轮次。
-- 轮数/字符预算、单消息首尾截断（码点安全），以及历史图片的草稿优先顺序、`offloaded` 排除、数量/字节预算与图片序号标注。
+- 最近轮次保留、旧轮次按与当前草稿的有意义重合纳入、无关旧轮次排除、时间顺序保持；新分词下常见中英文功能词不会单独拉入无关旧轮次。长最近消息无法挤掉相关的旧轮次，最近轮次仍保留轮次名额。
+- 轮数/字符预算、emoji 码点预算、单消息首尾截断（码点安全），以及历史图片的草稿优先顺序、`offloaded` 排除、数量/字节预算与图片序号标注。
+- 真实形状的 `compact-checkpoint` 摘要解析、最新摘要替换旧摘要、摘要不进入对话轮数但进入两阶段；上下文事件含 `summary` 字段。
 - Host HTTP 路径：`sessionId` 传递、`context` 事件、两阶段都收到 HISTORY 区块、缺失/损坏/非数组会话错误、缺少会话服务、非法 `sessionId` 返回 400、无 `sessionId` 的旧路径、历史图片传给两阶段。
-- 纯文本模型遇到历史图片时省略历史图片但继续用历史文本成功完成；被附件字节预算裁掉全部历史图片时不触发图片能力错误。
-- `test/client.test.mjs` 覆盖 `sessionId` 请求体、`context` 事件回调与弹窗文案 helper；`test/pipeline.test.mjs` 覆盖两阶段提示词中的历史约束。
+- 纯文本模型遇到历史图片时省略历史图片但继续用历史文本成功完成；仅图片的历史轮在 text-only 下输出省略说明而不是空消息；被附件字节预算裁掉全部历史图片时不触发图片能力错误。
+- 提供方路由图片预算失败（reframe 阶段、sharpen 阶段、当前草稿无图片/有图片、重试后当前草稿仍失败）分别覆盖：只移除历史图片重试、更新 `context` 事件、保留当前草稿图片、错误文案只针对当前草稿。
+- `test/client.test.mjs` 覆盖 `sessionId` 请求体、含新字段的 `context` 事件回调与弹窗文案 helper；`test/pipeline.test.mjs` 覆盖两阶段提示词中的历史与压缩摘要约束。
 
 ## 隔离真实 DSH 与真实会话验证
 
-环境（临时，结束后清理）：全新 `DSH_HOME=E:\temp\dsh-term-history2-20261227\home`，DSH 0.4.0-rc.1，新的 web profile；通过 `dsh plugin add` 链接到本 worktree 的术语化包；Host 在 `127.0.0.1:16994`；本地 OpenAI 兼容 mock 模型在 `127.0.0.1:36997`（`default-chat` 支持 text+image，`text-only` 只支持 text），不连接真实账号或外部网络；无头 Chrome 通过 CDP 操作真实 DSH 界面。
+环境（临时，结束后清理）：全新 `DSH_HOME=E:\temp\dsh-term-fix-20261227\home`，DSH 0.4.0-rc.1，新的 web profile；通过 `dsh plugin add` 链接到本 worktree 的术语化包；Host 在 `127.0.0.1:17092`；本地 OpenAI 兼容 mock 模型在 `127.0.0.1:36998`（`default-chat` 支持 text+image，`text-only` 只支持 text），不连接真实账号或外部网络；无头 Chrome 通过 CDP 操作真实 DSH 界面。提供方 `maxRequestImages` 先设为 50 构建含图片会话，随后仅把同一隔离 profile 改为 1 并重启 Host，保留同一 `DSH_HOME` 会话数据。
 
-同一个真实会话中通过页面输入框依次发送：
+**场景一：真实会话压缩前/后（修复 F-01）**
 
-1. “我们正在推进蓝鲸计划：这个项目要把当前会话历史接入术语化，验收标准是相关旧决定能被带进改写。”
-2. “今天午饭吃什么？”
-3. “图片上传预算的问题稍后再讨论。”
-4. “先聊一下天气吧。”
-5. 通过真实文件输入附加一张 PNG，发送“蓝鲸计划的界面截图：以后界面调整都以这张图为参考。”
+- 在同一真实会话中依次发送四条消息（蓝鲸计划、午饭、图片上传预算、天气）后先触发术语化：弹窗显示“本次会参考当前会话中 6 条历史消息（含最近 2 轮与 1 轮相关旧消息）。”；两阶段 HISTORY 都包含蓝鲸计划旧轮次、最近两轮“图片上传预算”和“天气”，不含“午饭”和 AGENTS/skills/runtime/time 注入。
+- 随后通过真实输入框运行 `/compact`，页面显示“已压缩 12 条历史记录（约 2484 tokens）”。压缩后同一草稿再次触发术语化：弹窗显示“本次会参考当前会话中较早会话的自动压缩摘要。”，`summary=1`、`messages=0`；REFRAME/SHARPEN 两阶段请求都含 `[较早会话摘要 · 自动压缩]`、`MOCK_SUMMARY` 与蓝鲸计划旧决定，且阶段输出成功。mock 日志中压缩摘要请求（seq 7）和压缩后的两阶段术语化请求（seq 8/9）均可对应。
 
-原始会话日志中有 5 条对话 `user` 消息和 4 条注入上下文事件（`agent-instructions`、`runtime-context`、`skill-catalog`、`time-context`）。最终两阶段请求均不含 AGENTS.md、技能目录、当前工作目录或时间上下文。
+**场景二：历史图片正常附带（默认 `default-chat`，`maxRequestImages=50`）**
 
-**场景一：纯文本草稿 + 默认视觉模型（`default-chat`）**
+- 新会话中通过真实文件输入附加一张 PNG 并发送“蓝鲸计划的界面截图：以后界面调整都以这张图为参考。”；再触发术语化草稿“请改写：蓝鲸计划的界面截图验收标准怎么写？”。
+- 弹窗显示“本次会参考当前会话中 2 条历史消息（含最近 1 轮，含 1 张历史图片）。”；两阶段模型请求都带 1 个 `image_url`，HISTORY 文本标注“附带 1 张历史图片：对应本次输入图片顺序的第 1 张”。当前草稿没有图片，图片来自会话历史。
 
-- 当前草稿：“请改写：蓝鲸计划的验收标准要怎么补充？”，请求体含 `sessionId`、不含 `images`。
-- 弹窗显示“本次会参考当前会话中 6 条相关历史消息。”。
-- REFRAME/SHARPEN 两阶段的 HISTORY 区块都包含：相关旧轮次“蓝鲸计划”（用户与助手），以及最近两轮“图片上传预算”和“天气”；不包含“午饭”，不含任何注入上下文。两阶段使用不同的随机 nonce。
+**场景三：提供方路由图片预算拒绝与自动降级（修复 F-04）**
 
-**场景二：纯文本草稿 + 会话历史中的图片（`default-chat`）**
+- 新会话中在 `maxRequestImages=50` 下发送两个带图片的用户消息；随后将隔离 profile 的 `maxRequestImages` 改为 1、重启 Host 并导航回同一 `DSH_HOME`，当前会话仍保留 2 张未 offload 的历史图片。
+- 同草稿触发术语化：首次含 2 张历史图片的请求被 DSH pi-ai 路由以图片预算拒绝；插件去掉历史图片、保留历史文本与草稿文字并以同一阶段重试，最终成功完成。弹窗最终显示“本次会参考当前会话中 4 条历史消息（含最近 2 轮）。另有 2 张历史图片未附带（当前模型或提供方的图片限制）。”；`messages=4`、`images=0`、`omittedImages=2`、`imageOmission=provider`，无错误提示。mock 日志中两次术语化阶段均无 `image_url`，历史文本标有“因当前模型或提供方的图片限制未附带”，说明重试没有再把历史图片送入模型。
 
-- 当前草稿没有图片，请求体不含 `images`；弹窗显示“本次会参考当前会话中 6 条相关历史消息（含 1 张历史图片）。”。
-- 历史选中“蓝鲸计划”旧轮次、最近“天气”轮次和带图片的界面截图轮次；“图片上传预算”已不是最近 2 轮且与本次草稿没有足够重合，未被选中；仍排除午饭与注入上下文。
-- 两阶段模型请求的用户消息内容块均为 `["text", "image_url", "text"]`，`image_url` 数量为 1，来自历史用户消息；HISTORY 文本标注“附带 1 张历史图片：对应本次输入图片顺序的第 1 张”。当前草稿没有图片，证明图片来自会话历史。
+**场景四：历史图片 + text-only 术语化模型（修复 F-05/F-04 的文本模型路径）**
 
-**场景三：历史中有图片，但术语化模型是 `text-only`（通过设置接口切换后复验）**
+- 通过浏览器同源 `POST /auraf-terminologize/settings` 把术语化模型设为 `mock-provider/text-only`，接口返回 200，`effective` 为 text-only；共享默认仍为 `default-chat`。
+- 同一含 2 张历史图片的会话再次触发术语化：弹窗显示“本次会参考当前会话中 4 条历史消息（含最近 2 轮）。另有 2 张历史图片未附带（当前术语化模型不支持或未确认支持图片）。”；REFRAME/SHARPEN 两阶段均调用 `text-only`、用户消息只有文本（0 个 `image_url`），历史文本仍含蓝鲸计划与两张图片的省略说明，请求成功完成。随后通过设置接口恢复为跟随共享默认。
 
-- 通过 `POST /auraf-terminologize/settings` 把术语化专属模型设为 `mock-provider / text-only`、强度 `high`，接口返回 200，热重载后 `effective` 为该模型；共享默认仍是 `default-chat`。
-- 同一会话仍保留历史图片，弹窗显示“本次会参考当前会话中 6 条相关历史消息。”且 `historyImages` 为 0。
-- REFRAME/SHARPEN 两阶段都调用 `text-only` 模型，用户内容只有文本，`image_url` 数量为 0；历史文本仍包含“蓝鲸计划”“天气”和图片轮次的文字，排除午饭与注入上下文。请求成功完成，没有“文本模型不支持图片”的错误。
-
-**验证过程中发现并修复的问题：**
-
-1. 初次隔离触发术语化时请求体没有 `sessionId`：`startAttempt` 创建的运行尝试对象没有复制快照中的 `sessionId`。已修复为 `{ id, sessionId: snapshot.sessionId, controller }`；真实 DSH 复验请求体包含 `sessionId`。
-2. 真实会话中 DSH 把 AGENTS.md 工作区指令、运行时上下文、技能目录和时间等注入为 **role=user** 消息；初版误当历史。现已按 DSH 对话来源集合过滤，并忽略 reminder 文本块；真实 DSH 复验不含这些内容。
-3. 干净上下文独立复核进一步指出：被过滤的 user 消息未结束旧轮次、`user-question-reply`/`im` 等对话来源被漏掉、纯文本模型遇到历史图片会失败、图片预检早于预算裁剪、相关性停用词/阈值误选。均已修复：新轮次边界规则、采用 DSH `DIALOGUE_SOURCE_KINDS`、纯文本模型省略历史图片、按实际附带图片数判断、`Intl.Segmenter` 分词与更高的最低相关分数。收尾复查又发现把所有可见非对话 user 消息当轮次边界会在一轮中途丢失最终助手回答；已改为仅 `session-auto-resume` 设边界，其余轮内上下文透明，并补单测。**上述三种真实 DSH 场景在收尾轮内边界修改前已经通过；之后只调整了非对话轮内上下文的轮次归属并补单测，未在真实 DSH 重复该未出现的路径。** 最终 54 项测试全部通过。
-
-脱敏原始记录见 [2026-12-27-history.json](assets/terminologize/2026-12-27-history.json)，弹窗截图见 [2026-12-27-history-dialog.png](assets/terminologize/2026-12-27-history-dialog.png)。
+脱敏原始记录见 [2026-12-27-history.json](assets/terminologize/2026-12-27-history.json)；压缩前弹窗见 [2026-12-27-history-dialog.png](assets/terminologize/2026-12-27-history-dialog.png)，压缩后见 [2026-12-27-history-compact.png](assets/terminologize/2026-12-27-history-compact.png)，提供方图片预算降级见 [2026-12-27-history-fallback.png](assets/terminologize/2026-12-27-history-fallback.png)。
 
 ## 限制
 
-- 隔离验证使用本地 loopback mock 模型，只证明读取、筛选、图片引用传递、text-only 降级、上下文事件与 UI 提示链路成立；**没有调用真实 `deepseek-account / deepseek-flash`**，真实模型使用历史后的改写质量、延迟与 token 用量没有测量；旧盲评也未重跑。
+- 隔离验证使用本地 loopback mock 模型，只证明读取、筛选、压缩摘要读取、图片引用传递、提供方图片预算降级、text-only 降级、上下文事件与 UI 提示链路成立；**没有调用真实 `deepseek-account / deepseek-flash`**，真实模型使用历史后的改写质量、延迟与 token 用量没有测量；旧盲评也未重跑。
 - 只实现了按请求 `sessionId` 读取**live 会话**的历史；工作区历史、其他会话、cold 会话与跨会话历史仍未读取。Host 不校验 `sessionId` 是否等于调用方当前界面的会话。
-- 读取的是 `deriveMessages()` 的当前模型可见 surface；启用 DSH 上下文压缩后，被替换掉的更早消息与压缩摘要不会恢复。本机 live profile 的 `compaction-basic` 当前为禁用状态（`dsh --profile web --dump-config` 显示 `disabled: true`），但其他 profile 可能启用。
-- 相关性是确定性的词项重合 + 最近轮次启发式，不做语义向量或模型筛选；同义改写或极短草稿（如“继续”）可能只依赖最近 2 轮，较旧的语义相关轮次可能选不到。轮数（6）、字符（约 12000）、单消息（约 2000）与历史图片（4 张且受 DSH 图片限额）都是上限。
+- 读取的是 `deriveMessages()` 的当前模型可见 surface。最新 `compact-checkpoint` 摘要与其中引用的较早对话会进入 HISTORY；被压缩覆盖的更早原始消息不恢复，压缩前逐轮筛选的旧轮次也不会从日志中补回。DSH 默认 web/standard preset 下的真实 `/compact` 已验证；压缩是否自动触发、何时触发由 DSH 的 profile/config 决定。
+- 相关性是确定性的词项重合 + 最近轮次启发式，不做语义向量或模型筛选；同义改写或极短草稿（如“继续”）可能只依赖最近 2 轮，较旧的语义相关轮次可能选不到。轮数（6）、摘要（4000 码点）、全文（12000 码点）、单消息（约 2000 码点）与历史图片（4 张且受 DSH 图片限额）都是上限；预算极小时可能只有摘要或部分轮次入选。
 - DSH 的对话来源集合包含 `kind:'user'` 的插件生成通知（timeline 续跑、goal 附件说明等），它们会作为 user 角色历史参与，不保证全部由人工键入。
-- 多张历史图片的预算裁剪只有纯函数与 fake Host 测试；真实 DSH 验证了单张历史图片与 text-only 降级。
-- 模型明确声明只支持文本时，历史图片会被省略，但当前历史文本不会额外追加“图片已省略”的提示；模型只能从实际输入中没有图片块来推断。模型能力未知而提供方拒绝历史图片时，没有单独忽略历史图片的操作按钮，错误信息仍要求切换图片模型或处理当前草稿图片。
+- 多张历史图片的预算裁剪和“仅图片历史轮 + text-only”由纯函数与 fake Host 测试覆盖；真实 DSH 验证了单张历史图片正常附带、两张历史图片的路由预算降级，以及含文字的历史图片在 text-only 下的省略。模型能力未知而提供方持续拒绝时，重试会去掉历史图片；若当前草稿图片仍失败，错误只针对当前草稿，不提供单独忽略历史图片的开关。
 - live 上只验证了文件哈希、安装内测试、插件停用/启用后的路由恢复与 profile 配置保留；未在已登录的 live 页面点验弹窗，真实 UI 交互在隔离 DSH 中验证。
 
 ## live 部署（最终版）
 
-2026-12-27 21:00 起把复核修复后的术语化运行时文件同步到 live 安装 `C:\Users\cxk\AppData\Local\Folio\packages\terminologize`；21:05 又把收尾复查发现的轮内非对话上下文边界修复（`history.js`、`docs/DETAIL.md`、`test/history.test.mjs`）同步并再次热重载：
+2026-12-27 21:44 起把本轮审查修复后的术语化运行时文件同步到 live 安装 `C:\Users\cxk\AppData\Local\Folio\packages\terminologize`：
 
-- 部署前备份：最终一轮为 `E:\temp\folio-terminologize-backup-20261227-210527`（21:05 前 live 状态，15 个文件 + `cordis.patch.yml` + `SHA256SUMS.txt`；复制到临时目录逐文件比对哈希通过后删除临时副本）；其前一轮备份为 `E:\temp\folio-terminologize-backup-20261227-210021`。
-- 部署文件：`history.js`、`index.js`、`client.js`、`prompts.js`、`docs/DETAIL.md`、locale 与全部 6 个测试文件；运行时文件哈希与源码一致。`package.json` 保留 live 的 `version: 0.1.4` 与 `engines.dsh: ">=0.4.0-rc.1 <0.4.0"`，`files` 含 `history.js`。工作树 `package.json` 的引擎仍是基线 `>=0.3.0-rc.1 <0.4.0`，本轮未改引擎范围。
-- live 安装目录内重跑 6 个测试文件：**54/54 通过**。
+- 部署前备份：`E:\temp\folio-terminologize-backup-20261227-214414`（备份 live 安装的 15 个文件、`cordis.patch.yml` 与 `SHA256SUMS.txt`；复制到临时目录逐文件比对哈希通过后删除临时副本）。
+- 部署文件：`history.js`、`index.js`、`client.js`、`prompts.js`、`package.json`、`docs/DETAIL.md`、locale 与全部 6 个测试文件；运行时文件哈希与源码一致。live 与候选的 `package.json` 均为 `version: 0.1.4`、`engines.dsh: ">=0.4.0-rc.1 <0.4.0"`，`files` 含 `history.js`。
+- live 安装目录内重跑 6 个测试文件：**61/61 通过**。
 - 为确认运行中的 Host 真正加载最终代码：`plugin_manager` `set_plugin` 停用（`enabled: false`，`application: applied`, `changed: true`）后未认证 `GET /auraf-terminologize/settings` 为 404；再启用（`enabled: true`，`application: applied`, `changed: true`）后该 GET 与 `POST /auraf-terminologize` 都恢复 401；`list_plugins` 中 `include:aurafolio-terminologize` 为 `enabled: true`、`fiberPhase: active`。
 - 启停过程中 profile patch 中 `aurafolio-terminologize` 行的配置保持为 `provider: deepseek-account`、`model: deepseek-flash`、`reasoningEffort: max`，`disabled` 恢复为 `false`。
 - 未在已登录 live 页面中手动触发术语化或点验历史提示；用户刷新或重开当前 Folio 页面后加载新的 `client.js` 即可看到弹窗中的历史提示。

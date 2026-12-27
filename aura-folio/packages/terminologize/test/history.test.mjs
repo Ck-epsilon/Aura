@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { test } from 'node:test'
 
 import { apply } from '../index.js'
-import { collectHistoryTurns, formatHistoryContext, selectRelevantHistory } from '../history.js'
+import { HISTORY_LIMITS, collectHistoryTurns, formatHistoryContext, selectRelevantHistory } from '../history.js'
 
 const imageRef = (id, bytes = 100) => ({
   attachmentId: `sha256:${id}`,
@@ -229,6 +229,26 @@ test('history selection enforces turn and character budgets and keeps chronologi
   assert.ok(clipped.text.includes('助手内容'))
 })
 
+test('relevant older turns keep a budget share without taking the recent turn slots', () => {
+  const relevant = Array.from({ length: 4 }, (_, index) => [
+    { role: 'user', content: [{ type: 'text', text: `蓝鲸计划旧决定 ${index}` }] },
+    { role: 'assistant', content: [{ type: 'text', text: `已确认旧决定 ${index}` }] },
+  ]).flat()
+  const recent = [
+    { role: 'user', content: [{ type: 'text', text: '继续处理蓝鲸计划的最新请求' }] },
+    { role: 'assistant', content: [{ type: 'text', text: '收到最新请求' }] },
+    { role: 'user', content: [{ type: 'text', text: '再补充一个蓝鲸计划细节' }] },
+    { role: 'assistant', content: [{ type: 'text', text: '收到补充细节' }] },
+  ]
+  const selected = selectRelevantHistory([...relevant, ...recent], '请改写蓝鲸计划的验收标准', {
+    maxTurns: 3,
+    recentTurns: 2,
+  })
+  assert.equal(selected.length, 3)
+  assert.equal(selected.filter((turn) => turn.reason === 'recent').length, 2)
+  assert.equal(selected.filter((turn) => turn.reason === 'relevant').length, 1)
+})
+
 test('history images are ordered after draft images and obey count and byte budgets', () => {
   const first = imageRef('history-1', 100)
   const second = imageRef('history-2', 150)
@@ -304,6 +324,13 @@ async function runPipeline(body, options = {}) {
       },
       async *stream(request) {
         calls.push(request)
+        const failure = typeof options.finishFailure === 'function'
+          ? options.finishFailure(request)
+          : options.finishFailure
+        if (failure) {
+          yield { type: 'finish', reason: { kind: 'error', failure } }
+          return
+        }
         const stage = request.system.includes('第一阶段 reframe') ? 'reframe' : 'sharpen'
         const marker = new RegExp(`<<<AURAF_TERMINOLOGIZE_[0-9a-f]+_${stage.toUpperCase()}_(OPEN|CLOSE)>>>`, 'g')
         const [open, close] = request.system.match(marker)
@@ -339,7 +366,17 @@ test('the live session history reaches both stages as marked context and the cli
   const result = await runPipeline({ text: draft, sessionId: 'session-live' }, { sessions: { 'session-live': live } })
   assert.equal(result.status, 200)
   assert.deepEqual(result.events.map((event) => event.type), ['context', 'phase', 'phase', 'result'])
-  assert.deepEqual(result.events[0], { type: 'context', history: { messages: 6, images: 0 } })
+  assert.deepEqual(result.events[0], {
+    type: 'context',
+    history: {
+      messages: 6,
+      images: 0,
+      recentTurns: 2,
+      relevantTurns: 1,
+      summary: 0,
+      omittedImages: 0,
+    },
+  })
   assert.equal(result.calls.length, 2)
   for (const call of result.calls) {
     const text = call.messages[0].content[0].text
@@ -399,7 +436,17 @@ test('history images join the stages after draft images and text-only models fal
   })
   assert.equal(result.status, 200)
   assert.deepEqual(result.events.map((event) => event.type), ['context', 'phase', 'phase', 'result'])
-  assert.deepEqual(result.events[0], { type: 'context', history: { messages: 2, images: 1 } })
+  assert.deepEqual(result.events[0], {
+    type: 'context',
+    history: {
+      messages: 2,
+      images: 1,
+      recentTurns: 1,
+      relevantTurns: 0,
+      summary: 0,
+      omittedImages: 0,
+    },
+  })
   assert.deepEqual(result.resolved, [{ provider: 'test-provider', model: 'test-model' }])
   assert.equal(result.admitted.length, 1)
   assert.equal(result.calls.length, 2)
@@ -417,14 +464,26 @@ test('history images join the stages after draft images and text-only models fal
     modelInfo: { provider: 'test-provider', id: 'test-model', name: '文本模型', inputModalities: ['text'] },
   })
   assert.deepEqual(textOnly.events.map((event) => event.type), ['context', 'phase', 'phase', 'result'])
-  assert.deepEqual(textOnly.events[0], { type: 'context', history: { messages: 2, images: 0 } })
+  assert.deepEqual(textOnly.events[0], {
+    type: 'context',
+    history: {
+      messages: 2,
+      images: 0,
+      recentTurns: 1,
+      relevantTurns: 0,
+      summary: 0,
+      omittedImages: 1,
+      imageOmission: 'model',
+    },
+  })
   assert.equal(textOnly.resolved.length, 1)
   assert.equal(textOnly.admitted.length, 0)
   assert.equal(textOnly.calls.length, 2)
   for (const call of textOnly.calls) {
     assert.equal(call.messages[0].content.length, 1)
     assert.match(call.messages[0].content[0].text, /我们确认过蓝鲸计划的界面截图/)
-    assert.doesNotMatch(call.messages[0].content[0].text, /图片顺序：|历史图片/)
+    assert.doesNotMatch(call.messages[0].content[0].text, /图片顺序：/)
+    assert.match(call.messages[0].content[0].text, /此条用户消息含 1 张历史图片；因当前术语化模型不支持或未确认支持图片未附带/)
   }
 })
 
@@ -439,7 +498,18 @@ test('history images dropped by the attachment byte budget do not trigger image 
     imageLimits: { maxImagesPerMessage: 20, maxMessageImageBytes: 100 },
   })
   assert.deepEqual(result.events.map((event) => event.type), ['context', 'phase', 'phase', 'result'])
-  assert.deepEqual(result.events[0], { type: 'context', history: { messages: 2, images: 0 } })
+  assert.deepEqual(result.events[0], {
+    type: 'context',
+    history: {
+      messages: 2,
+      images: 0,
+      recentTurns: 1,
+      relevantTurns: 0,
+      summary: 0,
+      omittedImages: 1,
+      imageOmission: 'budget',
+    },
+  })
   assert.equal(result.resolved.length, 1)
   assert.equal(result.calls.length, 2)
   for (const call of result.calls) {
@@ -447,4 +517,214 @@ test('history images dropped by the attachment byte budget do not trigger image 
     assert.match(call.messages[0].content[0].text, /这条历史附带了一张超过预算的图片/)
     assert.match(call.messages[0].content[0].text, /1 张历史图片因图片预算未附带/)
   }
+})
+
+test('compaction checkpoints become a labelled background summary and reach both stages', async () => {
+  const checkpoint = {
+    role: 'user',
+    source: { kind: 'compact-checkpoint', compactionId: 'compaction-1' },
+    content: [
+      { type: 'text', text: 'This is an automatically generated checkpoint condensing an earlier span. <compacted-summary>' },
+      { type: 'text', text: '蓝鲸计划的旧决定：验收标准必须保留历史约束。' },
+      { type: 'text', text: '</compacted-summary>\n\n<recent-messages>\n用户: 继续蓝鲸计划\n</recent-messages>' },
+    ],
+  }
+  const later = [
+    { role: 'user', content: [{ type: 'text', text: '请继续推进蓝鲸计划。' }] },
+    { role: 'assistant', content: [{ type: 'text', text: '已按蓝鲸计划继续。' }] },
+  ]
+  const turns = collectHistoryTurns([checkpoint, ...later])
+  assert.equal(turns[0].kind, 'summary')
+  assert.match(turns[0].summaryText, /蓝鲸计划的旧决定/)
+  assert.match(turns[0].summaryText, /继续蓝鲸计划/)
+  assert.doesNotMatch(turns[0].summaryText, /automatically generated checkpoint/)
+  const selected = selectRelevantHistory([checkpoint, ...later], draft)
+  assert.equal(selected[0].reason, 'summary')
+  const formatted = formatHistoryContext(selected)
+  assert.match(formatted.text, /^\[较早会话摘要 · 自动压缩\]/)
+  assert.equal(formatted.summaryCount, 1)
+  assert.equal(formatted.messageCount, 2)
+
+  const newer = {
+    role: 'user',
+    source: { kind: 'compact-checkpoint', compactionId: 'compaction-2' },
+    content: [{ type: 'text', text: '<compacted-summary>第二次压缩后的最新摘要</compacted-summary>' }],
+  }
+  const replaced = collectHistoryTurns([checkpoint, ...later, newer])
+  assert.equal(replaced.filter((turn) => turn.kind === 'summary').length, 1)
+  assert.match(replaced[0].summaryText, /第二次压缩后的最新摘要/)
+
+  const result = await runPipeline({ text: draft, sessionId: 'session-summary' }, {
+    sessions: { 'session-summary': { deriveMessages: () => [checkpoint, ...later] } },
+  })
+  assert.deepEqual(result.events.map((event) => event.type), ['context', 'phase', 'phase', 'result'])
+  assert.deepEqual(result.events[0], {
+    type: 'context',
+    history: {
+      messages: 2,
+      images: 0,
+      recentTurns: 1,
+      relevantTurns: 0,
+      summary: 1,
+      omittedImages: 0,
+    },
+  })
+  for (const call of result.calls) {
+    const text = call.messages[0].content[0].text
+    assert.match(text, /较早会话摘要 · 自动压缩/)
+    assert.match(text, /蓝鲸计划的旧决定/)
+    assert.match(text, /请继续推进蓝鲸计划/)
+  }
+})
+
+test('long recent turns cannot starve an older turn that matches the draft', () => {
+  const olderRelevant = [
+    { role: 'user', content: [{ type: 'text', text: `蓝鲸计划验收标准：必须保留旧决定并带入改写。${'甲'.repeat(1970)}` }] },
+    { role: 'assistant', content: [{ type: 'text', text: `已确认蓝鲸计划验收标准。${'乙'.repeat(1980)}` }] },
+  ]
+  const recentUnrelated = Array.from({ length: 2 }, (_, index) => [
+    { role: 'user', content: [{ type: 'text', text: `闲聊。${(index ? '丙' : '戊').repeat(1995)}` }] },
+    { role: 'assistant', content: [{ type: 'text', text: `好的。${(index ? '丁' : '己').repeat(1995)}` }] },
+  ]).flat()
+  const selected = selectRelevantHistory([...olderRelevant, ...recentUnrelated], draft)
+  const relevant = selected.find((turn) => turn.index === 0)
+  assert.ok(relevant)
+  assert.equal(relevant.reason, 'relevant')
+  assert.match(relevant.userText, /蓝鲸计划验收标准/)
+  assert.ok(selected.some((turn) => turn.reason === 'recent'))
+  assert.ok(Array.from(formatHistoryContext(selected).text).length <= HISTORY_LIMITS.maxChars)
+})
+
+test('the history budget counts Unicode code points, including emoji histories', () => {
+  const emojiTurns = Array.from({ length: 3 }, () => [
+    { role: 'user', content: [{ type: 'text', text: '😀'.repeat(2000) }] },
+    { role: 'assistant', content: [{ type: 'text', text: '😀'.repeat(2000) }] },
+  ]).flat()
+  const selected = selectRelevantHistory(emojiTurns, '请改写', { recentTurns: 6 })
+  assert.equal(selected.length, 2)
+  const formatted = formatHistoryContext(selected)
+  assert.ok(Array.from(formatted.text).length <= HISTORY_LIMITS.maxChars)
+  assert.ok(formatted.text.length > HISTORY_LIMITS.maxChars)
+})
+
+test('text-only history explains omitted images instead of claiming the message was empty', async () => {
+  const sessionMessages = [
+    { role: 'user', content: [{ type: 'image', attachment: imageRef('only-image') }] },
+    { role: 'assistant', content: [{ type: 'text', text: '截图显示蓝鲸计划验收页面。' }] },
+  ]
+  const result = await runPipeline({ text: draft, sessionId: 'session-image-only' }, {
+    sessions: { 'session-image-only': { deriveMessages: () => sessionMessages } },
+    modelInfo: { provider: 'test-provider', id: 'test-model', name: '文本模型', inputModalities: ['text'] },
+  })
+  assert.deepEqual(result.events.map((event) => event.type), ['context', 'phase', 'phase', 'result'])
+  assert.deepEqual(result.events[0], {
+    type: 'context',
+    history: {
+      messages: 2,
+      images: 0,
+      recentTurns: 1,
+      relevantTurns: 0,
+      summary: 0,
+      omittedImages: 1,
+      imageOmission: 'model',
+    },
+  })
+  for (const call of result.calls) {
+    const text = call.messages[0].content[0].text
+    assert.match(text, /此条用户消息含 1 张历史图片；因当前术语化模型不支持或未确认支持图片未附带/)
+    assert.doesNotMatch(text, /没有可显示的文字或图片/)
+    assert.match(text, /截图显示蓝鲸计划验收页面/)
+  }
+})
+
+test('provider image-budget rejection retries without history images while keeping draft images', async () => {
+  const historyImage = imageRef('history-provider-image', 120)
+  const sessionMessages = [
+    { role: 'user', content: [{ type: 'text', text: '这张截图是蓝鲸计划的验收页面。' }, { type: 'image', attachment: historyImage }] },
+    { role: 'assistant', content: [{ type: 'text', text: '已记录蓝鲸计划验收页面。' }] },
+  ]
+  const rejectHistoryImage = (request) => (request.messages[0].content.some(
+    (part) => part?.attachment?.attachmentId === historyImage.attachmentId,
+  ) ? { code: 'IMAGE_OFFLOAD_REQUIRED', message: 'provider image budget' } : undefined)
+
+  const historyOnly = await runPipeline({ text: draft, sessionId: 'session-fallback' }, {
+    sessions: { 'session-fallback': { deriveMessages: () => sessionMessages } },
+    finishFailure: rejectHistoryImage,
+  })
+  assert.equal(historyOnly.status, 200)
+  assert.deepEqual(historyOnly.events.map((event) => event.type), ['context', 'phase', 'context', 'phase', 'result'])
+  assert.equal(historyOnly.events[0].history.images, 1)
+  assert.equal(historyOnly.events[0].history.omittedImages, 0)
+  assert.deepEqual(historyOnly.events[2], {
+    type: 'context',
+    history: {
+      messages: 2,
+      images: 0,
+      recentTurns: 1,
+      relevantTurns: 0,
+      summary: 0,
+      omittedImages: 1,
+      imageOmission: 'provider',
+    },
+  })
+  assert.equal(historyOnly.calls.length, 3)
+  assert.equal(historyOnly.calls[0].messages[0].content.length, 2)
+  for (const call of historyOnly.calls.slice(1)) {
+    assert.equal(call.messages[0].content.length, 1)
+    assert.match(call.messages[0].content[0].text, /当前模型或提供方的图片限制未附带/)
+  }
+
+  const png = { type: 'image', mediaType: 'image/png', data: 'iVBORw0KGgo=', name: 'draft.png' }
+  const withDraft = await runPipeline({ text: draft, images: [png], sessionId: 'session-fallback-draft' }, {
+    sessions: { 'session-fallback-draft': { deriveMessages: () => sessionMessages } },
+    finishFailure: rejectHistoryImage,
+  })
+  assert.equal(withDraft.status, 200)
+  assert.deepEqual(withDraft.events.map((event) => event.type), ['context', 'phase', 'context', 'phase', 'result'])
+  assert.equal(withDraft.admitted.length, 1)
+  assert.equal(withDraft.calls.at(0).messages[0].content.length, 3)
+  for (const call of withDraft.calls.slice(1)) {
+    assert.equal(call.messages[0].content.length, 2)
+    assert.equal(call.messages[0].content[0].attachment.attachmentId, 'sha256:draft-0')
+  }
+
+  const draftStillTooLarge = await runPipeline({ text: draft, images: [png], sessionId: 'session-fallback-error' }, {
+    sessions: { 'session-fallback-error': { deriveMessages: () => sessionMessages } },
+    finishFailure: (request) => (request.messages[0].content.some((part) => part?.type === 'image')
+      ? { code: 'IMAGE_OFFLOAD_REQUIRED', message: 'provider image budget' }
+      : undefined),
+  })
+  assert.deepEqual(draftStillTooLarge.events.map((event) => event.type), ['context', 'phase', 'context', 'error'])
+  assert.match(draftStillTooLarge.events.at(-1).message, /当前草稿的图片超出当前模型的单次请求图片预算/)
+  assert.doesNotMatch(draftStillTooLarge.events.at(-1).message, /相关历史消息中的图片/)
+})
+
+test('a provider image-budget rejection in the sharpen stage retries that stage with text history', async () => {
+  const historyImage = imageRef('sharpen-history-image', 120)
+  const sessionMessages = [
+    { role: 'user', content: [{ type: 'text', text: '蓝鲸计划参考图对应的验收标准。' }, { type: 'image', attachment: historyImage }] },
+    { role: 'assistant', content: [{ type: 'text', text: '已记录验收标准。' }] },
+  ]
+  const result = await runPipeline({ text: draft, sessionId: 'session-sharpen-fallback' }, {
+    sessions: { 'session-sharpen-fallback': { deriveMessages: () => sessionMessages } },
+    finishFailure: (request) => {
+      const isReframe = request.system.includes('第一阶段 reframe')
+      const hasHistoryImage = request.messages[0].content.some(
+        (part) => part?.attachment?.attachmentId === historyImage.attachmentId,
+      )
+      return !isReframe && hasHistoryImage
+        ? { code: 'IMAGE_OFFLOAD_REQUIRED', message: 'provider image budget' }
+        : undefined
+    },
+  })
+  assert.deepEqual(result.events.map((event) => event.type), ['context', 'phase', 'phase', 'context', 'result'])
+  assert.equal(result.events[0].history.images, 1)
+  assert.equal(result.events[3].history.images, 0)
+  assert.equal(result.events[3].history.omittedImages, 1)
+  assert.equal(result.events[3].history.imageOmission, 'provider')
+  assert.equal(result.calls.length, 3)
+  assert.equal(result.calls[0].messages[0].content.length, 2)
+  assert.equal(result.calls[1].messages[0].content.length, 2)
+  assert.equal(result.calls[2].messages[0].content.length, 1)
+  assert.match(result.calls[2].messages[0].content[0].text, /当前模型或提供方的图片限制未附带/)
 })
