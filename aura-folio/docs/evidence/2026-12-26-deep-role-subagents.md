@@ -69,3 +69,5 @@ node scripts/test-deep-roles.cjs
 - spawn 可以显式选择角色，省略时沿用 DSH 原生父 preset 继承（不强制默认深度执行，以免收窄旧调用）；fork 没有角色选择，仍继承父 preset。角色没有独立指定模型或 reasoning effort，调用者在 spawn 时仍可选择模型路由。
 - 自动回归检查静态声明与配置，不替代未来 DSH 版本对 root filtering 和真实载入的运行时检查；运行时探针是本次针对 rc.4 的一次性验证。`send_message` 还会唤醒/影响同一子智能体树中的其他 agent；“只读”描述的是没有文件写和 shell 工具，不是零对外副作用。
 - 未安装、未热加载，因此运行中 Folio 的对话入口尚未得到这四个角色；本次改动是可审查的源码配置。
+
+> 2026-12-27 更新：以上工具表和“只读/无 shell”描述属于当时的 rc.4 验证快照。后续修订为四个角色增加了随包角色技能与固定报告契约，`deep-research`、`deep-planning` 也增加了用于只读查询、临时副本检查的受控 shell/jobs（仍无文件写工具），`deep-execution` 增加了交付契约和独立复查交接。当前行为与实跑证据见 [三角色验证记录](2026-12-27-deep-roles-v2.md)。
