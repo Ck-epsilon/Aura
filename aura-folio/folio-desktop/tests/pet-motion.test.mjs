@@ -53,6 +53,7 @@ test('idle fidgets are occasional, manifest-timed and leave long quiet stretches
   for (let index = 1; index < IDLE_FIDGET_PLAN.length; index += 1) {
     assert.notEqual(IDLE_FIDGET_PLAN[index].clip, IDLE_FIDGET_PLAN[index - 1].clip)
   }
+  assert.notEqual(IDLE_FIDGET_PLAN[0].clip, IDLE_FIDGET_PLAN[IDLE_FIDGET_PLAN.length - 1].clip)
 })
 
 test('idle gaps and clip choices vary between sessions without immediate repeats', () => {
@@ -72,6 +73,7 @@ test('idle gaps and clip choices vary between sessions without immediate repeats
   for (let index = 1; index < plan.length; index += 1) {
     assert.notEqual(plan[index].clip, plan[index - 1].clip)
   }
+  assert.notEqual(plan[0].clip, plan[plan.length - 1].clip)
 })
 
 test('idleMotionAt picks the right clip and local elapsed time at boundaries', () => {

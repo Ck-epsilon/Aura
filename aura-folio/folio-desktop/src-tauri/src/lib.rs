@@ -144,6 +144,8 @@ fn setup_tray(
         pet.attach_tray_item(show_dafeiyu.clone());
     }
     let pet_toggle_item = show_dafeiyu.clone();
+    #[cfg(feature = "folio-test-harness")]
+    let tray_test_item = show_dafeiyu.clone();
     let remote = MenuItem::with_id(app, "remote", "手机远程…", true, None::<&str>)?;
     let startup_available = autostart::available();
     let startup_checked = startup_available
@@ -257,6 +259,8 @@ fn setup_tray(
         builder = builder.icon(icon);
     }
     builder.build(app)?;
+    #[cfg(feature = "folio-test-harness")]
+    dafeiyu::install_test_tray_toggle(app.handle().clone(), tray_test_item);
     log("tray ready: show, phone remote, startup choice, close-behavior reset, local diagnostics, manual signed updates, quit");
     Ok(())
 }

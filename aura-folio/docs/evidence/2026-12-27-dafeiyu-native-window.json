@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-27T13:50:00Z",
+  "generatedAt": "2026-12-27T14:25:00Z",
   "target": "isolated folio-test-harness debug build with a test-only Tauri identifier; real Windows window created by the desktop app",
   "checks": [
     {
@@ -41,6 +41,50 @@
       }
     },
     {
+      "name": "native WM_CLOSE is routed to the same single confirmation instead of hiding directly",
+      "ok": true,
+      "detail": {
+        "visibleBefore": true,
+        "wmClosePosted": true,
+        "visibleAfter1200ms": true,
+        "enabledAfterWmClose": true,
+        "confirmationDialogCount": 1,
+        "confirmationText": "真的要把大肥鱼关掉吗？",
+        "confirmThenHidesPetWindow": true
+      }
+    },
+    {
+      "name": "disabled pet reopens through the real tray checkbox handler",
+      "ok": true,
+      "detail": {
+        "before": {
+          "enabled": false,
+          "petWindowCount": 0
+        },
+        "afterSimulatedTrayCheckboxEvent": {
+          "enabled": true,
+          "petWindowVisible": true,
+          "log": "test harness: simulated tray checkbox event; checked=true"
+        },
+        "note": "Test-harness-only seam toggles the real CheckMenuItem and calls the exact toggle_from_tray handler, avoiding synthetic pointer input against the user's notification area."
+      }
+    },
+    {
+      "name": "delayed reply after confirmed disable no longer updates UI or calls TTS",
+      "ok": true,
+      "detail": {
+        "afterDisable": { "enabled": false, "render": "", "speakCalls": 0 },
+        "afterLateReply": {
+          "enabled": false,
+          "render": "",
+          "bubble": null,
+          "speakCalls": [],
+          "allCallsAfterDisable": ["dafeiyu_send"]
+        },
+        "reproduction": "reviewer drive.mjs rerun against the fixed build"
+      }
+    },
+    {
       "name": "real launch produced a proactive greeting through the local fallback and saved it in pet memory",
       "ok": true,
       "detail": {
@@ -53,6 +97,6 @@
   ],
   "limits": [
     "This isolated run intentionally had no usable official Host, so the model-written greeting path and voice providers were not exercised here; those use the existing token-gated routes covered by the Host and Rust tests.",
-    "The tray menu re-open path was verified by unit tests and the built-frontend IPC harness; the native test did not automate the Windows notification-area menu."
+    "The tray test toggled the real native CheckMenuItem and executed the exact handler; it did not synthesize pointer input against the user's shared Windows notification area."
   ]
 }

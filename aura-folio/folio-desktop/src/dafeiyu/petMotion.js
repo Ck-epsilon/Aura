@@ -40,6 +40,12 @@ export function createIdlePlan(random = Math.random, count = 7) {
     plan.push({ clip, pauseBefore })
     previous = clip
   }
+  if (plan.length > 1 && plan[0].clip === plan[plan.length - 1].clip) {
+    const avoid = new Set([plan[0].clip, plan[plan.length - 2].clip])
+    const choices = IDLE_FIDGET_CLIPS.filter((clip) => !avoid.has(clip))
+    const replacement = choices[Math.floor(clampRandom(random) * choices.length) % choices.length]
+    plan[plan.length - 1] = { ...plan[plan.length - 1], clip: replacement }
+  }
   return plan
 }
 

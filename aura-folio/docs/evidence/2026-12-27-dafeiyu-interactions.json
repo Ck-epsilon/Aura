@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-27T13:53:17.695Z",
+  "generatedAt": "2026-12-27T14:21:20.132Z",
   "target": "built folio-desktop frontend with mocked Tauri IPC in headless Chromium (isolated UI integration check)",
   "passed": 17,
   "failed": 0,

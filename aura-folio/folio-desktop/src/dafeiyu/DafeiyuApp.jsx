@@ -607,6 +607,7 @@ export default function DafeiyuApp() {
   const voiceOutputCatalogRef = useRef(null);
   const callRef = useRef(IDLE_CALL);
   const callAttemptRef = useRef(0);
+  const enabledRef = useRef(true);
   const confirmOpenRef = useRef(false);
   const preConfirmUiRef = useRef(null);
   const hitMaskRef = useRef(null);
@@ -617,6 +618,7 @@ export default function DafeiyuApp() {
   const readStateRef = useRef(null);
   const requestDisableRef = useRef(null);
   const scheduleRegionRef = useRef(null);
+  enabledRef.current = pet?.enabled !== false;
 
   async function readState(silent = false) {
     if (!silent) setLoading(true);
@@ -1061,7 +1063,7 @@ export default function DafeiyuApp() {
           localPeriod: localGreetingPeriod(clockNow),
           localTime: localTimeLabel(clockNow),
         })
-        if (token !== greetingTokenRef.current) return
+        if (token !== greetingTokenRef.current || !enabledRef.current) return
         if (!result?.state || typeof result.greeting !== 'string' || !result.greeting.trim()) {
           throw new Error('主动问候通道返回了无法读取的结果。')
         }
@@ -1070,7 +1072,7 @@ export default function DafeiyuApp() {
         changeReaction('wave')
         markGreetingShown(window.localStorage, clockNow)
       } catch {
-        if (token !== greetingTokenRef.current) return
+        if (token !== greetingTokenRef.current || !enabledRef.current) return
         showBubble(fallbackGreeting(pet.profile.name, clockNow))
         changeReaction('wave')
         markGreetingShown(window.localStorage, clockNow)
@@ -1200,6 +1202,7 @@ export default function DafeiyuApp() {
   }
 
   function readReply(replyText) {
+    if (!enabledRef.current) return;
     stopReading();
     setReadingNotice(null);
     const maxCharacters = voiceOutputCatalogRef.current?.provider?.maxCharacters ?? 1000;
@@ -1226,10 +1229,10 @@ export default function DafeiyuApp() {
     (async () => {
       try {
         for (const piece of pieces) {
-          if (reader.cancelled) return;
+          if (reader.cancelled || !enabledRef.current) return;
           setReadingPhase('preparing');
           const result = await invoke('dafeiyu_speak', { request: { text: piece } });
-          if (reader.cancelled) return;
+          if (reader.cancelled || !enabledRef.current) return;
           if (!result || typeof result.ok !== 'boolean') {
             throw new Error('官方语音通道返回了无法读取的结果。');
           }
@@ -1241,11 +1244,11 @@ export default function DafeiyuApp() {
           setReadingPhase('playing');
           await playSpeechAudio(result.audioBase64, result.sampleRate, reader);
         }
-        if (reader.cancelled) return;
+        if (reader.cancelled || !enabledRef.current) return;
         if (readerRef.current === reader) readerRef.current = null;
         setReadingPhase('idle');
       } catch (error) {
-        if (reader.cancelled) return;
+        if (reader.cancelled || !enabledRef.current) return;
         if (readerRef.current === reader) readerRef.current = null;
         setReadingPhase('idle');
         setReadingNotice({
@@ -1356,18 +1359,22 @@ export default function DafeiyuApp() {
     setReaction('idle');
     try {
       const next = await invoke('dafeiyu_send', { text: trimmed });
+      if (!enabledRef.current) return;
+      if (callRef.current.phase !== CALL_CONNECTED || callRef.current.attempt !== attempt) return;
       const reply = next.messages[next.messages.length - 1]?.text ?? '';
       setPet(next);
-      if (callRef.current.phase === CALL_CONNECTED && callRef.current.attempt === attempt) {
-        showBubble(reply);
-        setCallNotice(next.voiceOutputEnabled
-          ? '回复到了，正在说给你听…'
-          : '回复到了，文字显示在上方气泡里。');
-        changeReaction('happy');
-        if (next.voiceOutputEnabled && reply) readReply(reply);
-      }
+      showBubble(reply);
+      setCallNotice(next.voiceOutputEnabled
+        ? '回复到了，正在说给你听…'
+        : '回复到了，文字显示在上方气泡里。');
+      changeReaction('happy');
+      if (next.voiceOutputEnabled && reply) readReply(reply);
     } catch (error) {
-      if (callRef.current.phase === CALL_CONNECTED && callRef.current.attempt === attempt) {
+      if (
+        enabledRef.current
+        && callRef.current.phase === CALL_CONNECTED
+        && callRef.current.attempt === attempt
+      ) {
         setCallNotice('');
         setSendError(readableError(error));
       }
@@ -1458,6 +1465,7 @@ export default function DafeiyuApp() {
     setDisableError('');
     try {
       const next = await invoke('dafeiyu_set_enabled', { enabled: false });
+      enabledRef.current = next?.enabled !== false;
       setDisabling(false);
       setPet(next);
     } catch (error) {
@@ -1564,29 +1572,35 @@ export default function DafeiyuApp() {
     try {
       if (operatorMode) {
         const outcome = await invoke('dafeiyu_operator', { text: trimmed, workspaceWrite: operatorWrite });
+        if (!enabledRef.current) return;
         if (!outcome?.ok) {
-          setSendError(operatorOutcomeText(outcome));
+          if (!confirmOpenRef.current) setSendError(operatorOutcomeText(outcome));
           return;
         }
+        if (confirmOpenRef.current) return;
         setText('');
         setOperatorMode(false);
         setOperatorWaitSession(outcome.status === 'waiting' && outcome.sessionId ? outcome.sessionId : '');
-        if (confirmOpenRef.current) return;
         showBubble(operatorOutcomeText(outcome));
         changeReaction(outcome.status === 'replied' ? 'happy' : 'idle');
         if (outcome.status === 'replied' && outcome.reply && pet.voiceOutputEnabled) readReply(outcome.reply);
         return;
       }
       const next = await invoke('dafeiyu_send', { text: trimmed });
+      if (!enabledRef.current) return;
       const reply = next.messages[next.messages.length - 1]?.text ?? '';
+      if (confirmOpenRef.current) {
+        setPet(next);
+        setText('');
+        return;
+      }
       setPet(next);
       setText('');
-      if (confirmOpenRef.current) return;
       showBubble(reply);
       changeReaction('happy');
       if (next.voiceOutputEnabled && reply) readReply(reply);
     } catch (error) {
-      setSendError(readableError(error));
+      if (enabledRef.current && !confirmOpenRef.current) setSendError(readableError(error));
     } finally {
       setOperatorWrite(false);
       setSending(false);
@@ -1606,6 +1620,8 @@ export default function DafeiyuApp() {
     setReaction('idle');
     try {
       const outcome = await invoke('dafeiyu_operator_wait', { sessionId: operatorWaitSession });
+      if (!enabledRef.current) return;
+      if (confirmOpenRef.current) return;
       if (!outcome?.ok) {
         setOperatorWaitSession('');
         setSendError(operatorOutcomeText(outcome));
@@ -1616,7 +1632,7 @@ export default function DafeiyuApp() {
       changeReaction(outcome.status === 'replied' ? 'happy' : 'idle');
       if (outcome.status === 'replied' && outcome.reply && pet.voiceOutputEnabled) readReply(outcome.reply);
     } catch (error) {
-      setSendError(readableError(error));
+      if (enabledRef.current && !confirmOpenRef.current) setSendError(readableError(error));
     } finally {
       setSending(false);
     }
@@ -1632,6 +1648,8 @@ export default function DafeiyuApp() {
     setReaction('idle');
     try {
       const outcome = await invoke('dafeiyu_operator_cancel', { sessionId: operatorWaitSession });
+      if (!enabledRef.current) return;
+      if (confirmOpenRef.current) return;
       if (!outcome?.ok) {
         setSendError(operatorOutcomeText(outcome));
         return;
@@ -1640,7 +1658,7 @@ export default function DafeiyuApp() {
       setOperatorMode(false);
       showBubble(operatorOutcomeText(outcome));
     } catch (error) {
-      setSendError(readableError(error));
+      if (enabledRef.current && !confirmOpenRef.current) setSendError(readableError(error));
     } finally {
       setSending(false);
     }

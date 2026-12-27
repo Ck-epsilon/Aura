@@ -1248,6 +1248,27 @@ pub(crate) fn toggle_from_tray(app: &AppHandle, item: &CheckMenuItem<tauri::Wry>
     }
 }
 
+/// Test-harness-only seam for exercising the real tray checkbox handler
+/// without synthesizing OS pointer input against the user's notification area.
+#[cfg(feature = "folio-test-harness")]
+pub(crate) fn install_test_tray_toggle(app: AppHandle, item: CheckMenuItem<tauri::Wry>) {
+    let Some(delay) = std::env::var("FOLIO_TEST_TRAY_TOGGLE_DELAY_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+    else {
+        return;
+    };
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(delay));
+        let _ = item.set_checked(!item.is_checked().unwrap_or(false));
+        toggle_from_tray(&app, &item);
+        crate::log(&format!(
+            "test harness: simulated tray checkbox event; checked={}",
+            item.is_checked().unwrap_or(false)
+        ));
+    });
+}
+
 fn enable_from_tray(app: &AppHandle) -> Result<(), String> {
     let pet = app.state::<Arc<Dafeiyu>>();
     pet.save_enabled(true)?;
@@ -1338,7 +1359,10 @@ pub(crate) fn on_close_request(window: &Window, event: &WindowEvent) {
     if let WindowEvent::CloseRequested { api, .. } = event {
         if window.label() == WINDOW {
             api.prevent_close();
-            let _ = window.hide();
+            let app = window.app_handle();
+            if let Err(error) = request_disable_confirmation(app) {
+                crate::log(&format!("could not route 大肥鱼 close request to confirmation: {error}"));
+            }
         }
     }
 }
