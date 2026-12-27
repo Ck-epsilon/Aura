@@ -9,7 +9,7 @@
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1 --port 1420 --strictPort",
     "tauri": "tauri",
-    "test": "node --test tests/launcher.test.mjs tests/window-actions.test.mjs tests/updater.test.mjs tests/release.test.mjs tests/speech-output.test.mjs tests/pet-motion.test.mjs tests/pet-behavior.test.mjs",
+    "test": "node --test tests/launcher.test.mjs tests/window-actions.test.mjs tests/updater.test.mjs tests/release.test.mjs tests/speech-output.test.mjs tests/pet-motion.test.mjs tests/pet-behavior.test.mjs tests/dafeiyu-ui.test.mjs",
     "desktop:build": "node scripts/build-signed-release.mjs"
   },
   "dependencies": {

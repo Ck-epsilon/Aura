@@ -98,7 +98,7 @@
 
 - 源码：`folio-desktop/src/dafeiyu/`（React）、`folio-desktop/src-tauri/src/dafeiyu.rs`（Rust 状态、存储与 Tauri 命令）、`packages/dafeiyu/index.js`（Host 路由）。
 - 构建界面：在 `folio-desktop/` 运行 `pnpm build`。
-- 测试：Host 在 `aura-folio/` 运行 `node --test packages/dafeiyu/test/dafeiyu.test.mjs`；桌面在 `folio-desktop/` 运行 `pnpm test`；Rust 在 `folio-desktop/src-tauri/` 运行 `cargo test --lib dafeiyu -- --nocapture`（离线环境可加 `--offline`）。
+- 测试：Host 在 `aura-folio/` 运行 `node --test packages/dafeiyu/test/dafeiyu.test.mjs`；桌面在 `folio-desktop/` 运行 `pnpm test`（包含用本机 Chrome/Edge 驱动真实构建前端、模拟 Tauri IPC 的 `tests/dafeiyu-ui.test.mjs`；找不到浏览器时该用例条件跳过）；Rust 在 `folio-desktop/src-tauri/` 运行 `cargo test --lib dafeiyu -- --nocapture`（离线环境可加 `--offline`）。
 - 本次新增的定向验证：桌面 `pnpm test` 覆盖待机随机间隔、午夜睡眠/唤醒、通话状态与挂断失效、气泡 10 秒与每日问候限制、点击区域换算与透明通道掩码；Rust `cargo test --lib dafeiyu` 覆盖显示/问候开关持久化、旧设置兼容、核心提示词不下发、窗口区域像素换算、问候本地回退与写入记忆。
 - 隔离调试：用 `pnpm tauri build --debug --no-bundle --features folio-test-harness` 构建后，必须同时设置 `FOLIO_TEST_APP_DATA_DIR`、`FOLIO_TEST_TEMP_DIR`、`FOLIO_TEST_WEBVIEW_DATA_DIR`、`DSH_HOME` 的绝对路径，并在隔离的临时副本上运行；不要把测试构建当正式签名安装包，也不要对着真实 `~/.dsh` 或正在运行的 Host 做隔离测试。正式发布要另走 Folio 的签名发布流程。
 - 相关通道说明： [`packages/dafeiyu/README.md`](../packages/dafeiyu/README.md)。

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-27T14:45:00Z",
+  "generatedAt": "2026-12-27T15:00:00Z",
   "target": "isolated folio-test-harness debug build with a test-only Tauri identifier; real Windows window created by the desktop app",
   "checks": [
     {
@@ -115,6 +115,19 @@
           "speakCalls": 0
         },
         "reproduction": "reviewer probe-state.mjs draft rerun against the fixed build"
+      }
+    },
+    {
+      "name": "repository UI test drives DafeiyuApp and fails if the old F-04 early return is reintroduced",
+      "ok": true,
+      "detail": {
+        "command": "node --test tests/dafeiyu-ui.test.mjs (also included in pnpm test)",
+        "passingRun": "1 passed",
+        "mutationCheck": "temporarily reinserting if (confirmOpenRef.current) return after dafeiyu_operator await made the test fail waiting for .operator-wait-row; mutation removed afterward",
+        "coverage": [
+          "operator result arriving while close confirmation is open, cancel, wait/cancel controls and session reuse",
+          "normal reply arriving after confirmed disable, no TTS, reopen with empty draft and intact history"
+        ]
       }
     },
     {
