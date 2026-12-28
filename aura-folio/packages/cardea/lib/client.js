@@ -39,11 +39,42 @@ window.__ModuleLoader__.load({
  * registration turns "did my change load?" into a single console line instead of
  * a guess: bump this whenever the bundle changes.
  */
-const BUILD = '2026-12-26T17:36'
+const BUILD = '2026-12-27T23:31'
 
 const BODY_LIMIT = 4000
 const ITEM_LIMIT = 25
 const ARG_KEYS = ['command', 'path', 'file_path', 'filePath', 'pattern', 'query', 'url', 'description', 'prompt', 'name', 'text']
+
+/**
+ * Mask credentials inherited from upstream process/error text before display.
+ * Mirrors the Host ledger's header/secret rules while preserving line breaks
+ * so command output and compaction summaries stay readable.
+ */
+function sanitizeDisplayText(value, max = BODY_LIMIT) {
+	if (value === undefined || value === null) return ''
+	const lines = String(value)
+		.replace(/\r\n?/g, '\n')
+		.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]+/g, ' ')
+		.split('\n')
+	const sensitiveHeader = /\b((?:proxy-)?authorization|set-cookie|cookie)["']?\s*[:=]/i
+	for (let index = 0; index < lines.length; index += 1) {
+		const match = sensitiveHeader.exec(lines[index])
+		if (match === null) continue
+		lines[index] = `${lines[index].slice(0, match.index)}${match[1]}: [已隐藏]`
+		let continuation = index + 1
+		while (continuation < lines.length && /^[ \t]+/.test(lines[continuation])) {
+			lines[continuation] = '[已隐藏]'
+			continuation += 1
+		}
+		index = continuation - 1
+	}
+	return lines.map((line) => line
+		.replace(/\b(Bearer)\s+[A-Za-z0-9._~+/-]+=*/gi, '$1 [已隐藏]')
+		.replace(/((?:api[_-]?key|access[_-]?key(?:[_-]?id)?|secret[_-]?key|aws[_-]?secret[_-]?access[_-]?key|client[_-]?secret|token|secret|password|passwd|session[_-]?id)["']?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;]+)/gi, '$1[已隐藏]')
+		.replace(/\bsk-[A-Za-z0-9_-]{6,}/g, '[已隐藏]'))
+		.join('\n')
+		.slice(0, max)
+}
 
 const CSS = [
 	// Cardea owns the presentation, not the theme: every color, font and motion
@@ -123,6 +154,43 @@ const CSS = [
 	'[data-cardea-motion="off"] .dcg-chevron{transition:none}',
 	'@media (prefers-reduced-motion:reduce){.dcg-live-dot,.dcg-item-mark{animation:none}.dcg-chevron{transition:none}}',
 	'[data-chat-flow-kind="turn-process"][data-turn-process-hidden]{display:block!important;content-visibility:visible!important}',
+	// DSH 0.4 marks the live turn-process seat as an empty row and gives it
+	// height:0 because the shipped header waits for the Turn to close. Cardea
+	// still renders its live receipt there, so restore the row's content height
+	// and the spacing DSH normally gives a visible turn-process row.
+	'[data-chat-flow-kind="turn-process"][data-chat-empty]{height:auto!important}',
+	'[data-chat-flow-kind="turn-process"][data-chat-empty]:not(:first-child){margin-top:var(--dsh-chat-flow-gap,16px)!important}',
+	'[data-chat-history]+[data-slot="conversation.chat.flow"]>[data-chat-flow-kind="turn-process"][data-chat-empty]:first-child{margin-top:var(--dsh-chat-flow-gap,16px)!important}',
+	'[data-chat-flow-kind="turn-process"][data-chat-empty]+:is([data-chat-flow-key],[data-submission-echo],[data-pending-steering],[data-chat-running]){margin-top:var(--dsh-chat-flow-gap,4px)!important}',
+	'[data-chat-flow-kind="turn-process"][data-chat-empty]+:is([data-submission-echo],[data-pending-steering]){--dsh-chat-flow-gap:16px}',
+	'[data-chat-flow-kind="turn-process"][data-chat-empty]+[data-chat-running]>span[aria-hidden]{opacity:1}',
+	'.dcg-session-bar{box-sizing:border-box;display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;width:100%;min-width:0;margin:0;padding:6px 0 0 22px;color:var(--dsw-alias-label-tertiary);font-size:var(--dsh-content-font-size-secondary,13px);line-height:20px}',
+	'.dcg-session-cost{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;white-space:nowrap}',
+	'.dcg-session-warning{color:var(--dsw-alias-state-warn-primary,var(--dsw-alias-state-error-primary));overflow-wrap:anywhere}',
+	'.dcg-session-errors{margin-left:auto;padding:0 2px;border:0;border-radius:3px;background:none;color:var(--dsw-alias-brand-primary);font:inherit;font-size:inherit;line-height:20px;cursor:pointer}',
+	'.dcg-session-errors:hover{text-decoration:underline}',
+	'.dcg-session-errors:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}',
+	'.dcg-errors-panel{box-sizing:border-box;width:calc(100% - 22px);margin:6px 0 8px 22px;padding:10px 12px;border:.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm,6px);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:var(--dsh-content-font-size-secondary,13px);line-height:1.5}',
+	'.dcg-errors-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}',
+	'.dcg-errors-title{color:var(--dsw-alias-label-primary);font-weight:600}',
+	'.dcg-errors-close{padding:0 3px;border:0;border-radius:3px;background:none;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:16px;line-height:18px;cursor:pointer}',
+	'.dcg-errors-close:hover{color:var(--dsw-alias-label-primary)}',
+	'.dcg-errors-close:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}',
+	'.dcg-errors-filters{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin:6px 0 8px}',
+	'.dcg-errors-field{display:inline-flex;align-items:center;gap:4px;min-width:0;color:var(--dsw-alias-label-tertiary)}',
+	'.dcg-errors-input,.dcg-errors-select{box-sizing:border-box;height:24px;min-width:0;padding:0 6px;border:.5px solid var(--dsw-alias-border-l2);border-radius:4px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:var(--dsh-content-font-size-secondary,13px)}',
+	'.dcg-errors-input{width:92px}',
+	'.dcg-errors-input:focus-visible,.dcg-errors-select:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}',
+	'.dcg-errors-list{display:flex;flex-direction:column;gap:4px;max-height:190px;margin:6px 0;padding:0;overflow:auto;list-style:none}',
+	'.dcg-error-row{padding:6px 7px;border-radius:4px;background:var(--dsw-alias-bg-layer-1);min-width:0}',
+	'.dcg-error-meta{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;color:var(--dsw-alias-label-tertiary);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px)}',
+	'.dcg-error-code{color:var(--dsw-alias-state-error-primary);font-family:var(--ds-font-family-code,ui-monospace,monospace)}',
+	'.dcg-error-message{margin-top:2px;color:var(--dsw-alias-label-secondary);word-break:break-word;white-space:pre-wrap}',
+	'.dcg-errors-empty{padding:6px 0;color:var(--dsw-alias-label-tertiary)}',
+	'.dcg-errors-footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-top:6px;color:var(--dsw-alias-label-tertiary)}',
+	'.dcg-errors-export{display:inline-flex;align-items:center;height:24px;padding:0 9px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm,6px);background:none;color:var(--dsw-alias-brand-primary);font:inherit;font-size:var(--dsh-content-font-size-secondary,13px);line-height:22px;text-decoration:none;cursor:pointer}',
+	'.dcg-errors-export:hover{background:var(--dsw-alias-interactive-bg-hover)}',
+	'.dcg-errors-export:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}',
 ].join('\n')
 
 /**
@@ -404,6 +472,18 @@ function turnClosedOf(node) {
 	return status === 'closed'
 }
 
+/** The highest Turn number present in the current Chat snapshot. */
+function latestTurnOf(order, store) {
+	if (!Array.isArray(order) || order.length === 0) return undefined
+	if (store === undefined || store === null || typeof store.get !== 'function') return undefined
+	let latest
+	for (const key of order) {
+		const turn = turnOfNode(store.get(key))
+		if (turn !== undefined && (latest === undefined || turn > latest)) latest = turn
+	}
+	return latest
+}
+
 /** Wire tool name of a tool row. */
 /**
  * The model-facing name of an MCP tool is `mcp__<server>__<rawName>` (the harness
@@ -483,13 +563,13 @@ function argsSummary(root) {
 		for (const key of ARG_KEYS) {
 			const value = parsed[key]
 			if (typeof value === 'string' && value.trim() !== '') {
-				parts.push(value.trim().replace(/\s+/g, ' ').slice(0, 70))
+				parts.push(sanitizeDisplayText(value.trim()).replace(/\s+/g, ' ').slice(0, 70))
 				if (parts.length >= 2) break
 			}
 		}
 		if (parts.length > 0) return parts.join(' · ')
 	}
-	return raw.replace(/\s+/g, ' ').trim().slice(0, 160)
+	return sanitizeDisplayText(raw).replace(/\s+/g, ' ').trim().slice(0, 160)
 }
 
 /** Display duration of one settled call. Empty means DSH supplied no valid interval. */
@@ -789,7 +869,7 @@ function modelRetryPartsOf(node) {
 		? data.current
 		: attempts.length > 0 ? attempts[attempts.length - 1] : null
 	if (current === null || typeof current !== 'object') return { attempt: '', reason: '' }
-	const text = (value) => (typeof value === 'string' ? value.trim() : '')
+	const text = (value) => (typeof value === 'string' ? sanitizeDisplayText(value.trim()) : '')
 	const attempt = typeof current.retry === 'number' ? '第 ' + current.retry + ' 次重试' : ''
 	const failure = current.failure !== undefined && current.failure !== null ? current.failure : null
 	const reason = failure === null ? '' : [text(failure.code), text(failure.message)].filter((part) => part !== '').join(' · ')
@@ -808,14 +888,14 @@ function modelRetryPartsOf(node) {
 function processBodyOf(node) {
 	const data = dataOf(node)
 	if (data === null || typeof data !== 'object') return ''
-	const text = (value) => (typeof value === 'string' ? value.trim() : '')
+	const text = (value) => (typeof value === 'string' ? sanitizeDisplayText(value.trim()) : '')
 	const line = (parts) => parts.filter((part) => part !== '').join(' · ')
 	switch (node.kind) {
 		case 'context':
-			return textFromBlocks(blocksOf(node), 'text').trim()
+			return sanitizeDisplayText(textFromBlocks(blocksOf(node), 'text').trim())
 		case 'turn-trigger': {
 			// A recorded notice that opened the Turn: its content, else its producer.
-			const body = textFromBlocks(blocksOf(node), 'text').trim()
+			const body = sanitizeDisplayText(textFromBlocks(blocksOf(node), 'text').trim())
 			if (body !== '') return body
 			const label = labelOf(node)
 			return label === null ? '' : label
@@ -862,7 +942,7 @@ function processBodyOf(node) {
 			let payload = ''
 			try {
 				const encoded = JSON.stringify(data.data)
-				payload = typeof encoded === 'string' ? encoded.slice(0, 160) : ''
+				payload = typeof encoded === 'string' ? sanitizeDisplayText(encoded.slice(0, 160)) : ''
 			} catch (_unserializable) {
 				payload = ''
 			}
@@ -878,10 +958,10 @@ function errorShortOf(root) {
 	if (root === undefined || root === null || root.kind !== 'tool-result') return ''
 	if (root.isError !== true) return ''
 	const error = root.error
-	if (error !== undefined && error !== null && typeof error.name === 'string' && error.name !== '') return error.name
+	if (error !== undefined && error !== null && typeof error.name === 'string' && error.name !== '') return sanitizeDisplayText(error.name)
 	const text = textFromBlocks(Array.isArray(root.content) ? root.content : null, 'any').trim()
 	if (text === '') return ''
-	return text.split('\n')[0].trim().slice(0, 60)
+	return sanitizeDisplayText(text.split('\n')[0].trim().slice(0, 60))
 }
 
 /** Expandable body of one tool item: its arguments then its output. */
@@ -899,7 +979,7 @@ function toolBodyOf(root) {
 	} else if (typeof root.argsRaw === 'string' && root.argsRaw !== '') {
 		parts.push(root.argsRaw)
 	}
-	return clip(parts.join('\n\n'))
+	return clip(sanitizeDisplayText(parts.join('\n\n')))
 }
 
 /** Disclosure chevron; rotates through the parent's data-open attribute. */
@@ -940,6 +1020,8 @@ function chevron(open, key) {
 /** Test hook: liveness rules are pure given a store; a probe can assert them. */
 if (typeof globalThis !== 'undefined') globalThis.__cardeaCollectProcess = (args) => collectProcess(args.spec, args.order, args.store, args.t, args.live, args.streamingReasoning)
 if (typeof globalThis !== 'undefined') globalThis.__cardeaItemRow = (props) => ItemRow(props)
+if (typeof globalThis !== 'undefined') globalThis.__cardeaProcessBody = (node) => processBodyOf(node)
+if (typeof globalThis !== 'undefined') globalThis.__cardeaSanitizeText = (value) => sanitizeDisplayText(value)
 /** Test hook: expanded-detail order and the cap are pure given the collected items. */
 if (typeof globalThis !== 'undefined') globalThis.__cardeaVisibleCategoryItems = (items, showAll) => visibleCategoryItems(items, showAll)
 if (typeof globalThis !== 'undefined') globalThis.__cardeaCategoryBody = (props) => CategoryBody(props)
@@ -965,6 +1047,10 @@ if (typeof globalThis !== 'undefined') {
 	globalThis.__cardeaCategoryTiming = categoryTimingOf
 	globalThis.__cardeaFormatDuration = formatDuration
 	globalThis.__cardeaTurnStatusView = (props) => TurnStatusView(props)
+	globalThis.__cardeaSessionSummaryView = (props) => SessionSummaryBarView(props)
+	globalThis.__cardeaSessionCostLabel = sessionCostLabel
+	globalThis.__cardeaLatestTurnOf = latestTurnOf
+	globalThis.__cardeaIsCompletedWorkLabel = isCompletedWorkLabel
 }
 
 /** Whether a row has a finite timestamp that can order it on the timeline. */
@@ -1340,6 +1426,14 @@ function completedLabel(timing, t) {
 		}
 	}
 	return { label: tr(t, 'message.turnProcess.worked', undefined, FALLBACK.worked), duration: '' }
+}
+
+/** Whether the completed Turn label is the normal completion copy ("已完成" or "已完成，用时"). */
+function isCompletedWorkLabel(label, t) {
+	if (typeof label !== 'string') return false
+	const worked = tr(t, 'message.turnProcess.worked', undefined, FALLBACK.worked)
+	const took = tr(t, 'message.turnProcess.took', undefined, FALLBACK.took).trimEnd()
+	return label === worked || label === took
 }
 
 /**
@@ -1773,6 +1867,228 @@ function CategoryRow(props) {
 	)
 }
 
+const SESSION_API_BASE = '/__aura/cardea'
+
+function sessionCostLabel(summary) {
+	return '本次会话费用：' + String(summary.amountCNY ?? '0.00') + '￥'
+}
+
+function sessionIncompleteLabel(summary) {
+	if (!summary || summary.incomplete !== true) return ''
+	const pending = Number(summary.pendingCount) || 0
+	const unbillable = Number(summary.unbillableCount) || 0
+	return `总费用可能不完整（待确认 ${pending} 条，不可计费 ${unbillable} 条）`
+}
+
+function readLedgerJson(url) {
+	if (typeof fetch !== 'function') return Promise.resolve(null)
+	return fetch(url, {
+		credentials: 'same-origin',
+		headers: { accept: 'application/json' },
+	}).then((response) => response.ok ? response.json() : null).catch(() => null)
+}
+
+function errorFilterQuery(sessionId, filters, includeLimit) {
+	const params = new URLSearchParams()
+	params.set('sessionId', sessionId)
+	if (filters.severity && filters.severity !== 'problem') params.set('severity', filters.severity)
+	if (filters.step) params.set('step', filters.step)
+	if (filters.model) params.set('model', filters.model)
+	if (includeLimit) params.set('limit', '100')
+	return params.toString()
+}
+
+function formatErrorTime(record) {
+	if (typeof record.epochMs === 'number' && Number.isFinite(record.epochMs)) {
+		try {
+			return new Date(record.epochMs).toLocaleString('zh-CN', { hour12: false })
+		} catch (_error) {
+			/* fall through to the stored ISO text */
+		}
+	}
+	return typeof record.time === 'string' ? record.time : ''
+}
+
+/**
+ * Pure session cost/error summary block. The container below owns fetching;
+ * keeping this view pure makes its exact copy and warning states testable.
+ */
+function SessionSummaryBarView(props) {
+	const summary = props.summary
+	if (summary === null || summary === undefined) return null
+	const children = []
+	if (props.showCost === true && summary.amountCNY !== undefined && summary.amountCNY !== null) {
+		children.push(React.createElement('span', {
+			key: 'cost',
+			className: 'dcg-session-cost',
+			'data-session-cost': summary.amountCNY,
+		}, sessionCostLabel(summary)))
+		if (summary.incomplete === true) {
+			children.push(React.createElement('span', {
+				key: 'warning',
+				className: 'dcg-session-warning',
+				role: 'status',
+			}, sessionIncompleteLabel(summary)))
+		}
+	}
+	const errorCount = Number(summary.errorCount) || 0
+	if (errorCount > 0) {
+		children.push(React.createElement('button', {
+			key: 'errors',
+			type: 'button',
+			className: 'dcg-session-errors',
+			'aria-expanded': props.errorsOpen === true,
+			title: '查看并导出当前会话的错误记录（CSV）',
+			onClick: props.onToggleErrors,
+		}, '错误记录 ' + errorCount + ' · 导出'))
+	}
+	if (children.length === 0) return null
+	return React.createElement('div', { className: 'dcg-session-bar' }, children)
+}
+
+/**
+ * Latest-Turn footer: session cost from the Host ledger and the error export
+ * entry. The Host summary is refreshed once when a Turn completes and polled
+ * only while the latest Turn is live, so no other Turn creates a timer.
+ */
+function SessionSummaryBar(props) {
+	const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
+	const [summary, setSummary] = React.useState(null)
+	const [open, setOpen] = React.useState(false)
+	const [filters, setFilters] = React.useState({ severity: 'problem', step: '', model: '' })
+	const [records, setRecords] = React.useState(null)
+	const [loading, setLoading] = React.useState(false)
+	React.useEffect(() => {
+		if (sessionId === '') return undefined
+		let cancelled = false
+		let timer = null
+		const timers = []
+		const load = () => {
+			readLedgerJson(SESSION_API_BASE + '/summary?sessionId=' + encodeURIComponent(sessionId)).then((value) => {
+				if (!cancelled) setSummary(value)
+			})
+		}
+		load()
+		if (props.live === true) {
+			timer = setInterval(load, 2500)
+		} else if (props.showCost === true) {
+			// One bounded refresh wave covers a just-finished model call and the
+			// optional automatic handoff call (45s timeout), then goes idle.
+			for (const delay of [1000, 3000, 6000, 12000, 20000, 30000, 45000, 50000]) {
+				timers.push(setTimeout(load, delay))
+			}
+		}
+		return () => {
+			cancelled = true
+			if (timer !== null) clearInterval(timer)
+			for (const timeout of timers) clearTimeout(timeout)
+		}
+	}, [sessionId, props.live, props.showCost])
+	React.useEffect(() => {
+		if (!open || sessionId === '') return undefined
+		let cancelled = false
+		setLoading(true)
+		const query = errorFilterQuery(sessionId, filters, true)
+		readLedgerJson(SESSION_API_BASE + '/errors?' + query).then((value) => {
+			if (cancelled) return
+			setRecords(value)
+			setLoading(false)
+		})
+		return () => { cancelled = true }
+	}, [open, sessionId, filters.severity, filters.step, filters.model])
+	const bar = React.createElement(SessionSummaryBarView, {
+		summary,
+		showCost: props.showCost === true,
+		errorsOpen: open,
+		onToggleErrors: () => setOpen((value) => !value),
+	})
+	if (bar === null || !open) return bar
+	const exportQuery = errorFilterQuery(sessionId, filters, false)
+	const updateFilter = (key, value) => setFilters((current) => ({ ...current, [key]: value }))
+	const items = records !== null && Array.isArray(records.items) ? records.items : []
+	const rowNodes = items.map((record) => React.createElement('li', {
+		key: record.id,
+		className: 'dcg-error-row',
+	}, [
+		React.createElement('div', { key: 'meta', className: 'dcg-error-meta' }, [
+			React.createElement('span', { key: 'time' }, formatErrorTime(record)),
+			React.createElement('span', { key: 'step' }, '步骤 ' + String(record.stepName ?? '')),
+			React.createElement('span', { key: 'model' }, record.model ? String(record.model) : '未记录模型'),
+			record.code ? React.createElement('span', { key: 'code', className: 'dcg-error-code' }, String(record.code)) : null,
+		].filter(Boolean)),
+		React.createElement('div', { key: 'message', className: 'dcg-error-message' }, sanitizeDisplayText(String(record.message ?? ''))),
+	]))
+	const panel = React.createElement('section', {
+		key: 'errors-panel',
+		className: 'dcg-errors-panel',
+		'aria-label': '当前会话错误记录',
+	}, [
+		React.createElement('div', { key: 'head', className: 'dcg-errors-head' }, [
+			React.createElement('span', { key: 'title', className: 'dcg-errors-title' }, '错误记录'),
+			React.createElement('button', {
+				key: 'close',
+				type: 'button',
+				className: 'dcg-errors-close',
+				'aria-label': '关闭错误记录',
+				onClick: () => setOpen(false),
+			}, '×'),
+		]),
+		React.createElement('div', { key: 'filters', className: 'dcg-errors-filters' }, [
+			React.createElement('label', { key: 'severity', className: 'dcg-errors-field' }, [
+				React.createElement('span', { key: 'label' }, '级别'),
+				React.createElement('select', {
+					key: 'select',
+					className: 'dcg-errors-select',
+					value: filters.severity,
+					onChange: (event) => updateFilter('severity', event.target.value),
+				}, [
+					React.createElement('option', { key: 'problem', value: 'problem' }, '错误与警告'),
+					React.createElement('option', { key: 'error', value: 'error' }, '仅错误'),
+					React.createElement('option', { key: 'warn', value: 'warn' }, '仅警告'),
+					React.createElement('option', { key: 'all', value: 'all' }, '全部记录'),
+				]),
+			]),
+			React.createElement('label', { key: 'step', className: 'dcg-errors-field' }, [
+				React.createElement('span', { key: 'label' }, '步骤'),
+				React.createElement('input', {
+					key: 'input',
+					className: 'dcg-errors-input',
+					type: 'search',
+					placeholder: '全部步骤',
+					value: filters.step,
+					onChange: (event) => updateFilter('step', event.target.value),
+				}),
+			]),
+			React.createElement('label', { key: 'model', className: 'dcg-errors-field' }, [
+				React.createElement('span', { key: 'label' }, '模型'),
+				React.createElement('input', {
+					key: 'input',
+					className: 'dcg-errors-input',
+					type: 'search',
+					placeholder: '全部模型',
+					value: filters.model,
+					onChange: (event) => updateFilter('model', event.target.value),
+				}),
+			]),
+		]),
+		loading
+			? React.createElement('div', { key: 'loading', className: 'dcg-errors-empty' }, '正在读取错误记录…')
+			: rowNodes.length > 0
+				? React.createElement('ul', { key: 'list', className: 'dcg-errors-list' }, rowNodes)
+				: React.createElement('div', { key: 'empty', className: 'dcg-errors-empty' }, records === null ? '错误记录暂时不可用' : '当前筛选下没有错误记录'),
+		React.createElement('div', { key: 'footer', className: 'dcg-errors-footer' }, [
+			React.createElement('span', { key: 'count' }, records !== null ? `共 ${records.total} 条${records.total > items.length ? `，显示前 ${items.length} 条` : ''}` : ''),
+			React.createElement('a', {
+				key: 'export',
+				className: 'dcg-errors-export',
+				href: SESSION_API_BASE + '/errors.csv?' + exportQuery,
+				download: `cardea-errors-${sessionId}.csv`,
+			}, '导出当前筛选 CSV'),
+		]),
+	])
+	return React.createElement(React.Fragment, null, bar, panel)
+}
+
 /** Cardea's hinge mark: the two pages are the ledger, the seam is the fold. */
 function CardeaMark() {
 	return React.createElement('svg', {
@@ -2067,6 +2383,9 @@ function TurnStatusView(props) {
 	const open = turnProcess !== undefined && turnProcess !== null && turnProcess.open === true
 	const canToggle = turnProcess !== undefined && turnProcess !== null && typeof turnProcess.setOpen === 'function'
 	const interactive = fold && groups.length > 0 && canToggle
+	const latestTurn = latestTurnOf(order, store)
+	const completed = live ? null : completedLabel(turnTimingOf(props.node, live, now), props.t)
+	const finishedNormally = completed !== null && isCompletedWorkLabel(completed.label, props.t)
 	const expanded = expansionKeysForTurn(expansion, turnId)
 	const toggleLedger = () => {
 		if (!canToggle) return
@@ -2102,6 +2421,14 @@ function TurnStatusView(props) {
 			showLiveDetail,
 		}),
 	]
+	if (latestTurn !== undefined && latestTurn === turnId) {
+		children.push(React.createElement(SessionSummaryBar, {
+			key: 'session-summary',
+			sessionId: props.sessionId,
+			showCost: finishedNormally,
+			live,
+		}))
+	}
 	if (fold) {
 		// Cardea owns the Turn's process presentation even while the official
 		// disclosure is closed. Its per-Turn rules hide the shipped rows and group

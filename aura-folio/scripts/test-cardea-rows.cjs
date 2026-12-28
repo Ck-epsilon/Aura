@@ -48,6 +48,12 @@ assert.equal(typeof TurnStatusView, 'function')
 const CategoryRow = sandbox.__cardeaCategoryRow
 assert.equal(typeof CategoryRow, 'function')
 const CollectProcess = sandbox.__cardeaCollectProcess
+const SessionSummaryView = sandbox.__cardeaSessionSummaryView
+assert.equal(typeof SessionSummaryView, 'function')
+const LatestTurnOf = sandbox.__cardeaLatestTurnOf
+assert.equal(typeof LatestTurnOf, 'function')
+const IsCompletedWorkLabel = sandbox.__cardeaIsCompletedWorkLabel
+assert.equal(typeof IsCompletedWorkLabel, 'function')
 
 function render(item, extra) {
   return renderToStaticMarkup(React.createElement(ItemRow, {
@@ -669,5 +675,45 @@ const yieldedMarkup = renderTurn({ cardeaFold: false })
 assert.equal(yieldedMarkup.includes('role="toolbar"'), false, 'verbose/pass-through mode leaves the official rows alone')
 assert.equal(yieldedMarkup.includes('class="dcg-cats"'), false)
 assert.ok(yieldedMarkup.startsWith('<div class="dcg-proc"'))
+
+const completeSummary = {
+  amountCNY: '1.23', amountNanos: '1230000000', totalCalls: 3, pricedCount: 3,
+  pendingCount: 0, unbillableCount: 0, incomplete: false, errorCount: 0,
+}
+const completeSummaryMarkup = renderToStaticMarkup(React.createElement(SessionSummaryView, {
+  summary: completeSummary, showCost: true, errorsOpen: false, onToggleErrors() {},
+}))
+assert.match(completeSummaryMarkup, /class="dcg-session-cost" data-session-cost="1\.23">本次会话费用：1\.23￥<\/span>/, 'the completed header appends the exact two-decimal session cost copy')
+assert.equal(completeSummaryMarkup.includes('dcg-session-warning'), false, 'a complete ledger shows no incomplete warning')
+assert.equal(completeSummaryMarkup.includes('dcg-session-errors'), false, 'no error button appears when the session has no problem records')
+
+const incompleteSummary = {
+  ...completeSummary, amountCNY: '0.00', amountNanos: '0', totalCalls: 4, pricedCount: 1,
+  pendingCount: 2, unbillableCount: 1, incomplete: true, errorCount: 3,
+}
+const incompleteSummaryMarkup = renderToStaticMarkup(React.createElement(SessionSummaryView, {
+  summary: incompleteSummary, showCost: true, errorsOpen: false, onToggleErrors() {},
+}))
+assert.match(incompleteSummaryMarkup, />本次会话费用：0\.00￥<\/span>/, 'unknown amounts are not added to the known subtotal')
+assert.match(incompleteSummaryMarkup, /role="status">总费用可能不完整（待确认 2 条，不可计费 1 条）<\/span>/, 'unpriced calls are stated explicitly rather than treated as zero-cost success')
+assert.match(incompleteSummaryMarkup, /class="dcg-session-errors"[^>]*aria-expanded="false"[^>]*>错误记录 3 · 导出<\/button>/, 'the error export entry is a sibling button, not nested in the header button')
+const errorsWithoutCost = renderToStaticMarkup(React.createElement(SessionSummaryView, {
+  summary: incompleteSummary, showCost: false, errorsOpen: true, onToggleErrors() {},
+}))
+assert.equal(errorsWithoutCost.includes('本次会话费用'), false, 'cost remains gated on a successfully completed latest Turn')
+assert.match(errorsWithoutCost, /aria-expanded="true"/)
+assert.equal(renderToStaticMarkup(React.createElement(SessionSummaryView, { summary: null, showCost: true })), '')
+
+const turnStore = new Map([
+  ['u1', { kind: 'user', location: { kind: 'turn', turn: { turn: 1 } } }],
+  ['a1', { kind: 'assistant-step', location: { kind: 'step', turn: { turn: 1 } } }],
+  ['t2', { kind: 'assistant-step', location: { kind: 'step', turn: { turn: 4 } } }],
+  ['x', { kind: 'context' }],
+])
+assert.equal(LatestTurnOf(['u1', 'a1', 'x', 't2'], turnStore), 4, 'the cost footer belongs only to the highest Turn in the loaded flow')
+assert.equal(LatestTurnOf([], turnStore), undefined)
+assert.equal(IsCompletedWorkLabel('已完成'), true, 'a completion without a measured duration still enables the cost line')
+assert.equal(IsCompletedWorkLabel('已完成，用时'), true, 'the elapsed-time completion label also enables the cost line')
+assert.equal(IsCompletedWorkLabel('处理失败'), false, 'failed or stopped turns do not present a normal session total')
 
 console.log('PASS Cardea rows: static rows stay non-interactive; expandable rows and bulk controls are keyboard buttons; ordinals and ranges are visible without an ordering legend')

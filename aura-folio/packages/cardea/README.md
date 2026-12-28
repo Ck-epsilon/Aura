@@ -50,12 +50,26 @@ Cardea 直接读取 `props.usePresentation`（DSH 0.3.0-rc.1 的节点槽位契�
 - 至少还有一个有实测边界的开放项时显示**运行计时**（已冻结项的累计值，加每个开放项到现在的时间）；否则若该组每个成员都有测量就显示**运行总时长**。两种状态互斥，由 `data-timing="running|total"`、`title`、`aria-label` 和呼吸点共同区分；旧 `Σ ` 前缀取消。缺锚点的运行项或任一成员无测量时，整组不渲染时长槽，也没有 `data-timing`、`title` 或时长 `aria-label`；不冒充任何数值总时长。刚启动的计时在起点显示 `0ms`；实测的零毫秒落定同样显示 `0ms`，与没有可信测量时直接不渲染时长槽不同。若采样时刻 `now` 早于运行项的有效起点（时钟回拨或旧采样），或已落定的结束早于起点，差值无效：组保留应有的运行视觉但不渲染时长或占位文字，不把负数截成已知的 `0ms`；只有 `now === start` 或落定差值为实测零才显示 `0ms`。
 - 上下文注入、命令/压缩、重试、回合触发等普通过程记录只有事件时间，DSH 投影没有可靠的起止区间。它们的时间只用于 `#` 排序，不改造成耗时：即使它是“最新一行”，也不显示运行计时或首末跨度，始终不渲染时长槽，也不显示占位文字。计时精度到毫秒，组级实时值每 100ms 刷新；普通行的旧 latest-row 启发式不再决定计时或运行视觉。
 
+## 费用账本、过程日志与错误导出
+
+Cardea 的 Host 半部同时订阅 DSH Session 的持久事件（`session/created` / `session/event`）与所有 `llm/stream` 调用，实际模型调用、计费依据和过程错误写入 `<DSH_HOME>/data/cardea/ledger.json`；`DSH_HOME` 未设置时使用 `~/.dsh`。写入使用跨 Host 的目录锁、合并磁盘状态、同目录临时文件加原子替换，首次写入会自动创建数据目录；多个 Host 共用一份 DSH home 时不会用旧内存快照覆盖对方的明细。已关联实时流与持久事件的同一次调用以 `会话标识:seq` 识别，合并时只保留一条，并优先保留实时流的精确请求窗口；提供方省略请求标识时，按同一会话的提供方、模型、用量和 60 秒内最近结束的尝试一对一配对，但不会把另一条实时调用配给已有记录占用的 seq，也不会把实时调用与早于它开始的历史事件配对，避免落后 Host 回放失败重试时重复计费或误删不同调用。刷新页面或重启 Host 后账本与汇总继续保留。
+
+- **调用明细**：每条实际模型调用记录会话标识、提供方请求标识（若提供方返回）、内部调用标识、请求起止时间、提供方、模型、用途、原始用量、调用状态、计费状态和原因。当前进程内的实际 `llm/stream` 调用直接按起止时刻、嵌入流的 `usage`/`finish` 记录，覆盖主对话、失败尝试以及自动交接、上下文压缩、标题生成、术语化/桌宠等不产生 `assistant/message` 的辅助请求；没有会话归属的一次性调用归入 `auxiliary` 账本桶，不混入任何会话费用。自动交接只在内部选项中携带 `cardeaSessionId` 与 `purpose:'handoff-auto'` 供账本归属，不设置 DSH 的 `sessionId`，模型提示内容保持不变。历史会话打开时从持久事件回填，以 `会话标识:持久事件 seq` 幂等去重；fork 子会话继承的历史前缀只用于恢复路由，不向子会话再次计费。
+- **失败、重试与峰谷边界**：主对话的 `assistant/message`（含 `interrupted`）、`assistant/attempt` 与所有实时的 `llm/stream` 调用分别记录，实时流不会因没有 Session 事件而漏记。只要提供方报告了用量就按官方规则计费，不因界面状态是失败而丢弃。峰谷按请求起止窗口判定：起止在同一时段才套用该时段单价；跨峰谷边界、历史回填缺少请求起点、模型不在当前官方价目表、节假日日历尚未覆盖判定、没有报告用量或缺少汇率时保持“待确认”并写原因；第三方提供方、当前官方表没有费率的缓存写入或非法用量形状标记为“不可计费”。两类未知都不会记成 0 元。
+- **官方价格**：解析 DeepSeek 官方中文定价页（`https://api-docs.deepseek.com/zh-cn/quick_start/pricing.md`，CNY）、官方英文定价页（`https://api-docs.deepseek.com/quick_start/pricing.md`，USD）和官方政府节假日通知（默认同时加载 2026 与 2027 年通知，支持“X月X日放假，共1天”的单日假期）；解析失败或配置与页面不一致时封闭失败，不猜测价格。必须在 `<DSH_HOME>/config/cardea.json` 的 `pricing` 中显式选择来源（格式见 `config.example.json`）：中文 CNY 页写 `{ "locale": "zh-CN", "currency": "CNY" }`，美元/英文页写 `{ "locale": "en", "currency": "USD" }`（也可只设 `"currency"`，或用 `"url"` 指定上述两个官方 URL 之一）。未配置、`pricing:null` 或配置无效时不会加载价目，新调用保持待确认（`PRICING_UNAVAILABLE`），界面提示费用不完整，绝不默认按 CNY；当前缓存 `prices.json` 的来源或币种与配置不一致时也不会继续使用，而是等待刷新。旧版本缺少 `pricing.sourceConfigured` 标记的已定价记录在加载、合并或首次汇总时先降级为待确认，成功加载当前显式价目后重算，不会被当作完整金额。价目快照持久化到 `prices.json`，每条已定价调用保存所用模型/版本、请求模型、峰谷时段、三类官方单价、单位 tokens、来源 URL、文档 SHA-256、抓取时间和原币币种。快照超过 6 小时 TTL 后，新调用不再按旧价计费，而是标记 `PRICE_SNAPSHOT_STALE`；刷新成功后自动重算这些待确认调用，以及此前用过期快照定价的调用。官方脚注明确标注仍可调用并按 Flash 计费的旧模型名（如 `deepseek-v4-flash`、`deepseek-v4-flash-vision-exp`）会解析为同一官方价格的别名，并在明细中保留原请求模型。当前支持官方 `deepseek-official` 与 `deepseek-account` 路由；其它提供方没有对应官方价目来源时标记为不可计费。
+- **精度与汇总**：账本以整数“纳单位”保存原币金额和人民币金额（1 元 = 10^9 纳元），逐条精确计算后整数汇总；界面只在展示时四舍五入为两位小数，显示 `本次会话费用：xx.xx￥`。未知金额不参与合计，界面明确提示 `总费用可能不完整（待确认 N 条，不可计费 M 条）`。
+- **汇率配置**：仓库没有现成的汇率表，Cardea 不内置默认汇率，也不自行联网猜汇率。它读取 `<DSH_HOME>/config/cardea.json` 的 `fx` 配置（格式见 `config.example.json`）：`rates[币种]` 表示 1 单位该币种折合多少人民币，`source` / `asOf` 记录依据和时间。官方价目不是人民币时，调用明细保留原币种、原币单价与原币金额（`pricing.currency`、`sourceAmountNanos`），并仅在配置了显式汇率时换算为人民币；缺少或非法汇率则保持待确认并写明 `FX_RATE_MISSING`，界面汇总会明确提示总费用可能不完整。
+- **过程与错误日志**：Host 记录回合/步骤开始结束、请求路由准备、模型调用、失败尝试、重试、辅助模型调用、工具开始/完成/错误和异常结束等关键状态，带时间、会话、请求/调用标识、轮次、步骤、模型、提供方、级别、代码和必要上下文；没有提供方请求标识时，用本会话步骤/调用引用补足请求标识。不记录提示词正文、工具参数、工具输出、请求头或密钥；错误文本会去掉控制字符、整段遮蔽 `Authorization`/`Proxy-Authorization` 的任意认证方案（Bearer/Basic/Digest 等及其折叠续行）与 `Cookie`/`Set-Cookie`，并脱敏带引号或不带引号的 `sk-`、`token`、`api_key`、`access_key`、`secret_key`、`password`、`session_id` 等值。Cardea 折叠层在展示上游失败、压缩摘要、重试原因与工具文本前执行同语义脱敏，避免仅导出已脱敏而界面仍显示密钥。
+- **错误导出入口**：当前会话有错误或警告时，最新回合计费条右侧显示 `错误记录 N · 导出`。点开后可按级别（默认错误与警告）、步骤、模型筛选；界面列出最新 100 条，导出链接沿用同一组筛选条件并导出全部匹配记录。CSV 为带 BOM 的 UTF-8、CRLF 换行，列为：时间、会话标识、请求标识、调用标识、轮次、步骤、模型、提供方、事件、级别、错误代码、错误信息、上下文；以 `=`、`+`、`-`、`@` 开头的单元格会加文本前缀，防止表格软件把错误文本当公式执行。
+- **同源接口**：`GET /__aura/cardea/summary?sessionId=…` 返回账本汇总；`GET /__aura/cardea/errors` 返回筛选后的错误列表；`GET /__aura/cardea/errors.csv` 返回同筛选的 CSV 下载。路由沿用 DSH 的登录 Cookie 鉴权，不新增匿名入口。
+
 ## 字体、动效、主题
 
 - 正文/类别/元数据使用宿主字体与字号令牌；时长、时钟、次数、序号使用 `--ds-font-family-code` 与 tabular-nums
 - 颜色全部走 `--dsw-alias-*`；没有自定义字体族、没有写死的品牌色（仅图片阴影为固定值）
 - 动效只有 Chevron 旋转与运行中指示点（`.dcg-live-dot`、运行态的 `.dcg-item-mark`）的呼吸，没有正文淡入；同时遵守 `prefers-reduced-motion` 和 AuraFolio 的「动效」开关
 - 页面级样式仍按需挂载；空闲轮次没有 Cardea 定时器（见下方测试命令与证据）
+- Theme 客户端通过可选服务查找同时兼容 DSH 0.3 的 `timer` 与 DSH 0.4 的 `std:timer`，缺少计时服务也不会阻止主题样式安装
 
 ## 安装
 
@@ -76,7 +90,8 @@ dsh plugin --profile web add <core> <rail> <tools> <theme> <settings> <cardea> <
 | `conversation.chat.node`（keyed `turn-process`, `priority: -1`） | 替换官方轮次头 | 不显示台账；0.3.0 官方也在 priority 0 注册 |
 | `data-chat-anchor-key` | 隐藏折叠行 | 折叠失效，官方行全露 |
 | `data-chat-turn`、`data-step-process`、`data-chat-group-key` | 折叠态下隐藏官方过程分组，避免重复组头 | 完全展开/下一轮输入收起时会出现官方组头重复 |
-| `data-chat-flow-kind="turn-process"` | 让被官方 seat 隐藏的轮次头重新显示 | 收起时没有台账头 |
+| `data-chat-flow-kind="turn-process"`、`data-chat-empty` | 让被官方 seat 隐藏的轮次头重新显示；DSH 0.4 运行中的空槽仍须保持台账内容高度与相邻间距 | 收起时没有台账头，或实时台账溢出压住消息正文 |
+| `session/created`、`session/event` 与 `assistant/message` / `assistant/attempt` 的 `usage` | 回填并实时记录调用明细、失败重试和过程错误 | 账本缺调用或费用汇总不完整 |
 | `ToolCallBlock.subCalls` | 程序子调用递归 | 统计漏子调用；条目没有 `↳N` 标记 |
 | shell 输出的 `[exit code: N]` / `[killed by signal: X]` | 失败判定与退出码显示 | 失败命令被算成成功 |
 | 图片附件 `loadImage` / `loadImage.peek` | 缩略图与预览 | 图片条目显示加载占位 |
@@ -86,6 +101,8 @@ dsh plugin --profile web add <core> <rail> <tools> <theme> <settings> <cardea> <
 ```powershell
 node scripts/test-cardea.cjs
 node scripts/test-cardea-rows.cjs
+node --test scripts/test-cardea-ledger.mjs
+node scripts/test-cardea-layout-browser.cjs
 ```
 
 `test-cardea.cjs` 在 VM 中加载浏览器工厂，用桩 React 执行纯逻辑：
@@ -102,7 +119,11 @@ node scripts/test-cardea-rows.cjs
 - `CategoryRow`／`TurnStatusView`：每个折叠类别最多只有一个组级时长槽，位于 label 与序号范围之间，紧凑模式也显示；只有有实测的运行态、结束态才渲染时长槽，并由 `data-timing`、`title`、`aria-label` 区分，无实测时这些时长元素与文案都不渲染，行底色与呼吸点仍只由已开始的开放项决定；开始为零是实测，正在 preparing、缺测或已出现后续生成内容的思考绝不渲染为数字或占位文字；单独 preparing 没有组运行标记，它与实际运行的兄弟项同组时保留呼吸视觉但不显示时长；普通类别即使 `live` 启发式为真也没有运行计时或呼吸点；混合组有已记录起点的运行项却因另一成员缺测而未知时，不渲染会错误归因的运行计时标题，仍保留运行视觉；非有限、负值及超出 Date 域的范围不渲染空箭头或 `NaN:NaN:NaN`，没有时长槽时详细范围改挂在类别名的 title 上；简洁/标准/详细经真实渲染器都保留类别和有条目锚点的序号、显示条目的一行摘要，条目耗时与时钟按模式显隐；真实思考路径的短正文可整段作为预览（≤200 字符），恰好 200 字符仍是预览，第 201 字符起只在展开正文出现；未记时的条目也没有计时或序号占位；简洁模式的重试预览只显示尝试次数，不出现失败代码或失败消息，标准模式仍保留原详情；轮次头用同一时长格式器；摘要的 flex-basis 为零，只吃剩余宽度，不挤条目名称
 - `CategoryToolbar` / `TurnStatusView`：工具栏只在轮次打开且有类别、且 Cardea 接管台账时渲染；它是台账头按钮的兄弟节点而不是嵌套控件；`role="toolbar"`、按钮 `type="button"`、可访问名称、禁用态随当前分组状态变化，点击与键盘事件不向父级冒泡；样式颜色/焦点环使用宿主主题令牌
 
-以上是 VM 纯逻辑与静态渲染/处理函数断言，不是真实浏览器交互。仓库保留的 2026-12-15 浏览器证据（`docs/evidence/2026-12-15-cardea-v2.md`）对应旧 build，且其中的 `cardeaFold` 开关已不在当前代码中；组级计时的实装观测见 `docs/evidence/2026-12-25-cardea-group-timing.md`，行摘要与未记时占位隐藏的补合验证见 `docs/evidence/2026-12-26-cardea-row-preview.md`。本轮没有做主题皮肤或键盘焦点的浏览器回归。
+`test-cardea-ledger.mjs` 用临时目录和桩 fetch 验证 Host 账本与官方价目解析（不联网、不用真实凭据）：官方中文 CNY 与英文 USD Markdown/节假日通知解析与落盘（含 UTC 峰谷、2027 单日假期夹具）、`pricing` 来源/币种配置与冲突校验、未配置/`pricing:null` 不得假设 CNY 且保持待确认、旧版本无来源标记的已定价记录降级并在显式价目加载后重算、缓存来源或币种不匹配时不沿用旧 CNY 价目、峰谷与缓存三桶精确累计、成功/失败/重试调用全部入账、同一事件重放幂等、重启后汇总保持、全新数据目录首次写入与离线刷新失败仍能落盘、缺用量/缺模型/缺汇率/第三方路由/缓存写入的待确认或不可计费状态、过期价目缓存不被用于新调用并在刷新后重算、非人民币原币保留与显式汇率换算（含配置官方 USD 页后的缺汇率待确认、补汇率重算）、fork 继承历史不重复计费、跨峰谷边界保持待确认、官方脚注别名继承 Flash 价格、`llm/stream` 观察器对主/辅助调用的透传与记账、两个 Host 并发写同一账本的合并、落后 Host 回放已关联调用时不再重复计费、无请求标识的多次失败重试在实时流与事件回放之间一对一配对、部分事件回放不抢占已占用 seq、实时调用不误配更早的历史事件、`DSH_HOME` 的 `~` 展开，以及错误 CSV 的 BOM、CRLF、中文、引号/逗号转义、筛选、公式单元格中和和认证头/带引号密钥脱敏（含折叠续行内再出现敏感头名的组合）。
+
+`test-cardea-layout-browser.cjs` 是可选的 headless Chrome 布局回归（需要本机 Chrome，可用 `CHROME_PATH` 指定）。它把当前注入的 Cardea 样式与 DSH 0.4.0-rc.1 的相关 Chat 流规则放进同一 HTML，在普通、flow 首行、历史入口后首行、pending steering、echo 和 RunningStatus 相邻布局中，断言运行中台账保持内容高度、后续行有正常间距且零重叠、分隔线可见；不连接真实 Folio、模型或用户终端。
+
+前两项是 VM 纯逻辑与静态渲染/处理函数断言，不是真实浏览器交互；第三项是 Node 内的 Host 账本/计费/CSV 回归；第四项是镜像宿主样式子集的浏览器布局回归，都不等于真实运行中的 Folio 验收。仓库保留的 2026-12-15 浏览器证据（`docs/evidence/2026-12-15-cardea-v2.md`）对应旧 build，且其中的 `cardeaFold` 开关已不在当前代码中；组级计时的实装观测见 `docs/evidence/2026-12-25-cardea-group-timing.md`，行摘要与未记时占位隐藏的补合验证见 `docs/evidence/2026-12-26-cardea-row-preview.md`。
 
 ## 已知边界
 
