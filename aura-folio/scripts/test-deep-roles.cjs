@@ -22,12 +22,18 @@ const expected = {
   'deep-research': {
     name: '深度检索',
     order: 6,
-    allow: ['read', 'read_image', 'glob', 'grep', 'web_search', 'web_fetch', 'skill', 'send_message', 'list_agents'],
+    allow: [
+      'read', 'read_image', 'glob', 'grep', 'web_search', 'web_fetch', 'skill', 'send_message', 'list_agents',
+      'bash', 'pwsh', 'job_output', 'job_list', 'job_kill',
+    ],
   },
   'deep-planning': {
     name: '深度规划',
     order: 7,
-    allow: ['read', 'read_image', 'glob', 'grep', 'web_search', 'web_fetch', 'skill', 'send_message', 'list_agents'],
+    allow: [
+      'read', 'read_image', 'glob', 'grep', 'web_search', 'web_fetch', 'skill', 'send_message', 'list_agents',
+      'bash', 'pwsh', 'job_output', 'job_list', 'job_kill',
+    ],
   },
   'deep-execution': {
     name: '深度执行',
@@ -41,7 +47,10 @@ const expected = {
   'deep-independent-review': {
     name: '深度独立审查',
     order: 9,
-    allow: ['read', 'read_image', 'glob', 'grep', 'web_search', 'web_fetch', 'skill', 'send_message', 'list_agents'],
+    allow: [
+      'read', 'read_image', 'glob', 'grep', 'web_search', 'web_fetch', 'skill', 'send_message', 'list_agents',
+      'bash', 'pwsh', 'job_output', 'job_list', 'job_kill',
+    ],
   },
 };
 
@@ -87,7 +96,11 @@ for (const id of ids) {
   assert.deepEqual(instructions[0].config.instructionFileCandidates, ['HANDOFF.md', 'AGENTS.md', 'CLAUDE.md']);
   assert.equal(instructions[0].config.maxBytes, 65536);
   assert.equal(byName(plugins, '@deepseek-ai/dsh-time-context').length, 1);
-  assert.equal(byName(plugins, '@deepseek-ai/dsh-skill-filesystem').length, 1);
+  const skillFs = byName(plugins, '@deepseek-ai/dsh-skill-filesystem');
+  assert.equal(skillFs.length, 1);
+  assert.equal(skillFs[0].config.customSkillDirs.length, 2, `${id}: official and bundle skill roots`);
+  assert.match(skillFs[0].config.customSkillDirs[1], /resolve\('@aurafolio\/bundle'\).*'skills'\)/,
+    `${id}: role must discover its bundle-shipped skill`);
   assert.equal(byName(plugins, '@deepseek-ai/dsh-tool-skill').length, 1);
   assert.equal(byName(plugins, '@deepseek-ai/dsh-compaction-basic').length, 1);
   assert.equal(byName(plugins, '@deepseek-ai/dsh-tool-web').length, 1);
@@ -117,22 +130,89 @@ for (const id of ids) {
     assert.equal(fsTool.config.write, true);
     assert.equal(fsTool.config.edit, true);
     assert.equal(fsTool.config.applyPatch, true);
-    assert.equal(byName(plugins, '@deepseek-ai/dsh-tool-jobs').length, 1);
-    const bash = byName(plugins, '@deepseek-ai/dsh-tool-bash');
-    const pwsh = byName(plugins, '@deepseek-ai/dsh-tool-pwsh');
-    assert.equal(bash.length, 1);
-    assert.equal(pwsh.length, 1);
-    assert.equal(bash[0].disabled, "process.platform === 'win32'");
-    assert.equal(pwsh[0].disabled, "process.platform !== 'win32'");
   } else {
     assert.equal(fsTool.config.write, false);
     assert.equal(fsTool.config.edit, false);
     assert.equal(fsTool.config.applyPatch, false);
-    assert.ok(!flatten(plugins).some((plugin) => /@deepseek-ai\/dsh-tool-(bash|pwsh|jobs)$/.test(plugin.name)),
-      `${id}: read-only roles have no command execution`);
+  }
+  assert.equal(byName(plugins, '@deepseek-ai/dsh-tool-jobs').length, 1);
+  const bash = byName(plugins, '@deepseek-ai/dsh-tool-bash');
+  const pwsh = byName(plugins, '@deepseek-ai/dsh-tool-pwsh');
+  assert.equal(bash.length, 1);
+  assert.equal(pwsh.length, 1);
+  assert.equal(bash[0].disabled, "process.platform === 'win32'");
+  assert.equal(pwsh[0].disabled, "process.platform !== 'win32'");
+
+  if (id === 'deep-independent-review') {
+    assert.match(config.description, /交付前必用/, 'review role must be discoverable as the pre-delivery gate');
+    assert.match(persona[0].config.prefix, /skill named `deep-independent-review`/, 'reviewer must load its contract');
+    assert.match(persona[0].config.prefix, /four ordered layers/, 'persona must require the four ordered layers');
+    assert.match(persona[0].config.prefix, /no write\/edit\/apply_patch tools/, 'persona must state the no-write boundary');
+  }
+  if (id === 'deep-research' || id === 'deep-planning') {
+    assert.ok(persona[0].config.prefix.includes(`skill named \`${id}\``), `${id}: must load its role skill`);
+    assert.match(persona[0].config.prefix, /You have no write\/edit\/apply_patch tools/, `${id}: must state the no-write boundary`);
+    assert.match(persona[0].config.prefix, /Do not delegate/, `${id}: must not delegate`);
+  }
+  if (id === 'deep-execution') {
+    assert.match(persona[0].config.prefix, /skill named `deep-execution`/, 'execution must load its delivery skill');
+    assert.match(persona[0].config.prefix, /Do not claim independent review/, 'execution must not self-certify review');
   }
 
-  console.log(`PASS ${id}: default-loaded role, read-only=${id !== 'deep-execution'}, ${want.allow.length} allowed tools`);
+  console.log(`PASS ${id}: default-loaded role, fileWrites=${id === 'deep-execution'}, commands=true, ${want.allow.length} allowed tools`);
+}
+
+const reviewSkill = path.join(bundleDir, 'skills', 'deep-independent-review', 'SKILL.md');
+const skillText = fs.readFileSync(reviewSkill, 'utf8');
+assert.match(skillText, /^---\nname: deep-independent-review\ndescription: .+\n---\n/, 'review skill frontmatter');
+for (const phrase of [
+  '是否正确', '是否优秀', '是否优雅', '是否符合人和 agent 的使用习惯', '先冻结对象', '能运行就运行',
+  '最小复现', '残余风险', '已修复并复查', '审查预算与按风险比例', '≤15 条命令', '常规改动使用 `high`',
+]) {
+  assert.ok(skillText.includes(phrase), `review skill must state: ${phrase}`);
+}
+for (const heading of ['## 1. 是否正确', '## 2. 是否优秀', '## 3. 是否优雅', '## 4. 是否符合人和 agent 的使用习惯', '### 反例与最坏输入', '### 失败分支与恢复核对', '## 6. 覆盖矩阵', '## 8. 残余风险与未验证项']) {
+  assert.ok(skillText.includes(heading), `review skill must require ${heading}`);
+}
+for (const reference of ['PLAYBOOK.md', 'REPORT_TEMPLATE.md']) {
+  assert.ok(fs.existsSync(path.join(path.dirname(reviewSkill), 'references', reference)), `review reference missing: ${reference}`);
+}
+assert.ok(fs.existsSync(path.join(path.dirname(reviewSkill), 'scripts', 'validate-report.cjs')), 'report validator missing');
+for (const [id, phrases, headings] of [
+  ['deep-research', ['做一次反证和缺口检查', '至少尝试两个独立角度', '不得改目标', '时间与停止', '未验证与下一步'], ['## 结论', '## 证据台账', '## 反证、矛盾与检索边界', '## 已执行检查']],
+  ['deep-planning', ['先读现实', '不要实现', '边界、失败与回滚', '时间与停止', '假设与待决策'], ['## 决策摘要', '## 已核实事实', '## 实施步骤', '## 验收与验证']],
+  ['deep-execution', ['最小而完整的改动', '真实入口', '未完成与残余风险', '时间与停止', '独立复查交接'], ['## 交付摘要', '## 实际变更', '## 验证证据', '## 独立复查交接']],
+]) {
+  const file = path.join(bundleDir, 'skills', id, 'SKILL.md');
+  const text = fs.readFileSync(file, 'utf8');
+  assert.match(text, new RegExp(`^---\\nname: ${id}\\ndescription: .+\\n---\\n`), `${id}: skill frontmatter`);
+  for (const phrase of phrases) assert.ok(text.includes(phrase), `${id}: skill must state ${phrase}`);
+  for (const heading of headings) assert.ok(text.includes(heading), `${id}: skill must require ${heading}`);
+  for (const reference of ['PLAYBOOK.md', 'REPORT_TEMPLATE.md']) {
+    assert.ok(fs.existsSync(path.join(path.dirname(file), 'references', reference)), `${id}: missing ${reference}`);
+  }
+}
+assert.ok(fs.existsSync(path.join(bundleDir, 'scripts', 'validate-deep-role-report.cjs')), 'deep role report validator missing');
+const gateSkill = path.join(bundleDir, 'skills', 'delivery-review-gate', 'SKILL.md');
+const gateText = fs.readFileSync(gateSkill, 'utf8');
+assert.match(gateText, /^---\nname: delivery-review-gate\ndescription: .+\n---\n/, 'delivery gate skill frontmatter');
+for (const phrase of [
+  '不可变快照', '不能用继承上下文的 fork', 'validate-report.cjs', '原始用户需求全文',
+  '重新运行旧复现', '高风险仍未复查通过', '常规改动用默认 `high`',
+]) {
+  assert.ok(gateText.includes(phrase), `delivery gate skill must state: ${phrase}`);
+}
+for (const packaged of [
+  'skills/deep-independent-review/SKILL.md', 'skills/deep-independent-review/references/*.md',
+  'skills/deep-independent-review/scripts/*.cjs', 'skills/delivery-review-gate/SKILL.md',
+  'skills/deep-research/SKILL.md', 'skills/deep-research/references/*.md',
+  'skills/deep-planning/SKILL.md', 'skills/deep-planning/references/*.md',
+  'skills/deep-execution/SKILL.md', 'skills/deep-execution/references/*.md',
+  'scripts/validate-deep-role-report.cjs',
+]) {
+  assert.ok(pkg.files.includes(packaged), `bundle package must ship ${packaged}`);
 }
 
 console.log('PASS deep roles: four inserted presets, exact role-scoped native allowlists, no inherited orchestration tools');
+console.log('PASS deep-independent-review: bundle-shipped four-layer skill, references, report validator, controlled execution without file writes');
+console.log('PASS deep-research/deep-planning/deep-execution: bundle-shipped role skills, refs, contracts and controlled command execution');

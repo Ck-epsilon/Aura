@@ -1,0 +1,67 @@
+{
+  "unit": "deep-independent-review",
+  "unitRoot": "aura-folio/packages/bundle/skills/deep-independent-review",
+  "version": "2.1.1",
+  "reportContract": "aura-deep-review-v2.1",
+  "status": "installed-in-live-bundle",
+  "updatedAt": "2026-12-27",
+  "baseline": {
+    "version": "1.0.0",
+    "commit": "bc6ac6d",
+    "description": "read/search/skill only; no commands; no four-layer gate or report contract"
+  },
+  "trials": [
+    {
+      "version": "2.0.0",
+      "status": "rejected-before-promotion",
+      "reason": "Real checks improved, but missed confirmed error-classification/upload-failure findings and worst-case history-budget defect; one report field deviated from its contract."
+    },
+    {
+      "version": "2.1.0",
+      "status": "evaluated",
+      "result": "Adopted all 4 layers, 14 executed checks, 10 real-entry checks and 8 failure probes on E1; found two S3 defects. Still missed a pre-existing settings validation issue that its runtime probe disproved and missed the history budget starvation until the lead challenged it."
+    },
+    {
+      "version": "2.1.1",
+      "status": "current",
+      "change": "Adds risk-scaled execution budgets, routine high vs high-risk max model guidance, strict fixed field labels, and the parent delivery-review-gate. Quality gates unchanged; efficiency change was added at the user's request after the main evaluation and has not had a separate timed benchmark."
+    }
+  ],
+  "evaluation": {
+    "set": "E1 fixed commit dcaefac7d292614252d112b84778960d52b9c6f0",
+    "primaryScore": {
+      "baseline": 3,
+      "candidate": 81,
+      "formula": "10*layersCovered + 5*checkCategoriesExecuted + 3*parentConfirmedS1toS3Defects + 5*contractCompleteness"
+    },
+    "currentAudit": {
+      "target": "804558dfe22f1029b97a08cb245b34ba57e2d385",
+      "verdict": "BLOCK",
+      "findings": {
+        "S2": 1,
+        "S3": 2,
+        "S4": 1
+      },
+      "note": "The S2 history-budget finding was initially missed and was confirmed by the reviewer only after a targeted lead counterexample; F-01/F-02/F-03 were found during the review."
+    },
+    "holdoutComparison": "Not a clean D14 holdout: the 2048 snapshot changed line endings and its baseline run noticed the newly installed gate skill mid-run; the later 804558d run is the real gate audit, not a controlled v1-vs-v2.1 comparison."
+  },
+  "verification": {
+    "configAndContractTests": "node scripts/test-deep-roles.cjs and node scripts/test-deep-review-contract.cjs exited 0",
+    "sourceDiffCheck": "git diff --check exited 0 after normalizing edited files to LF",
+    "candidateE1Report": "PASS aura-deep-review-v2.1 contract; 14 runtime checks, 10 real-entry checks, 8 failure probes",
+    "finalReport": "PASS aura-deep-review-v2.1 contract; BLOCK, one open S2"
+  },
+  "rollback": {
+    "liveBackup": "E:\\temp\\aura-deep-review-backup-20261227",
+    "livePresetRow": "include:preset-deep-independent-review",
+    "procedure": "restore backed-up live bundle files, remove added live skills, reload include:preset-deep-independent-review; revert source changes and remove added skills/tests/docs"
+  },
+  "boundaries": {
+    "independentContext": true,
+    "noTargetWriteTools": true,
+    "shellAllowedForChecks": true,
+    "notOsSandbox": true,
+    "note": "The reviewer has no write/edit/apply_patch tools, but pwsh/bash can still write at OS level; prompt, fixed snapshot, temp copies and hash checks constrain it. User-level delivery-review-gate is scoped to AuraFolio or hosts exposing deep-independent-review."
+  }
+}

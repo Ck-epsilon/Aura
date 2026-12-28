@@ -38,14 +38,20 @@
 
 | preset id | 名称 | 角色职责与工具选择 |
 |---|---|---|
-| `deep-research` | 深度检索 | 只读查仓库与网页，返回带文件行号、URL、矛盾证据和未知项的发现。允许 `read`、`read_image`、`glob`、`grep`、`web_search`、`web_fetch`、`skill`、`send_message`、`list_agents`。 |
-| `deep-planning` | 深度规划 | 只读核实现状，产出目标、改动点、顺序、边界、失败模式、验收和假设完整的可实施方案。工具与深度检索相同；不会替调用方执行计划。 |
-| `deep-execution` | 深度执行 | 在工作区检查、修改、运行检查并复核最终 diff。除三个只读角色的工具外，还允许 `write`、`edit`、`apply_patch`、当前平台的 `pwsh`（Windows）或 `bash`（非 Windows），以及 `job_output`、`job_list`、`job_kill`。 |
-| `deep-independent-review` | 深度独立审查 | 用独立上下文只读核验原始要求、实现、测试和文档，优先返回带位置与证据的缺陷。工具与深度检索相同，不接收继承的作者上下文，也不能修改或执行。 |
+| `deep-research` | 深度检索 | 从原始源码、官方文档与网页多源查证，执行受控安全探针，按契约返回直接结论、证据台账、反证/矛盾、已执行检查和未知项。允许只读文件/搜索/网页/技能工具及当前平台 shell 与 jobs，用于临时目录中的检查；不授予文件写工具。 |
+| `deep-planning` | 深度规划 | 核实仓库、接口、依赖和约束后，产出可执行、可验收、有失败/回滚方案的实施计划；可运行只读探针，不实现计划。工具与深度检索相同，不授予文件写工具。 |
+| `deep-execution` | 深度执行 | 按原始需求和授权完成最小实现，运行真实测试、边界/失败探针并复核最终 diff；按交付契约返回要求映射、变更、验证证据、残余风险和独立复查交接，不把自测当独立审查。除只读调查工具外，还允许 `write`、`edit`、`apply_patch` 与 shell/jobs。 |
+| `deep-independent-review` | 深度独立审查 | 交付前必用的独立审查门禁：在干净上下文中对照原始要求，按正确、优秀、优雅、人和 agent 使用习惯四层检查实际产物，运行针对性测试与最小复现，返回缺陷、修复复查和残余风险报告。它没有源码写工具，但允许当前平台的 shell 与后台作业用于检查；必须加载随包 `deep-independent-review` 技能，按固定契约输出报告。 |
 
-“只读”在文件/命令工具面强制成立：每个角色先在 preset scope 安装官方 `@deepseek-ai/dsh-tool-registry-native` 的 `allow` 清单，再挂载对应官方工具插件，所以宿主继承的额外工具也在该角色内被过滤；三个只读角色的 `dsh-tool-fs` 关闭 `write`、`edit`、`applyPatch` 且不挂 bash/pwsh 或 jobs。执行角色的只读文件配置保持开启，只启用当前平台的一份 shell（`disabled` 由平台表达式选择），因此当前 Windows 的可见命令工具是 `pwsh`。所有角色都没有递归委派入口：不挂 `subagent`、`subagent_fork`、`workflow`、计划模式、目标/时间表、插件管理、向用户提问或 `present` 等编排/界面工具。0.4.0-rc.1 给每个 in-process 子智能体固定注入可向其他 agent 发消息的上下文，因此四个角色挂了官方 `dsh-tool-subagent-control`（`interrupt: false`），但 allow 只放行 `send_message` 和 `list_agents`：子智能体可以按注入的协议发消息并发现收件人，不能中断其他 agent，`wait_agent` 也不出现在模型工具表中。`send_message` 会唤醒或影响同一子智能体树里的其他 agent，因此这里的“只读”仅指没有文件写工具和 shell，不是零副作用；`list_agents` 只读树状态。这是模型工具面的边界，不是 OS 文件沙箱；执行角色的修改权限仍由宿主当前会话的 sandbox/permission 设置决定。
+“只读”与“可执行”在工具注册面分别成立：每个角色先在 preset scope 安装官方 `@deepseek-ai/dsh-tool-registry-native` 的 `allow` 清单，再挂载对应官方工具插件，所以宿主继承的额外工具也在该角色内被过滤。`deep-research`、`deep-planning`、`deep-independent-review` 的 `dsh-tool-fs` 关闭 `write`、`edit`、`applyPatch`，但挂载当前平台的一份 shell 与 jobs，用于只读查询、临时副本检查或隔离测试；`deep-execution` 有文件写改和同样的命令工具。因此这三个角色不是“强制只读执行”：shell 本身在操作系统层仍可能写文件，当前 DSH 只有会话级权限而没有 preset 级只读 shell。它们用提示词、固定输入、临时副本、前后哈希和报告证据约束自己，不把提示词约束冒称为 OS 沙箱；需要强隔离时由调用环境提供。所有角色都没有递归委派入口：不挂 `subagent`、`subagent_fork`、`workflow`、计划模式、目标/时间表、插件管理、向用户提问或 `present` 等编排/界面工具。DSH 给每个 in-process 子智能体固定注入可向其他 agent 发消息的上下文，因此四个角色挂了官方 `dsh-tool-subagent-control`（`interrupt: false`），但 allow 只放行 `send_message` 和 `list_agents`：子智能体可以按注入的协议发消息并发现收件人，不能中断其他 agent，`wait_agent` 也不出现在模型工具表中。`send_message` 会唤醒或影响同一子智能体树里的其他 agent，不是零副作用；`list_agents` 只读树状态。
 
-`web_search` / `web_fetch` 是否出现在某个 Agent 的实际工具表由 0.4.0-rc.1 `dsh-tool-web` 的模型路由就绪检查决定，`read_image` 随宿主附件服务条件注册；不在 `allow` 清单里的宿主工具不可能由该角色调用，但清单里的条件工具也可能在服务未就绪时不出现。三个只读角色没有 shell，因此能做源码、文档、测试和证据审查，不能自行跑测试或复现运行时缺陷；0.4.0-rc.1 的权限是会话级的，没有 preset 级只读命令工具，要“只读地跑测试”只能信任提示词或另做进程隔离，不应当作已强制的只读能力。`node scripts/test-deep-roles.cjs` 在 `DSH_INSTALL_DIR` 指向 0.4.0-rc.1 时检查默认加载顺序、四个 id、职责说明、工具插件配置和精确的 native allow 清单；运行时实际可见工具另按 DSH 加载结果核验。
+`web_search` / `web_fetch` 是否出现在某个 Agent 的实际工具表由 `dsh-tool-web` 的模型路由就绪检查决定，`read_image` 随宿主附件服务条件注册；不在 `allow` 清单里的宿主工具不可能由该角色调用，但清单里的条件工具也可能在服务未就绪时不出现。`node scripts/test-deep-roles.cjs` 检查默认加载顺序、四个角色 id、职责说明、工具插件配置、精确 native allow 清单、随包角色技能及报告校验器；运行时实际可见工具和冷启动调用另按 DSH 加载结果核验。
+
+四个角色分别必须加载自己的随包技能 `deep-research`、`deep-planning`、`deep-execution`、`deep-independent-review`，各有执行手册和固定报告模板。前三个输出契约分别为 `aura-deep-research-v1`、`aura-deep-planning-v1`、`aura-deep-execution-v1`，要求结论先行、已核实事实与推断分开、真实检查写进已执行表、未知/残余风险不能省略；可用 `node packages/bundle/scripts/validate-deep-role-report.cjs <report.md>` 做结构检查。三者共用按风险分档的收束预算：调查/规划类约 5/10/15 分钟、≤15/30/45 条命令；常规用 `high`，安全、数据或核心架构高风险才用 `max`。`deep-execution` 的预算另含实现与回归，完成原始验收优先，但达到上限仍未完成时只能如实返回 `PARTIAL`/`BLOCKED`，不得把未验证项写成通过。
+
+审查角色必须加载随包 `skills/deep-independent-review/SKILL.md`，其中按顺序定义正确、优秀、优雅、人和 agent 使用习惯四层的通过门槛与证据要求，另附执行手册和固定报告模板。调用方在每次代码或可运行产物交付前，应以非 fork 的干净子智能体运行 `deep-independent-review`，只给原始需求、明确约束和固定目标，不传实现者结论；保存报告后运行 `skills/deep-independent-review/scripts/validate-report.cjs` 检查契约，再对发现修复并让审查者复查原最小复现与受影响回归。发现 S1/S2 未解决、原始需求未验证或关键路径无法验证时必须 `BLOCK`；低/中风险或未验证项只能作为明确的残余风险，不能写成无问题。
+
+同一目录还随包 `skills/delivery-review-gate/SKILL.md`，把上述执行方式固化为父代理每次代码或可运行产物交付前的门禁步骤：冻结不可变快照、逐字带入原始需求、启动干净审查、先校验报告契约、修复后另做复查。本机已把同名入口安装到用户级技能目录，后续会话可按技能目录直接发现并加载。
 
 ## 与 Folio Desktop 的装载关系
 
@@ -59,3 +65,4 @@
 - 旧 `@aurafolio/loop` 已从当前源码移除：bundle 不再声明它，桌面端不再暴露 `/loop`、`loop_delay`、`loop-read` 或 `/__aura/loop`，rail 不再展示循环任务。旧 profile 里残留的受管包链接由启动迁移清理。
 - 交接面板只读写工作区根的 `HANDOFF.md` 和 `AGENTS.md`。用户保存是带 revision 的替换；`HANDOFF.md` 还会在自然轮次收尾自动更新，`AGENTS.md` 不会。写入不是跨进程事务锁，极端外部并发可能竞争最后一次 rename；自动更新若读到新 revision 就放弃候选，不覆盖用户保存。界面草稿只在当前页面内存中，不会自动写盘或跨重启同步到其他窗口。自动整理只把结果写入 `HANDOFF.md` 的自动区块，运行状态只留在进程内存。
 - 补丁只声明加载行和配置，不是热更新或卸载引擎。修改后是否体现在安装版，以重新构建、安装与隔离运行验收为准；历史发布附件不是当前源码的验证。
+
