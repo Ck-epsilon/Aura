@@ -9,15 +9,17 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tauri::menu::CheckMenuItem;
 use tauri::window::Color;
 use tauri::{
-    AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent,
+    AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window,
+    WindowEvent,
 };
 
 use crate::launcher::Launcher;
@@ -48,6 +50,16 @@ pub(crate) struct PetProfile {
     version: u32,
     name: String,
     personality: String,
+}
+
+/// The WebView only receives the editable name. The core personality prompt
+/// stays internal to the Rust host and is never exposed as viewable/editable UI
+/// state.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PetProfileView {
+    version: u32,
+    name: String,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -85,10 +97,18 @@ struct PetSettings {
     voice_output: bool,
     #[serde(default = "default_size_percent")]
     size_percent: u32,
+    #[serde(default = "default_enabled")]
+    enabled: bool,
+    #[serde(default = "default_enabled")]
+    proactive_greeting_enabled: bool,
 }
 
 fn default_size_percent() -> u32 {
     DEFAULT_SIZE_PERCENT
+}
+
+fn default_enabled() -> bool {
+    true
 }
 
 fn validate_size_percent(percent: u32) -> Result<u32, String> {
@@ -111,6 +131,8 @@ impl PetSettings {
             version: 1,
             voice_output: false,
             size_percent: DEFAULT_SIZE_PERCENT,
+            enabled: true,
+            proactive_greeting_enabled: true,
         }
     }
 }
@@ -119,19 +141,27 @@ impl PetSettings {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PetLimits {
     pub(crate) name: usize,
-    pub(crate) personality: usize,
     pub(crate) message: usize,
 }
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PetState {
-    pub(crate) profile: PetProfile,
+    pub(crate) profile: PetProfileView,
     pub(crate) messages: Vec<StoredMessage>,
     pub(crate) voice_output_enabled: bool,
     pub(crate) size_percent: u32,
+    pub(crate) enabled: bool,
+    pub(crate) proactive_greeting_enabled: bool,
     pub(crate) memory_path: String,
     pub(crate) limits: PetLimits,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GreetingOutcome {
+    pub(crate) state: PetState,
+    pub(crate) greeting: String,
 }
 
 /// Serializes sends and clears without holding a non-Send std mutex across an
@@ -148,6 +178,8 @@ pub(crate) struct Dafeiyu {
     data_dir: PathBuf,
     token: String,
     busy: Arc<AtomicBool>,
+    tray_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
+    pending_disable: AtomicBool,
 }
 
 impl Dafeiyu {
@@ -161,6 +193,8 @@ impl Dafeiyu {
             data_dir,
             token,
             busy: Arc::new(AtomicBool::new(false)),
+            tray_item: Mutex::new(None),
+            pending_disable: AtomicBool::new(false),
         };
         pet.ensure_initialized()?;
         Ok(pet)
@@ -242,76 +276,90 @@ impl Dafeiyu {
         let profile = self.read_profile()?;
         let memory = self.read_memory()?;
         let settings = self.read_settings()?;
-        Ok(self.state_from(
-            profile,
-            memory.messages,
-            settings.voice_output,
-            settings.size_percent,
-        ))
+        Ok(self.state_from(profile, memory.messages, &settings))
     }
 
     fn state_from(
         &self,
         profile: PetProfile,
         messages: Vec<StoredMessage>,
-        voice_output_enabled: bool,
-        size_percent: u32,
+        settings: &PetSettings,
     ) -> PetState {
         PetState {
-            profile,
+            profile: PetProfileView {
+                version: profile.version,
+                name: profile.name,
+            },
             messages,
-            voice_output_enabled,
-            size_percent,
+            voice_output_enabled: settings.voice_output,
+            size_percent: settings.size_percent,
+            enabled: settings.enabled,
+            proactive_greeting_enabled: settings.proactive_greeting_enabled,
             memory_path: self.memory_path().to_string_lossy().to_string(),
             limits: PetLimits {
                 name: MAX_NAME_CHARS,
-                personality: MAX_PERSONALITY_CHARS,
                 message: MAX_MESSAGE_CHARS,
             },
         }
     }
 
-    pub(crate) fn save_profile(
-        &self,
-        raw_name: &str,
-        raw_personality: &str,
-    ) -> Result<PetState, String> {
+    pub(crate) fn save_profile(&self, raw_name: &str) -> Result<PetState, String> {
         let name = normalize_name(raw_name)?;
-        let personality = normalize_personality(raw_personality)?;
+        let current = self.read_profile()?;
         let profile = PetProfile {
             version: 1,
             name,
-            personality,
+            personality: current.personality,
         };
         write_json(&self.profile_path(), &profile)?;
         self.read_state()
     }
 
-    pub(crate) fn save_voice_output(&self, enabled: bool) -> Result<PetState, String> {
-        let settings = self.read_settings()?;
-        write_json(
-            &self.settings_path(),
-            &PetSettings {
-                version: 1,
-                voice_output: enabled,
-                size_percent: settings.size_percent,
-            },
-        )?;
+    fn update_settings(
+        &self,
+        update: impl FnOnce(&mut PetSettings),
+    ) -> Result<PetState, String> {
+        let mut settings = self.read_settings()?;
+        update(&mut settings);
+        write_json(&self.settings_path(), &settings)?;
         self.read_state()
+    }
+
+    pub(crate) fn save_voice_output(&self, enabled: bool) -> Result<PetState, String> {
+        self.update_settings(|settings| settings.voice_output = enabled)
     }
 
     pub(crate) fn save_size_percent(&self, percent: u32) -> Result<PetState, String> {
         let percent = validate_size_percent(percent)?;
-        let settings = self.read_settings()?;
-        write_json(
-            &self.settings_path(),
-            &PetSettings {
-                version: 1,
-                voice_output: settings.voice_output,
-                size_percent: percent,
-            },
-        )?;
-        self.read_state()
+        self.update_settings(|settings| settings.size_percent = percent)
+    }
+
+    pub(crate) fn save_enabled(&self, enabled: bool) -> Result<PetState, String> {
+        self.update_settings(|settings| settings.enabled = enabled)
+    }
+
+    pub(crate) fn save_proactive_greeting(&self, enabled: bool) -> Result<PetState, String> {
+        self.update_settings(|settings| settings.proactive_greeting_enabled = enabled)
+    }
+
+    pub(crate) fn enabled(&self) -> bool {
+        self.read_settings()
+            .map(|settings| settings.enabled)
+            .unwrap_or(true)
+    }
+
+    pub(crate) fn attach_tray_item(&self, item: CheckMenuItem<tauri::Wry>) {
+        if let Ok(mut slot) = self.tray_item.lock() {
+            *slot = Some(item);
+        }
+    }
+
+    pub(crate) fn sync_tray_item(&self, enabled: bool) {
+        if let Ok(slot) = self.tray_item.lock() {
+            if let Some(item) = slot.as_ref() {
+                let _ = item.set_checked(enabled);
+            }
+        }
     }
 
     pub(crate) fn clear_memory(&self) -> Result<PetState, String> {
@@ -388,12 +436,87 @@ impl Dafeiyu {
         });
         self.write_memory(&memory)?;
         let settings = self.read_settings()?;
-        Ok(self.state_from(
-            profile,
-            memory.messages,
-            settings.voice_output,
-            settings.size_percent,
-        ))
+        Ok(self.state_from(profile, memory.messages, &settings))
+    }
+
+    /// One bounded proactive greeting for the current local period. The model
+    /// uses the same one-shot chat route and prompt as normal conversation; if
+    /// that route is unavailable, a local character-voiced fallback is still
+    /// shown so a missing model never turns the greeting into an invisible
+    /// no-op. The greeting is recorded as an assistant memory entry.
+    async fn greet(
+        &self,
+        host_origin: Option<String>,
+        local_period: &str,
+        local_time: &str,
+    ) -> Result<GreetingOutcome, String> {
+        let _busy = self.claim()?;
+        let profile = self.read_profile()?;
+        let mut memory = self.read_memory()?;
+        let period = clip_chars(local_period.trim(), 12);
+        let time_label = clip_chars(local_time.trim(), 40);
+        let period = if period.is_empty() { "此刻".to_string() } else { period };
+        let time_label = if time_label.is_empty() { period.clone() } else { time_label };
+
+        let mut greeting = format!(
+            "{}好呀，鲸鲸~ 我是{}，今天也在桌边陪你。",
+            period, profile.name.trim()
+        );
+        if let Some(origin) = host_origin.filter(|origin| origin.starts_with("http://127.0.0.1:")) {
+            let system = format!(
+                "{}\n\n这是一次主动打招呼：主人刚刚看到桌宠，本地时间是「{}」。请以「{}」的身份主动、自然地先说一到两句向主人打招呼；可以结合「{}」这个时段，但不要编造你看见主人做了什么，不要说这是一条系统提醒或任务指令。",
+                build_system_prompt(&profile, &memory.messages),
+                time_label,
+                profile.name.trim(),
+                period
+            );
+            let endpoint = format!("{}/auraf-dafeiyu/chat", origin.trim_end_matches('/'));
+            let client = reqwest::Client::builder()
+                .no_proxy()
+                .redirect(reqwest::redirect::Policy::none())
+                // A greeting is best-effort; fall back to the local line quickly
+                // rather than holding the pet's chat lock for two minutes.
+                .timeout(Duration::from_secs(15))
+                .build()
+                .map_err(|error| format!("无法准备大肥鱼的对话请求：{error}"))?;
+            let request = ChatRequest {
+                system,
+                user: "请主动向主人打个招呼。".to_string(),
+            };
+            if let Ok(response) = client
+                .post(endpoint)
+                .header("x-folio-dafeiyu-token", &self.token)
+                .json(&request)
+                .send()
+                .await
+            {
+                let status = response.status();
+                let bytes = response.bytes().await.unwrap_or_default();
+                let envelope: ChatEnvelope =
+                    serde_json::from_slice(&bytes).unwrap_or(ChatEnvelope {
+                        reply: None,
+                        error: None,
+                    });
+                if status.is_success() {
+                    if let Some(reply) = envelope.reply.map(|reply| reply.trim().to_string()) {
+                        if !reply.is_empty() {
+                            greeting = reply;
+                        }
+                    }
+                }
+            }
+        }
+
+        memory.messages.push(StoredMessage {
+            role: Role::Assistant,
+            text: greeting.clone(),
+        });
+        self.write_memory(&memory)?;
+        let settings = self.read_settings()?;
+        Ok(GreetingOutcome {
+            state: self.state_from(profile, memory.messages, &settings),
+            greeting,
+        })
     }
 
     /// Hand one explicit task to a real DSH operator session. The task and its
@@ -1104,11 +1227,142 @@ pub(crate) fn open(app: &AppHandle) -> Result<(), String> {
     .map_err(|error| format!("无法打开大肥鱼窗口：{error}"))
 }
 
+/// Tray checkbox event. Muda has already flipped the item before delivering
+/// the event, so `is_checked()` is the requested state. Turning the pet on is
+/// immediate; turning it off always routes through the single in-window
+/// confirmation so every close entry shares the same guard.
+pub(crate) fn toggle_from_tray(app: &AppHandle, item: &CheckMenuItem<tauri::Wry>) {
+    let desired = item.is_checked().unwrap_or(false);
+    if desired {
+        if let Err(error) = enable_from_tray(app) {
+            let _ = item.set_checked(false);
+            crate::log(&format!("tray: could not enable 大肥鱼: {error}"));
+            crate::show_tray_error(app, "无法打开大肥鱼", &error);
+        }
+        return;
+    }
+    let _ = item.set_checked(true);
+    if let Err(error) = request_disable_confirmation(app) {
+        crate::log(&format!("tray: could not request 大肥鱼 close confirmation: {error}"));
+        crate::show_tray_error(app, "无法关闭大肥鱼", &error);
+    }
+}
+
+/// Test-harness-only seam for exercising the real tray checkbox handler
+/// without synthesizing OS pointer input against the user's notification area.
+#[cfg(feature = "folio-test-harness")]
+pub(crate) fn install_test_tray_toggle(app: AppHandle, item: CheckMenuItem<tauri::Wry>) {
+    let Some(delay) = std::env::var("FOLIO_TEST_TRAY_TOGGLE_DELAY_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+    else {
+        return;
+    };
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(delay));
+        let _ = item.set_checked(!item.is_checked().unwrap_or(false));
+        toggle_from_tray(&app, &item);
+        crate::log(&format!(
+            "test harness: simulated tray checkbox event; checked={}",
+            item.is_checked().unwrap_or(false)
+        ));
+    });
+}
+
+fn enable_from_tray(app: &AppHandle) -> Result<(), String> {
+    let pet = app.state::<Arc<Dafeiyu>>();
+    pet.save_enabled(true)?;
+    pet.sync_tray_item(true);
+    open(app)?;
+    let _ = app.emit("dafeiyu-state-changed", true);
+    Ok(())
+}
+
+fn request_disable_confirmation(app: &AppHandle) -> Result<(), String> {
+    let pet = app.state::<Arc<Dafeiyu>>();
+    pet.pending_disable.store(true, Ordering::SeqCst);
+    if let Some(window) = app.get_webview_window(WINDOW) {
+        let _ = window.unminimize();
+        window
+            .show()
+            .map_err(|error| format!("无法显示大肥鱼确认框：{error}"))?;
+        let _ = window.set_focus();
+    } else {
+        open(app)?;
+    }
+    let _ = app.emit("dafeiyu-request-disable", ());
+    Ok(())
+}
+
+/// Convert normalized [x1,y1,x2,y2] rectangles to physical window pixels.
+/// Kept pure so clamping and degenerate-rectangle rejection are testable.
+fn region_pixels(rects: &[Vec<f64>], width: u32, height: u32) -> Vec<[i32; 4]> {
+    let mut pixels = Vec::new();
+    for rect in rects.iter().take(512) {
+        if rect.len() != 4 || !rect.iter().all(|value| value.is_finite()) {
+            continue;
+        }
+        let clamp = |value: f64| value.clamp(0.0, 1.0);
+        let x1 = (clamp(rect[0]) * width as f64).round() as i32;
+        let y1 = (clamp(rect[1]) * height as f64).round() as i32;
+        let x2 = (clamp(rect[2]) * width as f64).round() as i32;
+        let y2 = (clamp(rect[3]) * height as f64).round() as i32;
+        if x2 > x1 && y2 > y1 {
+            pixels.push([x1, y1, x2, y2]);
+        }
+    }
+    pixels
+}
+
+#[cfg(windows)]
+fn apply_window_region(window: &WebviewWindow, rects: &[Vec<f64>]) -> Result<(), String> {
+    use windows_sys::Win32::Graphics::Gdi::{
+        CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, RGN_OR,
+    };
+
+    let size = window
+        .inner_size()
+        .map_err(|error| format!("无法读取大肥鱼窗口大小：{error}"))?;
+    let pixels = region_pixels(rects, size.width, size.height);
+    let region = unsafe { CreateRectRgn(0, 0, 0, 0) };
+    if region.is_null() {
+        return Err("无法创建大肥鱼的窗口点击区域。".into());
+    }
+    for [x1, y1, x2, y2] in pixels {
+        let part = unsafe { CreateRectRgn(x1, y1, x2, y2) };
+        if part.is_null() {
+            unsafe { DeleteObject(region) };
+            return Err("无法创建大肥鱼的窗口点击区域。".into());
+        }
+        unsafe {
+            CombineRgn(region, region, part, RGN_OR);
+            DeleteObject(part);
+        }
+    }
+    let hwnd = window
+        .hwnd()
+        .map_err(|error| format!("无法取得大肥鱼窗口句柄：{error}"))?;
+    let result = unsafe { SetWindowRgn(hwnd.0 as _, region, 1) };
+    if result == 0 {
+        unsafe { DeleteObject(region) };
+        return Err("无法更新大肥鱼的窗口点击区域。".into());
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn apply_window_region(_window: &WebviewWindow, _rects: &[Vec<f64>]) -> Result<(), String> {
+    Ok(())
+}
+
 pub(crate) fn on_close_request(window: &Window, event: &WindowEvent) {
     if let WindowEvent::CloseRequested { api, .. } = event {
         if window.label() == WINDOW {
             api.prevent_close();
-            let _ = window.hide();
+            let app = window.app_handle();
+            if let Err(error) = request_disable_confirmation(app) {
+                crate::log(&format!("could not route 大肥鱼 close request to confirmation: {error}"));
+            }
         }
     }
 }
@@ -1134,10 +1388,9 @@ pub(crate) fn dafeiyu_save_profile(
     window: WebviewWindow,
     pet: State<'_, Arc<Dafeiyu>>,
     name: String,
-    personality: String,
 ) -> Result<PetState, String> {
     require_pet_window(&window)?;
-    pet.save_profile(&name, &personality)
+    pet.save_profile(&name)
 }
 
 #[tauri::command]
@@ -1150,6 +1403,19 @@ pub(crate) async fn dafeiyu_send(
     require_pet_window(&window)?;
     let host_origin = launcher.host_origin();
     pet.send(host_origin, &text).await
+}
+
+#[tauri::command]
+pub(crate) async fn dafeiyu_greet(
+    window: WebviewWindow,
+    pet: State<'_, Arc<Dafeiyu>>,
+    launcher: State<'_, Arc<Launcher>>,
+    local_period: String,
+    local_time: String,
+) -> Result<GreetingOutcome, String> {
+    require_pet_window(&window)?;
+    pet.greet(launcher.host_origin(), &local_period, &local_time)
+        .await
 }
 
 #[tauri::command]
@@ -1228,11 +1494,52 @@ pub(crate) fn dafeiyu_set_size(
 }
 
 #[tauri::command]
-pub(crate) fn dafeiyu_hide(window: WebviewWindow) -> Result<(), String> {
+pub(crate) fn dafeiyu_set_enabled(
+    window: WebviewWindow,
+    pet: State<'_, Arc<Dafeiyu>>,
+    enabled: bool,
+) -> Result<PetState, String> {
     require_pet_window(&window)?;
-    window
-        .hide()
-        .map_err(|error| format!("暂时藏不起来：{error}"))
+    let state = pet.save_enabled(enabled)?;
+    pet.sync_tray_item(enabled);
+    if enabled {
+        window
+            .show()
+            .map_err(|error| format!("无法显示大肥鱼：{error}"))?;
+    } else if let Err(error) = window.hide() {
+        let _ = pet.save_enabled(true);
+        pet.sync_tray_item(true);
+        return Err(format!("暂时不能隐藏大肥鱼：{error}"));
+    }
+    Ok(state)
+}
+
+#[tauri::command]
+pub(crate) fn dafeiyu_set_proactive_greeting(
+    window: WebviewWindow,
+    pet: State<'_, Arc<Dafeiyu>>,
+    enabled: bool,
+) -> Result<PetState, String> {
+    require_pet_window(&window)?;
+    pet.save_proactive_greeting(enabled)
+}
+
+#[tauri::command]
+pub(crate) fn dafeiyu_take_disable_request(
+    window: WebviewWindow,
+    pet: State<'_, Arc<Dafeiyu>>,
+) -> Result<bool, String> {
+    require_pet_window(&window)?;
+    Ok(pet.pending_disable.swap(false, Ordering::SeqCst))
+}
+
+#[tauri::command]
+pub(crate) fn dafeiyu_set_hit_region(
+    window: WebviewWindow,
+    rects: Vec<Vec<f64>>,
+) -> Result<(), String> {
+    require_pet_window(&window)?;
+    apply_window_region(&window, &rects)
 }
 
 #[tauri::command]
@@ -1293,10 +1600,12 @@ mod tests {
         let state = pet.read_state().unwrap();
         assert_eq!(state.profile.name, "大肥鱼");
         assert_eq!(state.profile.version, 1);
-        assert!(!state.profile.personality.is_empty());
+        assert!(!pet.read_profile().unwrap().personality.is_empty());
         assert!(state.messages.is_empty());
         assert!(!state.voice_output_enabled);
         assert_eq!(state.size_percent, 80);
+        assert!(state.enabled);
+        assert!(state.proactive_greeting_enabled);
         assert_eq!(pet_window_size(state.size_percent), (396.0 * 0.8, 664.0 * 0.8));
         assert_eq!(
             PathBuf::from(&state.memory_path),
@@ -1312,25 +1621,30 @@ mod tests {
     fn profile_survives_a_restart_and_never_touches_memory() {
         let (directory, pet) = pet();
         let before = pet.read_state().unwrap();
-        let saved = pet
-            .save_profile("  小蓝  ", "  安静，说话很短。 \n")
-            .unwrap();
+        let mut stored = pet.read_profile().unwrap();
+        stored.personality = "安静，说话很短。".into();
+        write_json(&pet.profile_path(), &stored).unwrap();
+        let saved = pet.save_profile("  小蓝  ").unwrap();
         assert_eq!(saved.profile.name, "小蓝");
-        assert_eq!(saved.profile.personality, "安静，说话很短。");
+        let saved_json = serde_json::to_string(&saved).unwrap();
+        assert!(!saved_json.contains("personality"));
+        assert!(!saved_json.contains("安静，说话很短。"));
+        assert_eq!(pet.read_profile().unwrap().personality, "安静，说话很短。");
         drop(pet);
-        let reloaded = Dafeiyu::new(directory.path().join("dafeiyu"), "t".repeat(64))
-            .unwrap()
-            .read_state()
-            .unwrap();
-        assert_eq!(reloaded.profile.name, "小蓝");
-        assert_eq!(reloaded.profile.personality, "安静，说话很短。");
-        assert_eq!(reloaded.messages, before.messages);
+        let reloaded = Dafeiyu::new(directory.path().join("dafeiyu"), "t".repeat(64)).unwrap();
+        let state = reloaded.read_state().unwrap();
+        assert_eq!(state.profile.name, "小蓝");
+        assert_eq!(reloaded.read_profile().unwrap().personality, "安静，说话很短。");
+        assert_eq!(state.messages, before.messages);
     }
 
     #[test]
     fn messages_survive_a_restart_and_clear_keeps_profile() {
         let (directory, pet) = pet();
-        pet.save_profile("小蓝", "爱吃夜宵。").unwrap();
+        let mut stored = pet.read_profile().unwrap();
+        stored.personality = "爱吃夜宵。".into();
+        write_json(&pet.profile_path(), &stored).unwrap();
+        pet.save_profile("小蓝").unwrap();
         let mut memory = pet.read_memory().unwrap();
         memory.messages.push(StoredMessage {
             role: Role::User,
@@ -1351,7 +1665,7 @@ mod tests {
         let cleared = reloaded.clear_memory().unwrap();
         assert!(cleared.messages.is_empty());
         assert_eq!(cleared.profile.name, "小蓝");
-        assert_eq!(reloaded.read_state().unwrap().profile.personality, "爱吃夜宵。");
+        assert_eq!(reloaded.read_profile().unwrap().personality, "爱吃夜宵。");
     }
 
     #[test]
@@ -1388,6 +1702,78 @@ mod tests {
     }
 
     #[test]
+    fn enabled_and_greeting_settings_persist_and_old_settings_default_to_on() {
+        let (directory, pet) = pet();
+        assert!(pet.read_state().unwrap().enabled);
+        assert!(pet.read_state().unwrap().proactive_greeting_enabled);
+        assert!(!pet.save_enabled(false).unwrap().enabled);
+        assert!(!pet.save_proactive_greeting(false).unwrap().proactive_greeting_enabled);
+        assert!(pet.save_voice_output(true).unwrap().voice_output_enabled);
+        assert_eq!(pet.save_size_percent(100).unwrap().size_percent, 100);
+        drop(pet);
+        let reloaded = Dafeiyu::new(directory.path().join("dafeiyu"), "t".repeat(64)).unwrap();
+        let state = reloaded.read_state().unwrap();
+        assert!(!state.enabled);
+        assert!(!state.proactive_greeting_enabled);
+        assert!(state.voice_output_enabled);
+        assert_eq!(state.size_percent, 100);
+
+        let legacy = tempfile::tempdir().unwrap();
+        let legacy_dir = legacy.path().join("dafeiyu");
+        fs::create_dir_all(&legacy_dir).unwrap();
+        let legacy_pet = Dafeiyu::new(legacy_dir.clone(), "t".repeat(64)).unwrap();
+        fs::write(
+            legacy_dir.join(SETTINGS_FILE),
+            r#"{"version":1,"voiceOutput":false,"sizePercent":80}"#,
+        )
+        .unwrap();
+        let migrated = legacy_pet.read_state().unwrap();
+        assert!(migrated.enabled);
+        assert!(migrated.proactive_greeting_enabled);
+        assert_eq!(migrated.size_percent, 80);
+    }
+
+    #[test]
+    fn public_state_never_exposes_the_core_personality_prompt() {
+        let (_directory, pet) = pet();
+        let state = pet.read_state().unwrap();
+        let json = serde_json::to_string(&state).unwrap();
+        assert!(!json.contains("personality"));
+        assert!(!json.contains("圆滚滚"));
+        assert!(!json.contains("鲸鲸~"));
+        assert!(!json.contains("CORE_CATCHPHRASES"));
+        assert!(pet.read_profile().unwrap().personality.contains("鲸鲸~"));
+    }
+
+    #[test]
+    fn proactive_greeting_has_a_local_fallback_and_is_recorded_once() {
+        let (_directory, pet) = pet();
+        let outcome = tauri::async_runtime::block_on(pet.greet(None, "晚上", "晚上 21:20")).unwrap();
+        assert!(outcome.greeting.contains("大肥鱼"));
+        assert!(outcome.greeting.contains("鲸鲸~"));
+        assert_eq!(outcome.state.messages.len(), 1);
+        assert_eq!(outcome.state.messages[0].role, Role::Assistant);
+        assert_eq!(outcome.state.messages[0].text, outcome.greeting);
+        assert!(!serde_json::to_string(&outcome.state).unwrap().contains("personality"));
+    }
+
+    #[test]
+    fn window_region_pixels_clamp_and_drop_degenerate_rectangles() {
+        let rects = vec![
+            vec![0.1, 0.2, 0.5, 0.6],
+            vec![-0.2, 0.1, 1.4, 0.9],
+            vec![0.8, 0.8, 0.8, 0.9],
+            vec![0.5, 0.5, 0.2, 0.2],
+            vec![f64::NAN, 0.0, 0.5, 0.5],
+            vec![0.0, 0.0, 1.0],
+        ];
+        assert_eq!(
+            region_pixels(&rects, 400, 200),
+            vec![[40, 40, 200, 120], [0, 20, 400, 180]]
+        );
+    }
+
+    #[test]
     fn resize_clamps_window_back_inside_the_work_area() {
         assert_eq!(
             clamp_pet_window_position(-158, -266, 475, 797, 0, 0, 1920, 1040, 12),
@@ -1402,11 +1788,11 @@ mod tests {
     #[test]
     fn rejects_invalid_profile_and_message_input() {
         let (_directory, pet) = pet();
-        assert!(pet.save_profile("", "x").is_err());
-        assert!(pet.save_profile("x".repeat(MAX_NAME_CHARS + 1).as_str(), "x").is_err());
-        assert!(pet.save_profile("鱼\n鱼", "x").is_err());
-        assert!(pet.save_profile("鱼", " ").is_err());
-        assert!(pet.save_profile("鱼", &"x".repeat(MAX_PERSONALITY_CHARS + 1)).is_err());
+        assert!(pet.save_profile("").is_err());
+        assert!(pet.save_profile("x".repeat(MAX_NAME_CHARS + 1).as_str()).is_err());
+        assert!(pet.save_profile("鱼\n鱼").is_err());
+        assert!(normalize_personality(" ").is_err());
+        assert!(normalize_personality(&"x".repeat(MAX_PERSONALITY_CHARS + 1)).is_err());
         assert!(normalize_message(" ").is_err());
         assert!(normalize_message(&"x".repeat(MAX_MESSAGE_CHARS + 1)).is_err());
         // Validation is atomic: the previous valid profile is still intact.
@@ -1471,8 +1857,8 @@ mod tests {
     #[test]
     fn write_is_atomic_and_can_replace_an_existing_file() {
         let (_directory, pet) = pet();
-        pet.save_profile("旧名", "旧性格").unwrap();
-        pet.save_profile("新名", "新性格").unwrap();
+        pet.save_profile("旧名").unwrap();
+        pet.save_profile("新名").unwrap();
         assert_eq!(pet.read_state().unwrap().profile.name, "新名");
         assert!(!pet.profile_path().with_extension("json.tmp").exists());
     }

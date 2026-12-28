@@ -128,8 +128,24 @@ fn setup_tray(
     log_dir: &Path,
 ) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "显示 Folio", true, None::<&str>)?;
-    let show_dafeiyu =
-        MenuItem::with_id(app, "show-dafeiyu", "显示大肥鱼", true, None::<&str>)?;
+    let pet_enabled = app
+        .try_state::<Arc<dafeiyu::Dafeiyu>>()
+        .map(|pet| pet.enabled())
+        .unwrap_or(true);
+    let show_dafeiyu = CheckMenuItem::with_id(
+        app,
+        "show-dafeiyu",
+        "显示大肥鱼（桌宠开关）",
+        true,
+        pet_enabled,
+        None::<&str>,
+    )?;
+    if let Some(pet) = app.try_state::<Arc<dafeiyu::Dafeiyu>>() {
+        pet.attach_tray_item(show_dafeiyu.clone());
+    }
+    let pet_toggle_item = show_dafeiyu.clone();
+    #[cfg(feature = "folio-test-harness")]
+    let tray_test_item = show_dafeiyu.clone();
     let remote = MenuItem::with_id(app, "remote", "手机远程…", true, None::<&str>)?;
     let startup_available = autostart::available();
     let startup_checked = startup_available
@@ -184,12 +200,7 @@ fn setup_tray(
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id().as_ref() {
             "show" | "remote" => show_main_window(app),
-            "show-dafeiyu" => {
-                if let Err(error) = dafeiyu::open(app) {
-                    log(&format!("tray: could not open 大肥鱼: {error}"));
-                    show_tray_error(app, "无法打开大肥鱼", &error);
-                }
-            }
+            "show-dafeiyu" => dafeiyu::toggle_from_tray(app, &pet_toggle_item),
             "auto-start" => toggle_auto_start(app, &auto_start, &tray_preferences),
             "reask-close" => match close_prompt::reset_choice(&tray_preferences) {
                 Ok(()) => {
@@ -248,11 +259,13 @@ fn setup_tray(
         builder = builder.icon(icon);
     }
     builder.build(app)?;
+    #[cfg(feature = "folio-test-harness")]
+    dafeiyu::install_test_tray_toggle(app.handle().clone(), tray_test_item);
     log("tray ready: show, phone remote, startup choice, close-behavior reset, local diagnostics, manual signed updates, quit");
     Ok(())
 }
 
-fn show_tray_error(app: &AppHandle, title: &str, message: &str) {
+pub(crate) fn show_tray_error(app: &AppHandle, title: &str, message: &str) {
     show_tray_message(
         app,
         title,
@@ -465,8 +478,10 @@ pub fn run() {
             app.manage(launcher.clone());
             updater::cleanup_update_dirs(app.handle(), "startup");
             setup_tray(app, &launcher, &preferences, &log_dir)?;
-            if let Err(error) = dafeiyu::open(app.handle()) {
-                log(&format!("could not open 大肥鱼 at startup: {error}"));
+            if app.state::<Arc<dafeiyu::Dafeiyu>>().enabled() {
+                if let Err(error) = dafeiyu::open(app.handle()) {
+                    log(&format!("could not open 大肥鱼 at startup: {error}"));
+                }
             }
             update_badge::sync(app.handle());
             launcher.start();
@@ -483,13 +498,17 @@ pub fn run() {
             dafeiyu::dafeiyu_state,
             dafeiyu::dafeiyu_save_profile,
             dafeiyu::dafeiyu_send,
+            dafeiyu::dafeiyu_greet,
             dafeiyu::dafeiyu_operator,
             dafeiyu::dafeiyu_operator_wait,
             dafeiyu::dafeiyu_operator_cancel,
             dafeiyu::dafeiyu_clear_memory,
             dafeiyu::dafeiyu_set_voice_output,
             dafeiyu::dafeiyu_set_size,
-            dafeiyu::dafeiyu_hide,
+            dafeiyu::dafeiyu_set_enabled,
+            dafeiyu::dafeiyu_set_proactive_greeting,
+            dafeiyu::dafeiyu_take_disable_request,
+            dafeiyu::dafeiyu_set_hit_region,
             dafeiyu::dafeiyu_speech_status,
             dafeiyu::dafeiyu_transcribe,
             dafeiyu::dafeiyu_speech_output_status,
