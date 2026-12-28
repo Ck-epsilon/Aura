@@ -7,14 +7,14 @@ import { apply } from '../index.js'
 
 async function runPipeline(makeReply, draft = '请把这篇说明写得更清楚。') {
   const calls = []
-  let handler
+  const handlers = new Map()
   const ctx = {
     effect(callback) {
       callback()
     },
     webServer: {
       register(route) {
-        handler = route.handler
+        handlers.set(route.path, route.handler)
         return () => {}
       },
     },
@@ -36,6 +36,7 @@ async function runPipeline(makeReply, draft = '请把这篇说明写得更清楚
   }
 
   apply(ctx)
+  const handler = handlers.get('/auraf-terminologize')
   const server = createServer(handler)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
