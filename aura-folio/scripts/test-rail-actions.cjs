@@ -600,6 +600,11 @@ truthy('main panel inject exposes a toast bridge', Boolean(props) && typeof prop
   failFlow.render()
   push('non-running archive failure still uses the existing error toast', notices, ['归档失败：boom'])
   push('failed archive does not show an undo snackbar', failFlow.value.undoNotice, null)
+  push(
+    'running session cards no longer reference the removed Loop band state',
+    code.includes('band.paused'),
+    false,
+  )
 
   for (const item of cases) console.log((item.pass ? 'PASS' : 'FAIL') + '  ' + item.name + '  actual=' + JSON.stringify(item.actual))
   const failedCases = cases.filter((item) => !item.pass)

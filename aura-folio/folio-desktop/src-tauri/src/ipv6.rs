@@ -1043,7 +1043,7 @@ fn base64_utf16le(value: &str) -> String {
     out
 }
 
-fn elevation_command(calls: &[Vec<String>]) -> CommandSpec {
+pub(crate) fn elevation_command(calls: &[Vec<String>]) -> CommandSpec {
     let mut lines = vec!["$ErrorActionPreference = 'SilentlyContinue'".to_string()];
     for args in calls {
         let literals: Vec<String> = args.iter().map(|arg| ps_literal(arg)).collect();

@@ -497,6 +497,141 @@ async function testDirect6Timeout() {
   mount.unmount()
 }
 
+async function testLanOnlyFallback() {
+  let closed = 0
+  const { app, mount } = popupMount(() => { closed += 1 })
+  let queue = app.bridge.take()
+  app.bridge.settle(queue[0].id, true, {
+    active: true,
+    phase: 'connected',
+    mode: 'auto',
+    capabilities: { auto: true },
+    qr: '<svg data-test="lan-only-qr"></svg>',
+    lanOnly: true,
+    retryExhausted: true,
+    lastError: 'cloudflared exited',
+    lanWarning: '',
+  })
+  await mount.settle()
+  let tree = mount.tree
+  check('a LAN-only fallback keeps its QR visible', tree.props.modal.qr === '<svg data-test="lan-only-qr"></svg>')
+  check(
+    'a LAN-only fallback is identified',
+    String(tree.props.line).includes('仅局域网可用'),
+  )
+  check(
+    'a LAN-only fallback offers both disconnect and tunnel retry',
+    Boolean(buttonIn(tree, 'data-auraf-remote-stop')) && Boolean(buttonIn(tree, 'data-auraf-remote-retry')),
+  )
+  const retry = buttonIn(tree, 'data-auraf-remote-retry')
+  if (retry) retry.props.onClick()
+  await mount.settle()
+  queue = app.bridge.take()
+  check('LAN-only retry asks remote-retry instead of reopening auto', queue.length === 1 && queue[0].op === 'remote-retry', queue)
+  if (queue.length) {
+    app.bridge.settle(queue[0].id, true, {
+      active: true,
+      phase: 'connected',
+      mode: 'auto',
+      capabilities: { auto: true },
+      qr: '<svg data-test="recovered-qr"></svg>',
+      lanOnly: false,
+      retryExhausted: false,
+      lanWarning: '',
+    })
+  }
+  await mount.settle()
+  tree = mount.tree
+  check(
+    'a recovered tunnel clears LAN-only status and hides the retry action',
+    !String(tree.props.line).includes('仅局域网可用') && tree.props.modal.qr === '<svg data-test="recovered-qr"></svg>' &&
+      !buttonIn(tree, 'data-auraf-remote-retry'),
+  )
+  app.bridge.take() // the post-retry remote-status refresh is expected
+  tree.props.onClose()
+  await mount.settle()
+  check('closing a LAN-only popup leaves the fallback running', closed === 1 && app.bridge.take().length === 0)
+  mount.unmount()
+
+  const tunnelOnly = popupMount(() => {})
+  queue = tunnelOnly.app.bridge.take()
+  tunnelOnly.app.bridge.settle(queue[0].id, true, {
+    active: true,
+    phase: 'connected',
+    mode: 'auto',
+    capabilities: { auto: true },
+    qr: '<svg data-test="tunnel-qr"></svg>',
+    lanOnly: false,
+    lanWarning: '局域网备用未就绪：UAC 提权被取消',
+  })
+  await tunnelOnly.mount.settle()
+  tree = tunnelOnly.mount.tree
+  check(
+    'a tunnel connection with an unavailable LAN backup never claims LAN-only',
+    String(tree.props.line).includes('局域网备用未就绪') &&
+      String(tree.props.line).includes('断开手机远程后重新开启可重试') &&
+      !String(tree.props.line).includes('仅局域网可用'),
+  )
+  check(
+    'a tunnel connection with an unavailable LAN backup offers no tunnel retry',
+    !buttonIn(tree, 'data-auraf-remote-retry'),
+  )
+  tunnelOnly.mount.unmount()
+
+  const disconnected = popupMount(() => {})
+  queue = disconnected.app.bridge.take()
+  disconnected.app.bridge.settle(queue[0].id, true, {
+    active: false,
+    phase: 'disconnected',
+    mode: 'auto',
+    capabilities: { auto: true },
+    qr: '',
+    lanOnly: false,
+    retryExhausted: true,
+    lastError: 'cloudflared exited',
+    lanWarning: '局域网备用未就绪：UAC 提权被取消，Windows 防火墙未放行 Caddy',
+  })
+  await disconnected.mount.settle()
+  tree = disconnected.mount.tree
+  check(
+    'a disconnected firewall warning points at the retry action that is available',
+    String(tree.props.line).includes('点击重试会重新开启并再次申请防火墙') &&
+      !String(tree.props.line).includes('断开手机远程后重新开启可重试'),
+  )
+  check(
+    'a disconnected warning state offers retry without a disconnect action',
+    Boolean(buttonIn(tree, 'data-auraf-remote-retry')) && !buttonIn(tree, 'data-auraf-remote-stop'),
+  )
+  disconnected.mount.unmount()
+
+  const reconnecting = popupMount(() => {})
+  queue = reconnecting.app.bridge.take()
+  reconnecting.app.bridge.settle(queue[0].id, true, {
+    active: true,
+    phase: 'reconnecting',
+    mode: 'auto',
+    capabilities: { auto: true },
+    qr: '',
+    lanOnly: false,
+    reconnectAttempt: 1,
+    lanWarning: '局域网备用未就绪：UAC 提权被取消，Windows 防火墙未放行 Caddy',
+  })
+  await reconnecting.mount.settle()
+  tree = reconnecting.mount.tree
+  check(
+    'a reconnecting warning does not show a state-specific recovery suffix',
+    String(tree.props.line).includes('重连中') &&
+      String(tree.props.line).includes('局域网备用未就绪') &&
+      !String(tree.props.line).includes('断开手机远程后重新开启可重试') &&
+      !String(tree.props.line).includes('点击重试会重新开启并再次申请防火墙'),
+  )
+  check(
+    'a reconnecting warning keeps stop and retry actions available',
+    Boolean(buttonIn(tree, 'data-auraf-remote-stop')) && Boolean(buttonIn(tree, 'data-auraf-remote-retry')),
+  )
+  reconnecting.mount.unmount()
+}
+
 async function testQrRefresh() {
   const { app, mount } = popupMount(() => {})
   let queue = app.bridge.take()
@@ -664,6 +799,7 @@ function testSourceShape() {
   await testStopAndExistingConnection()
   await testStartFailureAndRetry()
   await testReconnectAndExhausted()
+  await testLanOnlyFallback()
   await testDirect6Timeout()
   await testQrRefresh()
   await testStopWhileClosing()

@@ -176,6 +176,7 @@ jobs:
           node scripts/test-remote-single-entry.cjs
           node scripts/test-remote-popup.cjs
           node scripts/test-ipv6.cjs
+          node scripts/test-browser-compat.cjs
 
       - name: Package
         working-directory: aura-folio/launcher
