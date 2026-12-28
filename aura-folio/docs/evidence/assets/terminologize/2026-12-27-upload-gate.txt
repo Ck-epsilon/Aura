@@ -1,7 +1,0 @@
-attached worker blob:http://127.0.0.1:16991/29def7cc-25d2-4ccb-9442-ef2bb404 waiting true
-term_label_before 术语化
-while_upload_pending {"status":"done","sendDisabled":true,"hint":"图片仍在上传，完成后才能发送这份结果；请稍候。","editor":"最终示意稿：请依据所附截图列出界面问题、修改方案和验收标准，保留截图中已有的文案。","live":"术语化完成。最终稿可以编辑；图片上传尚未就绪，暂时不能发送。"}
-after_enter_while_pending {"modalOpen":true,"draftUnchanged":true}
-upload_worker_released 1
-after_upload_ready {"status":"done","sendDisabled":false,"hint":"Enter 或 Ctrl+Enter 发送 · Shift+Enter 换行","live":"术语化完成。最终稿可以编辑，右下角的发送按钮已可用。"}
-after_send {"modalOpen":false,"draft":"","finalVisible":true,"imageStillShown":true}

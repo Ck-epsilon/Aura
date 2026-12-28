@@ -1,7 +1,0 @@
-{
-  "meta": {
-    "title": "AuraFolio",
-    "description": "AuraFolio bundle: one profile entry declares the eight enhancement packages for theme, core, rail, settings, tools, Cardea, workspace handoff, and terminology send; the same patch also sets authentication-token cookieMaxAgeDays to 365 and lets the official instruction loader read HANDOFF.md.",
-    "detail": "docs/DETAIL.md"
-  }
-}

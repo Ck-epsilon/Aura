@@ -1,0 +1,3 @@
+[submodule "aura-folio"]
+	path = aura-folio
+	url = https://github.com/Ck-epsilon/aura-folio.git

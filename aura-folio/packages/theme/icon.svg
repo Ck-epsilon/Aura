@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="AuraFolio 构成主义主题">
-  <rect width="64" height="64" fill="#0b0b09" />
-  <path d="M0 0h28L0 28Z" fill="#b13a28" />
-  <rect x="32" y="10" width="23" height="23" fill="none" stroke="#ebe1cc" stroke-width="3" />
-  <path d="M39 17h10M39 23h6" stroke="#ebe1cc" stroke-width="3" />
-  <rect x="9" y="41" width="46" height="14" fill="#141310" stroke="#ebe1cc" stroke-width="3" />
-  <rect x="9" y="41" width="8" height="14" fill="#b13a28" />
-</svg>
