@@ -939,13 +939,13 @@ body [role='dialog'] {
       }
       const arm = () => {
         if (interval !== null) return
-        interval = ctx.timer.interval(scan, 1500)
+        interval = ctx.std.timer.interval(scan, 1500)
       }
       const retrigger = () => {
         if (typeof document === 'undefined') return
         stopRetry()
         stopInterval()
-        retry = ctx.timer.timeout(() => {
+        retry = ctx.std.timer.timeout(() => {
           retry = null
           if (tag()) return
           arm()
@@ -992,10 +992,11 @@ body [role='dialog'] {
     }
 
     return {
-      // `timer` must be declared: Cordis refuses property access on services that
-      // were not injected, and this plugin tags the composer's scroll column on an
+      // DSH 0.4 exposes the standard library timer as `std:timer`; it must be
+      // declared because Cordis refuses property access on services that were
+      // not injected. This plugin tags the composer's scroll column on an
       // interval (the composer only exists once a session is open).
-      inject: ['theme', 'timer'],
+      inject: ['theme', 'std:timer'],
       apply(ctx) {
         ctx.effect(() => ctx.theme.overrideTokens('@aurafolio/theme', TOKENS))
         installFonts(ctx)

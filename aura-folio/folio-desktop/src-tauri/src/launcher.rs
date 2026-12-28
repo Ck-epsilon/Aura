@@ -387,6 +387,78 @@ impl Launcher {
                 }) {
                     return;
                 }
+                // A new Folio release can pin a concrete DSH version. The
+                // first launch after a Folio update reaches this branch when
+                // the old DSH is outside the new support range and installs it
+                // without a second user decision. The ordinary npm `latest`
+                // lookup below remains only for the legacy manual-offer path.
+                let pinned = semver::Version::parse(dsh_upgrade::PINNED_DSH_TARGET)
+                    .expect("the shipped pinned DSH version is a valid semver");
+                if version < pinned {
+                    match dsh_upgrade::availability_for_target(
+                        &version,
+                        probe.shim.as_deref(),
+                        &support_range,
+                        &pinned,
+                    ) {
+                        Ok(dsh_upgrade::UpgradeAvailability::Offer(plan)) => {
+                            crate::log(&format!(
+                                "starting pinned DSH update {version} -> {} while booting Folio {}",
+                                plan.target_version,
+                                env!("CARGO_PKG_VERSION")
+                            ));
+                            let mut inner = self.inner.lock().unwrap();
+                            if inner.generation != generation || inner.exiting {
+                                return;
+                            }
+                            inner.view.phase = "upgrade".into();
+                            inner.view.title = format!(
+                                "正在自动准备 DSH {}",
+                                plan.target_version
+                            );
+                            inner.view.detail = format!(
+                                "这版 Folio 固定使用 DSH {}。将先校验并备份 DSH 数据和旧程序，再在同一 npm 前缀安装并核对真实入口。",
+                                plan.target_version
+                            );
+                            inner.view.can_retry = false;
+                            inner.view.existing_host = false;
+                            inner.view.port = None;
+                            inner.view.upgrade = None;
+                            inner.pending_upgrade = Some(plan);
+                            drop(inner);
+                            if let Err(error) = self.begin_upgrade() {
+                                self.fail(
+                                    generation,
+                                    "无法开始自动升级官方 DSH",
+                                    error,
+                                );
+                            }
+                            return;
+                        }
+                        Ok(dsh_upgrade::UpgradeAvailability::Unavailable(reason)) => {
+                            self.fail(
+                                generation,
+                                "无法自动升级到配套的官方 DSH",
+                                format!(
+                                    "当前 DSH {version} 不在这版 Folio 的支持范围 {support_range} 内；锁定的 {} 当前不可安装：{reason}",
+                                    dsh_upgrade::PINNED_DSH_TARGET
+                                ),
+                            );
+                            return;
+                        }
+                        Err(err) => {
+                            self.fail(
+                                generation,
+                                "无法查询配套的官方 DSH",
+                                format!(
+                                    "当前 DSH {version} 不在这版 Folio 的支持范围 {support_range} 内；读取锁定目标 {} 的信息失败：{err}",
+                                    dsh_upgrade::PINNED_DSH_TARGET
+                                ),
+                            );
+                            return;
+                        }
+                    }
+                }
                 match dsh_upgrade::availability(&version, probe.shim.as_deref(), &support_range) {
                     Ok(dsh_upgrade::UpgradeAvailability::Offer(plan)) => {
                         let offer = UpgradeOfferView {

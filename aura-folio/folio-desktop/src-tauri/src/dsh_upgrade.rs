@@ -21,6 +21,10 @@ use sha2::{Digest, Sha256};
 use crate::dsh_setup;
 
 const DSH_PACKAGE: &str = "@deepseek-ai/dsh";
+/// The exact DSH release paired with this Folio development build. A normal
+/// update installs this version once from the first launch of the new Folio;
+/// it never follows the mutable npm `latest` tag at runtime.
+pub(crate) const PINNED_DSH_TARGET: &str = "0.4.0-rc.1";
 const BACKUP_SCHEMA: u32 = 1;
 // Old DSH backups and downloaded speech models are expensive user state, so
 // they stay in the snapshot. Only disposable caches, logs and scratch dirs are
@@ -351,7 +355,9 @@ fn copy_regular_tree(
         hasher.update(b"F\0");
         hasher.update(rel.as_bytes());
         hasher.update(metadata.len().to_le_bytes());
-        let mut buffer = [0u8; 256 * 1024];
+        // Heap-allocate the copy buffer: this function recurses per directory
+        // and its frame is live for every level of a deep node_modules tree.
+        let mut buffer = vec![0u8; 256 * 1024];
         let mut copied = 0u64;
         loop {
             let read = input
@@ -454,7 +460,7 @@ fn copy_tree(
             hasher.update(b"F\0");
             hasher.update(rel.as_bytes());
             hasher.update(metadata.len().to_le_bytes());
-            let mut buffer = [0u8; 256 * 1024];
+            let mut buffer = vec![0u8; 256 * 1024];
             let mut copied = 0u64;
             loop {
                 let read = input
@@ -778,12 +784,12 @@ pub(crate) fn detect_npm_installation(shim: &Path, version: &Version) -> Option<
     })
 }
 
-fn query_latest(npm: &Path) -> Result<(Version, Option<String>), String> {
+fn query_package(npm: &Path, spec: &str) -> Result<(Version, Option<String>), String> {
     let output = command_output(
         npm,
         &[
             "view".to_string(),
-            format!("{DSH_PACKAGE}@latest"),
+            format!("{DSH_PACKAGE}@{spec}"),
             "version".to_string(),
             "engines".to_string(),
             "--json".to_string(),
@@ -795,11 +801,15 @@ fn query_latest(npm: &Path) -> Result<(Version, Option<String>), String> {
         let mut lines = Vec::new();
         append_log(&mut lines, "npm view", &output);
         return Err(format!(
-            "无法查询 DSH 的 latest 发布通道：{}",
+            "无法查询 DSH 的发布信息（{spec}）：{}",
             lines.join("；")
         ));
     }
     parse_latest_view(&output.stdout)
+}
+
+fn query_latest(npm: &Path) -> Result<(Version, Option<String>), String> {
+    query_package(npm, "latest")
 }
 
 fn parse_latest_view(bytes: &[u8]) -> Result<(Version, Option<String>), String> {
@@ -857,6 +867,58 @@ pub(crate) fn availability(
     Ok(UpgradeAvailability::Offer(UpgradePlan {
         current_version: version.clone(),
         target_version: target,
+        installation,
+        support_range: support_range.to_string(),
+    }))
+}
+
+/// Inspect a particular exact release instead of the mutable npm `latest`
+/// tag. This is the path Folio uses for a pinned follow-up release: the target
+/// version is fixed by the shipped build, while npm still supplies its Node
+/// engine requirement.
+pub(crate) fn availability_for_target(
+    version: &Version,
+    shim: Option<&Path>,
+    support_range: &str,
+    target: &Version,
+) -> Result<UpgradeAvailability, String> {
+    let Some(shim) = shim else {
+        return Ok(UpgradeAvailability::Unavailable(
+            "没有找到可识别的 dsh 命令入口。Folio 不会猜测安装位置或改动任何文件。".to_string(),
+        ));
+    };
+    let Some(installation) = detect_npm_installation(shim, version) else {
+        return Ok(UpgradeAvailability::Unavailable(
+            "这个 dsh 入口不属于 npm 在当前自定义前缀确认管理的全局安装，或来自桌面内置/源码/其他包管理器。Folio 不会自动改动它；请用原安装方式手动更新，未修改任何文件。".to_string(),
+        ));
+    };
+    if *target <= *version {
+        return Ok(UpgradeAvailability::Unavailable(format!(
+            "为本次更新锁定的 DSH 版本是 {target}，当前是 {version}；Folio 不会自动降级，未修改安装。"
+        )));
+    }
+    if !dsh_setup::range_matches(support_range, target, true)? {
+        return Err(format!(
+            "锁定的 DSH {target} 不满足这版 Folio 的兼容范围 {support_range}"
+        ));
+    }
+    let (resolved, node_requirement) = query_package(&installation.npm, &target.to_string())?;
+    if resolved != *target {
+        return Err(format!(
+            "npm 返回的版本是 {resolved}，不是 Folio 锁定的 {target}；未修改安装"
+        ));
+    }
+    if let Some(requirement) = &node_requirement {
+        if !dsh_setup::range_matches(requirement, &installation.node_version, false)? {
+            return Ok(UpgradeAvailability::Unavailable(format!(
+                "DSH {target} 要求 Node {requirement}，而当前入口使用 Node {}。Folio 未修改安装。",
+                installation.node_version
+            )));
+        }
+    }
+    Ok(UpgradeAvailability::Offer(UpgradePlan {
+        current_version: version.clone(),
+        target_version: target.clone(),
         installation,
         support_range: support_range.to_string(),
     }))
@@ -1343,18 +1405,25 @@ pub(crate) fn rollback_upgrade(
     )
 }
 
-fn install_target(plan: &UpgradePlan) -> Result<(bool, Vec<String>), String> {
+fn npm_install_args(plan: &UpgradePlan) -> Vec<String> {
     let package = format!("{DSH_PACKAGE}@{}", plan.target_version);
-    let args = vec![
+    vec![
         "install".to_string(),
         "--global".to_string(),
         "--prefix".to_string(),
         plain_string(&plan.installation.prefix),
         "--no-audit".to_string(),
         "--no-fund".to_string(),
-        "--loglevel=error".to_string(),
+        // npm 11.19+ hides the install-scripts warning below warn; that
+        // warning is the only source of the --allow-scripts list we need for
+        // the rebuild below. Do not pass --loglevel=error here again.
+        "--loglevel=warn".to_string(),
         package,
-    ];
+    ]
+}
+
+fn install_target(plan: &UpgradePlan) -> Result<(bool, Vec<String>), String> {
+    let args = npm_install_args(plan);
     let output = command_output(
         &plan.installation.npm,
         &args,
@@ -1365,10 +1434,91 @@ fn install_target(plan: &UpgradePlan) -> Result<(bool, Vec<String>), String> {
         ],
     )
     .map_err(|error| format!("无法启动 npm：{error}"))?;
-    let success = output.status.success();
+    let mut success = output.status.success();
     let mut log = Vec::new();
     append_log(&mut log, "npm install", &output);
+    if success {
+        let allow = skipped_install_scripts(&output);
+        if !allow.is_empty() {
+            let rebuild_args = vec![
+                "rebuild".to_string(),
+                "--global".to_string(),
+                "--prefix".to_string(),
+                plain_string(&plan.installation.prefix),
+                format!("--allow-scripts={}", allow.join(",")),
+            ];
+            let rebuild = command_output(
+                &plan.installation.npm,
+                &rebuild_args,
+                &[
+                    ("npm_config_update_notifier", "false"),
+                    ("NO_COLOR", "1"),
+                    ("CI", "1"),
+                ],
+            )
+            .map_err(|error| format!("无法启动 npm rebuild：{error}"))?;
+            success = rebuild.status.success();
+            append_log(&mut log, "npm rebuild", &rebuild);
+            if success && npm_says_install_scripts_were_skipped(&rebuild) {
+                success = false;
+                log.push("npm rebuild 后仍有依赖安装脚本被跳过".to_string());
+            }
+        } else if npm_says_install_scripts_were_skipped(&output) {
+            success = false;
+            log.push("npm 跳过了依赖安装脚本，但输出中没有可用的 --allow-scripts 列表".to_string());
+        }
+    }
     Ok((success, log))
+}
+
+/// npm 11.19+ skips dependency lifecycle scripts unless they are explicitly
+/// approved, but prints the exact `--allow-scripts=<names>` list in its
+/// warning. Reuse that list instead of hard-coding native package names: the
+/// dependency set can change with every DSH release.
+fn skipped_install_scripts(output: &Output) -> Vec<String> {
+    for bytes in [&output.stderr, &output.stdout] {
+        let text = String::from_utf8_lossy(bytes);
+        let Some(flag) = text.find("--allow-scripts=") else {
+            continue;
+        };
+        let prefix = &text[..flag];
+        if !prefix.contains("npm warn install-scripts")
+            || !prefix.contains("not yet covered by allowScripts")
+        {
+            continue;
+        }
+        let rest = &text[flag + "--allow-scripts=".len()..];
+        let list = rest
+            .split(|c: char| c.is_whitespace() || matches!(c, '`' | '\'' | '"' | '(' | ')'))
+            .next()
+            .unwrap_or("");
+        let mut names = Vec::new();
+        for name in list.split(',') {
+            let name = name.trim();
+            if name.is_empty()
+                || name.len() > 214
+                || !name.chars().all(|c| {
+                    c.is_ascii_alphanumeric()
+                        || matches!(c, '@' | '/' | '_' | '.' | '-' | '+' | '|' | '~')
+                })
+            {
+                continue;
+            }
+            if !names.iter().any(|existing| existing == name) {
+                names.push(name.to_string());
+            }
+        }
+        if !names.is_empty() {
+            return names;
+        }
+    }
+    Vec::new()
+}
+
+fn npm_says_install_scripts_were_skipped(output: &Output) -> bool {
+    [&output.stderr, &output.stdout]
+        .iter()
+        .any(|bytes| String::from_utf8_lossy(bytes).contains("not yet covered by allowScripts"))
 }
 
 fn record_failure(backup_dir: &Path, detail: &str) {
@@ -2101,5 +2251,82 @@ mod tests {
         let stdout = String::from_utf8_lossy(&output.stdout);
         assert!(stdout.contains("FIRST=one"), "{stdout}");
         assert!(stdout.contains("SECOND=two words"), "{stdout}");
+    }
+
+    #[test]
+    fn deep_directory_trees_do_not_overflow_the_backup_worker_stack() {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join("folio-dsh-upgrade-tests");
+        fs::create_dir_all(&base).unwrap();
+        let temp = tempfile::Builder::new()
+            .prefix("deep-")
+            .tempdir_in(base)
+            .unwrap();
+        let source = temp.path().join("source");
+        fs::create_dir(&source).unwrap();
+        let mut directory = source.clone();
+        for index in 0..12 {
+            directory = directory.join(format!("level-{index:02}"));
+            fs::create_dir(&directory).unwrap();
+            fs::write(directory.join("payload.txt"), format!("level {index}")).unwrap();
+        }
+        let destination = temp.path().join("destination");
+        let (summary, links) = copy_tree(&source, &destination, &[]).unwrap();
+        assert_eq!(summary.files, 12);
+        assert_eq!(summary.links, 0);
+        assert_eq!(summary.directories, 12);
+        assert!(links.is_empty());
+        let deepest = (0..12).fold(destination, |path, index| {
+            path.join(format!("level-{index:02}"))
+        });
+        assert_eq!(
+            fs::read_to_string(deepest.join("payload.txt")).unwrap(),
+            "level 11"
+        );
+    }
+
+    #[test]
+    fn npm_install_keeps_install_script_warnings_visible() {
+        let (_temp, plan, _home, _app_data) = setup();
+        let args = npm_install_args(&plan);
+        assert!(args.contains(&"--loglevel=warn".to_string()));
+        assert!(!args.iter().any(|arg| arg == "--loglevel=error"));
+        let expected = format!("@deepseek-ai/dsh@{}", plan.target_version);
+        assert_eq!(
+            args.last().map(String::as_str),
+            Some(expected.as_str())
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn npm_install_script_warning_yields_the_exact_allow_list_or_fails() {
+        let status = Command::new("cmd")
+            .args(["/D", "/C", "exit 0"])
+            .status()
+            .unwrap();
+        let warning = "npm warn install-scripts 1 packages have install scripts not yet covered by allowScripts:\n\
+npm warn install-scripts   node-pty@1.2.0-beta.15 (install: node scripts/prebuild.js)\n\
+npm warn install-scripts Run `npm install -g --allow-scripts=node-pty` to allow these scripts once";
+        let output = Output {
+            status,
+            stdout: Vec::new(),
+            stderr: warning.as_bytes().to_vec(),
+        };
+        assert_eq!(skipped_install_scripts(&output), vec!["node-pty".to_string()]);
+        assert!(npm_says_install_scripts_were_skipped(&output));
+
+        let malformed = "npm warn install-scripts 1 packages have install scripts not yet covered by allowScripts:\n";
+        let output = Output {
+            status: Command::new("cmd")
+                .args(["/D", "/C", "exit 0"])
+                .status()
+                .unwrap(),
+            stdout: Vec::new(),
+            stderr: malformed.as_bytes().to_vec(),
+        };
+        assert!(skipped_install_scripts(&output).is_empty());
+        assert!(npm_says_install_scripts_were_skipped(&output));
     }
 }

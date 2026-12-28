@@ -412,29 +412,19 @@ mod tests {
 
     #[test]
     fn dsh_range_uses_npm_include_prerelease_semantics() {
-        let range = ">=0.3.0-rc.1 <0.4.0";
-        for accepted in [
-            "0.3.0-rc.1",
-            "0.3.0-rc.4",
-            "0.3.0",
-            "0.3.1-rc.1",
-            "0.3.1",
-            "0.4.0-rc.1",
-        ] {
+        let range = ">=0.4.0-rc.1 <0.4.0";
+        for accepted in ["0.4.0-rc.1", "0.4.0-rc.2", "0.4.0-rc.10"] {
             assert!(
                 range_matches(range, &v(accepted), true).unwrap(),
                 "{accepted} should satisfy {range} with includePrerelease"
             );
         }
-        for rejected in ["0.2.2-rc.5", "0.4.0"] {
+        for rejected in ["0.3.0-rc.4", "0.3.0", "0.4.0-rc.0", "0.4.0"] {
             assert!(
                 !range_matches(range, &v(rejected), true).unwrap(),
                 "{rejected} should not satisfy {range}"
             );
         }
-        assert!(!range_matches(range, &v("0.4.0-rc.1"), false).unwrap());
-        assert!(range_matches(range, &v("0.3.0-rc.4"), false).unwrap());
-        assert!(range_matches(range, &v("0.3.0"), false).unwrap());
     }
 
     #[test]
@@ -463,7 +453,7 @@ mod tests {
         assert_eq!(support_range(temp.path()).unwrap(), ">=1.2.3 <2.0.0");
         assert_eq!(
             support_range(&temp.path().join("missing")).unwrap(),
-            ">=0.3.0-rc.1 <0.4.0"
+            ">=0.4.0-rc.1 <0.4.0"
         );
     }
 
@@ -471,31 +461,37 @@ mod tests {
     fn classification_only_blocks_versions_outside_the_range() {
         let base = Probe {
             shim: Some(PathBuf::from("dsh.cmd")),
-            version: Some(v("0.3.1")),
+            version: Some(v("0.4.0-rc.1")),
             version_error: None,
         };
         assert_eq!(
-            classify(&base, ">=0.3.0-rc.1 <0.4.0").unwrap(),
-            Compatibility::Supported(v("0.3.1"))
+            classify(&base, ">=0.4.0-rc.1 <0.4.0").unwrap(),
+            Compatibility::Supported(v("0.4.0-rc.1"))
+        );
+        let mut old = base.clone();
+        old.version = Some(v("0.3.0-rc.4"));
+        assert_eq!(
+            classify(&old, ">=0.4.0-rc.1 <0.4.0").unwrap(),
+            Compatibility::Unsupported(v("0.3.0-rc.4"))
         );
         let mut unsupported = base.clone();
         unsupported.version = Some(v("0.4.0"));
         assert_eq!(
-            classify(&unsupported, ">=0.3.0-rc.1 <0.4.0").unwrap(),
+            classify(&unsupported, ">=0.4.0-rc.1 <0.4.0").unwrap(),
             Compatibility::Unsupported(v("0.4.0"))
         );
         let mut missing = base.clone();
         missing.shim = None;
         missing.version = None;
         assert_eq!(
-            classify(&missing, ">=0.3.0-rc.1 <0.4.0").unwrap(),
+            classify(&missing, ">=0.4.0-rc.1 <0.4.0").unwrap(),
             Compatibility::Missing
         );
         let mut broken = base.clone();
         broken.version = None;
         broken.version_error = Some("exited 1".into());
         assert_eq!(
-            classify(&broken, ">=0.3.0-rc.1 <0.4.0").unwrap(),
+            classify(&broken, ">=0.4.0-rc.1 <0.4.0").unwrap(),
             Compatibility::Broken("exited 1".into())
         );
         assert!(classify(&base, "not a range").is_err());

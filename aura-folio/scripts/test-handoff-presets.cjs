@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const testedDshVersion = '0.3.0-rc.4';
+const testedDshVersion = '0.4.0-rc.1';
 const root = path.resolve(__dirname, '..');
 const bundleDir = path.join(root, 'packages', 'bundle');
 const install = process.env.DSH_INSTALL_DIR;
@@ -29,11 +29,11 @@ assert.ok(pkg.files.includes('presets/*.patch.yml'), 'preset overrides must be p
 
 const candidates = ['HANDOFF.md', 'AGENTS.md', 'CLAUDE.md'];
 const roleSelection = [
-  '              allowedAgentPresets:',
-  '                - deep-research',
-  '                - deep-planning',
-  '                - deep-execution',
-  '                - deep-independent-review',
+  '          allowedAgentPresets:',
+  '            - deep-research',
+  '            - deep-planning',
+  '            - deep-execution',
+  '            - deep-independent-review',
 ];
 const lines = (file) => {
   const all = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n').split('\n');
@@ -60,7 +60,7 @@ for (const preset of ['standard', 'ptc', 'cordis']) {
   const at = positions[0];
   assert.deepEqual(ours.slice(at + 1, at + 4), candidates.map((name) => `            - ${name}`), `${preset}: candidate list changed`);
   const normalized = ours.toSpliced(at, 4);
-  const selectionAt = normalized.indexOf('              modelDiscovery: true');
+  const selectionAt = normalized.indexOf('          modelDiscovery: true');
   assert.notEqual(selectionAt, -1, `${preset}: spawn subagent config is missing`);
   assert.deepEqual(normalized.slice(selectionAt + 1, selectionAt + 1 + roleSelection.length), roleSelection,
     `${preset}: spawn subagent must expose the four roles without changing the omitted-preset default`);

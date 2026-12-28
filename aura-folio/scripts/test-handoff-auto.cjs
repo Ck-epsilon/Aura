@@ -864,6 +864,34 @@ async function main() {
       assert.equal(response.body.documents.find((doc) => doc.key === 'handoff').auto.run.state, 'updated')
     })
 
+    await check('DSH 0.4 workspace lookup resolves by session id and its default environment directory', async () => {
+      const root = await newRoot()
+      const staleCwd = await newRoot()
+      const session = makeSession({ root: staleCwd, id: 'v3-session' })
+      session.add('user', '验证 rc.1 工作区归属。')
+      session.add('assistant', '已用 resolveBySession 和 mainDirectory。')
+      const llm = okLlm('# rc.1\n\n- 工作区按会话归属和默认环境目录定位。\n')
+      const looks = []
+      const registry = {
+        resolveBySession(id) {
+          looks.push(id)
+          return { id: 'w3', title: 'v3 workspace', defaultEnvironmentId: 'env3' }
+        },
+        environments: {
+          mainDirectory(id) {
+            assert.equal(id, 'env3')
+            return root
+          },
+        },
+        list() { throw new Error('rc.1 must not choose the workspace by header cwd') },
+      }
+      const auto = createAutoHandoff({ llm, workspaceRegistry: registry, now })
+      await auto.onTurnStopping(invocation(session, 1))
+      assert.deepEqual(looks, ['v3-session'])
+      assert.match(await fs.readFile(path.join(root, 'HANDOFF.md'), 'utf8'), /工作区按会话归属和默认环境目录定位/)
+      await assert.rejects(() => fs.access(path.join(staleCwd, 'HANDOFF.md')))
+    })
+
     console.log(`\n${passed} automatic handoff checks passed`)
   } finally {
     await fs.rm(temporary, { recursive: true, force: true })

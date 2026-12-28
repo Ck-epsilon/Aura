@@ -11,7 +11,8 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 const WORKSPACE_UNIT: &str = "workspace";
-const WORKSPACE_VERSION: u64 = 2;
+const WORKSPACE_VERSION_MIN: u64 = 2;
+const WORKSPACE_VERSION_MAX: u64 = 3;
 const NO_ROOTS: &str = "no registered workspace roots (fail-closed)";
 
 /// `open` is an explicit allowlist of display/data/source types, not a
@@ -89,9 +90,11 @@ const OPENABLE_EXTENSIONS: &[&str] = &[
 
 /// Read the writable roots out of dsh's own workspace registry.
 ///
-/// The registry is a storage-json unit (`unit.name == "workspace"`, version 2)
-/// with records under `tables.workspaces`. A missing, foreign or malformed store
-/// is an error; callers treat that as "no trusted roots" and refuse.
+/// The registry is a storage-json unit (`unit.name == "workspace"`). Version 2
+/// stores one `path` on each workspace record. DSH 0.4 stores version 3: each
+/// workspace names a `defaultEnvironmentId`, and the environment owns the
+/// ordered directory resources. A missing, foreign or malformed store is an
+/// error; callers treat that as "no trusted roots" and refuse.
 pub fn load_roots(store_path: &Path) -> Result<Vec<PathBuf>, String> {
     let text = fs::read_to_string(store_path).map_err(|error| error.to_string())?;
     let document: serde_json::Value =
@@ -105,33 +108,75 @@ pub fn load_roots(store_path: &Path) -> Result<Vec<PathBuf>, String> {
     if unit.get("name").and_then(serde_json::Value::as_str) != Some(WORKSPACE_UNIT) {
         return Err("workspace store has a foreign unit header".into());
     }
-    if unit.get("version").and_then(serde_json::Value::as_u64) != Some(WORKSPACE_VERSION) {
-        let version = unit.get("version").cloned().unwrap_or_default();
+    let version = unit.get("version").and_then(serde_json::Value::as_u64);
+    if !matches!(version, Some(WORKSPACE_VERSION_MIN..=WORKSPACE_VERSION_MAX)) {
         return Err(format!(
-            "workspace store has an unsupported version: {version}"
+            "workspace store has an unsupported version: {}",
+            version.map_or_else(|| "missing".to_string(), |value| value.to_string())
         ));
     }
-    let Some(table) = document
+    let Some(tables) = document
         .get("tables")
         .and_then(serde_json::Value::as_object)
-        .and_then(|tables| tables.get("workspaces"))
+    else {
+        return Err("workspace store has no workspaces table".into());
+    };
+    let Some(table) = tables
+        .get("workspaces")
         .and_then(serde_json::Value::as_object)
     else {
         return Err("workspace store has no workspaces table".into());
     };
     let mut roots: Vec<PathBuf> = Vec::new();
-    for record in table.values() {
-        let Some(candidate) = record.get("path").and_then(serde_json::Value::as_str) else {
-            continue;
-        };
+    let mut add_root = |candidate: &str| {
         if !fully_qualified(candidate) {
-            continue;
+            return;
         }
         let Some(resolved) = resolve_absolute(Path::new(candidate)) else {
-            continue;
+            return;
         };
         if !roots.iter().any(|root| same_path(root, &resolved)) {
             roots.push(resolved);
+        }
+    };
+    let environments = if version == Some(3) {
+        Some(
+            tables
+                .get("environments")
+                .and_then(serde_json::Value::as_object)
+                .ok_or_else(|| "workspace store has no environments table".to_string())?,
+        )
+    } else {
+        None
+    };
+    for record in table.values() {
+        if let Some(environments) = environments {
+            let Some(environment_id) = record
+                .get("defaultEnvironmentId")
+                .and_then(serde_json::Value::as_str)
+            else {
+                continue;
+            };
+            let Some(resources) = environments
+                .get(environment_id)
+                .and_then(|environment| environment.get("resources"))
+                .and_then(serde_json::Value::as_array)
+            else {
+                continue;
+            };
+            for resource in resources {
+                if resource.get("kind").and_then(serde_json::Value::as_str) == Some("dir") {
+                    if let Some(candidate) =
+                        resource.get("path").and_then(serde_json::Value::as_str)
+                    {
+                        add_root(candidate);
+                    }
+                }
+            }
+        } else if let Some(candidate) =
+            record.get("path").and_then(serde_json::Value::as_str)
+        {
+            add_root(candidate);
         }
     }
     Ok(roots)
@@ -424,10 +469,50 @@ mod tests {
         assert!(load_roots(&store).is_err());
         fs::write(
             &store,
-            r#"{"unit":{"name":"workspace","version":3},"tables":{}}"#,
+            r#"{"unit":{"name":"workspace","version":4},"tables":{}}"#,
         )
         .unwrap();
         assert!(load_roots(&store).is_err());
+    }
+
+    #[test]
+    fn loads_v3_workspace_environment_directories() {
+        let home = tempfile::tempdir().unwrap();
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        let store = home.path().join("storages").join("workspace.json");
+        fs::create_dir_all(store.parent().unwrap()).unwrap();
+        fs::write(
+            &store,
+            serde_json::to_vec(&json!({
+                "unit": { "name": "workspace", "version": 3 },
+                "tables": {
+                    "workspaces": {
+                        "one": {
+                            "title": "one",
+                            "defaultEnvironmentId": "env-one",
+                            "sessionIds": []
+                        },
+                        "missing-environment": { "defaultEnvironmentId": "absent" }
+                    },
+                    "environments": {
+                        "env-one": { "resources": [
+                            { "kind": "dir", "path": first.path() },
+                            { "kind": "dir", "path": second.path() },
+                            { "kind": "remote", "path": "not-a-local-directory" }
+                        ] },
+                        "unused": { "resources": [{ "kind": "dir", "path": second.path() }] }
+                    }
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let roots = load_roots(&store).expect("valid v3 registry");
+        assert_eq!(roots.len(), 2);
+        assert!(within_root(&roots, first.path()));
+        assert!(within_root(&roots, second.path()));
+        assert!(!within_root(&roots, Path::new("not-a-local-directory")));
     }
 
     #[test]
