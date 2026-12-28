@@ -29,7 +29,7 @@ sandbox.globalThis = sandbox
 vm.createContext(sandbox)
 vm.runInContext(source, sandbox, { filename: file })
 if (!definition) throw new Error('module loader was not called')
-definition.factory((name) => (name === 'react' ? reactStub : {}))
+const plugin = definition.factory((name) => (name === 'react' ? reactStub : {}))
 const collect = sandbox.__cardeaCollectProcess
 if (typeof collect !== 'function') throw new Error('collector hook missing')
 const present = sandbox.__cardeaPresentation
@@ -46,6 +46,8 @@ const expansion = sandbox.__cardeaCategoryExpansion
 if (expansion === undefined || typeof expansion.expandAll !== 'function' || typeof expansion.toggle !== 'function') {
 	throw new Error('category expansion hook missing')
 }
+const processBody = sandbox.__cardeaProcessBody
+if (typeof processBody !== 'function') throw new Error('process body hook missing')
 
 function result(callId, name, start, end, extra = {}) {
 	return {
@@ -89,6 +91,42 @@ const failures = []
 function check(name, condition, detail) {
 	if (!condition) failures.push(name + (detail === undefined ? '' : ': ' + detail))
 }
+
+// DSH 0.4 sets `data-chat-empty` and height:0 on the live turn-process seat.
+// Cardea renders its live receipt inside that seat, so its injected stylesheet
+// must restore the row's natural height instead of letting the ledger overflow
+// over the following message.
+const injectedStyles = []
+sandbox.document = {
+	head: {
+		appendChild(node) {
+			injectedStyles.push(node)
+			return node
+		},
+	},
+	createElement() {
+		return { dataset: {}, textContent: '' }
+	},
+}
+const effects = []
+plugin.apply({
+	effect(run) {
+		effects.push(run)
+	},
+	inject() {},
+})
+for (const run of effects) run()
+check(
+	'live turn-process seat keeps its height and adjacent spacing in DSH 0.4',
+	injectedStyles.some((node) => [
+		'[data-chat-flow-kind="turn-process"][data-chat-empty]{height:auto!important}',
+		'[data-chat-flow-kind="turn-process"][data-chat-empty]:not(:first-child){margin-top:var(--dsh-chat-flow-gap,16px)!important}',
+		'[data-chat-history]+[data-slot="conversation.chat.flow"]>[data-chat-flow-kind="turn-process"][data-chat-empty]:first-child{margin-top:var(--dsh-chat-flow-gap,16px)!important}',
+		'[data-chat-flow-kind="turn-process"][data-chat-empty]+:is([data-chat-flow-key],[data-submission-echo],[data-pending-steering],[data-chat-running]){margin-top:var(--dsh-chat-flow-gap,4px)!important}',
+		'[data-chat-flow-kind="turn-process"][data-chat-empty]+:is([data-submission-echo],[data-pending-steering]){--dsh-chat-flow-gap:16px}',
+		'[data-chat-flow-kind="turn-process"][data-chat-empty]+[data-chat-running]>span[aria-hidden]{opacity:1}',
+	].every((rule) => node.textContent.includes(rule))),
+)
 
 check('calls top-level+children', collected.totals.calls === 3, JSON.stringify(collected.totals))
 check('tool calls exclude subagents', collected.totals.toolCalls === 3, JSON.stringify(collected.totals))
@@ -653,6 +691,28 @@ const activeBesidePreparingTiming = categoryTiming(activeBesidePreparing, 5000)
 check('an actually-started sibling stays live while preparing keeps the group total unknown', activeBesidePreparing.items.some((item) => item.preparing === true) && activeBesidePreparing.items.some((item) => item.state === 'running' && item.preparing !== true) && activeBesidePreparingTiming.live === true && activeBesidePreparingTiming.known === false && activeBesidePreparingTiming.elapsedMs === undefined && activeBesidePreparingTiming.text === '', JSON.stringify({ timing: activeBesidePreparingTiming, items: activeBesidePreparing.items }))
 const futureToolTiming = categoryTiming(startedGroup, 2999)
 check('a running tool clock observed before its actual start stays live and untimed rather than clamped to zero', startedGroup.items[0].timingStartAt === 3000 && categoryTiming(startedGroup, 3000).elapsedMs === 0 && futureToolTiming.live === true && futureToolTiming.known === false && futureToolTiming.elapsedMs === undefined && futureToolTiming.text === '', JSON.stringify(futureToolTiming))
+
+const secretCompaction = processBody({
+	kind: 'compaction',
+	data: {
+		summary: '本轮运行失败\nAuthorization: Digest username="alice",\n nonce="AUTH_SECRET"\nCookie: session=COOKIE_SECRET\ntoken="TOKEN SECRET"',
+		shadowedItemCount: 2,
+	},
+})
+check(
+	'compaction display masks auth headers, folded continuation lines, cookies and token values',
+	!secretCompaction.includes('AUTH_SECRET') && !secretCompaction.includes('COOKIE_SECRET') && !secretCompaction.includes('TOKEN SECRET') && secretCompaction.includes('本轮运行失败') && secretCompaction.includes('[已隐藏]'),
+	secretCompaction,
+)
+const secretRetry = processBody({
+	kind: 'model-retry',
+	data: { current: { retry: 1, failure: { code: 'AUTH', message: 'Authorization: Bearer RETRY_SECRET token=RETRY_TOKEN' } } },
+})
+check(
+	'retry display masks provider credentials before rendering the failure reason',
+	!secretRetry.includes('RETRY_SECRET') && !secretRetry.includes('RETRY_TOKEN') && secretRetry.includes('第 1 次重试'),
+	secretRetry,
+)
 
 if (failures.length > 0) {
 	console.error('FAIL\n' + failures.join('\n'))

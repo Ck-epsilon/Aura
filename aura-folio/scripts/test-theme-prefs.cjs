@@ -135,17 +135,28 @@ prefs.subscribe = (listener) => {
 }
 
 function mountTheme(options = {}) {
-  const { withCore = true, omitInject = false } = options
+  const { withCore = true, omitInject = false, timerServices = ['std:timer'] } = options
   const disposers = []
   const services = {}
   const tokenRegistrations = []
   let aurafolioInjectCalls = 0
+  let timerCalls = 0
+  const timer = {
+    interval() {
+      timerCalls += 1
+      return () => {}
+    },
+    timeout() {
+      timerCalls += 1
+      return () => {}
+    },
+  }
   const plugin = env.themeSpec.factory()
-  assert.equal(
-    JSON.stringify(plugin.inject),
-    JSON.stringify(['theme', 'timer']),
-    'core must stay an optional injection, not a required one',
-  )
+	assert.equal(
+		JSON.stringify(plugin.inject),
+		JSON.stringify(['theme']),
+		'timer services must be optional so DSH 0.3 and 0.4 both activate the theme',
+	)
   const ctx = {
     theme: {
       overrideTokens(owner, tokens) {
@@ -153,13 +164,8 @@ function mountTheme(options = {}) {
         return () => {}
       },
     },
-    timer: {
-      interval() {
-        return () => {}
-      },
-      timeout() {
-        return () => {}
-      },
+    get(name) {
+      return timerServices.includes(name) ? timer : undefined
     },
     effect(fn) {
       const dispose = fn()
@@ -190,6 +196,9 @@ function mountTheme(options = {}) {
     tokenRegistrations,
     get aurafolioInjectCalls() {
       return aurafolioInjectCalls
+    },
+    get timerCalls() {
+      return timerCalls
     },
     dispose() {
       while (disposers.length) disposers.pop()()
@@ -373,6 +382,20 @@ assert.equal('aurafThemeMotion' in dom.dataset, false)
 noInject.dispose()
 assert.equal(activeSubscriptions, 0)
 
+// --- DSH 0.3 `timer` and 0.4 `std:timer` both drive conversation tagging ---
+const legacyTimer = mountTheme({ timerServices: ['timer'] })
+assert.ok(env.document.getElementById('auraf-aesthetic'), 'DSH 0.3 timer runtime must activate the theme')
+assert.ok(legacyTimer.timerCalls > 0, 'DSH 0.3 timer service must arm conversation tagging')
+legacyTimer.dispose()
+const modernTimer = mountTheme({ timerServices: ['std:timer'] })
+assert.ok(env.document.getElementById('auraf-aesthetic'), 'DSH 0.4 timer runtime must activate the theme')
+assert.ok(modernTimer.timerCalls > 0, 'DSH 0.4 timer service must arm conversation tagging')
+modernTimer.dispose()
+const noTimer = mountTheme({ timerServices: [] })
+assert.ok(env.document.getElementById('auraf-aesthetic'), 'theme styles still install without a timer service')
+assert.equal(noTimer.timerCalls, 0)
+noTimer.dispose()
+
 // Hardened storage must not block applying the only theme or registering the
 // motion listener. Only the legacy cleanup is allowed to fail quietly.
 const originalRemoveItem = env.localStorage.removeItem
@@ -389,6 +412,7 @@ try {
 // --- Source guards for the same contract ------------------------------------
 const theme = fs.readFileSync(path.join(root, 'packages/theme/client.js'), 'utf8')
 assert.match(theme, /ctx\.inject\(\['aurafolio'\]/)
+assert.match(theme, /ctx\.get\('std:timer'\) \|\| ctx\.get\('timer'\)/)
 assert.match(theme, /prefs\.subscribe\(sync\)/)
 assert.match(theme, /delete root\.dataset\.aurafThemeMotion/)
 assert.match(theme, /const RETIRED_STUDY_KEY = 'auraf\.aesthetic\.study'/)

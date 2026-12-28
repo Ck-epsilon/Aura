@@ -354,6 +354,10 @@ export function createAutoHandoff({ llm, workspaceRegistry, defaultModel, workin
     const options = {
       provider: route.provider,
       model: route.model,
+      purpose: 'handoff-auto',
+      // Internal Folio attribution for Cardea's call ledger; never sent as
+      // the DSH Session identity or included in the model prompt.
+      cardeaSessionId: session.id,
       system: SYSTEM_PROMPT,
       messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
       maxTokens: AUTO_MAX_OUTPUT_TOKENS,

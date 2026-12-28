@@ -1,0 +1,12 @@
+{
+  "pricing": {
+    "locale": "zh-CN",
+    "currency": "CNY"
+  },
+  "fx": {
+    "baseCurrency": "CNY",
+    "rates": {},
+    "source": "",
+    "asOf": ""
+  }
+}

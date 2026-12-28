@@ -67,6 +67,7 @@ jobs:
             'test-indicator.cjs',
             'test-subagent-running.cjs',
             'test-cardea.cjs',
+            'test-cardea-ledger.mjs',
             'test-rail-contrast.cjs',
             'test-tools-cards.cjs',
             'test-cardea-rows.cjs',

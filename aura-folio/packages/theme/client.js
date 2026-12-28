@@ -891,7 +891,7 @@ body [role='dialog'] {
      * panel and visibility changes re-arm a short lookup. The class is removed
      * on unload so removing the plugin leaves no marked node behind.
      */
-    function tagConversationFont(ctx) {
+    function tagConversationFont(ctx, timer) {
       let interval = null
       let retry = null
 
@@ -939,13 +939,13 @@ body [role='dialog'] {
       }
       const arm = () => {
         if (interval !== null) return
-        interval = ctx.timer.interval(scan, 1500)
+        interval = timer.interval(scan, 1500)
       }
       const retrigger = () => {
         if (typeof document === 'undefined') return
         stopRetry()
         stopInterval()
-        retry = ctx.timer.timeout(() => {
+        retry = timer.timeout(() => {
           retry = null
           if (tag()) return
           arm()
@@ -992,17 +992,22 @@ body [role='dialog'] {
     }
 
     return {
-      // `timer` must be declared: Cordis refuses property access on services that
-      // were not injected, and this plugin tags the composer's scroll column on an
-      // interval (the composer only exists once a session is open).
-      inject: ['theme', 'timer'],
+      // DSH 0.3 exposes `timer`, while 0.4 exposes `std:timer`. Look up the
+      // available service optionally so the theme still applies on both
+      // runtimes; only the conversation-font tagging needs the timer.
+      inject: ['theme'],
       apply(ctx) {
         ctx.effect(() => ctx.theme.overrideTokens('@aurafolio/theme', TOKENS))
         installFonts(ctx)
         installTypeRoles(ctx)
         installAesthetic(ctx)
         installMotionPreference(ctx)
-        tagConversationFont(ctx)
+        const timer = typeof ctx.get === 'function'
+          ? ctx.get('std:timer') || ctx.get('timer')
+          : null
+        if (timer && typeof timer.interval === 'function' && typeof timer.timeout === 'function') {
+          tagConversationFont(ctx, timer)
+        }
 
         // Official color theme preference: this module writes nothing to it.
         // `theme.setTheme` is the only entry point and it persists through the
