@@ -1,3 +1,19 @@
 [submodule "aura-folio"]
 	path = aura-folio
 	url = https://github.com/Ck-epsilon/aura-folio.git
+[submodule "aura-muran"]
+	path = aura-muran
+	url = https://github.com/Ck-epsilon/aura-muran.git
+	branch = main
+[submodule "aura-margin"]
+	path = aura-margin
+	url = https://github.com/Ck-epsilon/aura-margin.git
+	branch = master
+[submodule "aura-margin-releases"]
+	path = aura-margin-releases
+	url = https://github.com/Ck-epsilon/aura-margin-releases.git
+	branch = main
+[submodule "aura-vision"]
+	path = aura-vision
+	url = https://github.com/Ck-epsilon/aura-vision.git
+	branch = main
